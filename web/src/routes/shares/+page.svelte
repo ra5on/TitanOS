@@ -206,8 +206,17 @@
 	import { registerMenuCommands } from '#lib/menu-commands.svelte.ts';
 	const adminReady = () => canAdminister && accountReady;
 	// PLAN 74: "?new=1" comes from the entry "Neue Freigabe" in the window's side bar.
+	// 1.41 (§127-5): it counts once. Inside a desktop window replaceState may
+	// leave the address as it was; the reload after saving then changed
+	// `volumes` and opened the dialog a second time.
+	let newHandled = false;
 	$effect(() => {
-		if (page.url.searchParams.get('new') !== '1' || !adminReady() || volumes.length === 0) return;
+		if (page.url.searchParams.get('new') !== '1') {
+			newHandled = false;
+			return;
+		}
+		if (newHandled || !adminReady() || volumes.length === 0) return;
+		newHandled = true;
 		untrack(() => {
 			try {
 				replaceState(location.pathname + location.hash, page.state);

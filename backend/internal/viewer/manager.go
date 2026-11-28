@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -528,6 +529,19 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	if appAddress == "" {
 		return errors.New("viewer: the app has no address on the viewer network")
 	}
+	// 1.41 (§127-3, owner: Bambu Lab showed "The plain HTTP request was sent
+	// to HTTPS port"): the scheme came only from the app's HTTPS name; without
+	// one the view spoke HTTP to the HTTPS port of the Selkies apps. The
+	// label counts too, and a port that answers a TLS handshake is HTTPS.
+	pin := ""
+	if scheme != "https" && target.https {
+		scheme = "https"
+	}
+	if scheme != "https" {
+		if pin = appKeyPin(ctx, hostPort(appAddress, target.port)); pin != "" {
+			scheme = "https"
+		}
+	}
 	appURL := fmt.Sprintf("%s://%s%s", scheme, hostPort(appAddress, target.port), target.path)
 	policy, err := m.writePolicy(name, appURL)
 	if err != nil {
@@ -565,7 +579,10 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	spec.Env = viewerEnv(appURL, hex.EncodeToString(secret), kind, gpu, settings)
 	if scheme == "https" {
 		// PLAN 74: the app's own certificate, so its browser shows no warning page.
-		if pin := appKeyPin(ctx, hostPort(appAddress, target.port)); pin != "" {
+		if pin == "" {
+			pin = appKeyPin(ctx, hostPort(appAddress, target.port))
+		}
+		if pin != "" {
 			spec.Env = append(spec.Env, "VIEWER_TRUST_KEY="+pin)
 		}
 	}
@@ -757,6 +774,8 @@ type target struct {
 	id   string
 	port int
 	path string
+	// https: the WebUI label names an HTTPS address ("https://[host]:3003").
+	https bool
 }
 
 // pickTarget finds the container that publishes the app's web port (the
@@ -785,7 +804,7 @@ func pickTarget(endpoints []docker.AppEndpoint, routePort int) (target, error) {
 				if e.State != "running" {
 					return target{}, ErrNotRunning
 				}
-				return target{id: e.ID, port: p.Container, path: path}, nil
+				return target{id: e.ID, port: p.Container, path: path, https: strings.HasPrefix(strings.ToLower(strings.TrimSpace(e.WebUI)), "https://")}, nil
 			}
 		}
 	}
