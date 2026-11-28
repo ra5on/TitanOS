@@ -42,8 +42,12 @@ main.in-window,
 	--panel-backdrop: none;
 	--panel-border: transparent;
 }
+/* Bars that stay while the page scrolls get their own light glass, so the
+   rows passing underneath never show through their text. */
 [data-nord-desktop] :is(.win-toolbar:not(.beside), .statusbar) {
-	background: transparent;
+	background: color-mix(in srgb, var(--surface) 72%, transparent);
+	-webkit-backdrop-filter: blur(18px) saturate(1.3);
+	backdrop-filter: blur(18px) saturate(1.3);
 }
 
 /* ---------- cards and sections ---------- */
