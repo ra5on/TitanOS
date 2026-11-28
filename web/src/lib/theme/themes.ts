@@ -247,7 +247,9 @@ export const LIMITS = {
  * Menus and dialogs that follow the tiles stay at least this opaque: they
  * lie over text, not only over the background (the rule before 0.36.0).
  */
-export const FLOATING_INHERIT_MIN = 0.7;
+// 1.42 (§127): 0.85 instead of 0.7 – with the windows on glass, menus lay
+// over text that still read through them.
+export const FLOATING_INHERIT_MIN = 0.85;
 
 export function defaultAppearance(): Appearance {
 	return {
