@@ -116,6 +116,51 @@
 		if ((event.target as Element).closest('a, button, input, select, textarea, label')) return;
 		toggle();
 	}
+	// 1.42 (§127): the symbol of a row lies on a coloured tile like in the
+	// settings of iOS; the colour follows the kind of setting.
+	const TILE: Record<string, string> = {
+		bell: '#ff3b30',
+		shield: '#8e8e93',
+		lock: '#30b0c7',
+		unlock: '#30b0c7',
+		key: '#ff9f0a',
+		users: '#ff9f0a',
+		person: '#0a84ff',
+		globe: '#5e5ce6',
+		tailnet: '#5e5ce6',
+		clock: '#5e5ce6',
+		disk: '#ff9f0a',
+		archive: '#34c759',
+		folder: '#0a84ff',
+		search: '#5e5ce6',
+		zap: '#ffcc00',
+		power: '#8e8e93',
+		battery: '#34c759',
+		chip: '#8e8e93',
+		gpu: '#8e8e93',
+		memory: '#0a84ff',
+		palette: '#ff2d55',
+		box: '#30b0c7',
+		download: '#0a84ff',
+		refresh: '#0a84ff',
+		info: '#8e8e93',
+		mail: '#0a84ff',
+		calendar: '#ff3b30',
+		phone: '#34c759',
+		device: '#34c759',
+		camera: '#ff9f0a',
+		mic: '#ff9f0a',
+		sparkle: '#bf5af2',
+		home: '#30b0c7',
+		monitor: '#0a84ff',
+		terminal: '#3a3a3c',
+		external: '#bf5af2',
+		check: '#34c759',
+		activity: '#34c759',
+		tool: '#8e8e93',
+		gear: '#8e8e93',
+	};
+	const tile = $derived(icon ? (TILE[icon] ?? '#0a84ff') : '');
 </script>
 
 {#snippet text()}
@@ -138,7 +183,9 @@
 {#if href}
 	<a class="srow" class:plain={!icon} {href} {id}>
 		<div class="srow-head">
-			{#if icon}<span class="srow-ico" aria-hidden="true"><Icon name={icon} size={19} /></span>{/if}
+			{#if icon}<span class="srow-ico" style:--ios-tile={tile} aria-hidden="true"
+					><Icon name={icon} size={19} fill /></span
+				>{/if}
 			{@render text()}
 			{#if summary || control}<span class="srow-ctl"
 					>{#if summary}<span class="srow-summary">{summary}</span
@@ -151,7 +198,9 @@
 	<div class="srow" class:open={!!children && open} class:plain={!icon} {id} bind:this={el}>
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 		<div class="srow-head" class:can-open={!!children} onclick={headClick}>
-			{#if icon}<span class="srow-ico" aria-hidden="true"><Icon name={icon} size={19} /></span>{/if}
+			{#if icon}<span class="srow-ico" style:--ios-tile={tile} aria-hidden="true"
+					><Icon name={icon} size={19} fill /></span
+				>{/if}
 			{@render text()}
 			{#if summary || control}<div class="srow-ctl">
 					{#if summary}<span class="srow-summary">{summary}</span
