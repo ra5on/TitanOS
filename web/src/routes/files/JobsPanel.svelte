@@ -22,6 +22,12 @@
 	};
 	let { jobs, roots, canRetry, onopen }: Props = $props();
 
+	let box = $state<HTMLElement>();
+	/** Removes a record; the focus stays in the list (its button goes away). */
+	async function forget(job: CopyJob) {
+		await jobs.forget(job);
+		box?.focus({ preventScroll: true });
+	}
 	/** Jobs whose speed editor is open. */
 	let rateOpen = $state<Record<string, boolean>>({});
 
@@ -85,9 +91,9 @@
 	);
 </script>
 
-<div class="jobs">
+<div class="jobs" role="region" aria-labelledby="files-jobs-title" tabindex="-1" bind:this={box}>
 	<div class="head">
-		<h2>{t('files.jobs')}</h2>
+		<h2 id="files-jobs-title">{t('files.jobs')}</h2>
 		{#if counts}<span class="counts">{counts}</span>{/if}
 	</div>
 	{#if jobs.retryError}<p class="notice-error" role="alert">{jobs.retryError}</p>{/if}
@@ -271,11 +277,8 @@
 					<button type="button" class="btn" onclick={() => onopen(job.to, job.dir)}
 						>{t('files.openDestination')}</button
 					>
-					<button
-						type="button"
-						class="btn"
-						disabled={!!jobs.retrying}
-						onclick={() => jobs.forget(job)}>{t('ops.forget')}</button
+					<button type="button" class="btn" disabled={!!jobs.retrying} onclick={() => forget(job)}
+						>{t('ops.forget')}</button
 					>
 				</div>
 			{/if}
@@ -300,6 +303,9 @@
 </div>
 
 <style>
+	.jobs:focus {
+		outline: none;
+	}
 	.jobs {
 		display: flex;
 		flex-direction: column;

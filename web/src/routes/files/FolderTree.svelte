@@ -34,6 +34,8 @@
 		/** 1.43: a second line under the name (free space of a drive). */
 		detail?: string;
 	} = $props();
+	// The free space is the description of the place, its name stays the name.
+	const detailId = $props.id();
 	let expanded = $state(false),
 		entries = $state<FileEntry[]>([]),
 		busy = $state(false),
@@ -87,11 +89,13 @@
 			aria-current={root === currentRoot && path === currentPath ? 'location' : undefined}
 			title={name}
 			class:with-icon={!!icon}
+			aria-label={detail ? name : undefined}
+			aria-describedby={detail ? detailId : undefined}
 			onclick={() => onopen(root, path)}
 			>{#if icon && tile}<span class="tile {tile}" aria-hidden="true"
 					><Icon name={icon} size={17} fill /></span
 				><span class="label"
-					>{name}{#if detail}<small class="detail">{detail}</small>{/if}</span
+					>{name}{#if detail}<small class="detail" id={detailId}>{detail}</small>{/if}</span
 				>{:else if icon}<Icon name={icon} size={17} /><span class="label">{name}</span
 				>{:else}{name}{/if}</button
 		>
