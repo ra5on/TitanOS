@@ -43,10 +43,12 @@
 	}}
 	ondrop={p.dropped}
 >
-	{#if (p.trash || p.usage) && p.jobs.jobs.length}
-		<!-- 1.43: the jobs stay reachable while the bin or the analysis replace the bars. -->
+	{#if (p.trash || p.usage) && p.jobs.jobs.length && !p.phone}
+		<!-- 1.43: the jobs stay reachable while the bin or the analysis replace the
+		     bars (the phone has the pill in its head bar anyway). -->
 		<div class="jobs-line"><JobsPill {p} /></div>
 	{/if}
+	{#if p.trash || p.usage}<JobsNotices {p} />{/if}
 	{#if p.trash && p.root}
 		<TrashArea
 			root={p.root}

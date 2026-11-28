@@ -386,9 +386,11 @@
 	.route {
 		overflow-wrap: break-word;
 	}
+	/* On the card (a tint over the popover's glass) the muted text is drawn a
+	   little toward the text colour, so it keeps 4.5:1 in the light theme too. */
 	.route,
 	.line {
-		color: var(--muted);
+		color: color-mix(in srgb, var(--muted) 75%, var(--text));
 		font-size: var(--text-sm);
 		overflow-wrap: break-word;
 	}
