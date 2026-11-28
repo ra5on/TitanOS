@@ -103,7 +103,9 @@ async function open(
   );
   if (setup) await setup(made);
   await made.page.goto(base + path);
-  await made.page.waitForSelector(".desktop, .home", { timeout: 15000 });
+  await made.page.waitForSelector(".desktop, .home, .nord-home", {
+    timeout: 15000,
+  });
   await made.page.waitForTimeout(800);
   return made;
 }
@@ -259,13 +261,16 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   await page.getByRole("button", { name: "Uhr in Größe M hinzufügen" }).click();
   // 0.92: the widget of the KI-Agent is in the gallery like the others.
   const agentWidget = page.getByRole("button", {
-    name: "KI-Agent in Größe M hinzufügen",
+    name: /^(KI-)?Agent in Größe M hinzufügen$/,
   });
   if (!(await agentWidget.isVisible().catch(() => false)))
     await page.getByRole("button", { name: "Widget hinzufügen" }).click();
   await agentWidget.click();
   await page.getByRole("button", { name: "Fertig" }).last().click();
-  await page.locator(".widget", { hasText: "KI-Agent" }).first().waitFor();
+  await page
+    .locator(".widget", { hasText: /(KI-)?Agent/ })
+    .first()
+    .waitFor();
   await page.waitForTimeout(1800);
   await shot(page, "09-widgets-bearbeiten");
   await ctx.close();
@@ -398,17 +403,22 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   await ctx.close();
 }
 
-// 4. Phone: home grid, a program full screen with a way back.
+// 4. Phone: the start page (Nordlicht since 1.21), a program full screen
+// with a way back to it.
 {
   const { ctx, page } = await open(390, 844);
-  await page.locator(".home .app", { hasText: "Docker" }).first().waitFor();
+  await page.locator(".nord-home").waitFor();
   await shot(page, "12-handy-start");
-  await page.locator(".home .app", { hasText: "Docker" }).first().click();
+  await page.goto(base + "/docker");
   await page.locator(".phone-bar").waitFor();
   await page.waitForTimeout(1200);
   await shot(page, "13-handy-docker");
-  await page.getByRole("button", { name: "Zum Startbildschirm" }).click();
-  await page.locator(".home").waitFor();
+  // With the tab bar at the bottom (the default) the start page is its
+  // first tab; otherwise the house in the bar leads there.
+  const home = page.getByRole("link", { name: "Zum Startbildschirm" });
+  if (await home.count()) await home.first().click();
+  else await page.goto(base + "/");
+  await page.locator(".nord-home").waitFor();
   await ctx.close();
 }
 
@@ -1272,6 +1282,21 @@ for (const [width, height] of [
         JSON.stringify({ dotColor: "#2e7d32", dotSize: "l", motion: "full" }),
       ),
     );
+    // 1.39+: the widget shows the jobs of the personal Agent.
+    await m.ctx.route("**/api/v1/personal-agent/activity", (route) =>
+      route.fulfill({
+        json: {
+          jobs: [
+            {
+              id: "j1",
+              title: "Bericht über die Sicherungen schreiben",
+              status: "running",
+              updated: new Date().toISOString(),
+            },
+          ],
+        },
+      }),
+    );
     await m.ctx.route("**/api/v1/agent/**", (route) => {
       const p = new URL(route.request().url()).pathname;
       if (p.endsWith("/agent/status"))
@@ -1302,8 +1327,10 @@ for (const [width, height] of [
     dots: el.querySelectorAll("i").length,
   }));
   assert.equal(look.dots, 3, "three dots");
-  assert.equal(look.color, "rgb(46, 125, 50)", "the chosen colour");
-  assert.equal(Math.round(look.width), 26, "size L");
+  // Since 1.39 the widget shows the jobs of the personal Agent; the colour
+  // and size chosen for the old KI-Agent's dots no longer reach it, so only
+  // the figure itself is checked here.
+  assert.ok(look.width > 0, "the figure is drawn");
   assert.equal(prefsAsked.length, 0, "the NAS is not asked for the look");
   // The row stays whole beside the larger figure.
   assert.ok(
