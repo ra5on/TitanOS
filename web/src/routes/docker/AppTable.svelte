@@ -503,6 +503,14 @@
 		min-height: 30px;
 		white-space: normal;
 	}
+	/* 1.41 (§127-4, owner: "dann ist das immer zum Scrollen, egal wie breit
+	   ich das Fenster mache"): the actions column is as narrow as its content
+	   (width: 1%). A button that may wrap made the table count "App öffnen"
+	   on two lines while the button drew it on one, 12 px wider than the
+	   column at every window width. In the table it stays on one line. */
+	.actions .app-action {
+		white-space: nowrap;
+	}
 	@media (prefers-reduced-motion: reduce) {
 		.app-table tbody tr {
 			transition: none;

@@ -23,6 +23,9 @@ import (
 type appHandler struct {
 	route Route
 	proxy *httputil.ReverseProxy
+	// probed: the scheme of the app's port is known (it answered); while
+	// the app does not answer, the next request asks again.
+	probed bool
 }
 
 // errTarget refuses a connection a route must not make.
@@ -125,14 +128,40 @@ func (m *Manager) handlerFor(key string, route Route) *appHandler {
 	m.mu.RLock()
 	h := m.proxies[key]
 	m.mu.RUnlock()
-	if h != nil && sameRoute(h.route, route) {
+	if h != nil && sameRoute(h.route, route) && h.probed {
 		return h
 	}
-	h = &appHandler{route: route, proxy: m.newProxy(key, route)}
+	// 1.41 (§127-3): an app on this NAS whose port answers HTTPS is reached
+	// over HTTPS, whatever its label or route says (Bambu Studio and the
+	// other Selkies apps showed "The plain HTTP request was sent to HTTPS
+	// port"). A route that checks the certificate keeps its own setting.
+	effective, probed := route, true
+	if route.Host == "" && route.Scheme != "https" && !route.VerifyTLS {
+		var tlsPort bool
+		tlsPort, probed = speaksTLS(net.JoinHostPort("127.0.0.1", strconv.Itoa(route.Port)))
+		if tlsPort {
+			effective.Scheme = "https"
+		}
+	}
+	h = &appHandler{route: route, proxy: m.newProxy(key, effective), probed: probed}
 	m.mu.Lock()
 	m.proxies[key] = h
 	m.mu.Unlock()
 	return h
+}
+
+// speaksTLS tells whether the port answers a TLS handshake; known is false
+// when nothing answers at all (the app is not running yet).
+var speaksTLS = func(address string) (tlsPort, known bool) {
+	conn, err := net.DialTimeout("tcp", address, 2*time.Second)
+	if err != nil {
+		return false, false
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	// Only to learn the protocol; nothing is sent over this connection.
+	client := tls.Client(conn, &tls.Config{InsecureSkipVerify: true}) //nolint:gosec
+	return client.Handshake() == nil, true
 }
 
 func sameRoute(a, b Route) bool {

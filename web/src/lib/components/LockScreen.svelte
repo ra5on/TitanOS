@@ -361,9 +361,17 @@
 		background: rgb(8 14 30 / 0.62);
 		backdrop-filter: blur(12px);
 	}
-	.pill:focus-within {
-		border-color: var(--accent);
-		box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+	/* 1.41 (§127-1, owner: "Dass da dieser komische blaue Rahmen drumherum
+	   ist, ist halt Quatsch"): no blue ring around the field. Focus shows as
+	   a brighter edge and a lighter field, not as a colour. */
+	.pill:focus-within,
+	.code:focus {
+		border-color: rgb(255 255 255 / 0.7);
+		background: rgb(20 28 48 / 0.78);
+	}
+	.pill input:focus-visible,
+	.code:focus-visible {
+		outline: none;
 	}
 	.pill input,
 	.code {
@@ -389,9 +397,6 @@
 		border-radius: 999px;
 		background: rgb(8 14 30 / 0.62);
 		letter-spacing: 0.08em;
-	}
-	.code:focus {
-		border-color: var(--accent);
 	}
 	.go {
 		width: 36px;
