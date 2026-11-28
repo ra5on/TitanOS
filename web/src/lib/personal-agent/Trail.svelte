@@ -75,7 +75,7 @@
 				if (m === 'wait') {
 					ringColor = 'var(--pa-wait, #e3b341)';
 					ringOpacity = 0.9;
-				} else if (m === 'work' || m === 'voice') ringOpacity = 0.7;
+				} else if (m === 'voice') ringOpacity = 0.7;
 			} else if (m === 'rest' || m === 'type') {
 				const loop = m === 'type' ? 3.4 : 2.6,
 					pause = m === 'type' ? 1.2 : 4.2,
@@ -83,8 +83,11 @@
 				if (k <= 1) comet(((top() + ease(k) * 100) % 100) + 100, Math.sin(Math.PI * k) ** 0.6);
 				else comet(0, 0);
 			} else if (m === 'work') {
-				comet(top() + ((s / 3.2) % 1) * 100 + 100, 1);
-				shadow = '0 0 24px -6px color-mix(in srgb, var(--pa-accent) 55%, transparent)';
+				// 1.42 (owner 28.11.2026: "Wenn der gerade an einem Auftrag dran
+				// ist, dann braucht das nicht einmal komplett drum rumlaufen … da,
+				// wo ich auch auf Senden klicken kann, da läuft das ja dann, das
+				// reicht"): while working only the ring of the stop button runs.
+				comet(0, 0);
 			} else if (m === 'wait') {
 				comet(0, 0);
 				const b = Math.sin(s * 2.2) * 0.5 + 0.5;

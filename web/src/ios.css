@@ -177,6 +177,36 @@ main.in-window,
 }
 /* The state of a switch is not colour alone: the knob's place says it. */
 
+/* ---------- chips, tables and plain tab rows ---------- */
+:root:root .chip {
+	border-color: transparent;
+	border-radius: 999px;
+	padding: 2px var(--space-2-5);
+}
+:root:root .chip:not(.ok, .warn, .error, .info) {
+	background: var(--ios-fill);
+}
+/* A table reads as a rounded list: one block, rows with inset lines. */
+:root:root .data-table {
+	border-collapse: separate;
+	border-spacing: 0;
+	border-radius: var(--ios-radius);
+	background: var(--ios-row);
+	overflow: hidden;
+}
+:root:root .data-table :is(th, td) {
+	border-bottom: 1px solid var(--ios-sep);
+}
+:root:root .data-table th {
+	background: transparent;
+}
+:root:root .data-table tbody tr:last-child > td {
+	border-bottom: 0;
+}
+:root:root .data-table tbody tr:hover > td {
+	background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
 /* ---------- menus and dialogs ---------- */
 .dropdown-panel {
 	border-radius: calc(16px * var(--radius-scale, 1));

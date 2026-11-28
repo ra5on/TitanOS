@@ -133,12 +133,18 @@ func (s *Server) personalNotice(u auth.User, id, status string) {
 		body = "Ein Auftrag benötigt deine Aufmerksamkeit."
 	}
 	link := "/agent?job=" + id
+	// 1.39: no push while an Agent window of the account is in view, on
+	// this or any other device; that window shows the job itself. 1.42
+	// (owner 28.11.2026: "Ich hatte die ganze Zeit den Agent offen, aber
+	// trotzdem legt er mir … Benachrichtigungen an"): no entry in the bell
+	// either – the open window already shows the result.
+	if s.personalLooking(personalKey(current), time.Now()) {
+		return
+	}
 	if s.opts.Notify != nil && u.Role.CanAdminister() {
 		s.opts.Notify.NotifyTo(notify.Info, "personal_agent_"+status, "", []notify.Target{{User: u.Name, Bell: true}}, false, notify.About{Ref: "agent", Link: link})
 	}
-	// 1.39: no push while an Agent window of the account is in view, on
-	// this or any other device; that window shows the job itself.
-	if s.opts.WebPush != nil && !s.personalLooking(personalKey(current), time.Now()) {
+	if s.opts.WebPush != nil {
 		s.opts.WebPush.SendTo(u.Name, webpush.Message{Title: "Agent", Body: body, URL: link, Tag: "personal-agent-" + id})
 	}
 }

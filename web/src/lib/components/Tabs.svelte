@@ -37,22 +37,38 @@
 </div>
 
 <style>
+	/* 1.42 (§127): tabs as an iOS segmented control – pills in a filled
+	   track; the chosen one is lifted (fill, shadow, bold), not only coloured. */
 	.tabs {
-		display: flex;
+		display: inline-flex;
 		flex-wrap: wrap;
-		border-bottom: 1px solid var(--border);
+		gap: 2px;
+		padding: 3px;
+		border-radius: 999px;
+		background: var(--ios-fill, color-mix(in srgb, var(--text) 10%, transparent));
+		max-width: 100%;
 	}
 	.tabs button {
 		border: 0;
-		border-radius: 0;
-		min-height: 44px;
+		border-radius: 999px;
+		min-height: 34px;
+		padding: 0 var(--space-3);
 		gap: var(--space-1-5);
+		background: none;
+		color: var(--muted);
+		font-weight: 500;
+	}
+	.tabs button:hover:not([aria-selected='true']) {
+		color: var(--text);
+		background: color-mix(in srgb, var(--text) 6%, transparent);
 	}
 	.tabs [aria-selected='true'] {
-		/* Mixed toward the text colour: readable (4.5:1) on every theme and background. */
-		color: color-mix(in srgb, var(--accent) 70%, var(--text));
+		color: var(--text);
 		font-weight: 600;
-		border-bottom: 2px solid var(--accent);
+		background: color-mix(in srgb, var(--text) 16%, transparent);
+		box-shadow:
+			inset 0 1px 0 color-mix(in srgb, #fff 14%, transparent),
+			0 2px 8px rgb(0 0 0 / 0.22);
 	}
 	.badge {
 		font-size: var(--text-xs);
@@ -63,6 +79,7 @@
 	}
 	@media (max-width: 760px) {
 		.tabs {
+			display: flex;
 			flex-wrap: nowrap;
 			overflow-x: auto;
 		}
