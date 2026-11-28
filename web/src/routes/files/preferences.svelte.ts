@@ -177,7 +177,17 @@ export class FilePreferenceStore {
 
 	toggleFavorite() {
 		const { root, path } = this.#place();
-		if (this.isFavorite)
+		this.toggleFavoriteAt(root, path);
+	}
+
+	/** 1.43: whether a folder (not only the open one) is a favorite. */
+	isFavoriteAt(root: string, path: string) {
+		return this.favorites.some((f) => f.root === root && f.path === path);
+	}
+
+	/** Adds or removes a folder; at most 50 favorites, as before. */
+	toggleFavoriteAt(root: string, path: string) {
+		if (this.isFavoriteAt(root, path))
 			this.saveFavorites(this.favorites.filter((f) => f.root !== root || f.path !== path));
 		else if (this.favorites.length < 50) this.saveFavorites([...this.favorites, { root, path }]);
 	}

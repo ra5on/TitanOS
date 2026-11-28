@@ -32,6 +32,8 @@
 		onremovefavorite: (favorite: Favorite) => void;
 		/** PLAN 69: the places are the side bar of the window (symbols, group headings like it). */
 		windowed?: boolean;
+		/** 1.43: the folders opened before, newest first (from the history of this page). */
+		recent?: { root: string; path: string; label: string }[];
 	};
 	let {
 		roots,
@@ -54,7 +56,14 @@
 		onmanagefavorites,
 		onremovefavorite,
 		windowed = false,
+		recent = [],
 	}: Props = $props();
+	// 1.43 (draft files-desktop): "Zuletzt" and "Favoriten" are rows with a
+	// coloured tile that unfold their folders; favorites start unfolded.
+	let recentOpen = $state(false);
+	// Open while there are favorites, until the row is toggled.
+	let favoritesToggled = $state<boolean | null>(null);
+	const favoritesOpen = $derived(favoritesToggled ?? favorites.length > 0);
 
 	const kinds = ['share', 'volume', 'usb', 'stick'] as const;
 	const unmounted = $derived(usbDevices.filter((device) => !device.mounted));
@@ -75,36 +84,66 @@
 		favorite.root;
 </script>
 
-{#if favorites.length}
-	<div class="group-head">
-		<span class="group">{t('files.favorites')}</span>
-		<button
+<div class="head-row">
+	<button
+		type="button"
+		class="place tiled"
+		aria-expanded={recentOpen}
+		onclick={() => (recentOpen = !recentOpen)}
+		><span class="tile blue" aria-hidden="true"><Icon name="clock" size={17} fill /></span><span
+			class="place-name">{t('files.side.recent')}</span
+		><Icon name={recentOpen ? 'chevronDown' : 'chevronRight'} size={13} /></button
+	>
+</div>
+{#if recentOpen}
+	<div class="sub">
+		{#each recent as item (`${item.root}\n${item.path}`)}
+			<button type="button" class="place" onclick={() => onopen(item.root, item.path)}
+				><Icon name="folder" size={16} /><span class="place-name">{item.label}</span></button
+			>
+		{:else}<span class="note">{t('files.side.recentEmpty')}</span>{/each}
+	</div>
+{/if}
+<div class="head-row">
+	<button
+		type="button"
+		class="place tiled"
+		aria-expanded={favoritesOpen}
+		onclick={() => (favoritesToggled = !favoritesOpen)}
+		><span class="tile yellow" aria-hidden="true"><Icon name="star" size={17} fill /></span><span
+			class="place-name">{t('files.favorites')}</span
+		><Icon name={favoritesOpen ? 'chevronDown' : 'chevronRight'} size={13} /></button
+	>
+	{#if favorites.length}<button
 			type="button"
 			class="icon"
 			aria-label={t('files.manageFavorites')}
 			title={t('files.manageFavorites')}
 			onclick={onmanagefavorites}><Icon name="edit" size={14} /></button
-		>
+		>{/if}
+</div>
+{#if favoritesOpen}
+	<div class="sub">
+		{#each favorites as favorite (`${favorite.root}/${favorite.path}`)}
+			<div class="favorite-row">
+				<button
+					type="button"
+					class="place"
+					class:current={current === favorite.root && dir === favorite.path}
+					title={`${roots.find((r) => r.id === favorite.root)?.name}/${favorite.path}`}
+					onclick={() => onopen(favorite.root, favorite.path)}
+				>
+					<Icon name="star" size={16} /><span class="place-name">{favoriteName(favorite)}</span>
+				</button>
+				<button
+					type="button"
+					class="icon remove"
+					aria-label={t('files.removeFavorite', { name: favorite.path || favorite.root })}
+					onclick={() => onremovefavorite(favorite)}><Icon name="close" size={14} /></button
+				>
+			</div>
+		{:else}<span class="note">{t('files.side.favoritesEmpty')}</span>{/each}
 	</div>
-	{#each favorites as favorite (`${favorite.root}/${favorite.path}`)}
-		<div class="favorite-row">
-			<button
-				type="button"
-				class="place"
-				class:current={current === favorite.root && dir === favorite.path}
-				title={`${roots.find((r) => r.id === favorite.root)?.name}/${favorite.path}`}
-				onclick={() => onopen(favorite.root, favorite.path)}
-			>
-				<Icon name="star" size={16} /><span class="place-name">{favoriteName(favorite)}</span>
-			</button>
-			<button
-				type="button"
-				class="icon remove"
-				aria-label={t('files.removeFavorite', { name: favorite.path || favorite.root })}
-				onclick={() => onremovefavorite(favorite)}><Icon name="close" size={14} /></button
-			>
-		</div>
-	{/each}
 {/if}
 
 {#each kinds as kind (kind)}
@@ -114,7 +153,17 @@
 			{#each list as place (place.id)}
 				<FolderTree
 					readOnly={!place.writable && kind !== 'stick'}
-					icon={windowed ? (kind === 'share' ? 'folder' : 'disk') : undefined}
+					icon={kind === 'share' ? 'folder' : 'disk'}
+					tile={kind === 'share' ? 'blue' : kind === 'usb' ? 'teal' : 'grey'}
+					detail={kind !== 'share' &&
+					kind !== 'stick' &&
+					place.id !== current &&
+					place.totalBytes > 0
+						? t('files.free', {
+								free: formatDiskBytes(place.freeBytes),
+								total: formatDiskBytes(place.totalBytes),
+							})
+						: undefined}
 					root={place.id}
 					name={place.name}
 					currentRoot={current}
@@ -129,7 +178,7 @@
 							: 0}
 					<div class="space" class:full={used >= 90}>
 						<div class="bar" aria-hidden="true"><span style:width="{used}%"></span></div>
-						<span class="mono"
+						<span
 							>{t('files.free', {
 								free: formatDiskBytes(place.freeBytes),
 								total: formatDiskBytes(place.totalBytes),
@@ -333,6 +382,50 @@
 	.place:disabled {
 		opacity: 0.6;
 		cursor: default;
+	}
+	.head-row {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+	}
+	.head-row .icon {
+		margin-top: 0;
+		flex: none;
+	}
+	.place.tiled {
+		min-height: 42px;
+		padding: var(--space-1-5) var(--space-2);
+		color: var(--text);
+	}
+	.place.tiled > :global(svg) {
+		color: var(--muted);
+	}
+	.tile {
+		display: inline-grid;
+		place-items: center;
+		flex: none;
+		width: 28px;
+		height: 28px;
+		border-radius: 8px;
+		color: #fff;
+		background-image: linear-gradient(180deg, rgb(255 255 255 / 0.28), rgb(0 0 0 / 0.12));
+		box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+	}
+	.tile.blue {
+		background-color: #2f7ff0;
+	}
+	.tile.yellow {
+		background-color: #e9a820;
+	}
+	.sub {
+		display: flex;
+		flex-direction: column;
+		margin-left: 22px;
+	}
+	.sub .note {
+		color: var(--muted);
+		font-size: var(--text-sm);
+		overflow-wrap: break-word;
 	}
 	.place-name {
 		flex: 1 1 auto;

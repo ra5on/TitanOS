@@ -123,6 +123,11 @@ export const ICONS = {
 	repeat: 'repeat',
 	note: 'note',
 	book: 'book-open',
+	// 1.43: the context menu of the file manager.
+	duplicate: 'copy-simple',
+	link: 'link',
+	fileZip: 'file-zip',
+	newWindow: 'app-window',
 };
 
 /** Program symbols of the desktop (DesktopIcon glyph → Phosphor, fill). */

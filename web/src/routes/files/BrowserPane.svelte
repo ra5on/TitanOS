@@ -12,6 +12,8 @@
 	import DropHint from './DropHint.svelte';
 	import { pickedFiles } from './drop-files.ts';
 	import FileList from './FileList.svelte';
+	import JobsNotices from './JobsNotices.svelte';
+	import JobsPill from './JobsPill.svelte';
 	import type { FilesPage } from './files-page.svelte.ts';
 	import { join } from './files-state.svelte.ts';
 	import MobileEntries from './MobileEntries.svelte';
@@ -41,6 +43,10 @@
 	}}
 	ondrop={p.dropped}
 >
+	{#if (p.trash || p.usage) && p.jobs.jobs.length}
+		<!-- 1.43: the jobs stay reachable while the bin or the analysis replace the bars. -->
+		<div class="jobs-line"><JobsPill {p} /></div>
+	{/if}
 	{#if p.trash && p.root}
 		<TrashArea
 			root={p.root}
@@ -102,7 +108,10 @@
 				p.selected = [];
 				p.anchor = '';
 			}}
-		/>
+			count={p.visibleEntries.length}
+		>
+			{#snippet jobs()}<JobsPill {p} />{/snippet}
+		</NavBar>
 		{#if inWindow}
 			<!-- PLAN 73: the command bar like Explorer (drafts 16–18). -->
 			<CommandBar
@@ -148,6 +157,7 @@
 			/>
 		{/if}
 
+		<JobsNotices {p} />
 		{#if p.pendingError}<p class="notice-warn" role="status">
 				{t('files.pendingUnavailable')}
 			</p>{/if}
@@ -303,6 +313,11 @@
 	}
 	.browser.dragging {
 		border-color: var(--accent);
+	}
+	.jobs-line {
+		display: flex;
+		justify-content: flex-end;
+		padding: var(--space-2) var(--space-3) 0;
 	}
 	.list-footer {
 		margin: 0;

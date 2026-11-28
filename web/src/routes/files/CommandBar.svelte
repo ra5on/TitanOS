@@ -360,10 +360,27 @@
 			{/snippet}
 		</Dropdown>
 	{/if}
+	{#if stage < 2}
+		<!-- 1.43 (draft files-desktop): the three views as a segmented control;
+		     "Ansicht" keeps them with the other options of the view. -->
+		<div class="views-seg" role="group" aria-label={t('files.view')}>
+			{#each views as option (option.mode)}
+				<button
+					type="button"
+					class="seg"
+					aria-label={t(option.label)}
+					title={t(option.label)}
+					aria-pressed={view === option.mode}
+					disabled={!preferencesReady}
+					onclick={() => oncommand(option.mode)}><Icon name={option.icon} size={16} /></button
+				>
+			{/each}
+		</div>
+	{/if}
 	<Dropdown
 		label={t('files.view')}
 		text={stage === 0 ? t('files.view') : undefined}
-		icon="list"
+		icon={stage < 2 ? 'gear' : 'list'}
 		kind="panel"
 		align="right"
 	>
@@ -418,17 +435,59 @@
 		display: flex;
 		flex-wrap: nowrap;
 		align-items: center;
-		gap: var(--space-1);
-		padding: var(--space-1-5) var(--space-3);
-		border-bottom: 1px solid var(--panel-border);
+		gap: var(--space-1-5);
+		padding: var(--space-1) var(--space-4) var(--space-2-5);
 		position: relative;
 		min-width: 0;
 	}
-	/* Quiet buttons as in Explorer: no frame until hovered. */
+	/* 1.43 (iOS look): round buttons on a light fill, pills where a label
+	   stands; the fill gets stronger on hover. */
 	.command-bar :global(:is(.cmd, .dropdown > button, .trigger)) {
-		height: 2rem;
+		height: 2.25rem;
 		border-color: transparent;
+		border-radius: 999px;
+		background: var(--ios-fill);
+	}
+	.command-bar :global(.dropdown > button.icon-only) {
+		width: 2.25rem;
+	}
+	.command-bar :global(:is(.cmd, .dropdown > button):hover:not(:disabled)) {
+		background: var(--ios-fill-hover);
+	}
+	.views-seg {
+		display: inline-flex;
+		gap: 2px;
+		padding: 2px;
+		border-radius: 999px;
+		background: var(--ios-fill);
+	}
+	.seg {
+		display: inline-grid;
+		place-items: center;
+		width: 2.5rem;
+		height: 2rem;
+		border: 0;
+		border-radius: 999px;
 		background: transparent;
+		color: var(--muted);
+		cursor: pointer;
+	}
+	.seg:hover:not(:disabled) {
+		color: var(--text);
+	}
+	/* The chosen view: a lighter pill with the text colour, not only a colour change. */
+	.seg[aria-pressed='true'] {
+		background: color-mix(in srgb, var(--text) 18%, transparent);
+		color: var(--text);
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+	}
+	.seg:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.seg:focus-visible {
+		outline: 2px solid color-mix(in srgb, var(--text) 55%, transparent);
+		outline-offset: 1px;
 	}
 	.cmd {
 		display: inline-flex;
@@ -447,7 +506,7 @@
 	}
 	.cmd.icon {
 		position: relative;
-		width: 2rem;
+		width: 2.25rem;
 		padding: 0;
 		justify-content: center;
 	}
@@ -470,15 +529,13 @@
 		inset-inline-start: auto;
 		inset-inline-end: 0;
 	}
-	.cmd:hover:not(:disabled) {
-		background: var(--chip);
-	}
+
 	.cmd:disabled {
 		opacity: 0.4;
 		cursor: default;
 	}
 	.cmd[aria-pressed='true'] {
-		color: var(--accent);
+		background: color-mix(in srgb, var(--text) 18%, transparent);
 	}
 	.command-bar > :global(*) {
 		flex: none;

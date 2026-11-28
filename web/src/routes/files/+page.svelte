@@ -10,6 +10,7 @@
 	import { registerFilesMenu } from './files-menu.ts';
 	import { FilesPage } from './files-page.svelte.ts';
 	import FolderPane from './FolderPane.svelte';
+	import JobsPill from './JobsPill.svelte';
 	import { fileKeys } from './keyboard.ts';
 	import MobileActions from './MobileActions.svelte';
 	import MobileFolderBar from './MobileFolderBar.svelte';
@@ -84,6 +85,8 @@
 					if (entry) p.menuFromButton(entry, button);
 				}}
 			/>
+			<!-- 1.43: a narrow window hides the head with the jobs pill; the pill stands here. -->
+			{#if p.jobs.jobs.length}<div class="narrow-jobs"><JobsPill {p} /></div>{/if}
 		{/if}
 
 		<div class="workspace" class:split={p.prefs.split}>
@@ -141,6 +144,9 @@
 	onopenwith={(entry, app, always) => p.choose(() => void p.openWith(entry, app, always))}
 	oncommand={(action, entry) => p.choose(() => p.command(action, entry))}
 	onshare={p.phone ? (entry) => void p.shareEntry(entry) : undefined}
+	phone={p.phone}
+	favoriteAt={(path) => p.prefs.isFavoriteAt(p.rootId, path)}
+	favoritesFull={p.prefs.favorites.length >= 50}
 	onclose={() => {
 		p.menu = null;
 		p.backgroundMenu = null;
@@ -183,6 +189,15 @@
 		display: flex;
 		gap: var(--space-2);
 		flex-wrap: wrap;
+	}
+	.narrow-jobs {
+		display: none;
+	}
+	@media (max-width: 760px) {
+		.layout:not(.phone) .narrow-jobs {
+			display: flex;
+			justify-content: flex-end;
+		}
 	}
 	.saving {
 		position: fixed;

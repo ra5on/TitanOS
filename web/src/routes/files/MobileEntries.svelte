@@ -12,6 +12,7 @@
 	import type { FilesPage } from './files-page.svelte.ts';
 	import { join } from './files-state.svelte.ts';
 	import VirtualEntries from './VirtualEntries.svelte';
+	import { phoneHold } from '#lib/desktop/phone-hold.ts';
 	let { p }: { p: FilesPage } = $props();
 	const place = $derived(currentPlace(p.rootId, p.dir));
 	const layout = $derived(
@@ -94,6 +95,11 @@
 				e.preventDefault();
 				e.stopPropagation();
 				p.entryMenu(entry, e.clientX, e.clientY);
+			}}
+			use:phoneHold={() => {
+				// 1.43: a long press opens the action sheet also where the browser
+				// sends no contextmenu (Safari on the iPhone).
+				if (!p.choosingFiles) p.entryMenu(entry, innerWidth / 2, innerHeight);
 			}}
 			onclick={() => open(entry)}
 		>
@@ -246,6 +252,7 @@
 	}
 	.entry {
 		position: relative;
+		-webkit-touch-callout: none;
 		display: flex;
 		gap: 0.65rem;
 		align-items: center;

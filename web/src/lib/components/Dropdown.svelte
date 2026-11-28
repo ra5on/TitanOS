@@ -19,6 +19,11 @@
 		/** On narrow screens only the icon is shown. */
 		compact?: boolean;
 		disabled?: boolean;
+		/** 1.43: own content of the button (the jobs pill); replaces icon and text. */
+		trigger?: Snippet;
+		/** Extra classes for the button and for the panel. */
+		buttonClass?: string;
+		panelClass?: string;
 		children: Snippet<[() => void]>;
 	};
 	let {
@@ -29,6 +34,9 @@
 		align = 'left',
 		compact = false,
 		disabled = false,
+		trigger,
+		buttonClass = '',
+		panelClass = '',
 		children,
 	}: Props = $props();
 
@@ -108,8 +116,8 @@
 <div class="dropdown" bind:this={root}>
 	<button
 		type="button"
-		class="btn"
-		class:icon-only={!text}
+		class="btn {buttonClass}"
+		class:icon-only={!text && !trigger}
 		class:compact={compact && !!icon}
 		bind:this={button}
 		{disabled}
@@ -120,14 +128,14 @@
 		onclick={() => toggle()}
 		onkeydown={buttonKeys}
 	>
-		{#if icon}<Icon name={icon} size={16} />{/if}
-		{#if text}<span class="text">{text}</span><span class="chevron"
+		{#if trigger}{@render trigger()}{:else if icon}<Icon name={icon} size={16} />{/if}
+		{#if text && !trigger}<span class="text">{text}</span><span class="chevron"
 				><Icon name="chevronDown" size={14} /></span
 			>{/if}
 	</button>
 	{#if open}
 		<div
-			class="dropdown-panel floating-menu"
+			class="dropdown-panel floating-menu {panelClass}"
 			class:panel={kind === 'panel'}
 			popover="manual"
 			style:left="{left}px"

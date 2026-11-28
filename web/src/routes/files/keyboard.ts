@@ -1,5 +1,6 @@
 // Keyboard control of the file manager: arrows move through the list,
-// Enter and Space open, the usual shortcuts copy, cut, paste, rename and delete.
+// Enter and Space open, Alt+Enter shows the information, the usual shortcuts
+// copy, cut, paste, rename and delete.
 
 import { tick } from 'svelte';
 import type { FileEntry } from '#lib/api.ts';
@@ -39,8 +40,7 @@ async function focusEntry(host: KeyboardHost, index: number) {
 }
 
 export function fileKeys(event: KeyboardEvent, host: KeyboardHost) {
-	if (host.ignored() || document.querySelector('dialog') || event.altKey || event.defaultPrevented)
-		return;
+	if (host.ignored() || document.querySelector('dialog') || event.defaultPrevented) return;
 	if (
 		event.target instanceof Element &&
 		event.target.closest(
@@ -50,6 +50,19 @@ export function fileKeys(event: KeyboardEvent, host: KeyboardHost) {
 		return;
 	const key = event.key.toLowerCase(),
 		command = event.ctrlKey || event.metaKey;
+	// 1.43: Alt+Enter shows the information of the one chosen entry (as named
+	// in its menu); no other shortcut uses Alt.
+	if (event.altKey) {
+		if (key !== 'enter' || command || event.shiftKey) return;
+		if (event.target instanceof Element && event.target.closest('.pane')) return;
+		const chosen = host.selected();
+		const entry =
+			chosen.length === 1 ? host.entries().find((e) => e.name === chosen[0]) : undefined;
+		if (!entry) return;
+		event.preventDefault();
+		host.run('properties', entry);
+		return;
+	}
 	if (key === 'f1') {
 		event.preventDefault();
 		host.run('shortcuts');

@@ -15,6 +15,8 @@
 		depth = 0,
 		readOnly = false,
 		icon,
+		tile,
+		detail,
 	}: {
 		root: string;
 		path?: string;
@@ -27,6 +29,10 @@
 		readOnly?: boolean;
 		/** PLAN 69: symbol of a place in the window's side bar (top level only). */
 		icon?: IconName;
+		/** 1.43: the symbol sits filled on a coloured tile (iOS side bar). */
+		tile?: 'blue' | 'grey' | 'teal';
+		/** 1.43: a second line under the name (free space of a drive). */
+		detail?: string;
 	} = $props();
 	let expanded = $state(false),
 		entries = $state<FileEntry[]>([]),
@@ -65,12 +71,15 @@
 </script>
 
 <div class="node">
-	<div class="line">
+	<div class="line" class:tiled={!!tile}>
 		<button
 			class="toggle"
 			aria-expanded={expanded}
 			aria-label={t(expanded ? 'files.collapseFolder' : 'files.expandFolder', { name })}
-			onclick={() => (expanded = !expanded)}>{expanded ? '▾' : '▸'}</button
+			onclick={() => (expanded = !expanded)}
+			>{#if tile}<Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={13} />{:else}{expanded
+					? '▾'
+					: '▸'}{/if}</button
 		>
 		<button
 			class="name"
@@ -79,7 +88,11 @@
 			title={name}
 			class:with-icon={!!icon}
 			onclick={() => onopen(root, path)}
-			>{#if icon}<Icon name={icon} size={17} /><span class="label">{name}</span
+			>{#if icon && tile}<span class="tile {tile}" aria-hidden="true"
+					><Icon name={icon} size={17} fill /></span
+				><span class="label"
+					>{name}{#if detail}<small class="detail">{detail}</small>{/if}</span
+				>{:else if icon}<Icon name={icon} size={17} /><span class="label">{name}</span
 				>{:else}{name}{/if}</button
 		>
 		{#if readOnly}<span class="chip">{t('files.readOnly')}</span>{/if}
@@ -158,6 +171,51 @@
 	.current,
 	button:hover {
 		background: var(--chip) !important;
+	}
+	/* 1.43: a top-level place like a row of the iOS side bar – the tile, the
+	   name (and its second line), the expander at the end. */
+	.tiled .toggle {
+		order: 2;
+		width: 28px;
+		display: inline-grid;
+		place-items: center;
+		color: var(--muted);
+	}
+	.tiled .name {
+		padding: var(--space-1-5) var(--space-2);
+		min-height: 42px;
+	}
+	.tile {
+		display: inline-grid;
+		place-items: center;
+		flex: none;
+		width: 28px;
+		height: 28px;
+		border-radius: 8px;
+		color: #fff;
+		background-image: linear-gradient(180deg, rgb(255 255 255 / 0.28), rgb(0 0 0 / 0.12));
+		box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+	}
+	.with-icon .tile :global(svg) {
+		color: #fff;
+	}
+	.tile.blue {
+		background-color: #2f7ff0;
+	}
+	.tile.grey {
+		background-color: #737a86;
+	}
+	.tile.teal {
+		background-color: #1c9a8f;
+	}
+	.label {
+		display: flex;
+		flex-direction: column;
+	}
+	.detail {
+		color: var(--muted);
+		font-size: var(--text-sm);
+		font-weight: 400;
 	}
 	.children {
 		margin-left: 14px;

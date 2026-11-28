@@ -35,6 +35,8 @@ import {
 import { openInWebApp } from '#lib/webapps/open.ts';
 import { FilesState, join } from './files-state.svelte.ts';
 import type UndoPanel from './UndoPanel.svelte';
+import { FileJobs } from './file-jobs.svelte.ts';
+import { showToast } from '#lib/toast.svelte.ts';
 
 export class FilesPage extends FilesState {
 	// --- Two panes ----------------------------------------------------------
@@ -99,6 +101,15 @@ export class FilesPage extends FilesState {
 			(!job.move || !!this.safeRoots.find((r) => r.id === job.from)?.writable)
 		);
 	};
+	/** 1.43: the copy/move jobs, polled once for the page (pill, popover, notices). */
+	jobs = new FileJobs(
+		() => {
+			this.load();
+			this.loadRoots();
+			this.jobsTick++;
+		},
+		(job) => this.canRetry(job),
+	);
 
 	// --- Mouse ----------------------------------------------------------------
 
@@ -334,6 +345,51 @@ export class FilesPage extends FilesState {
 		this.loadRoots();
 	};
 
+	// --- 1.43: commands of the context menu ---------------------------------
+
+	/** A copy next to the original ("Name (2)"): the copy job with "keep both" into the same folder. */
+	duplicate = async (entry?: FileEntry) => {
+		if (!this.writable || !this.root || this.root.kind === 'stick') return;
+		const names = entry && !this.selected.includes(entry.name) ? [entry.name] : this.selected;
+		if (!names.length) return;
+		this.error = '';
+		try {
+			await api.post('/files/copy', {
+				root: this.rootId,
+				paths: names.map((name) => join(this.dir, name)),
+				toRoot: this.rootId,
+				toDir: this.dir,
+				move: false,
+				conflict: 'rename',
+			});
+			this.jobsTick++;
+		} catch (err) {
+			this.error = apiErrorText(err);
+		}
+	};
+	/** The address of a place in the file manager (it needs a session with access). */
+	placeHref = (path: string) =>
+		'/files?' + new URLSearchParams(path ? { root: this.rootId, path } : { root: this.rootId });
+	/** A folder in a window of its own (desktop), else in a new tab. */
+	openNewWindow = (path: string) => {
+		const href = this.placeHref(path);
+		if (inWindow) window.parent.postMessage({ type: 'titanos-open-window', href }, location.origin);
+		else window.open(href, '_blank', 'noopener');
+	};
+	/** Copies the link to a place (never a public link: it opens TitanOS, which asks for a login). */
+	shareLink = async (path: string) => {
+		const link = location.origin + this.placeHref(path);
+		let text: string;
+		try {
+			await navigator.clipboard.writeText(link);
+			text = t('files.menu.linkCopied');
+		} catch {
+			text = t('files.menu.linkFailed', { link });
+		}
+		if (inWindow || !this.phone) this.pathMessage = text;
+		else showToast(text, 'info');
+	};
+
 	/** Carries out a command of a bar or a menu; `entry` is the one a menu was opened on. */
 	command = (action: FileCommand, entry?: FileEntry) => {
 		switch (action) {
@@ -388,6 +444,23 @@ export class FilesPage extends FilesState {
 			case 'archive':
 				if (entry) this.archive = join(this.dir, entry.name);
 				return;
+			case 'duplicate':
+				return void this.duplicate(entry);
+			case 'newWindow':
+				if (entry?.dir) this.openNewWindow(join(this.dir, entry.name));
+				return;
+			case 'favoriteEntry':
+				if (entry?.dir && this.root?.kind !== 'stick')
+					this.prefs.toggleFavoriteAt(this.rootId, join(this.dir, entry.name));
+				return;
+			case 'shareLink':
+				if (entry) void this.shareLink(entry.dir ? join(this.dir, entry.name) : this.dir);
+				return;
+			case 'zip': {
+				const names = entry && !this.selected.includes(entry.name) ? [entry.name] : this.selected;
+				if (names.length) this.downloadPaths = names.map((name) => join(this.dir, name));
+				return;
+			}
 			case 'properties':
 				if (entry && this.root)
 					this.properties = { root: this.root, path: join(this.dir, entry.name) };

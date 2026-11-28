@@ -7,8 +7,28 @@
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import type { FilesPage } from './files-page.svelte.ts';
 	import Places from './Places.svelte';
+	import { hasTrash } from './commands.ts';
 
 	let { p, roots }: { p: FilesPage; roots: FileRoot[] } = $props();
+	// 1.43: "Zuletzt" lists the folders opened before on this page, newest
+	// first, like "Gehe zu › Zuletzt" of the menu bar (files-menu.ts).
+	const recent = $derived.by(() => {
+		const seen = new Set<string>();
+		const out: { root: string; path: string; label: string }[] = [];
+		for (const step of [...p.steps.back].reverse()) {
+			const key = step.root + '\n' + step.path;
+			if (seen.has(key) || (step.root === p.rootId && step.path === p.dir)) continue;
+			seen.add(key);
+			const name = roots.find((r) => r.id === step.root)?.name ?? step.root;
+			out.push({
+				root: step.root,
+				path: step.path,
+				label: [name, ...step.path.split('/').filter(Boolean)].join(' › '),
+			});
+		}
+		return out.slice(0, 8);
+	});
+	const trashHere = $derived(hasTrash(p.root));
 </script>
 
 <nav
@@ -20,8 +40,10 @@
 	class:open={p.placesOpen}
 	aria-label={t('files.places')}
 >
+	{#if !p.phone}<div class="side-title" aria-hidden="true">{t('files.title')}</div>{/if}
 	<div class="side-tree">
 		<Places
+			{recent}
 			windowed={inWindow}
 			{roots}
 			current={p.trash ? '' : p.rootId}
@@ -47,6 +69,24 @@
 			onremovefavorite={(favorite) =>
 				p.prefs.saveFavorites(p.prefs.favorites.filter((f) => f !== favorite))}
 		/>
+	</div>
+	<!-- 1.43 (draft files-desktop): the recycle bin of the open place at the
+	     bottom; USB drives and the stick have none, the entry says so. -->
+	<div class="side-bin">
+		<button
+			type="button"
+			class="side-item bin"
+			class:current={p.trash}
+			aria-current={p.trash ? 'location' : undefined}
+			disabled={!trashHere}
+			title={p.sideFolded && inWindow ? t('files.trash') : undefined}
+			aria-label={p.sideFolded && inWindow ? t('files.trash') : undefined}
+			onclick={() => p.command('trash')}
+			><span class="bin-tile" aria-hidden="true"><Icon name="trash" size={17} fill /></span><span
+				class="bin-text"
+				>{t('files.trash')}{#if !trashHere}<small>{t('files.side.trashNone')}</small>{/if}</span
+			></button
+		>
 	</div>
 	{#if inWindow}
 		<!-- PLAN 69: the program's other entries and folding, as in every window's side bar. -->
@@ -127,6 +167,56 @@
 		color: var(--muted);
 		margin-top: var(--space-1-5);
 	}
+	/* 1.43: large title like the side bar of the Files app on iOS. */
+	.side-title {
+		padding: var(--space-2) var(--space-2-5) var(--space-3);
+		font-size: 1.75rem;
+		font-weight: 700;
+		line-height: 1.15;
+		overflow-wrap: break-word;
+	}
+	.side-bin {
+		flex: none;
+		padding-top: var(--space-2);
+	}
+	.side-item.bin {
+		min-height: 42px;
+	}
+	.side-item.bin:disabled {
+		cursor: default;
+	}
+	.side-item.bin:disabled:hover {
+		background: none;
+	}
+	.side-item.bin.current {
+		background: color-mix(in srgb, var(--text) 12%, transparent);
+		font-weight: 600;
+	}
+	.bin-tile {
+		display: inline-grid;
+		place-items: center;
+		flex: none;
+		width: 28px;
+		height: 28px;
+		border-radius: 8px;
+		color: #fff;
+		background-color: #737a86;
+		background-image: linear-gradient(180deg, rgb(255 255 255 / 0.28), rgb(0 0 0 / 0.12));
+		box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3);
+	}
+	.side-item .bin-tile :global(svg) {
+		color: #fff;
+	}
+	.bin-text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		overflow-wrap: break-word;
+	}
+	.bin-text small {
+		color: var(--muted);
+		font-size: var(--text-sm);
+	}
 	@media (min-width: 761px) {
 		.places.windowed {
 			position: sticky;
@@ -165,8 +255,13 @@
 		}
 		.folded .side-tree,
 		.folded .side-group,
-		.folded .side-item span {
+		.folded .side-title,
+		.folded .side-item > span:not(.bin-tile) {
 			display: none;
+		}
+		.folded .side-bin {
+			display: flex;
+			justify-content: center;
 		}
 		.side-foot {
 			display: flex;
@@ -193,20 +288,18 @@
 		}
 		.places.windowed :global(:is(.name, .place)) {
 			min-height: 36px;
-			border-radius: calc(9px * var(--radius-scale, 1));
+			border-radius: calc(12px * var(--radius-scale, 1));
 			color: var(--text);
 		}
 		.places.windowed :global(:is(.name, .place):hover) {
 			background: color-mix(in srgb, var(--text) 7%, transparent) !important;
 		}
+		/* 1.43: the open place has a light rounded fill (draft files-desktop);
+		   the text keeps the text colour, so the contrast stays that of the page. */
 		.places.windowed :global(:is(.name, .place).current) {
-			background: color-mix(in srgb, var(--accent) 18%, transparent) !important;
-			/* Toward the text color: 4.5:1 on the tinted glass in every theme (PLAN 65-5). */
-			color: color-mix(in srgb, var(--accent) 65%, var(--text));
+			background: color-mix(in srgb, var(--text) 12%, transparent) !important;
+			color: var(--text);
 			font-weight: 600;
-		}
-		.places.windowed :global(.name.current svg) {
-			color: var(--accent);
 		}
 	}
 	@media (max-width: 760px) {

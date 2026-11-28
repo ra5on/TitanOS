@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import { api, type FileEntry, type FileRoot } from '#lib/api.ts';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -30,6 +30,10 @@
 		onsearch: () => void;
 		/** PLAN 73: the address row of the window (like Explorer): reload, the path in a box, star inside. */
 		windowed?: boolean;
+		/** 1.43: entries in the folder, named under the title in the window. */
+		count?: number;
+		/** 1.43: the jobs pill (JobsPill), before the favorite star. */
+		jobs?: Snippet;
 	};
 	let {
 		root,
@@ -49,6 +53,8 @@
 		onreload,
 		onsearch,
 		windowed = false,
+		count,
+		jobs,
 	}: Props = $props();
 
 	let pathField = $state<HTMLInputElement>();
@@ -99,7 +105,8 @@
 			aria-label={t('files.back')}
 			title={t('files.back')}
 			disabled={!canBack}
-			onclick={() => oncommand('back')}><Icon name="arrowLeft" size={16} /></button
+			onclick={() => oncommand('back')}
+			><Icon name={windowed ? 'chevronLeft' : 'arrowLeft'} size={16} /></button
 		>
 		<button
 			type="button"
@@ -107,7 +114,8 @@
 			aria-label={t('files.forward')}
 			title={t('files.forward')}
 			disabled={!canForward}
-			onclick={() => oncommand('forward')}><Icon name="arrowRight" size={16} /></button
+			onclick={() => oncommand('forward')}
+			><Icon name={windowed ? 'chevronRight' : 'arrowRight'} size={16} /></button
 		>
 		<button
 			type="button"
@@ -156,6 +164,14 @@
 			>
 		</form>
 	{:else}
+		<!-- 1.43 (draft files-desktop): in the window the folder is the title and
+		     its path the line below it (each station a button, the pencil edits). -->
+		{#if windowed}<div class="where">
+				<span class="here">{here}</span>
+				{@render path()}
+			</div>{:else}{@render path()}{/if}
+	{/if}
+	{#snippet path()}
 		<!-- Clicking the unused part edits the path. The pencil inside the group
 		     provides the same action as a normal keyboard button. -->
 		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -168,8 +184,6 @@
 				if (event.target === event.currentTarget) editPath();
 			}}
 		>
-			{#if windowed}<span class="box-icon" aria-hidden="true"><Icon name="folder" size={15} /></span
-				>{/if}
 			{#if root}<button
 					type="button"
 					aria-current={!dir ? 'location' : undefined}
@@ -183,6 +197,9 @@
 					onclick={() => onopen(rootId, crumbs.slice(0, index + 1).join('/'))}>{crumb}</button
 				>
 			{/each}
+			{#if windowed && count !== undefined}<span class="count muted"
+					>· {t('files.statusEntries', { count })}</span
+				>{/if}
 			{#if root}<button
 					type="button"
 					class="edit-path"
@@ -191,7 +208,8 @@
 					onclick={editPath}><Icon name="edit" size={14} /></button
 				>{/if}
 		</div>
-	{/if}
+	{/snippet}
+	{#if jobs}<span class="jobs-slot">{@render jobs()}</span>{/if}
 	{#if root && root.kind !== 'stick'}
 		<button
 			type="button"
@@ -349,52 +367,99 @@
 		padding-left: 34px;
 	}
 
-	/* PLAN 73, draft 16: the address row of the window – quiet buttons, the
-	   path in one box with a folder symbol and › between the parts. */
+	.jobs-slot {
+		display: contents;
+	}
+	/* 1.43 (draft files-desktop): the head of the window like iOS – round
+	   buttons, the folder as a title with its path below, a search pill. One
+	   row while it fits; narrower, the path and search wrap below instead of
+	   squeezing the title (PLAN 79-1), nothing is cut off. */
 	.windowed {
-		/* PLAN 79-1: one row while it fits; in a narrow window the search goes
-		   below instead of squeezing the path to a few letters per line. */
 		flex-wrap: wrap;
-		gap: var(--space-1-5);
-		padding: var(--space-2) var(--space-3);
+		gap: var(--space-2) var(--space-2);
+		padding: var(--space-3) var(--space-4) var(--space-2);
+		border-bottom: 0;
 	}
 	.windowed .btn {
-		height: 2rem;
+		height: 2.25rem;
 	}
 	.windowed .btn.icon {
-		width: 2rem;
-		border-color: transparent;
-		background: transparent;
+		width: 2.25rem;
+		border-radius: 999px;
+		background: var(--ios-fill);
 	}
 	.windowed .btn.icon:hover:not(:disabled) {
-		background: var(--chip);
+		background: var(--ios-fill-hover);
+	}
+	.windowed .nav-buttons {
+		gap: var(--space-1-5);
+	}
+	.windowed .nav-buttons .btn.icon:nth-child(n + 3) {
+		width: 2rem;
+		height: 2rem;
+		background: transparent;
+	}
+	.where {
+		flex: 1 1 14rem;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		padding-inline: var(--space-1);
+	}
+	.here {
+		font-size: 1.35rem;
+		font-weight: 650;
+		line-height: 1.2;
+		overflow-wrap: break-word;
 	}
 	.windowed .crumbs {
-		flex: 1 1 11rem;
-		/* Durchsicht 102: a deep path in a narrow window wraps; hidden overflow
-		   took away the current folder and the edit button (PLAN 76). */
+		flex: none;
 		flex-wrap: wrap;
-		min-height: 2rem;
-		border-color: var(--border);
-		background: color-mix(in srgb, var(--bg) 60%, transparent);
+		min-height: 0;
+		padding: 0;
+		gap: 0 2px;
+		border: 0;
+		background: none;
+		color: var(--muted);
+		font-family: inherit;
+		font-size: var(--text-sm);
+	}
+	.windowed .crumbs:hover {
+		border-color: transparent;
 	}
 	.windowed .crumbs button {
+		padding: 1px var(--space-1);
+		color: var(--muted);
 		overflow-wrap: anywhere;
 		text-align: left;
 	}
-	.windowed .crumbs button:last-of-type:not(.edit-path) {
-		font-weight: 600;
+	.windowed .crumbs button:hover {
+		background: var(--ios-fill);
+		color: var(--text);
 	}
-	.box-icon {
-		display: inline-flex;
-		color: var(--muted);
-		padding: 0 var(--space-1);
+	.windowed .crumbs .count {
+		padding-inline: var(--space-1);
+	}
+	.windowed .crumbs .edit-path {
+		margin-left: var(--space-1);
+	}
+	.windowed .favorite[aria-pressed='true'] {
+		color: var(--text);
+	}
+	.windowed .favorite[aria-pressed='true'] :global(svg) {
+		color: #e9a820;
+	}
+	.windowed :global(.dropdown > .btn.icon-only) {
+		width: 2.25rem;
+		height: 2.25rem;
+		border-radius: 999px;
 	}
 	.windowed .search {
-		flex: 0 1 280px;
+		flex: 0 1 17rem;
 	}
 	.windowed .search input {
-		height: 2rem;
+		height: 2.25rem;
+		border-radius: 999px;
 	}
 
 	@media (max-width: 760px) {
