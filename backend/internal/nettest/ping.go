@@ -62,6 +62,8 @@ type Ping struct {
 	Method string `json:"method"`
 }
 
+var hexNumber = regexp.MustCompile(`^0x[0-9a-f]*$`)
+
 var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Host checks what the person named: an IPv4 or IPv6 address (IPv6 also
@@ -79,7 +81,7 @@ func Host(raw string) (string, error) {
 		if a.Zone() != "" || !usable(a) {
 			return "", ErrHost
 		}
-		return a.String(), nil
+		return a.Unmap().String(), nil
 	}
 	ascii, err := idna.Lookup.ToASCII(strings.TrimSuffix(s, "."))
 	if err != nil || ascii == "" || len(ascii) > 253 {
@@ -92,15 +94,35 @@ func Host(raw string) (string, error) {
 			return "", ErrHost
 		}
 	}
-	// "1.2.3" or "300.1.1.1" are no names: the last label is not numeric.
-	if _, err := strconv.Atoi(labels[len(labels)-1]); err == nil {
+	// "1.2.3" or "300.1.1.1" are no names: the last label is not numeric,
+	// nor a number in hex ("0x7f000001", which the resolver of the C
+	// library reads as 127.0.0.1); octal ones are all digits anyway.
+	last := labels[len(labels)-1]
+	if _, err := strconv.Atoi(last); err == nil || hexNumber.MatchString(last) {
 		return "", ErrHost
 	}
 	return ascii, nil
 }
 
+// Public reports whether an address is on the public internet: not
+// private, loopback, link-local, unique local (fc00::/7), CGNAT or
+// Tailscale (100.64.0.0/10), multicast or unspecified.
+func Public(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsValid() && a.IsGlobalUnicast() && !a.IsPrivate() && !cgnat.Contains(a)
+}
+
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// usable: no unspecified, multicast or broadcast address (an IPv4 address
+// in IPv6 form counts as IPv4; x.x.x.255 is the broadcast of most home
+// networks).
 func usable(a netip.Addr) bool {
-	return a.IsValid() && !a.IsUnspecified() && !a.IsMulticast() && a != netip.AddrFrom4([4]byte{255, 255, 255, 255})
+	a = a.Unmap()
+	if !a.IsValid() || a.IsUnspecified() || a.IsMulticast() {
+		return false
+	}
+	return !a.Is4() || a.As4()[3] != 255
 }
 
 // Pinger measures one ping; Ping is the real one, tests replace it.

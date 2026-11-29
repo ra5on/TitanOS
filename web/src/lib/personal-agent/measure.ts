@@ -31,6 +31,9 @@ export type Measurement = {
 	uploadBytes?: number;
 	seconds?: number;
 	partial?: boolean;
+	/** A speed test of the last ten minutes given again, with its time. */
+	reused?: boolean;
+	measuredAt?: string;
 };
 
 export type MeasureRow = { label: string; value: string };
@@ -125,6 +128,19 @@ export function measureCard(x: Measurement): MeasureCard {
 				value: m('volumeOf', { down: mb(x.downloadBytes), up: mb(x.uploadBytes) }),
 			},
 			...(x.seconds ? [{ label: m('duration'), value: num(x.seconds) + ' s' }] : []),
+			...(x.reused && x.measuredAt
+				? [
+						{
+							label: m('measured'),
+							value: m('reusedAt', {
+								time: new Intl.DateTimeFormat(i18n.locale === 'en' ? 'en-GB' : 'de-DE', {
+									hour: '2-digit',
+									minute: '2-digit',
+								}).format(new Date(x.measuredAt)),
+							}),
+						},
+					]
+				: []),
 		],
 	};
 }

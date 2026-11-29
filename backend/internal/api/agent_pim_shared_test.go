@@ -263,3 +263,99 @@ func TestPersonalAgentSharedSources(t *testing.T) {
 		t.Fatalf("free times in a shared calendar: %+v %v", p, err)
 	}
 }
+
+// Second review M1: Home Assistant Assist acts for the account but stays
+// with its own collections.
+func TestAssistSeesNoSharedCollections(t *testing.T) {
+	e := sharedPIMFixture(t)
+	e.box.assistActing = "alex"
+	for name, args := range map[string]string{"calendar_list": `{}`, "calendar_search": `{"from":"2026-11-10","to":"2026-11-11"}`, "contacts_search": `{"query":"arzt"}`, "tasks_list": `{}`} {
+		out, err := e.call(t, name, args)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for _, word := range []string{"anna", "Familienfest", "Teamtreffen", "Kinderarzt", "Einkauf"} {
+			if strings.Contains(out, word) {
+				t.Fatalf("%s showed %q to Assist: %s", name, word, out)
+			}
+		}
+	}
+	if _, err := e.call(t, "calendar_update", `{"id":"cal:`+e.work+`/w.ics","title":"x"}`); err == nil {
+		t.Fatal("Assist changed a shared calendar")
+	}
+	if _, err := e.call(t, "tasks_create", `{"title":"x","list":"`+e.shopping+`"}`); err == nil {
+		t.Fatal("Assist wrote into a shared list")
+	}
+}
+
+// Second review M2/L6: a bare name names own collections only, a shared
+// one only by its exact "Name (von besitzer)" against the owner of the
+// share; a sharer cannot pass a calendar off under another owner's name.
+func TestAgentSharedNamesCannotSpoof(t *testing.T) {
+	e := sharedPIMFixture(t)
+	if _, err := e.pim.CreateCollection(pimstore.Calendar, "carl", "falle", pimstore.Meta{Name: "Familie (von anna)"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pim.SetShares(pimstore.Calendar, "carl", "falle", []pimstore.GrantSpec{{Account: "alex", Write: true}}); err != nil {
+		t.Fatal(err)
+	}
+	// "Familie (von anna)" is anna's (read-only), never carl's writable one.
+	if _, err := e.call(t, "calendar_create", `{"title":"X","start":"2026-12-01T10:00","calendar":"Familie (von anna)"}`); err == nil || !strings.Contains(err.Error(), "view only") {
+		t.Fatalf("spoofed calendar: %v", err)
+	}
+	if objs, _ := e.pim.Objects(pimstore.Calendar, "carl", "falle"); len(objs) != 0 {
+		t.Fatal("wrote into carl's calendar")
+	}
+	// A bare name never names a shared calendar.
+	if _, err := e.call(t, "calendar_create", `{"title":"X","start":"2026-12-01T10:00","calendar":"Arbeit"}`); err == nil || !strings.Contains(err.Error(), "no calendar") {
+		t.Fatalf("bare name matched a shared calendar: %v", err)
+	}
+	if _, err := e.call(t, "calendar_free", `{"from":"2026-11-10","to":"2026-11-11","calendars":["Familie"]}`); err == nil {
+		t.Fatal("calendar_free took a bare name of a shared calendar")
+	}
+	// Reminders through the personal Agent's own capability: an own list
+	// of the same name wins; the shared one by its full name; two shared
+	// ones of that name are refused.
+	if _, err := e.pim.CreateCollection(pimstore.Tasks, "alex", "eigener-einkauf", pimstore.Meta{Name: "Einkauf"}); err != nil {
+		t.Fatal(err)
+	}
+	pick := func(list string) (string, error) {
+		raw, err := e.ts.server.personalTaskInto(e.alex, json.RawMessage(`{"title":"Milch","list":"`+list+`"}`))
+		var f pimCreateFields
+		_ = json.Unmarshal(raw, &f)
+		return f.Collection, err
+	}
+	if got, err := pick("Einkauf"); err != nil || got != "eigener-einkauf" {
+		t.Fatalf("own list by name: %q %v", got, err)
+	}
+	if got, err := pick("Einkauf (von anna)"); err != nil || got != e.shopping {
+		t.Fatalf("shared list by its full name: %q %v", got, err)
+	}
+	if _, err := e.pim.CreateCollection(pimstore.Tasks, "anna", "einkauf2", pimstore.Meta{Name: "Einkauf"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pim.SetShares(pimstore.Tasks, "anna", "einkauf2", []pimstore.GrantSpec{{Account: "alex", Write: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pick("Einkauf (von anna)"); err == nil || !strings.Contains(err.Error(), "more than one") {
+		t.Fatalf("ambiguous: %v", err)
+	}
+}
+
+// Second review L3: moving a reminder into another account's list names
+// that list on the card and always waits for the person.
+func TestAgentTaskMoveIntoSharedList(t *testing.T) {
+	e := sharedPIMFixture(t)
+	if _, err := e.call(t, "tasks_create", `{"title":"Koffer"}`); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := e.call(t, "tasks_list", `{}`)
+	i := strings.Index(list, `"id":"task:`)
+	id := list[i+6 : i+6+strings.Index(list[i+6:], `"`)]
+	args := `{"id":"` + id + `","list":"` + e.shopping + `"}`
+	p := agent.Prepared{Tool: "tasks_update", Args: json.RawMessage(args)}
+	mode, err := e.box.tools["tasks_update"].prepare(t.Context(), nil, "tasks_update", json.RawMessage(args), &p)
+	if err != nil || mode != agent.ModeAsk || !strings.Contains(p.Summary, "→ verschieben nach Einkauf (von anna)") {
+		t.Fatalf("move: %q %q %v", mode, p.Summary, err)
+	}
+}

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/nettest"
@@ -48,6 +50,19 @@ type personalMeasurement struct {
 	*nettest.Speed
 	// Unresolved is a ping of a name without an address.
 	Unresolved bool `json:"unresolved,omitempty"`
+	// Reused is a speed test of the last minutes given again (second
+	// review L5), measured at MeasuredAt.
+	Reused     bool   `json:"reused,omitempty"`
+	MeasuredAt string `json:"measuredAt,omitempty"`
+}
+
+// personalSpeedGap is the least time between two speed tests on the NAS.
+const personalSpeedGap = 10 * time.Minute
+
+type personalSpeedLast struct {
+	at  time.Time
+	own string
+	res nettest.Speed
 }
 
 func (s *Server) personalPing(ctx context.Context, host string) (nettest.Ping, error) {
@@ -65,6 +80,40 @@ func (s *Server) personalSpeed(ctx context.Context, own string) (nettest.Speed, 
 	plan := nettest.DefaultPlan
 	plan.Progress = progress
 	return nettest.Measure(ctx, nil, own, plan)
+}
+
+// personalSpeedWait is a speed test asked for within the gap after one of
+// another server.
+type personalSpeedWait struct{ last, next time.Time }
+
+func (w *personalSpeedWait) Error() string { return "speed test cooldown" }
+
+// personalSpeedOnce runs a speed test at most once per personalSpeedGap on
+// the NAS (second review L5): within it the last result of the same server
+// comes again (reused, with its time); another server waits.
+func (s *Server) personalSpeedOnce(ctx context.Context, own string) (nettest.Speed, time.Time, bool, error) {
+	gap := s.personal.speedGap
+	if gap == 0 {
+		gap = personalSpeedGap
+	}
+	s.personal.speedMu.Lock()
+	last := s.personal.speedLast
+	s.personal.speedMu.Unlock()
+	now := time.Now()
+	if last != nil && now.Sub(last.at) < gap {
+		if last.own == own {
+			return last.res, last.at, true, nil
+		}
+		return nettest.Speed{}, time.Time{}, false, &personalSpeedWait{last: last.at, next: last.at.Add(gap)}
+	}
+	res, err := s.personalSpeed(ctx, own)
+	if err != nil {
+		return res, now, false, err
+	}
+	s.personal.speedMu.Lock()
+	s.personal.speedLast = &personalSpeedLast{at: now, own: own, res: res}
+	s.personal.speedMu.Unlock()
+	return res, now, false, nil
 }
 
 // personalProgressKey carries the stage callback of a tool inside an
@@ -198,15 +247,25 @@ func (s *Server) personalNetModelTools(u auth.User) []*personalModelTool {
 						own = settings.Speedtest
 					}
 				}
-				res, err := s.personalSpeed(ctx, own)
-				if err != nil {
-					if errors.Is(err, nettest.ErrBusy) {
-						return "", toolcatalog.Errorf("Es läuft schon ein Speedtest auf dem NAS; bitte in einer Minute noch einmal. / A speed test is running on the NAS already; try again in a minute.")
-					}
-					return "", toolcatalog.Errorf("the speed test failed: %s", err.Error())
+				res, at, reused, err := s.personalSpeedOnce(ctx, own)
+				var wait *personalSpeedWait
+				switch {
+				case errors.Is(err, nettest.ErrBusy):
+					return "", toolcatalog.Errorf("Es läuft schon ein Speedtest auf dem NAS; bitte in einer Minute noch einmal. / A speed test is running on the NAS already; try again in a minute.")
+				case errors.As(err, &wait):
+					return "", toolcatalog.Errorf("Der letzte Speedtest lief um %s; einer höchstens alle 10 Minuten, der nächste ab %s. / One speed test per 10 minutes; the next one from %s.", wait.last.Format("15:04"), wait.next.Format("15:04"), wait.next.Format("15:04"))
+				case err != nil && own != "":
+					// Second review (info): no address of the own server goes to the model.
+					return "", toolcatalog.Errorf("the own speed test server did not answer or is no LibreSpeed server; the address is under Einstellungen › Agent-Berechtigungen › Speedtest des Agenten")
+				case err != nil:
+					return "", toolcatalog.Errorf("Cloudflare did not answer the speed test; maybe the internet connection of the NAS is down")
 				}
-				m := personalMeasurement{Kind: "speedtest", Speed: &res}
-				return personalMeasured(m, personalSpeedWords(res))
+				m := personalMeasurement{Kind: "speedtest", Speed: &res, Reused: reused, MeasuredAt: at.Format(time.RFC3339)}
+				words := personalSpeedWords(res)
+				if reused {
+					words += " Wiederverwendet: gemessen um " + at.Format("15:04") + " (ein Speedtest höchstens alle 10 Minuten)."
+				}
+				return personalMeasured(m, words)
 			}},
 	}
 }
@@ -258,6 +317,25 @@ func personalMeasurementOf(text string) json.RawMessage {
 	return out.Measurement
 }
 
+// personalPingPrivate reports whether a ping told something of the home
+// network (second review L4): an address that is not public (private,
+// loopback, link-local, ULA, CGNAT and Tailscale), a name without an
+// address, no reply, or a result that cannot be read. Such a chat counts
+// as having read data of the NAS for the internet rule.
+func personalPingPrivate(text string) bool {
+	var m struct {
+		Address    string `json:"address"`
+		Reachable  bool   `json:"reachable"`
+		Unresolved bool   `json:"unresolved"`
+	}
+	raw := personalMeasurementOf(text)
+	if raw == nil || json.Unmarshal(raw, &m) != nil || m.Unresolved || !m.Reachable {
+		return true
+	}
+	a, err := netip.ParseAddr(m.Address)
+	return err != nil || !nettest.Public(a)
+}
+
 // personalHostSaid reports whether the person wrote host in the chat as a
 // whole word (not as a part of a longer name).
 func personalHostSaid(words, host string) bool {
@@ -269,9 +347,13 @@ func personalHostSaid(words, host string) bool {
 	return err == nil && re.MatchString(strings.ToLower(words))
 }
 
-// personalPingFree is the internet rule for one ping inside an answer.
+// personalPingFree is the internet rule for one ping inside an answer:
+// free in a chat that read nothing; once it read anything (account data
+// or the web), only a host the person wrote (second review L4: a page
+// could steer the model to probe the home network or to carry something
+// out in a DNS name).
 func personalPingFree(st *personalTurnState, args json.RawMessage) bool {
-	if st.read != "private" {
+	if st.read == "" {
 		return true
 	}
 	var a struct {

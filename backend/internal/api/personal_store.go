@@ -83,6 +83,11 @@ type personalRuntime struct {
 	// Tests replace the measurements of the network (1.50); nil is real.
 	ping  func(context.Context, string) (nettest.Ping, error)
 	speed func(context.Context, string, func(string)) (nettest.Speed, error)
+	// The last speed test on the NAS and the least time to the next
+	// (zero: personalSpeedGap; tests set their own).
+	speedMu   sync.Mutex
+	speedLast *personalSpeedLast
+	speedGap  time.Duration
 	// What running answers do now (1.50, named steps), only in RAM.
 	acts     sync.Mutex
 	activity map[string]pa.Activity

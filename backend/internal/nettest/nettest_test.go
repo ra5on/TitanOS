@@ -25,6 +25,8 @@ func TestHost(t *testing.T) {
 		"münchen.de":        "xn--mnchen-3ya.de",
 		"nas":               "nas",
 		"my-host.fritz.box": "my-host.fritz.box",
+		"::ffff:192.0.2.1":  "192.0.2.1",
+		"deadbeef":          "deadbeef",
 	}
 	for in, want := range good {
 		if got, err := Host(in); err != nil || got != want {
@@ -32,9 +34,22 @@ func TestHost(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "-c 100 x", "--help", "a b", "x;rm", "$(id)", "x/y", "http://example.org", "0.0.0.0", "::", "224.0.0.1", "255.255.255.255",
-		"fe80::1%eth0", "1.2.3", "300.1.1.1", "-x.org", "x-.org", strings.Repeat("a", 64) + ".org", strings.Repeat("a.", 130) + "org", "a..b", "ex_ample.org"} {
+		"fe80::1%eth0", "1.2.3", "300.1.1.1", "0x7f000001", "017700000001", "2130706433", "x.0x7f", "192.168.1.255", "::ffff:255.255.255.255", "::ffff:224.0.0.1", "-x.org", "x-.org", strings.Repeat("a", 64) + ".org", strings.Repeat("a.", 130) + "org", "a..b", "ex_ample.org"} {
 		if got, err := Host(bad); err == nil {
 			t.Errorf("%q accepted as %q", bad, got)
+		}
+	}
+}
+
+func TestPublic(t *testing.T) {
+	for _, a := range []string{"1.1.1.1", "93.184.215.14", "2606:4700::1111", "::ffff:8.8.8.8"} {
+		if !Public(netip.MustParseAddr(a)) {
+			t.Errorf("%s not public", a)
+		}
+	}
+	for _, a := range []string{"192.168.1.1", "10.0.0.1", "172.16.0.1", "127.0.0.1", "169.254.1.1", "100.64.0.1", "100.100.100.100", "fd7a:115c:a1e0::1", "fe80::1", "::1", "::ffff:192.168.1.1"} {
+		if Public(netip.MustParseAddr(a)) {
+			t.Errorf("%s public", a)
 		}
 	}
 }

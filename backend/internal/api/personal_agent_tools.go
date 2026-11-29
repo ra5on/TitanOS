@@ -518,15 +518,17 @@ func (s *Server) personalTaskInto(u auth.User, args json.RawMessage) (json.RawMe
 	}
 	list := lists[0].ID
 	if a.List != "" {
-		list = ""
-		for _, l := range lists {
-			if l.ID == a.List || strings.EqualFold(l.Name, a.List) || l.SharedBy != "" && strings.EqualFold(pimSharedName(l.Name, l.SharedBy), a.List) {
-				list = l.ID
-			}
-		}
-		if list == "" {
+		// Second review M2: an id, an own list by its name, a shared one
+		// only by "Name (von besitzer)"; the first own match wins.
+		cols := pimListCols(u.Name, lists)
+		i, err := pimPick(cols, a.List, func(c pimCol) string { return c.col.Name })
+		if errors.Is(err, errPimNoMatch) {
 			return nil, toolcatalog.Errorf("there is no reminder list %q; tasks_list names them", a.List)
 		}
+		if err != nil {
+			return nil, err
+		}
+		list = cols[i].col.ID
 	}
 	return json.Marshal(pimCreateFields{Collection: list, Title: strings.TrimSpace(a.Title), Due: strings.TrimSpace(a.Due), Notes: a.Notes})
 }
@@ -699,7 +701,7 @@ func (s *Server) personalCapTool(c personalAgentCap) personalTool {
 			read := "private"
 			if mt.Web {
 				read = "web"
-			} else if mt.Public || mt.Net {
+			} else if mt.Public || mt.Net && !(call.Tool == "ping" && personalPingPrivate(text)) {
 				read = ""
 			}
 			p := pa.Preview{Title: c.Title, Text: personalLimitText(personalDescribe(call)+"\n\n"+text, 12000), Read: read}

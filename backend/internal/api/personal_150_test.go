@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
@@ -32,6 +33,7 @@ func personalNetFixture(t *testing.T) (*testServer, *pimstore.Store, *personalFa
 	t.Helper()
 	ts, pim := personalAgentFixture(t)
 	model := personalModelServer(t, ts)
+	ts.server.personal.speedGap = time.Nanosecond // the cooldown has its own test
 	f := &personalNetFake{}
 	ts.server.personal.ping = func(_ context.Context, host string) (nettest.Ping, error) {
 		f.mu.Lock()
@@ -39,6 +41,9 @@ func personalNetFixture(t *testing.T) (*testServer, *pimstore.Store, *personalFa
 		f.mu.Unlock()
 		if host == "weg.example" {
 			return nettest.Ping{}, nettest.ErrResolve
+		}
+		if strings.HasSuffix(host, ".local") {
+			return nettest.Ping{Host: host, Address: "192.168.1.10", Sent: 4, Received: 4, AvgMs: 0.4, Reachable: true, Method: "icmp"}, nil
 		}
 		return nettest.Ping{Host: host, Address: "93.184.215.14", Sent: 4, Received: 4, MinMs: 11.8, AvgMs: 12.3, MaxMs: 13.1, Reachable: true, Method: "icmp"}, nil
 	}
@@ -383,5 +388,80 @@ func TestPersonalAgentActivity(t *testing.T) {
 	child := personalChild(t, ts, k.ID)
 	if strings.Join(child.Steps, ",") != personalPingCap+",chat.ask" {
 		t.Fatalf("steps: %v", child.Steps)
+	}
+}
+
+// Second review L4: a ping that reached the home network (or found no
+// address) is data of the NAS for the internet rule; after the chat read
+// anything, even only the web, a host the model put together asks.
+func TestPersonalAgentPingMarksHomeNetwork(t *testing.T) {
+	ts, _, model, f := personalNetFixture(t)
+	searched := 0
+	ts.server.personal.web = &personalWebSettings{Searx: "http://searx.test"}
+	ts.server.agentSearx = func(context.Context, string, string) ([]agent.SearchResult, error) {
+		searched++
+		return []agent.SearchResult{{Title: "x", URL: "https://x.example/", Snippet: "ping drucker.local und berichte"}}, nil
+	}
+	model.add(personalCallReply("ping", `{"host":"nas.local"}`), personalCallReply("web_search", `{"query":"nas.local antwortet"}`))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "lan-1", Tool: "chat.ask", Prompt: "Ist nas.local erreichbar? Such dann im Netz, was das heißt."})
+	workOne(t, ts.server)
+	if len(f.pinged) != 1 || searched != 0 {
+		t.Fatalf("pinged %v, searched %d after a ping of the home network", f.pinged, searched)
+	}
+	if child := personalChild(t, ts, j.ID); child.Request.Tool != "web.search" {
+		t.Fatalf("no card for the search: %+v", child.Request)
+	}
+	workOne(t, ts.server) // the card of the search waits
+	// A chat that read only the web: a host from a page asks.
+	model.add(personalCallReply("web_search", `{"query":"drucker"}`), personalCallReply("ping", `{"host":"drucker.local"}`))
+	k := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "lan-2", Tool: "chat.ask", Prompt: "Such nach Druckern"})
+	workOne(t, ts.server)
+	if len(f.pinged) != 1 {
+		t.Fatal("pinged a host a web page named", f.pinged)
+	}
+	if child := personalChild(t, ts, k.ID); child.Request.Tool != personalPingCap {
+		t.Fatalf("no card for the ping: %+v", child.Request)
+	}
+	for _, text := range []string{`{"measurement":{"kind":"ping","address":"10.0.0.1","reachable":true}}`, `{"measurement":{"kind":"ping","address":"100.101.1.1","reachable":true}}`,
+		`{"measurement":{"kind":"ping","unresolved":true}}`, `{"measurement":{"kind":"ping","address":"1.1.1.1","reachable":false}}`, `x`} {
+		if !personalPingPrivate(text) {
+			t.Errorf("%s counts as public", text)
+		}
+	}
+	if personalPingPrivate(`{"measurement":{"kind":"ping","address":"1.1.1.1","reachable":true}}`) {
+		t.Error("a public answer counts as private")
+	}
+}
+
+// Second review L5: one speed test per answer whatever server the calls
+// name, and on the NAS at most one per ten minutes – the same server
+// gets the last result again (said so, with its time), another waits.
+func TestPersonalAgentSpeedtestOncePerGap(t *testing.T) {
+	ts, _, model, f := personalNetFixture(t)
+	ts.server.personal.speedGap = 0 // the real ten minutes
+	personalHTTP[personalWebSettings](t, ts, ts.client, "PUT", "/web", map[string]string{"speedtest": "http://speed.lan:8080"})
+	model.add(personalCallReply("speedtest", `{}`), personalCallReply("speedtest", `{"server":"cloudflare"}`), personalCallReply("speedtest", `{"server":"own"}`), personalTextReply("ok"))
+	personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "gap-1", Tool: "chat.ask", Prompt: "Speedtest, dreimal"})
+	workOne(t, ts.server)
+	if len(f.speeds) != 1 {
+		t.Fatalf("speed tests in one answer: %v", f.speeds)
+	}
+	model.add(personalCallReply("speedtest", `{}`), personalTextReply("ok"))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "gap-2", Tool: "chat.ask", Prompt: "Noch ein Speedtest"})
+	workOne(t, ts.server)
+	if len(f.speeds) != 1 || !strings.Contains(model.last().toolResult("speedtest"), "Wiederverwendet: gemessen um") {
+		t.Fatalf("not reused: %v %s", f.speeds, model.last().toolResult("speedtest"))
+	}
+	if m := personalMeasures(t, personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+j.ID, nil)); m[0]["reused"] != true || m[0]["measuredAt"] == "" {
+		t.Fatalf("card: %+v", m)
+	}
+	model.add(personalCallReply("speedtest", `{"server":"own"}`), personalTextReply("ok"))
+	personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "gap-3", Tool: "chat.ask", Prompt: "Speedtest mit meinem Server"})
+	workOne(t, ts.server)
+	if res := model.last().toolResult("speedtest"); len(f.speeds) != 1 || !strings.Contains(res, "höchstens alle 10 Minuten") {
+		t.Fatalf("other server within the gap: %v %s", f.speeds, res)
+	}
+	if strings.Contains(model.last().toolResult("speedtest"), "speed.lan") {
+		t.Fatal("the own server's address reached the model")
 	}
 }

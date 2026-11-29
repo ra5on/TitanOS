@@ -505,9 +505,12 @@ func (b *agentToolbox) calendarSearch(_ context.Context, _ *agent.Chat, args jso
 			birthdays = true
 			continue
 		}
-		i := slices.IndexFunc(cols, func(c pimCol) bool { return pimColMatch(c, ownCalendar(c.col, nil).Name, w) })
-		if i < 0 {
+		i, err := pimPick(cols, w, func(c pimCol) string { return ownCalendar(c.col, nil).Name })
+		if errors.Is(err, errPimNoMatch) {
 			return agent.Outcome{}, toolcatalog.Errorf("there is no calendar %q; calendar_list names them", w)
+		}
+		if err != nil {
+			return agent.Outcome{}, err
 		}
 		if !slices.ContainsFunc(chosen, func(c pimCol) bool { return c.col.ID == cols[i].col.ID }) {
 			chosen = append(chosen, cols[i])
@@ -704,15 +707,25 @@ func (b *agentToolbox) pimFindCalendar(want string) (pimCol, error) {
 	if strings.EqualFold(want, calweb.BirthdaysID) || strings.EqualFold(want, "Geburtstage") {
 		return pimCol{}, toolcatalog.Errorf("the birthdays come from the contacts and cannot be written")
 	}
-	for _, c := range cols {
-		if want == "" && !c.shared() || want != "" && pimColMatch(c, c.col.Name, want) {
-			if !c.ref.CanWrite() {
-				return pimCol{}, pimReadOnly(pimstore.Calendar, c.ref.Owner)
+	if want == "" {
+		for _, c := range cols {
+			if !c.shared() {
+				return c, nil
 			}
-			return c, nil
 		}
+		return pimCol{}, toolcatalog.Errorf("there is no own calendar; calendar_list names them")
 	}
-	return pimCol{}, toolcatalog.Errorf("there is no calendar %q; calendar_list names them", want)
+	i, err := pimPick(cols, want, func(c pimCol) string { return c.col.Name })
+	if errors.Is(err, errPimNoMatch) {
+		return pimCol{}, toolcatalog.Errorf("there is no calendar %q; calendar_list names them", want)
+	}
+	if err != nil {
+		return pimCol{}, err
+	}
+	if c := cols[i]; !c.ref.CanWrite() {
+		return pimCol{}, pimReadOnly(pimstore.Calendar, c.ref.Owner)
+	}
+	return cols[i], nil
 }
 
 type pimCreatePlan struct {
@@ -1167,7 +1180,11 @@ func (b *agentToolbox) contactsSearch(_ context.Context, _ *agent.Chat, args jso
 	// 1.50: the own address book first, then those shared with the person
 	// (each contact says from whom and whether it may be changed).
 	books := []pimstore.Ref{{Kind: pimstore.Contacts, Viewer: user, Owner: user, Col: pimstore.DefaultBook, ID: pimstore.DefaultBook, Rights: pimstore.RightOwner}}
-	shared, err := store.SharedRefs(pimstore.Contacts, user)
+	var shared []pimstore.Ref
+	var err error
+	if b.pimShared() {
+		shared, err = store.SharedRefs(pimstore.Contacts, user)
+	}
 	if pimGone(err) {
 		out["hidden"], out["why"] = true, pimWhyContactsVolume
 		return pimJSON(out)

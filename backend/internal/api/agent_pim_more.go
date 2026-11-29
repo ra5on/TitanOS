@@ -8,6 +8,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -234,11 +235,23 @@ func (b *agentToolbox) calendarFree(_ context.Context, _ *agent.Chat, args json.
 	}
 	type span struct{ from, to time.Time }
 	var busy []span
-	for _, c := range cols {
-		name := ownCalendar(c.col, nil).Name
-		if len(a.Calendars) > 0 && !containsFold(a.Calendars, c.col.ID, name) && !(c.shared() && containsFold(a.Calendars, pimSharedName(name, c.ref.Owner))) {
-			continue
+	if len(a.Calendars) > 0 {
+		// The same rule as calendar_search (pimPick): ids, own names, the
+		// exact form of a shared one.
+		var chosen []pimCol
+		for _, want := range a.Calendars {
+			i, err := pimPick(cols, want, func(c pimCol) string { return ownCalendar(c.col, nil).Name })
+			if errors.Is(err, errPimNoMatch) {
+				return agent.Outcome{}, toolcatalog.Errorf("there is no calendar %q; calendar_list names them", want)
+			}
+			if err != nil {
+				return agent.Outcome{}, err
+			}
+			chosen = append(chosen, cols[i])
 		}
+		cols = chosen
+	}
+	for _, c := range cols {
 		occs, cut, err := store.Query(c.ref.Owner, c.ref.Col, from, to, pimMaxScan)
 		if err != nil {
 			return agent.Outcome{}, pimError(err, pimstore.Calendar)
@@ -292,17 +305,6 @@ func (b *agentToolbox) calendarFree(_ context.Context, _ *agent.Chat, args json.
 	}
 	out["free"], out["minutes"] = free, need
 	return pimJSON(out)
-}
-
-func containsFold(list []string, values ...string) bool {
-	for _, w := range list {
-		for _, v := range values {
-			if strings.EqualFold(strings.TrimSpace(w), v) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // ---------- contacts_duplicates ----------

@@ -62,6 +62,7 @@ type personalTurnState struct {
 	seen      strings.Builder
 	words     string // what the person wrote in this chat (1.50: ping)
 	measures  []json.RawMessage
+	speed     string // the result of this answer's speed test (one per answer)
 	proposals []pa.Proposal
 	keys      map[string]bool
 	results   map[string]string
@@ -147,6 +148,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		if _, data, ok := strings.Cut(r.PreviousText, "\n\n"); ok {
 			if m := personalMeasurementOf(data); m != nil {
 				st.measures = append(st.measures, m)
+			}
+			if r.PreviousTool == personalPingCap && personalPingPrivate(data) {
+				st.read = "private"
 			}
 		}
 	}
@@ -406,6 +410,11 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		return personalToolError(err), ""
 	}
 	key := name + string(args)
+	if name == "speedtest" && st.speed != "" {
+		// One speed test per answer, whatever server the call names
+		// (second review L5).
+		key = "speedtest"
+	}
 	if text, done := st.results[key]; done {
 		return text, ""
 	}
@@ -454,6 +463,11 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 	progress := func(stage string) { s.personalActivityStage(u, r.RequestID, stage) }
 	text, err := mt.read(context.WithValue(ctx, personalProgressKey{}, progress), u, args)
 	s.personalActivityStage(u, r.RequestID, "done")
+	if name == "ping" && (err != nil || personalPingPrivate(text)) {
+		// Second review L4: the home network answered (or the name did
+		// not resolve): data of the NAS for the internet rule.
+		st.note("private")
+	}
 	if err != nil {
 		return personalToolError(err), ""
 	}
@@ -470,6 +484,10 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 	}
 	text = personalClip(text, personalAgentResult)
 	st.results[key] = text
+	if name == "speedtest" {
+		st.speed = text
+		st.results["speedtest"] = text
+	}
 	return text, ""
 }
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	pimstore "github.com/ra5on/TitanOS/backend/internal/pim/store"
+	"github.com/ra5on/TitanOS/backend/internal/pim/tasks"
 	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
@@ -36,6 +37,12 @@ func pimSharedName(name, owner string) string {
 	return name + " (von " + owner + ")"
 }
 
+// pimShared reports whether this run may see collections shared with the
+// account: the two agents yes, Home Assistant Assist never (second review
+// M1: the owner's decision named the agents; Assist's consent of 1.11 is
+// for the account's own data and stays own-only).
+func (b *agentToolbox) pimShared() bool { return b.assistActing == "" }
+
 // pimCols are the collections of a kind of the account: the own ones by
 // order, then those shared with it.
 func (b *agentToolbox) pimCols(kind pimstore.Kind) ([]pimCol, error) {
@@ -47,6 +54,9 @@ func (b *agentToolbox) pimCols(kind pimstore.Kind) ([]pimCol, error) {
 	out := make([]pimCol, 0, len(cols))
 	for _, c := range cols {
 		out = append(out, pimCol{ref: pimstore.Ref{Kind: kind, Viewer: user, Owner: user, Col: c.ID, ID: c.ID, Rights: pimstore.RightOwner}, col: c})
+	}
+	if !b.pimShared() {
+		return out, nil
 	}
 	refs, err := store.SharedRefs(kind, user)
 	if err != nil {
@@ -71,6 +81,9 @@ func (b *agentToolbox) pimResolve(kind pimstore.Kind, id string, write bool) (pi
 	ref, err := b.s.opts.PIM.Resolve(kind, b.pimAccount(), id)
 	if err != nil {
 		return ref, err
+	}
+	if ref.Shared() && !b.pimShared() {
+		return pimstore.Ref{}, pimstore.ErrNotFound
 	}
 	if write && !ref.CanWrite() {
 		return ref, pimReadOnly(kind, ref.Owner)
@@ -100,12 +113,50 @@ func pimShareErr(err error, kind pimstore.Kind, owner string) error {
 	return pimError(err, kind)
 }
 
-// pimColMatch reports whether a wish of the model names a collection: its
-// id, its name or its name with the owner.
-func pimColMatch(c pimCol, name, want string) bool {
+// pimPick finds the collection a wish of the model names (second review
+// M2/L6): an id names exactly one; a bare name names own collections only
+// (the first of that name); a shared one only by the exact form
+// "Name (von besitzer)", compared with the owner of its share – so that a
+// sharer cannot pass a collection off as the person's own or as another
+// account's by its name. Two shared ones of that form: refused.
+func pimPick(cols []pimCol, want string, name func(pimCol) string) (int, error) {
 	want = strings.TrimSpace(want)
-	if c.col.ID == want || strings.EqualFold(name, want) {
-		return true
+	for i, c := range cols {
+		if c.col.ID == want {
+			return i, nil
+		}
 	}
-	return c.shared() && strings.EqualFold(pimSharedName(name, c.ref.Owner), want)
+	for i, c := range cols {
+		if !c.shared() && strings.EqualFold(name(c), want) {
+			return i, nil
+		}
+	}
+	found := -1
+	for i, c := range cols {
+		if c.shared() && strings.EqualFold(pimSharedName(name(c), c.ref.Owner), want) {
+			if found >= 0 {
+				return -1, toolcatalog.Errorf("%q names more than one shared collection; give its id from the list", want)
+			}
+			found = i
+		}
+	}
+	if found < 0 {
+		return -1, errPimNoMatch
+	}
+	return found, nil
+}
+
+var errPimNoMatch = errors.New("no such collection")
+
+// pimListCols are reminder lists as collections for pimPick.
+func pimListCols(user string, lists []tasks.List) []pimCol {
+	out := make([]pimCol, 0, len(lists))
+	for _, l := range lists {
+		owner := user
+		if l.SharedBy != "" {
+			owner = l.SharedBy
+		}
+		out = append(out, pimCol{ref: pimstore.Ref{Kind: pimstore.Tasks, Viewer: user, Owner: owner, ID: l.ID}, col: pimstore.Collection{ID: l.ID, Name: l.Name}})
+	}
+	return out
 }

@@ -264,6 +264,8 @@ test('readable result cards, in words and with a symbol', () => {
 	expect(s.sentence).toBe('Download 245,3 Mbit/s, Upload 41,2 Mbit/s.');
 	expect(s.rows.find((r) => r.label === 'Datenmenge')?.value).toBe('86 MB herunter, 41 MB hoch');
 	expect(s.rows.find((r) => r.label === 'Server')?.value).toBe('Cloudflare (FRA)');
+	const again = measureCard({ ...speed, reused: true, measuredAt: '2026-11-29T10:02:00Z' });
+	expect(again.rows.find((r) => r.label === 'Gemessen')?.value).toMatch(/wiederverwendet/);
 	setLocale('en');
 	expect(measureCard(speed).sentence).toBe('Download 245.3 Mbit/s, upload 41.2 Mbit/s.');
 	setLocale('de');

@@ -645,5 +645,7 @@
 	"pa.speedtest.address": "Adresse des eigenen Servers (LibreSpeed)",
 	"pa.speedtest.default": "Server, wenn die Frage keinen nennt",
 	"pa.speedtest.cloudflare": "Cloudflare",
-	"pa.speedtest.own": "Eigener Server"
+	"pa.speedtest.own": "Eigener Server",
+	"pa.measure.measured": "Gemessen",
+	"pa.measure.reusedAt": "um {time}, wiederverwendet (höchstens ein Speedtest alle 10 Minuten)"
 }
