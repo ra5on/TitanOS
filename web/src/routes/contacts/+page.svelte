@@ -71,6 +71,8 @@
 		inputOf,
 		namesSomeone,
 		upsertItem,
+		contactSortOf,
+		type ContactSort,
 		type Contact,
 		type DuplicateSet,
 		type Form,
@@ -863,11 +865,28 @@
 	let meError = $state('');
 	function setMe(id: string) {
 		const before = session.contacts;
-		session.contacts = id ? { me: id } : {};
+		const next = { ...(before ?? {}) };
+		if (id) next.me = id;
+		else delete next.me;
+		session.contacts = next;
 		meError = '';
-		api.put('/preferences/contacts', id ? { me: id } : {}).catch((err) => {
+		api.put('/preferences/contacts', next).catch((err) => {
 			session.contacts = before;
 			meError = apiErrorText(err);
+		});
+	}
+	// 1.48 (§129): first or last name, ab Werk first; kept with "Meine Karte"
+	// on the NAS (kind "contacts"), so every device of the account sorts alike.
+	const sort = $derived(contactSortOf(session.contacts?.sort));
+	let sortError = $state('');
+	function setSort(by: ContactSort) {
+		const before = session.contacts;
+		const next = { ...(before ?? {}), sort: by };
+		session.contacts = next;
+		sortError = '';
+		api.put('/preferences/contacts', next).catch((err) => {
+			session.contacts = before;
+			sortError = apiErrorText(err);
 		});
 	}
 	const me = $derived(
@@ -1151,6 +1170,7 @@
 			{/each}
 		</div>
 	{:else}
+		{#if sortError}<p class="notice-error sort-error" role="alert">{sortError}</p>{/if}
 		<ContactList
 			{items}
 			{total}
@@ -1170,6 +1190,8 @@
 			{me}
 			empty={!all.length && !group ? emptyBook : undefined}
 			drag={wide}
+			{sort}
+			onsort={setSort}
 			{onquery}
 			onopen={(item) => go({ ...listPlace, id: item.id }, !wide)}
 			ontake={take}

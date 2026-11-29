@@ -22,6 +22,7 @@
 	// in a boundary: an error there shows a line with "Erneut versuchen",
 	// not the error page instead of the whole program.
 	import { onMount, tick, type Snippet } from 'svelte';
+	import Dropdown from '#lib/components/Dropdown.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import {
@@ -29,7 +30,9 @@
 		INDEX_LETTERS,
 		markParts,
 		nameParts,
+		sortItems,
 		subline,
+		type ContactSort,
 		type Item,
 		type Suggestion,
 	} from '../contacts.ts';
@@ -68,6 +71,9 @@
 		empty?: Snippet;
 		/** Rows can be dragged onto a group. */
 		drag?: boolean;
+		/** 1.48 (§129): first or last name; the choice sits in the list's own menu. */
+		sort?: ContactSort;
+		onsort?: (sort: ContactSort) => void;
 		onquery: (q: string) => void;
 		onopen: (item: Item) => void;
 		ontake: (s: Suggestion) => void;
@@ -91,12 +97,14 @@
 		me = null,
 		empty,
 		drag = false,
+		sort = 'last',
+		onsort,
 		onquery,
 		onopen,
 		ontake,
 	}: Props = $props();
 
-	const groups = $derived(groupByLetter(items));
+	const groups = $derived(groupByLetter(sortItems(items, sort), sort));
 	const q = $derived(answered.trim());
 	const present = $derived(new Set(groups.map((g) => g.letter)));
 
@@ -217,9 +225,36 @@
 			>{:else}{part}{/if}{/each}{/snippet}
 
 {#snippet rowName(item: Item)}
-	{@const [before, family, after] = nameParts(item.name || t('contacts.unnamed'), item.sortKey)}
+	{@const [before, family, after] = nameParts(
+		item.name || t('contacts.unnamed'),
+		item.sortKey,
+		sort,
+	)}
 	{#if before}{@render hl(before)}{/if}{#if family}<b>{@render hl(family)}</b
 		>{/if}{#if after}{@render hl(after)}{/if}
+{/snippet}
+
+{#snippet sortMenu()}
+	{#if onsort}
+		<Dropdown label={t('contacts.sort.label')} icon="sort" align="right">
+			{#snippet children(close)}
+				{#each ['first', 'last'] as const as by (by)}
+					<button
+						type="button"
+						role="menuitemradio"
+						aria-checked={sort === by}
+						onclick={() => {
+							close();
+							onsort(by);
+						}}
+						><span class="sort-check" aria-hidden="true"
+							>{#if sort === by}<Icon name="check" size={16} />{/if}</span
+						>{t(by === 'first' ? 'contacts.sort.first' : 'contacts.sort.last')}</button
+					>
+				{/each}
+			{/snippet}
+		</Dropdown>
+	{/if}
 {/snippet}
 
 <section
@@ -237,6 +272,7 @@
 					><Icon name="chevronLeft" size={22} />{t('contacts.lists.title')}</button
 				>{:else}<span></span>{/if}
 			<span class="navr">
+				{@render sortMenu()}
 				{#if tools}{@render tools()}{/if}
 				<button
 					type="button"
@@ -254,6 +290,7 @@
 		<h2 id="con-list-head" class="big">{heading}</h2>
 		{#if !compact}
 			<span class="navr">
+				{@render sortMenu()}
 				{#if tools}{@render tools()}{/if}
 				<button
 					type="button"
@@ -711,5 +748,10 @@
 		.crow {
 			min-height: 48px;
 		}
+	}
+	.sort-check {
+		display: inline-grid;
+		place-items: center;
+		width: 16px;
 	}
 </style>

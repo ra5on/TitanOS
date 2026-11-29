@@ -92,6 +92,7 @@ async function open({
   me = "",
   agent = false,
   change = withExtras,
+  sort = "last",
 } = {}) {
   const made = await create(
     "user",
@@ -120,6 +121,9 @@ async function open({
     );
   // 1.15: the own card is a preference of the account on the NAS.
   if (me) made.data.prefs.contacts = { me };
+  // 1.48 (§129): these checks read titand's order by last name; the list
+  // sorts by first name ab Werk (checked at the end of this file).
+  if (sort) made.data.prefs.contacts = { ...(made.data.prefs.contacts ?? {}), sort };
   await installCalendar(made.ctx, calendarState());
   const state = contactsState();
   change(state);
@@ -522,13 +526,17 @@ try {
     );
     await page.locator("header.phone-bar button[aria-haspopup=menu]").click();
     await page
-      .getByRole("menuitemcheckbox", { name: "KI-Agent" })
-      .or(page.getByRole("menuitem", { name: "KI-Agent" }))
+      // Since 1.42 the entry is called "Agent".
+      .getByRole("menuitemcheckbox", { name: /^(KI-)?Agent$/ })
+      .or(page.getByRole("menuitem", { name: /^(KI-)?Agent$/ }))
       .first()
       .waitFor();
     // No ⋯ of the page's own then: the bar's menu has the entry.
     assert.equal(
-      await page.locator("[data-contact-list] .navr .dropdown").count(),
+      // 1.48: the list's own "Sortieren" stays; no second ⋯ of the page.
+      await page
+        .locator('[data-contact-list] .navr .dropdown > button[aria-label="Weitere Aktionen"]')
+        .count(),
       0,
       "no second ⋯",
     );
@@ -541,9 +549,39 @@ try {
     const { page, ctx } = await open({ width: 420, height: 520, agent: true });
     await page.goto(base + "/contacts");
     await ready(page);
-    await page.locator("[data-contact-list] .navr .dropdown > button").click();
-    await page.getByRole("menuitem", { name: "KI-Agent" }).waitFor();
+    await page
+      .locator('[data-contact-list] .navr .dropdown > button[aria-label="Weitere Aktionen"]')
+      .click();
+    await page.getByRole("menuitem", { name: /^(KI-)?Agent$/ }).waitFor();
     await sound(page, "420 own menu");
+    await ctx.close();
+  }
+
+  // ---- 1.48 (§129): ab Werk by first name; "Sortieren" switches and is kept ----
+  {
+    const { page, ctx, data } = await open({ sort: "", me: "anna.vcf" });
+    await page.goto(base + "/contacts");
+    await ready(page);
+    const names = () =>
+      page.locator("[data-contact-list] [data-contact]").evaluateAll((rows) =>
+        rows.map((r) => r.getAttribute("data-contact")),
+      );
+    const firstOrder = await names();
+    // "Anna Beispiel" before "Ben Muster" by first name, the first name bold.
+    assert.ok(
+      firstOrder.indexOf("anna.vcf") < firstOrder.indexOf("ben.vcf"),
+      `first name: ${firstOrder}`,
+    );
+    assert.equal(await page.locator("[data-contact='ben.vcf'] b").first().innerText(), "Ben");
+    await page.getByRole("button", { name: "Sortieren" }).first().click();
+    const radio = page.getByRole("menuitemradio", { name: "Nach Nachname" });
+    assert.equal(await page.getByRole("menuitemradio", { name: "Nach Vorname" }).getAttribute("aria-checked"), "true");
+    await radio.click();
+    await page.waitForFunction(() =>
+      document.querySelector("[data-contact='ben.vcf'] b")?.textContent === "Muster",
+    );
+    // Kept on the NAS with "Meine Karte", which stays.
+    assert.deepEqual(data.prefs.contacts, { me: "anna.vcf", sort: "last" });
     await ctx.close();
   }
 

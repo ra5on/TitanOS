@@ -18,6 +18,8 @@ import {
 	sanitizeContact,
 	sanitizeItems,
 	sanitizeSuggestions,
+	contactSortOf,
+	sortItems,
 	soonWhen,
 	subline,
 	telHref,
@@ -315,4 +317,41 @@ test('115-7: a birthday this week of a card born this year has no age', () => {
 		{ id: 'anna.vcf', name: 'Anna', birthdaySoon: { date: '2026-11-18', age: 35 } },
 	]);
 	assert.deepEqual(j.birthdaySoon, { date: '2026-11-18', age: 35 });
+});
+
+test('1.48 (§129): sorted by first name (ab Werk) or by last name', () => {
+	const item = (id, name, sortKey) => ({ id, name, sortKey });
+	// titand's order: by family name.
+	const list = [
+		item('b', 'Zoe Albers', 'albers zoe'),
+		item('c', 'Änne Berg', 'berg änne'),
+		item('a', 'Anna Zander', 'zander anna'),
+		item('d', 'ACME GmbH', 'acme gmbh'),
+	];
+	assert.equal(contactSortOf(undefined), 'first');
+	assert.equal(contactSortOf('last'), 'last');
+	assert.equal(contactSortOf('x'), 'first');
+	// By last name the list stays as titand sent it.
+	assert.deepEqual(
+		sortItems(list, 'last').map((i) => i.id),
+		['b', 'c', 'a', 'd'],
+	);
+	// By first name: folded shown name (Ä like A), then the id.
+	assert.deepEqual(
+		sortItems(list, 'first').map((i) => i.name),
+		['ACME GmbH', 'Anna Zander', 'Änne Berg', 'Zoe Albers'],
+	);
+	assert.deepEqual(
+		groupByLetter(sortItems(list, 'first'), 'first').map((g) => [g.letter, g.items.length]),
+		[
+			['A', 3],
+			['Z', 1],
+		],
+	);
+	assert.equal(letterOf(list[0], 'first'), 'Z');
+	assert.equal(letterOf(list[0], 'last'), 'A');
+	// The bold part follows the order; a company stays bold whole.
+	assert.deepEqual(nameParts('Zoe Albers', 'albers zoe', 'first'), ['', 'Zoe', ' Albers']);
+	assert.deepEqual(nameParts('Zoe Albers', 'albers zoe', 'last'), ['Zoe ', 'Albers', '']);
+	assert.deepEqual(nameParts('ACME GmbH', 'acme gmbh', 'first'), ['', 'ACME GmbH', '']);
 });
