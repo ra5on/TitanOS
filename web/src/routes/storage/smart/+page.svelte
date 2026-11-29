@@ -286,10 +286,12 @@
 						</SettingGroup>
 					</div>
 					<p class="links">
-						<a class="btn" href="/storage?tab=disks#disk-{encodeURIComponent(d.disk)}"
+						<a class="btn" href="/storage/disks#disk-{encodeURIComponent(d.disk)}"
 							>{t('smart.openStorage')}</a
 						>
-						{#if d.volume}<a class="btn" href="/storage#volume-{encodeURIComponent(d.volume)}"
+						{#if d.volume}<a
+								class="btn"
+								href="/storage/volumes#volume-{encodeURIComponent(d.volume)}"
 								>{t('smart.volume')}: {d.volume}</a
 							>{/if}
 					</p>

@@ -7,6 +7,7 @@
 	import { api, type Disk, type Volume } from '#lib/api.ts';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
+	import AdoptReplaceNav from '../AdoptReplaceNav.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import {
@@ -158,6 +159,7 @@
 <PageHead title={t('swap.title')}>
 	<p class="muted">{t('swap.intro')}</p>
 </PageHead>
+<AdoptReplaceNav />
 
 {#if !status}
 	<p class="muted loading">{t('common.loading')}</p>

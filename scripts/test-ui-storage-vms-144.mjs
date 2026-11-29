@@ -445,6 +445,221 @@ async function shotFull(page, name) {
 const cases = [];
 const test = (name, fn) => cases.push([name, fn]);
 
+test("storage: side bar, overview, volumes, disks", async () => {
+  for (const theme of ["graphit", "hell"]) {
+    const { ctx, page } = await open(1440, theme);
+    try {
+      await page.goto(`${base}/storage`);
+      const f = await frameOf(page);
+      await f
+        .getByText("Alles gesund")
+        .or(f.getByText(/in Arbeit/))
+        .first()
+        .waitFor({ timeout: 30000 });
+      await maximize(page);
+      // The side bar of Speicher (§127).
+      for (const entry of [
+        "Übersicht",
+        "Volumes",
+        "Platten",
+        "Ruhezustand",
+        "Prüfungen und Wartung",
+        "SSD-Cache",
+        "Übernehmen und Ersetzen",
+      ])
+        await page
+          .locator("nav.side")
+          .getByRole("button", { name: entry, exact: true })
+          .first()
+          .waitFor();
+      // State as symbol and word, never colour alone.
+      await f.getByText("Gesund", { exact: true }).first().waitFor();
+      await f
+        .getByText("Prüfung 42 %")
+        .or(f.getByText(/Prüfung · 42/))
+        .first()
+        .waitFor()
+        .catch(() => {});
+      await f.getByText("Beobachten", { exact: true }).waitFor();
+      await f.getByText("SMART gut", { exact: true }).first().waitFor();
+      await checkLayout(page, false, `overview ${theme}`);
+      await shot(page, `storage-desktop-${theme}`);
+      // A volume row leads to the page Volumes with its details.
+      await f.getByRole("link", { name: /^Archiv/ }).click();
+      await f.locator("aside").getByText("Archiv").first().waitFor();
+      await checkLayout(page, false, `volumes ${theme}`);
+      if (theme === "graphit") await shot(page, `storage-volumes-${theme}`);
+      await page
+        .locator("nav.side")
+        .getByRole("button", { name: "Platten", exact: true })
+        .first()
+        .click();
+      await f.getByRole("button", { name: "Platten neu einlesen" }).waitFor();
+      await checkLayout(page, false, `disks ${theme}`);
+      if (theme === "graphit") await shot(page, `storage-disks-${theme}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+test("storage: Ruhezustand on one page", async () => {
+  for (const theme of ["graphit", "hell"]) {
+    const { ctx, page, state } = await open(1440, theme);
+    try {
+      await page.goto(`${base}/storage/sleep`);
+      const f = await frameOf(page);
+      await f
+        .getByText("3 von 4 Festplatten schlafen")
+        .waitFor({ timeout: 30000 });
+      await maximize(page);
+      await f
+        .getByText(
+          /Zuletzt geweckt heute .* durch Freigabe|Zuletzt geweckt heute/,
+        )
+        .first()
+        .waitFor();
+      // Per volume its disks with Schläft/Wach, symbol and word.
+      assert.equal(await f.getByText("Schläft", { exact: true }).count(), 3);
+      assert.equal(await f.getByText("Wach", { exact: true }).count(), 1);
+      await f.getByText("Volume Archiv", { exact: true }).waitFor();
+      await f
+        .getByRole("button", {
+          name: /Ruhezustand von Volume Archiv: Nach 10 Min\./,
+        })
+        .waitFor();
+      await f.getByText("Nie (nur SSDs)").waitFor();
+      await f.getByText("Was hat geweckt?").waitFor();
+      await checkLayout(page, false, `sleep ${theme}`);
+      await shot(page, `storage-desktop-sleep-${theme}`);
+      if (theme !== "graphit") continue;
+      // − / + steps through the times and saves once, a moment later.
+      await f.getByRole("button", { name: "Einschlafen nach erhöhen" }).click();
+      await f.getByRole("button", { name: "Einschlafen nach erhöhen" }).click();
+      await page.waitForTimeout(1200);
+      assert.equal(state.sleeps.length, 1);
+      assert.deepEqual(state.sleeps[0], {
+        idleMinutes: 120,
+        volumes: { Archiv: 10 },
+        disks: {},
+      });
+      // The volume's own value.
+      await f
+        .getByRole("button", {
+          name: /Ruhezustand von Volume Daten: Wie Standard/,
+        })
+        .click();
+      await f.getByRole("menuitemradio", { name: "Nie", exact: true }).click();
+      await page.waitForTimeout(400);
+      assert.deepEqual(state.sleeps.at(-1).volumes, { Archiv: 10, Daten: 0 });
+      // Tapping a disk sets its own value; the others stay.
+      await f.getByRole("button", { name: /^Toshiba N300 4 TB · sdd/ }).click();
+      await f
+        .getByRole("menuitemradio", { name: "Nach 1 Std.", exact: true })
+        .click();
+      await page.waitForTimeout(400);
+      assert.deepEqual(state.sleeps.at(-1).disks, { "serial:SDD123": 60 });
+      assert.deepEqual(state.sleeps.at(-1).volumes, { Archiv: 10, Daten: 0 });
+      // Off keeps the overrides; on again brings the time back.
+      await f.getByLabel("Platten schlafen lassen").uncheck();
+      await page.waitForTimeout(400);
+      assert.equal(state.sleeps.at(-1).idleMinutes, 0);
+      assert.deepEqual(state.sleeps.at(-1).volumes, { Archiv: 10, Daten: 0 });
+      await f.getByText(/mit eigenem Wert schlafen weiter/).waitFor();
+      await f.getByLabel("Platten schlafen lassen").check();
+      await page.waitForTimeout(400);
+      assert.equal(state.sleeps.at(-1).idleMinutes, 120);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
+test("storage: checks, SSD cache, take over and replace", async () => {
+  const { ctx, page } = await open(1440, "graphit");
+  try {
+    await page.goto(`${base}/storage/checks`);
+    const f = await frameOf(page);
+    await f
+      .getByRole("heading", { name: "Volumes prüfen" })
+      .waitFor({ timeout: 30000 });
+    await maximize(page);
+    await f.getByRole("button", { name: "Prüfung anhalten" }).waitFor();
+    await f.getByRole("link", { name: /Plattenwerkzeuge/ }).waitFor();
+    await f.getByRole("link", { name: /SMART-Übersicht/ }).waitFor();
+    await checkLayout(page, false, "checks");
+    await shot(page, "storage-checks-graphit");
+    await page
+      .locator("nav.side")
+      .getByRole("button", { name: "SSD-Cache", exact: true })
+      .first()
+      .click();
+    await f.getByText("Volume Daten", { exact: true }).waitFor();
+    await f.getByText(/Btrfs-Volumes \(Schnell\)/).waitFor();
+    await checkLayout(page, false, "cache");
+    await page
+      .locator("nav.side")
+      .getByRole("button", { name: "Übernehmen und Ersetzen", exact: true })
+      .first()
+      .click();
+    await f
+      .getByRole("link", { name: "Platte ersetzen", exact: true })
+      .waitFor();
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("storage: narrow windows and the phone", async () => {
+  for (const width of [1100, 800]) {
+    for (const href of [
+      "/storage",
+      "/storage/sleep",
+      "/storage/volumes",
+      "/storage/disks",
+    ]) {
+      const { ctx, page } = await openWindow("app:storage", href, width);
+      try {
+        const f = await frameOf(page);
+        await f.locator("main").first().waitFor({ timeout: 30000 });
+        await f
+          .getByText(/Festplatten schlafen|belegt|Daten/)
+          .first()
+          .waitFor({ timeout: 30000 });
+        await page.waitForTimeout(500);
+        await checkLayout(page, false, `${href} @${width}`);
+        if (href === "/storage/sleep" || href === "/storage")
+          await shot(
+            page,
+            `storage${href.replace("/storage", "").replace("/", "-")}-${width}-graphit`,
+          );
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+  for (const theme of ["graphit", "hell"]) {
+    for (const href of ["/storage", "/storage/sleep"]) {
+      const { ctx, page } = await open(390, theme, true);
+      try {
+        await page.goto(`${base}${href}`);
+        await page
+          .getByText(/Festplatten schlafen|belegt/)
+          .first()
+          .waitFor({ timeout: 30000 });
+        await page.waitForTimeout(500);
+        await checkLayout(page, true, `phone ${href} ${theme}`);
+        await shot(
+          page,
+          `storage-phone${href === "/storage/sleep" ? "-sleep" : ""}-${theme}`,
+        );
+      } finally {
+        await ctx.close();
+      }
+    }
+  }
+});
+
 test("new VM from an image: one disk, used directly", async () => {
   for (const theme of ["graphit", "hell"]) {
     const { ctx, page, state } = await open(1440, theme);
@@ -618,7 +833,12 @@ test("new VM on the phone", async () => {
 try {
   for (const [name, fn] of cases) {
     if (only && !name.includes(only)) continue;
-    await fn();
+    try {
+      await fn();
+    } catch (err) {
+      console.error("failed –", name, "\npage errors:", errors);
+      throw err;
+    }
     console.log("ok –", name);
   }
   assert.deepEqual(

@@ -8,7 +8,6 @@
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import { revealTarget } from '#lib/reveal-target.ts';
-	import { storage } from '#lib/storage.svelte.ts';
 	import DiskSleepSection from './DiskSleepSection.svelte';
 	import { diskType } from './labels.ts';
 	import type { StoragePage } from './storage-page.svelte.ts';
@@ -37,13 +36,6 @@
 				onadd={() => (sp.dialog = { kind: 'add', volume: detail.name })}
 				onprofile={() => (sp.dialog = { kind: 'profile', volume: detail.name })}
 				diskSleep={sp.diskSleep}
-				onsleepsaved={(updated) => {
-					if (storage.status) storage.status.diskSleep = updated;
-				}}
-				onsleepopen={() => {
-					sp.sleepFocus = { kind: 'volume', key: detail.name };
-					sp.sleepOpen = true;
-				}}
 				ondelete={() => (sp.dialog = { kind: 'delete', volume: detail.name })}
 				onremove={(disk) => (
 					(sp.error = null),
@@ -138,13 +130,6 @@
 			name={diskDetail.name}
 			status={sp.diskSleep}
 			canAdminister={sp.canAdminister}
-			onsaved={(updated) => {
-				if (storage.status) storage.status.diskSleep = updated;
-			}}
-			onopen={() => {
-				sp.sleepFocus = { kind: 'disk', key: diskDetail.name };
-				sp.sleepOpen = true;
-			}}
 		/>
 		{#if sp.canAdminister}{@const disk = diskDetail}
 			<div class="disk-actions">
@@ -152,14 +137,8 @@
 					>{t('smart.details')}</a
 				>
 				{#if disk.volume}
-					<button
-						class="btn"
-						onclick={() => {
-							sp.tab = 'volumes';
-							sp.query = '';
-							sp.filter = 'all';
-							sp.selected = disk.volume ?? '';
-						}}>{t('storage.openVolume', { volume: disk.volume })}</button
+					<a class="btn" href="/storage/volumes#volume-{encodeURIComponent(disk.volume)}"
+						>{t('storage.openVolume', { volume: disk.volume })}</a
 					>
 					<ForesightPlay volume={sp.volumes.find((v) => v.name === disk.volume)} disk={disk.name} />
 				{:else if disk.role === 'free'}

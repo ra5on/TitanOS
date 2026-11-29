@@ -1,5 +1,6 @@
 // Plan 28b/28d/28g: "schläft seit" / "zuletzt geweckt" per disk, the disk
-// sleep section in the disk details and the entry under Settings › Energy.
+// sleep section in the disk details and the entry under Settings › Energy;
+// 1.44: values are set on the one page Speicher › Ruhezustand.
 // Isolated API fixtures only; no disk is touched.
 // PLAYWRIGHT_MODULE=/path/to/playwright/index.mjs UI_URL=http://127.0.0.1:5190 node scripts/test-ui-disk-sleep-times.mjs
 import assert from "node:assert/strict";
@@ -208,7 +209,7 @@ try {
   // Laufwerke: the column shows the time with the state.
   {
     const { ctx, page, puts } = await open();
-    await page.goto(`${base}/storage?tab=disks`);
+    await page.goto(`${base}/storage/disks`);
     const row = (name) => page.locator("tr", { hasText: name }).first();
     await row("sda")
       .getByText(`schläft seit ${hhmm(asleepAt)}`)
@@ -237,29 +238,37 @@ try {
     await section.getByText("aktiv", { exact: true }).waitFor();
     await details.screenshot({ path: `${out}/plattendetails-1440.png` });
 
-    // Its own value is saved like the dialog: every other value stays.
-    await section.getByRole("button", { name: "Ändern …" }).click();
-    await section.getByLabel("Ruhezeit dieser Platte").selectOption("60");
-    await section.getByRole("button", { name: "Speichern" }).click();
-    await section.getByRole("button", { name: "Ändern …" }).waitFor();
+    // 1.44: the details only show it; the link leads to the disk on the
+    // page Ruhezustand, where its own value is set.
+    const set = section.getByRole("link", { name: "Ruhemodus einstellen" });
+    assert.equal(
+      await set.getAttribute("href"),
+      "/storage/sleep#sleep-disk-sdb",
+    );
+    await set.click();
+    await page.waitForURL("**/storage/sleep#sleep-disk-sdb");
+    await page.getByText(`schläft seit ${hhmm(asleepAt)}`).waitFor();
+    // Its own value is saved like before: every other value stays.
+    await page
+      .getByRole("button", { name: /^Fixture HDD · sdb, Wach/ })
+      .click();
+    await page
+      .getByRole("menuitemradio", { name: "Nach 1 Std.", exact: true })
+      .click();
+    await page.waitForTimeout(300);
     assert.equal(puts.length, 1);
     assert.deepEqual(puts[0], {
       idleMinutes: 15,
       volumes: { Data: 30 },
-      // OTHER is no present disk: like the dialog, only present disks go.
+      // OTHER is no present disk: only present disks go.
       disks: { "serial:B1": 60 },
     });
-
-    // The "…" opens the dialog with the times too.
-    await section.getByRole("button", { name: "Ruhemodus einstellen" }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByText(`schläft seit ${hhmm(asleepAt)}`).waitFor();
     await ctx.close();
   }
   // A disk that cannot sleep says why in its details.
   {
     const { ctx, page } = await open();
-    await page.goto(`${base}/storage?tab=disks`);
+    await page.goto(`${base}/storage/disks`);
     await page
       .locator("tr", { hasText: "nvme0n1" })
       .first()
@@ -272,7 +281,7 @@ try {
       .waitFor();
     await ctx.close();
   }
-  // Einstellungen › Energie: the entry opens the one central dialog.
+  // Einstellungen › Energie: the entry leads to the one page Ruhezustand.
   for (const [theme, width] of [
     ["graphit", 1440],
     ["graphit", 390],
@@ -300,11 +309,12 @@ try {
         path: `${out}/energie-seite-${width}.png`,
         fullPage: true,
       });
-    await tile.getByRole("button", { name: "Ruhemodus einstellen …" }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByText(`zuletzt geweckt ${hhmm(wokenAt)}`).waitFor();
+    // 1.44: the entry leads to the one page Ruhezustand.
+    await tile.getByRole("link", { name: "Ruhemodus einstellen …" }).click();
+    await page.waitForURL("**/storage/sleep");
+    await page.getByText(`zuletzt geweckt ${hhmm(wokenAt)}`).waitFor();
     await page.screenshot({
-      path: `${out}/energie-dialog-${theme}-${width}.png`,
+      path: `${out}/energie-ruhezustand-${theme}-${width}.png`,
     });
     await ctx.close();
   }
@@ -314,7 +324,7 @@ try {
     ["hell", 1440],
   ]) {
     const { ctx, page } = await open(theme, width);
-    await page.goto(`${base}/storage#volume-Data`);
+    await page.goto(`${base}/storage/volumes#volume-Data`);
     const members = page.locator(".block.sleep .members-sleep");
     await members.getByText(`schläft seit ${hhmm(asleepAt)}`).waitFor();
     await members.getByText(`zuletzt geweckt ${hhmm(wokenAt)}`).waitFor();
@@ -329,7 +339,7 @@ try {
     ["hell", 1440],
   ]) {
     const { ctx, page } = await open(theme, width);
-    await page.goto(`${base}/storage?tab=disks`);
+    await page.goto(`${base}/storage/disks`);
     await page
       .getByText(`schläft seit ${hhmm(asleepAt)}`)
       .first()
@@ -383,7 +393,7 @@ try {
         false,
         `${what} cuts text off at ${width}px`,
       );
-    await page.goto(`${base}/storage?tab=disks`);
+    await page.goto(`${base}/storage/disks`);
     const row = page.locator("tr", { hasText: "sdd" }).first();
     await row.getByText(wokenBy).waitFor();
     await shot(page, "laufwerke");
@@ -423,22 +433,27 @@ try {
       1,
     );
 
-    // The dialog names it too.
-    await section.getByRole("button", { name: "Ruhemodus einstellen" }).click();
-    const dialog = page.getByRole("dialog");
-    const entry = dialog.locator("#sleep-disk-sdd");
+    // The page Ruhezustand names it too, and lists what woke the disks.
+    await section.getByRole("link", { name: "Ruhemodus einstellen" }).click();
+    await page.waitForURL("**/storage/sleep#sleep-disk-sdd");
+    const entry = page.locator("#sleep-disk-sdd");
     await entry.getByText(wokenBy).waitFor();
-    await entry.locator("details.wakes summary").click();
-    await entry.getByText("Datensicherung „Backup-alles“").waitFor();
-    assert.equal(await dialog.locator("details.wakes").count(), 1);
-    await entry.scrollIntoViewIfNeeded();
-    await noOverflow(entry, "the wake history in the dialog");
-    await shot(entry, "dialog");
+    const woke = page.locator("section", { hasText: "Was hat geweckt?" });
+    await woke.getByText("Datensicherung „Backup-alles“").waitFor();
+    await woke.getByText("Systemprotokoll, Meldungen").waitFor();
+    await woke.getByText("RAID-Prüfung oder Wiederaufbau").waitFor();
+    await page
+      .getByRole("link", {
+        name: "Systemsteuerung › Daten und Sicherung › Systemdaten",
+      })
+      .waitFor();
+    await noOverflow(woke, "the wakes on the page Ruhezustand");
+    await shot(page, "ruhezustand");
     await ctx.close();
 
     // Volume details: each member with its own history.
     const volume = await open(theme, width, { deviceScaleFactor: 2 });
-    await volume.page.goto(`${base}/storage#volume-Data`);
+    await volume.page.goto(`${base}/storage/volumes#volume-Data`);
     const members = volume.page.locator(".block.sleep .members-sleep");
     await members.getByText(wokenBy).waitFor();
     await members.locator("details.wakes summary").click();

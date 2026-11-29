@@ -134,6 +134,7 @@ export const ICONS = {
 	layers: 'stack',
 	heartbeat: 'heartbeat',
 	warning: 'warning',
+	drives: 'hard-drives',
 };
 
 /** Program symbols of the desktop (DesktopIcon glyph → Phosphor, fill). */

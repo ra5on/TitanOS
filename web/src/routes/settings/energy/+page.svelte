@@ -6,9 +6,8 @@
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import SettingSub from '#lib/components/settings/SettingSub.svelte';
 	import { apiErrorText, t, tOr } from '#lib/i18n/index.svelte.ts';
-	// Disk sleep stays set in its one dialog (Plan 28b): this page only links
+	// Disk sleep is set on its one page, Speicher › Ruhezustand (1.44): this page only links
 	// to it, so there are never two places with their own values.
-	import DiskSleepDialog from '../../storage/DiskSleepDialog.svelte';
 	import { sleepDuration, sleepListed } from '../../storage/sleep-view.ts';
 	type Settings = { governor: string; preference: string; platform: string };
 	type Control = { key: keyof Settings; choices: string[]; current: string; mixed: boolean };
@@ -37,7 +36,6 @@
 	});
 	let sleep = $state<DiskSleepStatus | null>(null);
 	let sleepError = $state('');
-	let sleepOpen = $state(false);
 	$effect(() => {
 		api.get<DiskSleepStatus>('/storage/disk-sleep').then(
 			(result) => (sleep = result),
@@ -135,9 +133,8 @@
 		summary={sleepSummary}
 	>
 		{#snippet control()}
-			<button type="button" class="btn" disabled={!sleep} onclick={() => (sleepOpen = true)}
-				>{t('energy.diskSleepOpen')}</button
-			>
+			<!-- 1.44 (§127): the sleep of the disks is set on its page in Speicher. -->
+			<a class="btn" href="/storage/sleep">{t('energy.diskSleepOpen')}</a>
 		{/snippet}
 	</SettingRow>
 	{#if status}
@@ -200,11 +197,6 @@
 		summary={upsSummary}
 	/>
 </SettingGroup>
-{#if sleepOpen && sleep}<DiskSleepDialog
-		status={sleep}
-		onclose={() => (sleepOpen = false)}
-		onsaved={(updated: DiskSleepStatus) => (sleep = updated)}
-	/>{/if}
 
 <style>
 	p {

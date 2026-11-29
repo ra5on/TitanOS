@@ -106,12 +106,36 @@ export const SYSTEM_APPS: SystemApp[] = [
 		href: '/storage',
 		paths: ['/storage', '/tools/disks', '/settings/memory'],
 		side: [
+			// 1.44 (§127): the areas of Speicher; the former pages stay under the
+			// entry they belong to (SMART under Platten, Plattenwerkzeuge under
+			// Prüfungen und Wartung, Verwalten under Volumes).
 			{ href: '/storage', label: 'desktop.side.overview', icon: 'disk', match: ['/storage'] },
-			{ href: '/storage/manage', label: 'desktop.side.manage', icon: 'tool' },
-			{ href: '/storage/smart', label: 'desktop.side.smart', icon: 'activity' },
-			{ href: '/storage/import', label: 'desktop.side.import', icon: 'download' },
-			{ href: '/storage/replace', label: 'desktop.side.replace', icon: 'restart' },
-			{ href: '/tools/disks', label: 'desktop.side.diskTools', icon: 'disc' },
+			{
+				href: '/storage/volumes',
+				label: 'desktop.side.volumes',
+				icon: 'layers',
+				match: ['/storage/volumes', '/storage/manage'],
+			},
+			{
+				href: '/storage/disks',
+				label: 'desktop.side.disks',
+				icon: 'drives',
+				match: ['/storage/disks', '/storage/smart'],
+			},
+			{ href: '/storage/sleep', label: 'desktop.side.sleep', icon: 'moon' },
+			{
+				href: '/storage/checks',
+				label: 'desktop.side.checks',
+				icon: 'heartbeat',
+				match: ['/storage/checks', '/tools/disks'],
+			},
+			{ href: '/storage/cache', label: 'desktop.side.cache', icon: 'zap' },
+			{
+				href: '/storage/import',
+				label: 'desktop.side.adoptReplace',
+				icon: 'restart',
+				match: ['/storage/import', '/storage/replace'],
+			},
 			{ group: 'desktop.side.settings' },
 			{ href: '/settings/memory', label: 'desktop.side.memory', icon: 'chip' },
 		],

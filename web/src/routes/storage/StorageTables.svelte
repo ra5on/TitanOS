@@ -89,16 +89,12 @@
 						<td class="num mono">{volume.members.length}</td>
 						<td>
 							{#if sleep}
-								<button
-									type="button"
+								<!-- 1.44: the sleep of a volume is set on the page Ruhezustand. -->
+								<a
 									class="sleep-cell"
-									title={sp.canAdminister ? t('storage.sleepOpenHint') : undefined}
-									disabled={!sp.canAdminister}
-									onclick={(event) => {
-										event.stopPropagation();
-										sp.sleepFocus = { kind: 'volume', key: volume.name };
-										sp.sleepOpen = true;
-									}}
+									href="/storage/sleep#sleep-volume-{encodeURIComponent(volume.name)}"
+									title={t('storage.sleepOpenHint')}
+									onclick={(event) => event.stopPropagation()}
 								>
 									{#if sleep.total > 0}
 										<span>{sleepDuration(sleep.minutes)}</span>
@@ -119,7 +115,7 @@
 										<span class="muted">–</span>
 										<span class="sub">{t('storage.sleepNoSleeper')}</span>
 									{/if}
-								</button>
+								</a>
 							{:else}<span class="muted">–</span>{/if}
 						</td>
 					</tr>
@@ -173,16 +169,12 @@
 						>
 						<td>
 							{#if sleep?.disk}
-								<button
-									type="button"
+								<!-- 1.44: the sleep of a disk is set on the page Ruhezustand. -->
+								<a
 									class="sleep-cell"
-									title={sp.canAdminister ? t('storage.sleepOpenHint') : undefined}
-									disabled={!sp.canAdminister}
-									onclick={(event) => {
-										event.stopPropagation();
-										sp.sleepFocus = { kind: 'disk', key: disk.name };
-										sp.sleepOpen = true;
-									}}
+									href="/storage/sleep#sleep-disk-{encodeURIComponent(disk.name)}"
+									title={t('storage.sleepOpenHint')}
+									onclick={(event) => event.stopPropagation()}
 								>
 									<span>{sleepDuration(sleep.disk.effective)}</span>
 									<span class="chip" class:ok={sleep.disk.state === 'asleep'}
@@ -192,7 +184,7 @@
 									>
 									<span class="sub">{sleepOrigin(sleep.disk.origin)}</span>
 									{#if sleepSince(sleep.disk)}<span class="sub">{sleepSince(sleep.disk)}</span>{/if}
-								</button>
+								</a>
 							{:else if sleep?.reason}
 								<span class="muted">–</span>
 								<span class="sub">{t(`storage.sleepReason.${sleep.reason}`)}</span>
@@ -271,13 +263,10 @@
 		cursor: pointer;
 		text-align: left;
 		font: inherit;
+		text-decoration: none;
 	}
-	.sleep-cell:hover:not(:disabled) > span:first-child {
+	.sleep-cell:hover > span:first-child {
 		text-decoration: underline;
-	}
-	.sleep-cell:disabled {
-		cursor: default;
-		opacity: 1;
 	}
 	.sleep-cell .sub {
 		flex-basis: 100%;
@@ -322,6 +311,8 @@
 		display: flex;
 		align-items: center;
 		gap: 7px;
+		/* A word of state is never broken; a narrow window scrolls the table. */
+		white-space: nowrap;
 	}
 	.bad {
 		color: var(--error-text);
