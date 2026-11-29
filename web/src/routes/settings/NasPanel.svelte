@@ -117,6 +117,17 @@
 			</span>
 			<span class="chev" aria-hidden="true"><Icon name="chevronRight" size={16} /></span>
 		</a>
+		<!-- §121: the phone's tab "Konto" leads here – the own account right below the NAS. -->
+		{#if user}<a class="card link account" href="/account">
+				<span class="tile person" aria-hidden="true"><Icon name="person" size={22} fill /></span>
+				<span class="who">
+					<span class="name small">{user.name}</span>
+					<span class="sub"
+						>{t(`role.${user.role}` as MessageKey)} · {t('settings147.account')}</span
+					>
+				</span>
+				<span class="chev" aria-hidden="true"><Icon name="chevronRight" size={16} /></span>
+			</a>{/if}
 	{:else}
 		<div class="card">
 			<span class="tile" aria-hidden="true"><Icon name="home" size={26} fill /></span>
@@ -229,6 +240,16 @@
 		border-radius: 14px;
 		color: #fff;
 		background: linear-gradient(180deg, #3d9bff, #0a6cff);
+	}
+	.tile.person {
+		width: 40px;
+		height: 40px;
+		border-radius: 11px;
+		background: linear-gradient(180deg, #5ac8fa, #0a84ff);
+	}
+	.name.small {
+		font-size: 1.0625rem;
+		font-weight: 600;
 	}
 	.who {
 		display: flex;

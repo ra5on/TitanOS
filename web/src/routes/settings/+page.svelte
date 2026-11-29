@@ -53,8 +53,7 @@
 		updateLine,
 	} from '#lib/settings-states.svelte.ts';
 	import { registerMenuCommands } from '#lib/menu-commands.svelte.ts';
-	import { inWindow } from '#lib/desktop/frame.ts';
-	import { openInProgram } from '#lib/agent/open.ts';
+	import { openInProgram, opensElsewhere } from '#lib/agent/open.ts';
 	import NasPanel from './NasPanel.svelte';
 	import SettingsShortcuts from './SettingsShortcuts.svelte';
 
@@ -211,15 +210,17 @@
 	// Speicher, Freigaben, the logs of a container) opens in its own program,
 	// as the side bar's search does; pages of the settings stay in this window.
 	function leaves(e: MouseEvent) {
-		if (!inWindow || e.defaultPrevented || e.button !== 0) return;
+		if (e.defaultPrevented || e.button !== 0) return;
 		if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 		const link = (e.target as Element | null)?.closest?.('a[href]');
 		if (!(link instanceof HTMLAnchorElement) || link.target) return;
 		const url = new URL(link.href, location.href);
-		if (url.origin !== location.origin || url.pathname.startsWith('/settings')) return;
+		if (url.origin !== location.origin) return;
+		const href = url.pathname + url.search + url.hash;
+		if (!opensElsewhere(href)) return;
 		e.preventDefault();
 		clear();
-		openInProgram(url.pathname + url.search + url.hash);
+		openInProgram(href);
 	}
 
 	// PLAN 67-1: Ablage › Einstellungen suchen puts the cursor in the search
@@ -465,9 +466,11 @@
 		appearance: none;
 		border: 0;
 		background: none;
-		color: var(--muted);
+		/* The text colour itself: muted text on the glass of the light theme
+		   stayed under 4.5:1; the chosen pill stands out by its fill. */
+		color: var(--text);
 		font: inherit;
-		font-weight: 600;
+		font-weight: 500;
 		padding: 6px 14px;
 		border-radius: 999px;
 		cursor: pointer;
@@ -476,11 +479,12 @@
 		min-height: 32px;
 	}
 	.pill:hover {
-		color: var(--text);
+		background: color-mix(in srgb, var(--text) 8%, transparent);
 	}
 	.pill[aria-selected='true'] {
 		background: var(--seg-on, color-mix(in srgb, var(--text) 16%, transparent));
 		color: var(--text);
+		font-weight: 650;
 	}
 	.pill:focus-visible {
 		outline: 2px solid var(--accent);

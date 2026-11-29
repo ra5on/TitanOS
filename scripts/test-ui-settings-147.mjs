@@ -165,6 +165,103 @@ const buttonTexts = (target) =>
     [...document.querySelectorAll("main button")].map((b) => b.textContent.trim()),
   );
 
+/**
+ * 1.47 / hard rule: text contrast at least 4.5:1, also on glass. The colour
+ * behind the text is the first painted one around it; in a window of the
+ * desktop the page lies on the window's glass (as test-ui-kalender-115.mjs).
+ */
+const contrastOf = (target, selector) =>
+  target
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      // "rgb(r g b / a)" or, from color-mix(), "color(srgb r g b / a)" with 0…1.
+      const rgb = (c) => {
+        const n = (c.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number);
+        if (!c.startsWith("color(srgb")) return n;
+        return n.map((v, i) => (i < 3 ? v * 255 : v));
+      };
+      const lum = ([r, g, b]) => {
+        const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const painted = (c) => c.length >= 3 && (c.length < 4 || c[3] > 0.5);
+      const fg = rgb(getComputedStyle(el).color);
+      let bg = null;
+      for (let n = el; n && !bg; n = n.parentElement) {
+        const c = rgb(getComputedStyle(n).backgroundColor);
+        if (painted(c)) bg = c;
+      }
+      for (let frame = window.frameElement; !bg && frame; frame = frame.ownerDocument.defaultView.frameElement)
+        for (let n = frame; n && !bg; n = n.parentElement) {
+          const c = rgb(n.ownerDocument.defaultView.getComputedStyle(n).backgroundColor);
+          if (painted(c)) bg = c;
+        }
+      if (!bg) {
+        const own = rgb(getComputedStyle(document.body).backgroundColor);
+        bg = painted(own)
+          ? own
+          : getComputedStyle(document.documentElement).colorScheme.includes("dark")
+            ? [0, 0, 0]
+            : [255, 255, 255];
+      }
+      const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+async function checkContrast(target, selectors, label) {
+  for (const selector of selectors) {
+    if (!(await target.locator(selector).count())) continue;
+    const ratio = await contrastOf(target, selector);
+    assert.ok(ratio >= 4.5, `${label}: contrast of ${selector} ${ratio.toFixed(2)} < 4.5`);
+  }
+}
+const NEW_TEXT = [
+  '.pill[aria-selected="false"]',
+  '.pill[aria-selected="true"]',
+  ".row-value",
+  ".facts dt",
+  ".facts dd",
+  ".nas-bar-head span",
+  ".nas-bar-head b",
+  ".more",
+  ".danger-text",
+  ".nas .sub",
+  ".srow-desc",
+];
+
+/**
+ * Every link of the start page that leads out of the settings does something
+ * in a window: it opens its program in a window of its own, or – a page no
+ * program of the account shows – the settings window goes there. Never nothing.
+ */
+async function clickOutLinks(page, frame, label) {
+  const out = (await hrefs(frame)).filter((h) => !h.startsWith("/settings"));
+  assert.ok(out.length > 0, `${label}: links out of the settings`);
+  for (const href of out) {
+    const before = await page.locator("section.win").count();
+    await frame.evaluate((href) => {
+      const link = [...document.querySelectorAll("main a[href]")].find((a) => {
+        const u = new URL(a.href);
+        return u.pathname + u.search + u.hash === href;
+      });
+      link?.click();
+    }, href);
+    let opened = false;
+    let moved = false;
+    for (let i = 0; i < 40 && !opened && !moved; i++) {
+      await page.waitForTimeout(150);
+      opened = (await page.locator("section.win").count()) > before;
+      moved = !new URL(frame.url()).pathname.startsWith("/settings");
+    }
+    assert.ok(opened || moved, `${label}: the link to ${href} does something`);
+    if (moved) {
+      await frame.evaluate(() => history.back());
+      await frame.waitForURL((u) => u.pathname === "/settings", { timeout: 10000 });
+      await frame.locator(".sh-nas .nas").waitFor();
+    }
+  }
+}
+
 function expectedPages(admin) {
   return areas.filter((a) => admin || !a.admin).map((a) => `/settings/${a.id}`);
 }
@@ -203,6 +300,7 @@ for (const width of [1440, 1100, 800]) {
       const meters = await frame.locator('[role="meter"]').count();
       assert.ok(meters >= 3, `meters: ${meters}`);
       await checkLayout(frame, `window ${width} ${theme}`);
+      await checkContrast(frame, NEW_TEXT, `window ${width} ${theme}`);
       await shot(page, `settings147-window-${width}-${theme}`);
       // "Nach Updates suchen": one check of the NAS, nothing installed.
       const before = data.updateChecks ?? 0;
@@ -237,6 +335,16 @@ await test("window: a pill shows its area only, ?area= chooses it", async () => 
   assert.ok(found.some((text) => /Firewall/.test(text)), `search: ${found.join(" | ")}`);
   await ctx.close();
 });
+
+for (const role of ["owner", "user"])
+  await test(`window, ${role}: every link out of the settings does something`, async () => {
+    const { ctx, page, frame } = await openWindow(1440, { role });
+    await frame.locator(".sh-nas .nas").waitFor();
+    // "Zu erledigen" comes a moment later.
+    await frame.waitForFunction(() => !document.querySelector('.nas [role="status"] .note, .nas p.note'), null, { timeout: 8000 }).catch(() => {});
+    await clickOutLinks(page, frame, `window ${role}`);
+    await ctx.close();
+  });
 
 await test("window: the pages keep the side bar", async () => {
   const { ctx, page } = await openWindow(1100, { href: "/settings/network" });
@@ -283,7 +391,11 @@ for (const theme of ["graphit", "hell"]) {
       assert.ok(links.includes(href), `link to ${href}`);
     // No pills on the phone, and nothing needs the side bar.
     assert.equal(await page.locator('main [role="tablist"][aria-label="Bereiche"]').count(), 0);
+    // §121: the tab "Konto" leads here – the own account right below the NAS.
+    assert.equal(await page.locator('a.card.account[href="/account"]').count(), 1, "own account");
+    assert.ok((await page.locator("a.card.account").innerText()).includes("alex"));
     await checkLayout(page, `phone ${theme}`);
+    await checkContrast(page, NEW_TEXT, `phone ${theme}`);
     await shot(page, `settings147-phone-${theme}`);
     // Scrolled down, the bar names the page again.
     await page.mouse.wheel(0, 900);

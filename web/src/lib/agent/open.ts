@@ -7,7 +7,8 @@
 // the page goes there itself.
 import { goto } from '$app/navigation';
 import { inWindow, ownPath } from '../desktop/frame.ts';
-import { taskPage } from '../desktop/apps.ts';
+import { appAllowed, appForPath, taskPage } from '../desktop/apps.ts';
+import { session } from '../session.svelte.ts';
 
 export function openInProgram(href: string) {
 	if (!ownPath(href)) return;
@@ -17,4 +18,21 @@ export function openInProgram(href: string) {
 		return;
 	}
 	void goto(href);
+}
+
+/**
+ * 1.47: whether a link of the settings in a window leads to another program
+ * the account has (Mein Konto, Speicher, the logs of a container) – then it
+ * opens there. Any other link (a page of the settings, /welcome, a program
+ * the account cannot open) stays in the window, as before.
+ */
+export function opensElsewhere(href: string): boolean {
+	if (!inWindow || !ownPath(href)) return false;
+	const path = href.split(/[?#]/)[0];
+	// Pages of the settings stay in this window, also those another program
+	// shows too (Sicherungen, Zugang) – as the side bar's search does.
+	if (path === '/settings' || path.startsWith('/settings/')) return false;
+	const app = appForPath(path);
+	if (!app || app.id === 'settings') return false;
+	return appAllowed(app, session.data?.user?.role ?? 'user', session.services);
 }
