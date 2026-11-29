@@ -17,6 +17,7 @@
 	import { untrack } from 'svelte';
 	import { navigating, page } from '$app/state';
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
+	import { inWindow } from '#lib/desktop/frame.ts';
 	import { sources, watchSources } from '#lib/desktop/sources.svelte.ts';
 	import { showsNew } from '#lib/settings-seen.svelte.ts';
 	import {
@@ -325,7 +326,10 @@
 	<div class="sh" class:phone onclick={leaves}>
 		{#if !phone}
 			<aside class="sh-nas" aria-label={t('settings147.nas')}>
-				<p class="large" aria-hidden="true">{t('desktop.app.settings')}</p>
+				<!-- In a window the title bar names the program and the page keeps
+				     its <h1> for screen readers: the large title is the visible one.
+				     In a tab of its own PageHead shows the title already. -->
+				{#if inWindow}<p class="large" aria-hidden="true">{t('desktop.app.settings')}</p>{/if}
 				<NasPanel {admin} prefix="{prefix}-nas" />
 			</aside>
 		{/if}
