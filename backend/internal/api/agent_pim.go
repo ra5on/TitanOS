@@ -201,6 +201,8 @@ func pimError(err error, kind pimstore.Kind) error {
 		return toolcatalog.Errorf("there is no such %s; take the id from the search", what)
 	case errors.Is(err, pimstore.ErrPrecondition):
 		return toolcatalog.Errorf("the %s was changed meanwhile; read it again and ask the person once more", what)
+	case errors.Is(err, pimstore.ErrReadOnly):
+		return toolcatalog.Errorf("this collection is shared with the person to view only (Ansehen): nothing can be added, changed or deleted there")
 	case errors.Is(err, pimstore.ErrCollectionFull):
 		return toolcatalog.Errorf("the calendar or address book is full")
 	case errors.Is(err, pimstore.ErrTooLarge):
@@ -271,14 +273,20 @@ func parseCalID(id string) (col, name, occurrence string, err error) {
 	return col, name, occurrence, nil
 }
 
-func cardID(name string) string { return "card:" + pimstore.DefaultBook + "/" + name }
+func cardID(name string) string { return cardIDIn(pimstore.DefaultBook, name) }
 
-func parseCardID(id string) (string, error) {
-	name, ok := strings.CutPrefix(strings.TrimSpace(id), "card:"+pimstore.DefaultBook+"/")
-	if !ok || name == "" || strings.Contains(name, "/") {
-		return "", toolcatalog.Errorf("id %q is not a contact id from contacts_search (card:kontakte/<file>)", id)
+// cardIDIn is the id of a contact in a book: the own one (kontakte) or,
+// since 1.50, one shared with the person (its id there).
+func cardIDIn(book, name string) string { return "card:" + book + "/" + name }
+
+// parseCardRef reads card:<book>/<file>.
+func parseCardRef(id string) (book, name string, err error) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(id), "card:")
+	book, name, ok2 := strings.Cut(rest, "/")
+	if !ok || !ok2 || !pimstore.ValidCollection(book) || name == "" || strings.Contains(name, "/") {
+		return "", "", toolcatalog.Errorf("id %q is not a contact id from contacts_search (card:<book>/<file>)", id)
 	}
-	return name, nil
+	return book, name, nil
 }
 
 // ---------- calendar_list ----------
@@ -289,6 +297,7 @@ type pimCalendarRow struct {
 	Color    string `json:"color"`
 	ReadOnly bool   `json:"readOnly"`
 	Kind     string `json:"kind"`
+	SharedBy string `json:"sharedBy,omitempty"`
 	Events   int    `json:"events"`
 }
 
@@ -299,7 +308,7 @@ func (b *agentToolbox) calendarList(context.Context, *agent.Chat, json.RawMessag
 		out["hidden"], out["why"] = true, pimWhyCalendarVolume
 		return pimJSON(out)
 	}
-	cols, err := store.Collections(pimstore.Calendar, user)
+	cols, err := b.pimCols(pimstore.Calendar)
 	if pimGone(err) {
 		out["hidden"], out["why"] = true, pimWhyCalendarVolume
 		return pimJSON(out)
@@ -309,8 +318,13 @@ func (b *agentToolbox) calendarList(context.Context, *agent.Chat, json.RawMessag
 	}
 	rows := []pimCalendarRow{}
 	for _, c := range cols {
-		v := ownCalendar(c, nil)
-		rows = append(rows, pimCalendarRow{ID: v.ID, Name: v.Name, Color: v.Color, Kind: "own", Events: v.Count})
+		v := ownCalendar(c.col, nil)
+		row := pimCalendarRow{ID: v.ID, Name: v.Name, Color: v.Color, Kind: "own", Events: v.Count}
+		if c.shared() {
+			// 1.50: shared with the person, with the owner in the name.
+			row.Name, row.Kind, row.ReadOnly, row.SharedBy = pimSharedName(v.Name, c.ref.Owner), "shared", !c.ref.CanWrite(), c.ref.Owner
+		}
+		rows = append(rows, row)
 	}
 	switch {
 	case !b.pimMayRead(agent.AreaContacts):
@@ -470,7 +484,7 @@ func (b *agentToolbox) calendarSearch(_ context.Context, _ *agent.Chat, args jso
 		limit = 50
 	}
 	limit = min(limit, pimMaxEvents)
-	cols, err := store.Collections(pimstore.Calendar, user)
+	cols, err := b.pimCols(pimstore.Calendar)
 	if pimGone(err) {
 		out["hidden"], out["why"] = true, pimWhyCalendarVolume
 		return pimJSON(out)
@@ -479,7 +493,8 @@ func (b *agentToolbox) calendarSearch(_ context.Context, _ *agent.Chat, args jso
 		return agent.Outcome{}, pimError(err, pimstore.Calendar)
 	}
 	names := map[string]string{}
-	var chosen []pimstore.Collection
+	refs := map[string]pimstore.Ref{}
+	var chosen []pimCol
 	birthdays := len(q.Calendars) == 0
 	if len(q.Calendars) == 0 {
 		chosen = cols
@@ -490,11 +505,11 @@ func (b *agentToolbox) calendarSearch(_ context.Context, _ *agent.Chat, args jso
 			birthdays = true
 			continue
 		}
-		i := slices.IndexFunc(cols, func(c pimstore.Collection) bool { return c.ID == w || strings.EqualFold(c.Name, w) })
+		i := slices.IndexFunc(cols, func(c pimCol) bool { return pimColMatch(c, ownCalendar(c.col, nil).Name, w) })
 		if i < 0 {
 			return agent.Outcome{}, toolcatalog.Errorf("there is no calendar %q; calendar_list names them", w)
 		}
-		if !slices.ContainsFunc(chosen, func(c pimstore.Collection) bool { return c.ID == cols[i].ID }) {
+		if !slices.ContainsFunc(chosen, func(c pimCol) bool { return c.col.ID == cols[i].col.ID }) {
 			chosen = append(chosen, cols[i])
 		}
 	}
@@ -508,8 +523,12 @@ func (b *agentToolbox) calendarSearch(_ context.Context, _ *agent.Chat, args jso
 	}
 	var views []calweb.View
 	for _, c := range chosen {
-		names[c.ID] = ownCalendar(c, nil).Name
-		occs, cut, err := store.Query(user, c.ID, from, to, scan)
+		names[c.col.ID] = ownCalendar(c.col, nil).Name
+		if c.shared() {
+			names[c.col.ID] = pimSharedName(names[c.col.ID], c.ref.Owner)
+		}
+		refs[c.col.ID] = c.ref
+		occs, cut, err := store.Query(c.ref.Owner, c.ref.Col, from, to, scan)
 		if pimGone(err) {
 			out["hidden"], out["why"] = true, pimWhyCalendarVolume
 			return pimJSON(out)
@@ -522,7 +541,7 @@ func (b *agentToolbox) calendarSearch(_ context.Context, _ *agent.Chat, args jso
 				out["truncated"] = true
 			}
 		}
-		views = append(views, calweb.Views(c.ID, occs, local)...)
+		views = append(views, calweb.Views(c.col.ID, occs, local)...)
 		var merged bool
 		views, merged = earliestViews(views, scan, local)
 		if (cut || merged) && needle != "" {
@@ -582,7 +601,8 @@ func (b *agentToolbox) calendarSearch(_ context.Context, _ *agent.Chat, args jso
 				break
 			}
 			reads++
-			if obj, err := store.Get(pimstore.Calendar, user, v.Calendar, v.ID); err == nil {
+			ref := refs[v.Calendar]
+			if obj, err := store.Get(pimstore.Calendar, ref.Owner, ref.Col, v.ID); err == nil {
 				f = readPimFile(obj.Data, local)
 			} else if pimGone(err) {
 				out["hidden"], out["why"] = true, pimWhyCalendarVolume
@@ -672,25 +692,31 @@ func later(start string, d time.Duration, days int) (string, error) {
 }
 
 // pimFindCalendar is a calendar by id or name; "" is the first.
-func (b *agentToolbox) pimFindCalendar(want string) (pimstore.Collection, error) {
-	cols, err := b.s.opts.PIM.Collections(pimstore.Calendar, b.pimAccount())
+// pimFindCalendar is the calendar a new event goes into: the first own one
+// without a wish, else the one named – since 1.50 also a calendar shared
+// with the person, only with the right to write there.
+func (b *agentToolbox) pimFindCalendar(want string) (pimCol, error) {
+	cols, err := b.pimCols(pimstore.Calendar)
 	if err != nil {
-		return pimstore.Collection{}, pimError(err, pimstore.Calendar)
+		return pimCol{}, pimError(err, pimstore.Calendar)
 	}
 	want = strings.TrimSpace(want)
 	if strings.EqualFold(want, calweb.BirthdaysID) || strings.EqualFold(want, "Geburtstage") {
-		return pimstore.Collection{}, toolcatalog.Errorf("the birthdays come from the contacts and cannot be written")
+		return pimCol{}, toolcatalog.Errorf("the birthdays come from the contacts and cannot be written")
 	}
 	for _, c := range cols {
-		if want == "" || c.ID == want || strings.EqualFold(c.Name, want) {
+		if want == "" && !c.shared() || want != "" && pimColMatch(c, c.col.Name, want) {
+			if !c.ref.CanWrite() {
+				return pimCol{}, pimReadOnly(pimstore.Calendar, c.ref.Owner)
+			}
 			return c, nil
 		}
 	}
-	return pimstore.Collection{}, toolcatalog.Errorf("there is no calendar %q; calendar_list names them", want)
+	return pimCol{}, toolcatalog.Errorf("there is no calendar %q; calendar_list names them", want)
 }
 
 type pimCreatePlan struct {
-	col  pimstore.Collection
+	col  pimCol
 	in   calweb.Input
 	data []byte
 	uid  string
@@ -744,7 +770,7 @@ func (b *agentToolbox) calendarCreatePrepare(_ context.Context, chat *agent.Chat
 		return "", err
 	}
 	en := pimEnglish(chat)
-	p.Summary = pick(en, "Termin anlegen in ", "Add an event to ") + calName(plan.col) + ": " + eventLine(plan.view, en, true)
+	p.Summary = pick(en, "Termin anlegen in ", "Add an event to ") + calColName(plan.col) + ": " + eventLine(plan.view, en, true)
 	return "", nil
 }
 
@@ -754,19 +780,30 @@ func (b *agentToolbox) calendarCreate(_ context.Context, _ *agent.Chat, args jso
 		return agent.Outcome{}, err
 	}
 	name := plan.uid + ".ics"
-	if _, err := b.s.opts.PIM.Put(pimstore.Calendar, b.pimAccount(), plan.col.ID, name, plan.data, pimstore.PutOptions{IfNoneMatch: true}); err != nil {
-		return agent.Outcome{}, pimError(err, pimstore.Calendar)
+	store, ref := b.s.opts.PIM, plan.col.ref
+	if _, err := store.Put(pimstore.Calendar, ref.Owner, ref.Col, name, plan.data, pimstore.PutOptions{IfNoneMatch: true, BeforeCommit: store.Guard(ref, nil)}); err != nil {
+		return agent.Outcome{}, pimShareErr(err, pimstore.Calendar, ref.Owner)
 	}
 	v := plan.view
-	return pimJSON(map[string]any{"id": calID(plan.col.ID, name, ""), "calendar": pimRef{plan.col.ID, calName(plan.col)},
+	return pimJSON(map[string]any{"id": calID(plan.col.col.ID, name, ""), "calendar": pimRef{plan.col.col.ID, calColName(plan.col)},
 		"title": v.Title, "start": v.Start, "end": v.End, "allDay": v.AllDay, "timezone": v.Timezone, "rule": v.Rule})
 }
 
 func calName(c pimstore.Collection) string { return ownCalendar(c, nil).Name }
 
+// calColName is the name of a calendar as the person sees it, a shared
+// one with its owner.
+func calColName(c pimCol) string {
+	if c.shared() {
+		return pimSharedName(calName(c.col), c.ref.Owner)
+	}
+	return calName(c.col)
+}
+
 // pimOpened is an event of the account as a tool finds it.
 type pimOpened struct {
-	col        pimstore.Collection
+	col        pimstore.Collection // as the person sees it (their id)
+	ref        pimstore.Ref
 	name, occ  string
 	obj        pimstore.Object
 	view       calweb.View // the occurrence named, or the event itself
@@ -810,21 +847,27 @@ func (b *agentToolbox) openForChange(tool string, args json.RawMessage) (*pimOpe
 		return nil, pimError(pimstore.ErrUnavailable, pimstore.Calendar)
 	}
 	store := b.s.opts.PIM
-	c, err := store.GetCollection(pimstore.Calendar, b.pimAccount(), col)
+	// 1.50: a calendar shared with the person, with the right to write.
+	ref, err := b.pimResolve(pimstore.Calendar, col, true)
+	if err != nil {
+		return nil, pimShareErr(err, pimstore.Calendar, ref.Owner)
+	}
+	c, err := store.GetCollection(pimstore.Calendar, ref.Owner, ref.Col)
 	if err != nil {
 		if errors.Is(err, pimstore.ErrNotFound) {
 			err = errCalendarMissing
 		}
 		return nil, pimError(err, pimstore.Calendar)
 	}
-	v, obj, err := b.pimArea().openEvent(store, b.pimAccount(), col, name, occ)
+	c.ID = col
+	v, obj, err := b.pimArea().openEvent(store, ref.Owner, ref.Col, name, occ)
 	if err != nil {
 		return nil, pimError(err, pimstore.Calendar)
 	}
 	if a.ETag != "" && !sameETag(a.ETag, obj.ETag) {
 		return nil, pimError(pimstore.ErrPrecondition, pimstore.Calendar)
 	}
-	o := &pimOpened{col: c, name: name, occ: occ, obj: obj, view: v, series: fileRecurs(obj.Data, store.Zone()), args: a, scope: recur.ScopeAll}
+	o := &pimOpened{col: c, ref: ref, name: name, occ: occ, obj: obj, view: v, series: fileRecurs(obj.Data, store.Zone()), args: a, scope: recur.ScopeAll}
 	if o.series {
 		s, ok := parseScope(a.Scope)
 		if !ok {
@@ -968,8 +1011,8 @@ func (b *agentToolbox) calendarUpdate(_ context.Context, _ *agent.Chat, args jso
 	if err != nil {
 		return agent.Outcome{}, err
 	}
-	store, user, col := b.s.opts.PIM, b.pimAccount(), plan.col.ID
-	out := map[string]any{"id": calID(col, plan.name, plan.occ), "calendar": pimRef{col, calName(plan.col)}, "title": plan.after.Title,
+	store, col, ref := b.s.opts.PIM, plan.col.ID, plan.ref
+	out := map[string]any{"id": calID(col, plan.name, plan.occ), "calendar": pimRef{col, calColName(pimCol{ref: ref, col: plan.col})}, "title": plan.after.Title,
 		"start": plan.after.Start, "end": plan.after.End, "allDay": plan.after.AllDay, "rule": plan.after.Rule,
 		"droppedExceptions": plan.res.DroppedExceptions, "scope": scopeName(plan.res.Scope), "changed": plan.changed}
 	if !plan.changed {
@@ -977,18 +1020,19 @@ func (b *agentToolbox) calendarUpdate(_ context.Context, _ *agent.Chat, args jso
 	}
 	if plan.res.New != nil {
 		newName := plan.res.NewUID + ".ics"
-		if _, err := store.Put(pimstore.Calendar, user, col, newName, plan.res.New, pimstore.PutOptions{IfNoneMatch: true}); err != nil {
-			return agent.Outcome{}, pimError(err, pimstore.Calendar)
+		put, err := store.Put(pimstore.Calendar, ref.Owner, ref.Col, newName, plan.res.New, pimstore.PutOptions{IfNoneMatch: true, BeforeCommit: store.Guard(ref, nil)})
+		if err != nil {
+			return agent.Outcome{}, pimShareErr(err, pimstore.Calendar, ref.Owner)
 		}
 		out["newId"] = calID(col, newName, "")
-		if _, err := store.Put(pimstore.Calendar, user, col, plan.name, plan.res.Data, pimstore.PutOptions{IfMatch: plan.obj.ETag}); err != nil {
-			_ = store.DeleteObject(pimstore.Calendar, user, col, newName, "")
-			return agent.Outcome{}, pimError(err, pimstore.Calendar)
+		if _, err := store.Put(pimstore.Calendar, ref.Owner, ref.Col, plan.name, plan.res.Data, pimstore.PutOptions{IfMatch: plan.obj.ETag, BeforeCommit: store.Guard(ref, nil)}); err != nil {
+			_ = store.DeleteObjectGuarded(pimstore.Calendar, ref.Owner, ref.Col, newName, put.ETag, store.Guard(ref, nil))
+			return agent.Outcome{}, pimShareErr(err, pimstore.Calendar, ref.Owner)
 		}
 		return pimJSON(out)
 	}
-	if _, err := store.Put(pimstore.Calendar, user, col, plan.name, plan.res.Data, pimstore.PutOptions{IfMatch: plan.obj.ETag}); err != nil {
-		return agent.Outcome{}, pimError(err, pimstore.Calendar)
+	if _, err := store.Put(pimstore.Calendar, ref.Owner, ref.Col, plan.name, plan.res.Data, pimstore.PutOptions{IfMatch: plan.obj.ETag, BeforeCommit: store.Guard(ref, nil)}); err != nil {
+		return agent.Outcome{}, pimShareErr(err, pimstore.Calendar, ref.Owner)
 	}
 	return pimJSON(out)
 }
@@ -1045,14 +1089,14 @@ func (b *agentToolbox) calendarDelete(_ context.Context, _ *agent.Chat, args jso
 	if err != nil {
 		return agent.Outcome{}, err
 	}
-	store, user, col := b.s.opts.PIM, b.pimAccount(), plan.col.ID
+	store, ref := b.s.opts.PIM, plan.ref
 	if plan.res.Delete {
-		err = store.DeleteObject(pimstore.Calendar, user, col, plan.name, plan.obj.ETag)
+		err = store.DeleteObjectGuarded(pimstore.Calendar, ref.Owner, ref.Col, plan.name, plan.obj.ETag, store.Guard(ref, nil))
 	} else {
-		_, err = store.Put(pimstore.Calendar, user, col, plan.name, plan.res.Data, pimstore.PutOptions{IfMatch: plan.obj.ETag})
+		_, err = store.Put(pimstore.Calendar, ref.Owner, ref.Col, plan.name, plan.res.Data, pimstore.PutOptions{IfMatch: plan.obj.ETag, BeforeCommit: store.Guard(ref, nil)})
 	}
 	if err != nil {
-		return agent.Outcome{}, pimError(err, pimstore.Calendar)
+		return agent.Outcome{}, pimShareErr(err, pimstore.Calendar, ref.Owner)
 	}
 	return pimJSON(map[string]any{"deleted": true, "scope": scopeName(plan.res.Scope)})
 }
@@ -1071,6 +1115,9 @@ type pimContactView struct {
 	Birthday  string            `json:"birthday"`
 	Notes     string            `json:"notes"`
 	Clipped   bool              `json:"notesClipped,omitempty"`
+	// 1.50: a contact of an address book shared with the person.
+	SharedBy string `json:"sharedBy,omitempty"`
+	ReadOnly bool   `json:"readOnly,omitempty"`
 }
 
 type pimValue struct {
@@ -1117,7 +1164,10 @@ func (b *agentToolbox) contactsSearch(_ context.Context, _ *agent.Chat, args jso
 		return pimJSON(out)
 	}
 	store, user := b.s.opts.PIM, b.pimAccount()
-	objects, err := store.Objects(pimstore.Contacts, user, pimstore.DefaultBook)
+	// 1.50: the own address book first, then those shared with the person
+	// (each contact says from whom and whether it may be changed).
+	books := []pimstore.Ref{{Kind: pimstore.Contacts, Viewer: user, Owner: user, Col: pimstore.DefaultBook, ID: pimstore.DefaultBook, Rights: pimstore.RightOwner}}
+	shared, err := store.SharedRefs(pimstore.Contacts, user)
 	if pimGone(err) {
 		out["hidden"], out["why"] = true, pimWhyContactsVolume
 		return pimJSON(out)
@@ -1125,26 +1175,45 @@ func (b *agentToolbox) contactsSearch(_ context.Context, _ *agent.Chat, args jso
 	if err != nil {
 		return agent.Outcome{}, pimError(err, pimstore.Contacts)
 	}
+	books = append(books, shared...)
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 20
 	}
 	limit = min(limit, pimMaxContacts)
-	items := cardweb.List(pimstore.DefaultBook, objects, q.Query, time.Now(), store.Zone())
-	if len(items) > limit {
-		items, out["truncated"] = items[:limit], true
-	}
 	list := []pimContactView{}
-	for _, it := range items {
-		c, _, err := b.pimArea().openContact(store, user, pimstore.DefaultBook, it.ID)
+	for _, book := range books {
+		objects, err := store.Objects(pimstore.Contacts, book.Owner, book.Col)
 		if pimGone(err) {
 			out["hidden"], out["why"] = true, pimWhyContactsVolume
 			return pimJSON(out)
 		}
 		if err != nil {
-			continue // gone meanwhile or unreadable
+			if book.Shared() {
+				continue // the share ended meanwhile
+			}
+			return agent.Outcome{}, pimError(err, pimstore.Contacts)
 		}
-		list = append(list, contactView(it.ID, c))
+		items := cardweb.List(book.Col, objects, q.Query, time.Now(), store.Zone())
+		for _, it := range items {
+			if len(list) == limit {
+				out["truncated"] = true
+				break
+			}
+			c, _, err := b.pimArea().openContact(store, book.Owner, book.Col, it.ID)
+			if pimGone(err) {
+				out["hidden"], out["why"] = true, pimWhyContactsVolume
+				return pimJSON(out)
+			}
+			if err != nil {
+				continue // gone meanwhile or unreadable
+			}
+			v := contactView(it.ID, c)
+			if book.Shared() {
+				v.ID, v.SharedBy, v.ReadOnly = cardIDIn(book.ID, it.ID), book.Owner, !book.CanWrite()
+			}
+			list = append(list, v)
+		}
 	}
 	out["contacts"] = list
 	return pimJSON(out)
@@ -1203,6 +1272,7 @@ func (b *agentToolbox) contactsCreate(_ context.Context, _ *agent.Chat, args jso
 
 type pimContactPlan struct {
 	name    string
+	book    pimstore.Ref
 	obj     pimstore.Object
 	before  cardweb.Contact
 	data    []byte
@@ -1214,18 +1284,23 @@ func (b *agentToolbox) openContactFor(tool string, args json.RawMessage) (*pimCo
 	if err != nil {
 		return nil, in, err
 	}
-	name, err := parseCardID(a.ID)
+	bookID, name, err := parseCardRef(a.ID)
 	if err != nil {
 		return nil, in, err
 	}
-	c, obj, err := b.pimArea().openContact(b.s.opts.PIM, b.pimAccount(), pimstore.DefaultBook, name)
+	// 1.50: a book shared with the person, with the right to write.
+	book, err := b.pimResolve(pimstore.Contacts, bookID, true)
+	if err != nil {
+		return nil, in, pimShareErr(err, pimstore.Contacts, book.Owner)
+	}
+	c, obj, err := b.pimArea().openContact(b.s.opts.PIM, book.Owner, book.Col, name)
 	if err != nil {
 		return nil, in, pimError(err, pimstore.Contacts)
 	}
 	if a.ETag != "" && !sameETag(a.ETag, obj.ETag) {
 		return nil, in, pimError(pimstore.ErrPrecondition, pimstore.Contacts)
 	}
-	return &pimContactPlan{name: name, obj: obj, before: c}, in, nil
+	return &pimContactPlan{name: name, book: book, obj: obj, before: c}, in, nil
 }
 
 func (b *agentToolbox) planContactUpdate(args json.RawMessage) (*pimContactPlan, error) {
@@ -1269,14 +1344,15 @@ func (b *agentToolbox) contactsUpdate(_ context.Context, _ *agent.Chat, args jso
 	}
 	name := plan.before.Name
 	if plan.changed {
-		if _, err := b.s.opts.PIM.Put(pimstore.Contacts, b.pimAccount(), pimstore.DefaultBook, plan.name, plan.data, pimstore.PutOptions{IfMatch: plan.obj.ETag}); err != nil {
-			return agent.Outcome{}, pimError(err, pimstore.Contacts)
+		store, book := b.s.opts.PIM, plan.book
+		if _, err := store.Put(pimstore.Contacts, book.Owner, book.Col, plan.name, plan.data, pimstore.PutOptions{IfMatch: plan.obj.ETag, BeforeCommit: store.Guard(book, nil)}); err != nil {
+			return agent.Outcome{}, pimShareErr(err, pimstore.Contacts, plan.book.Owner)
 		}
 		if c, err := cardweb.Open(plan.data); err == nil {
 			name = c.Name
 		}
 	}
-	return pimJSON(map[string]any{"id": cardID(plan.name), "name": name, "changed": plan.changed})
+	return pimJSON(map[string]any{"id": cardIDIn(plan.book.ID, plan.name), "name": name, "changed": plan.changed})
 }
 
 func (b *agentToolbox) contactsDeletePrepare(_ context.Context, chat *agent.Chat, _ string, args json.RawMessage, p *agent.Prepared) (string, error) {
@@ -1295,8 +1371,9 @@ func (b *agentToolbox) contactsDelete(_ context.Context, _ *agent.Chat, args jso
 	if err != nil {
 		return agent.Outcome{}, err
 	}
-	if err := b.s.opts.PIM.DeleteObject(pimstore.Contacts, b.pimAccount(), pimstore.DefaultBook, plan.name, plan.obj.ETag); err != nil {
-		return agent.Outcome{}, pimError(err, pimstore.Contacts)
+	store, book := b.s.opts.PIM, plan.book
+	if err := store.DeleteObjectGuarded(pimstore.Contacts, book.Owner, book.Col, plan.name, plan.obj.ETag, store.Guard(book, nil)); err != nil {
+		return agent.Outcome{}, pimShareErr(err, pimstore.Contacts, plan.book.Owner)
 	}
 	return pimJSON(map[string]any{"deleted": true})
 }

@@ -89,7 +89,7 @@ func (b *agentToolbox) calendarCreateDraft(_ context.Context, _ *agent.Chat, arg
 	a := rawFields(args)
 	v := plan.view
 	fields := map[string]any{"title": v.Title, "start": v.Start, "end": v.End, "allDay": v.AllDay, "timezone": v.Timezone,
-		"location": v.Location, "calendar": plan.col.ID, "alarms": v.Alarms}
+		"location": v.Location, "calendar": plan.col.col.ID, "alarms": v.Alarms}
 	if notes, ok := a["notes"].(string); ok {
 		fields["notes"] = notes
 	}
@@ -109,7 +109,11 @@ func (b *agentToolbox) calendarUpdateDraft(_ context.Context, _ *agent.Chat, arg
 	if err != nil {
 		return agent.Outcome{}, err
 	}
-	if _, err := b.s.opts.PIM.Get(pimstore.Calendar, b.pimAccount(), col, name); err != nil {
+	ref, err := b.pimResolve(pimstore.Calendar, col, true)
+	if err != nil {
+		return agent.Outcome{}, pimShareErr(err, pimstore.Calendar, ref.Owner)
+	}
+	if _, err := b.s.opts.PIM.Get(pimstore.Calendar, ref.Owner, ref.Col, name); err != nil {
 		return agent.Outcome{}, pimError(err, pimstore.Calendar)
 	}
 	fields := rawFields(args)
@@ -137,14 +141,18 @@ func (b *agentToolbox) contactDraft(tool string) func(context.Context, *agent.Ch
 			fields["name"] = n
 		}
 		if tool == "contacts_update" {
-			id, err := parseCardID(argString(args, "id"))
+			book, id, err := parseCardRef(argString(args, "id"))
 			if err != nil {
 				return agent.Outcome{}, err
 			}
-			if _, err := b.s.opts.PIM.Get(pimstore.Contacts, b.pimAccount(), pimstore.DefaultBook, id); err != nil {
+			ref, err := b.pimResolve(pimstore.Contacts, book, true)
+			if err != nil {
+				return agent.Outcome{}, pimShareErr(err, pimstore.Contacts, ref.Owner)
+			}
+			if _, err := b.s.opts.PIM.Get(pimstore.Contacts, ref.Owner, ref.Col, id); err != nil {
 				return agent.Outcome{}, pimError(err, pimstore.Contacts)
 			}
-			fields["book"], fields["id"] = pimstore.DefaultBook, id
+			fields["book"], fields["id"] = book, id
 		}
 		return draftOutcome(&agent.Draft{App: "contacts", Kind: "contact", Fields: fields}, "contact")
 	}
@@ -182,7 +190,7 @@ func (b *agentToolbox) calendarFree(_ context.Context, _ *agent.Chat, args json.
 		return agent.Outcome{}, toolcatalog.Errorf("invalid arguments")
 	}
 	out := map[string]any{"free": []freeSlot{}}
-	store, user := b.s.opts.PIM, b.pimAccount()
+	store := b.s.opts.PIM
 	if !b.pimMounted(pimstore.Calendar) {
 		out["hidden"], out["why"] = true, pimWhyCalendarVolume
 		return pimJSON(out)
@@ -216,7 +224,7 @@ func (b *agentToolbox) calendarFree(_ context.Context, _ *agent.Chat, args json.
 	if dayEnd <= dayStart {
 		return agent.Outcome{}, toolcatalog.Errorf("dayEnd must be after dayStart")
 	}
-	cols, err := store.Collections(pimstore.Calendar, user)
+	cols, err := b.pimCols(pimstore.Calendar)
 	if pimGone(err) {
 		out["hidden"], out["why"] = true, pimWhyCalendarVolume
 		return pimJSON(out)
@@ -227,17 +235,18 @@ func (b *agentToolbox) calendarFree(_ context.Context, _ *agent.Chat, args json.
 	type span struct{ from, to time.Time }
 	var busy []span
 	for _, c := range cols {
-		if len(a.Calendars) > 0 && !containsFold(a.Calendars, c.ID, ownCalendar(c, nil).Name) {
+		name := ownCalendar(c.col, nil).Name
+		if len(a.Calendars) > 0 && !containsFold(a.Calendars, c.col.ID, name) && !(c.shared() && containsFold(a.Calendars, pimSharedName(name, c.ref.Owner))) {
 			continue
 		}
-		occs, cut, err := store.Query(user, c.ID, from, to, pimMaxScan)
+		occs, cut, err := store.Query(c.ref.Owner, c.ref.Col, from, to, pimMaxScan)
 		if err != nil {
 			return agent.Outcome{}, pimError(err, pimstore.Calendar)
 		}
 		if cut {
 			out["truncated"] = true
 		}
-		for _, v := range calweb.Views(c.ID, occs, local) {
+		for _, v := range calweb.Views(c.col.ID, occs, local) {
 			if v.AllDay {
 				continue
 			}

@@ -22,7 +22,11 @@ import (
 
 const agentMaxTasks = 100
 
-func (b *agentToolbox) tasksService() tasks.Service { return tasks.Service{Store: b.s.opts.PIM} }
+// tasksService reaches the own lists and, since 1.50, those shared with
+// the person, with the rights of their share (agent_pim_shared.go).
+func (b *agentToolbox) tasksService() tasks.Service {
+	return tasks.Service{Store: b.s.opts.PIM, Shared: true}
+}
 
 func taskID(list, name string) string { return "task:" + list + "/" + name }
 
@@ -123,6 +127,11 @@ func (b *agentToolbox) tasksList(_ context.Context, _ *agent.Chat, args json.Raw
 		}
 		rows = append(rows, map[string]any{"id": taskID(it.List, it.ID), "list": it.List, "title": it.Title, "due": it.Due, "done": it.Done, "priority": it.Priority, "recurring": it.Recurring})
 	}
+	for i := range lists {
+		if lists[i].SharedBy != "" {
+			lists[i].Name = pimSharedName(lists[i].Name, lists[i].SharedBy)
+		}
+	}
 	out["lists"], out["reminders"] = lists, rows
 	return pimJSON(out)
 }
@@ -137,6 +146,10 @@ func taskError(err error) error {
 		return toolcatalog.Errorf("there is no such reminder or list; take the id from tasks_list")
 	case errors.Is(err, pimstore.ErrPrecondition):
 		return toolcatalog.Errorf("the reminder was changed meanwhile; read it again and ask the person once more")
+	case errors.Is(err, pimstore.ErrReadOnly):
+		return toolcatalog.Errorf("this reminder list is shared with the person to view only (Ansehen): nothing can be added, changed or deleted there; only its owner can allow editing")
+	case errors.Is(err, pimstore.ErrOwnerOnly):
+		return toolcatalog.Errorf("only the owner of this shared list can do this")
 	}
 	return pimError(err, pimstore.Calendar)
 }

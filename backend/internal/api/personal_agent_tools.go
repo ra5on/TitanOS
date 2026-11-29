@@ -492,7 +492,7 @@ func (s *Server) personalEventInto(u auth.User, args json.RawMessage) (json.RawM
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(pimCreateFields{Collection: col.ID, Title: strings.TrimSpace(a.Title), Start: start, End: end, AllDay: a.AllDay, Location: a.Location, Notes: a.Notes})
+	return json.Marshal(pimCreateFields{Collection: col.col.ID, Title: strings.TrimSpace(a.Title), Start: start, End: end, AllDay: a.AllDay, Location: a.Location, Notes: a.Notes})
 }
 
 func (s *Server) personalContactInto(u auth.User, args json.RawMessage) (json.RawMessage, error) {
@@ -512,7 +512,7 @@ func (s *Server) personalTaskInto(u auth.User, args json.RawMessage) (json.RawMe
 	if err := toolcatalog.DecodeArgs(args, &a); err != nil {
 		return nil, err
 	}
-	lists, err := (tasks.Service{Store: s.opts.PIM}).Lists(u.Name, "de")
+	lists, err := (tasks.Service{Store: s.opts.PIM, Shared: true}).Lists(u.Name, "de")
 	if err != nil || len(lists) == 0 {
 		return nil, toolcatalog.Errorf("the reminders are not available right now")
 	}
@@ -520,7 +520,7 @@ func (s *Server) personalTaskInto(u auth.User, args json.RawMessage) (json.RawMe
 	if a.List != "" {
 		list = ""
 		for _, l := range lists {
-			if l.ID == a.List || strings.EqualFold(l.Name, a.List) {
+			if l.ID == a.List || strings.EqualFold(l.Name, a.List) || l.SharedBy != "" && strings.EqualFold(pimSharedName(l.Name, l.SharedBy), a.List) {
 				list = l.ID
 			}
 		}
