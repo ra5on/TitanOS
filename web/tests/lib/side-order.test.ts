@@ -64,6 +64,8 @@ test('what the NAS sends is kept within its bounds, never throws', () => {
 		calendar: [],
 		mailAccounts: [],
 		mailHidden: {},
+		files: [],
+		filesHidden: [],
 	});
 	expect(sanitizeOrder('x')).toEqual({
 		mail: {},
@@ -71,6 +73,8 @@ test('what the NAS sends is kept within its bounds, never throws', () => {
 		calendar: [],
 		mailAccounts: [],
 		mailHidden: {},
+		files: [],
+		filesHidden: [],
 	});
 	const o = sanitizeOrder({
 		mail: { 'acc-privat': ['INBOX', 'INBOX', 3, '', 'A\nB', 'Rechnungen'], '../x': ['INBOX'] },
@@ -243,4 +247,22 @@ test('counts change at once; the NAS is asked once when things rest, not once pe
 	await vi.advanceTimersByTimeAsync(10);
 	expect(calls.filter((c) => c.path.endsWith('/folders'))).toHaveLength(2);
 	expect(mail.folders.a1).toEqual([f('INBOX', 'inbox', 1)]);
+});
+
+// 1.51 (PLAN 141): the side bar of Dateien – only its own entry names.
+test('the side bar of Dateien keeps its entries, drops what is not one', () => {
+	const o = sanitizeOrder({
+		files: [
+			'shares',
+			'recent',
+			'share/Patrick',
+			'share/Patrick',
+			'nowhere',
+			'share/a/b',
+			'volume/nvme',
+		],
+		filesHidden: ['trash', 'share/', 'share/Backup'],
+	});
+	expect(o.files).toEqual(['shares', 'recent', 'share/Patrick', 'volume/nvme']);
+	expect(o.filesHidden).toEqual(['trash', 'share/Backup']);
 });

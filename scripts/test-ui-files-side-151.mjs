@@ -39,7 +39,21 @@ async function filesWindow(width) {
     ({ w }) =>
       localStorage.setItem(
         "titanos.desktop.windows.alex",
-        JSON.stringify([{ id: "w1", app: "app:files", href: "/files", title: "Dateien", x: 20, y: 30, w, h: 850, z: 10, minimized: false, snap: null }]),
+        JSON.stringify([
+          {
+            id: "w1",
+            app: "app:files",
+            href: "/files",
+            title: "Dateien",
+            x: 20,
+            y: 30,
+            w,
+            h: 850,
+            z: 10,
+            minimized: false,
+            snap: null,
+          },
+        ]),
       ),
     { w: width },
   );
@@ -62,16 +76,23 @@ for (const width of [1500, 1200, 900]) {
     await view.click();
     const panel = frame.locator(".dropdown-panel.view-panel");
     await panel.waitFor();
-    const m = await panel.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
+    const m = await panel.evaluate((el) => ({
+      sw: el.scrollWidth,
+      cw: el.clientWidth,
+    }));
     assert.ok(m.sw <= m.cw + 1, `panel scrolls sideways: ${m.sw} > ${m.cw}`);
-    for (const name of ["Details", "Kleine Symbole", "Große Symbole"]) await panel.getByRole("button", { name }).waitFor();
+    for (const name of ["Details", "Kleine Symbole", "Große Symbole"])
+      await panel.getByRole("button", { name }).waitFor();
     assert.deepEqual(await frame.evaluate(cutTextIn), [], "no cut text");
     await ctx.close();
   });
 }
 
 await test("Einstellungen › Dateien: switch off Zuletzt and a share, move a share; Dateien follows", async () => {
-  const { ctx, page, data } = await fixture("owner", "graphit", 1300, "de", { serviceWorkers: "block", reducedMotion: "reduce" });
+  const { ctx, page, data } = await fixture("owner", "graphit", 1300, "de", {
+    serviceWorkers: "block",
+    reducedMotion: "reduce",
+  });
   const puts = [];
   await ctx.route("**/api/v1/preferences/order", async (route) => {
     if (route.request().method() === "PUT") {
@@ -95,10 +116,21 @@ await test("Einstellungen › Dateien: switch off Zuletzt and a share, move a sh
   await group.getByRole("switch", { name: shares[0], exact: true }).uncheck();
   await page.waitForTimeout(1200);
   const order = data.prefs.order ?? {};
-  assert.ok(order.filesHidden?.includes("recent"), "Zuletzt hidden: " + JSON.stringify(order));
+  assert.ok(
+    order.filesHidden?.includes("recent"),
+    "Zuletzt hidden: " + JSON.stringify(order),
+  );
   assert.ok(order.filesHidden?.includes("share/" + shares[0]), "share hidden");
-  assert.ok(order.files.indexOf("share/" + shares[1]) < order.files.indexOf("share/" + shares[0]), "share moved");
-  assert.deepEqual(await page.evaluate(cutTextIn), [], "no cut text in the settings");
+  assert.ok(
+    order.files.indexOf("share/" + shares[1]) <
+      order.files.indexOf("share/" + shares[0]),
+    "share moved",
+  );
+  assert.deepEqual(
+    await page.evaluate(cutTextIn),
+    [],
+    "no cut text in the settings",
+  );
 
   await page.goto(base + "/files");
   const places = page.locator("#file-places");
@@ -107,7 +139,10 @@ await test("Einstellungen › Dateien: switch off Zuletzt and a share, move a sh
   const text = await places.innerText();
   assert.ok(!text.includes("Zuletzt"), "Zuletzt still shown");
   assert.ok(text.includes(shares[1]), "the moved share is shown");
-  assert.ok(!new RegExp(`(^|\\n)${shares[0]}(\\n|$)`).test(text), "the hidden share is still shown");
+  assert.ok(
+    !new RegExp(`(^|\\n)${shares[0]}(\\n|$)`).test(text),
+    "the hidden share is still shown",
+  );
   assert.ok(text.includes("Favoriten"), "the rest stays");
   await ctx.close();
 });

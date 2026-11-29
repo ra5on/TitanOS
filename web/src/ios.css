@@ -328,7 +328,9 @@ dialog {
 	--nord-paper: var(--phone-glass);
 	--win-toolbar-bg: var(--phone-glass);
 }
-:root[data-nordlicht][data-surface='glass'] main :is(
+:root[data-nordlicht][data-surface='glass']
+	main
+	:is(
 		.srow,
 		.panel,
 		.tile,

@@ -37,7 +37,11 @@ async function phone(theme) {
     hasTouch: true,
     viewport: { width: 390, height: 844 },
   });
-  made.data.prefs.appearance = { ...(made.data.prefs.appearance ?? {}), theme, style: "glass" };
+  made.data.prefs.appearance = {
+    ...(made.data.prefs.appearance ?? {}),
+    theme,
+    style: "glass",
+  };
   return made;
 }
 
@@ -52,7 +56,13 @@ const tones = (page) =>
       const cs = getComputedStyle(el);
       if (cs.visibility === "hidden" || cs.display === "none") return;
       const r = el.getBoundingClientRect();
-      if (r.width < 60 || r.height < 28 || r.bottom < 0 || r.top > innerHeight * 3) return;
+      if (
+        r.width < 60 ||
+        r.height < 28 ||
+        r.bottom < 0 ||
+        r.top > innerHeight * 3
+      )
+        return;
       const bg = cs.backgroundColor;
       const n = bg.match(/[\d.]+/g);
       if (!n || (n.length >= 4 && Number(n[3]) === 0)) return;
@@ -61,10 +71,20 @@ const tones = (page) =>
       let up = el.parentElement;
       while (up && up !== document.body) {
         const b = getComputedStyle(up).backgroundColor.match(/[\d.]+/g);
-        if (b && !(b.length >= 4 && Number(b[3]) === 0) && up.getBoundingClientRect().width >= 60) return;
+        if (
+          b &&
+          !(b.length >= 4 && Number(b[3]) === 0) &&
+          up.getBoundingClientRect().width >= 60
+        )
+          return;
         up = up.parentElement;
       }
-      if (el.matches(".btn-primary, .btn-danger, .btn-warn, .chip.ok, .chip.warn, .chip.error, .chip.info, .srow-ico, img, svg, canvas, video, .switch, [aria-pressed=true], [aria-selected=true], [aria-checked=true], .on, .notice-warn, .notice-error, .notice-ok, .mono, pre, code, .pane")) return;
+      if (
+        el.matches(
+          ".btn-primary, .btn-danger, .btn-warn, .chip.ok, .chip.warn, .chip.error, .chip.info, .srow-ico, img, svg, canvas, video, .switch, [aria-pressed=true], [aria-selected=true], [aria-checked=true], .on, .notice-warn, .notice-error, .notice-ok, .mono, pre, code, .pane",
+        )
+      )
+        return;
       const key = `${bg}`;
       const name = `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).slice(0, 2).join(".")}`;
       if (!out.has(key)) out.set(key, []);
@@ -74,7 +94,29 @@ const tones = (page) =>
     return [...out.entries()].map(([bg, names]) => `${bg}  ${names.join(" ")}`);
   });
 
-const PAGES = ["/", "/docker", "/apps", "/files", "/storage", "/vms", "/settings", "/settings/network", "/settings/updates", "/notifications", "/shares", "/users", "/logs", "/lxc", "/tools", "/plugins", "/mail", "/calendar", "/contacts", "/settings/appearance", "/settings/backups"];
+const PAGES = [
+  "/",
+  "/docker",
+  "/apps",
+  "/files",
+  "/storage",
+  "/vms",
+  "/settings",
+  "/settings/network",
+  "/settings/updates",
+  "/notifications",
+  "/shares",
+  "/users",
+  "/logs",
+  "/lxc",
+  "/tools",
+  "/plugins",
+  "/mail",
+  "/calendar",
+  "/contacts",
+  "/settings/appearance",
+  "/settings/backups",
+];
 const probe = process.env.PROBE === "1";
 for (const theme of ["graphit", "hell"]) {
   const { ctx, page } = await phone(theme);
@@ -102,7 +144,8 @@ for (const theme of ["graphit", "hell"]) {
           ? found.filter((l) => !home.has(l.split("  ")[0]))
           : [...new Set(bgs.filter((b) => !home.has(b)))].slice(1);
       if (!probe) assert.deepEqual(odd, [], "tones beside the one glass tone");
-      if (!probe) assert.deepEqual(await page.evaluate(cutTextIn), [], "no cut text");
+      if (!probe)
+        assert.deepEqual(await page.evaluate(cutTextIn), [], "no cut text");
     });
   }
   await ctx.close();

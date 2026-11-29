@@ -703,6 +703,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/backups/restore', k: 'safeguard.configRestore', kind: 'row' },
 	{ p: '/settings/backups/restore', k: 'stick.replace', kind: 'row', id: 'stick-replace-steps' },
 	{ p: '/settings/files', k: 'webapps.standard.title', kind: 'group', id: 'standard-apps' },
+	{ p: '/settings/files', k: 'files.sideSettings.title', kind: 'group', id: 'files-side' },
 	{ p: '/settings/files', k: 'fileIndex.settings', kind: 'group', id: 'index-settings' },
 	{ p: '/settings/files', k: 'fileIndex.enabled', kind: 'row', in: ['fileIndex.settings'] },
 	{
