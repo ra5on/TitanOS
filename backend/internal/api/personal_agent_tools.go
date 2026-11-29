@@ -287,7 +287,7 @@ var personalToolDE = map[string]string{
 	"backup_schedule":      "Den Zeitplan einer Sicherung ändern (die Person gibt frei).",
 	"stick_backup":         "Den USB-Stick von TitanOS sichern (die Person gibt frei).",
 	"network_diagnostics":  "Ein Netz des NAS selbst prüfen: Anschluss, Adressen, Gateway, Namensauflösung. Für einen bestimmten Host: ping; für die Geschwindigkeit: speedtest. Beispiel: {}",
-	"ping":                 "Ping: prüfen, ob ein Host oder eine Adresse erreichbar ist (4 Pakete, Antwortzeit, Verlust). Für „Ping …“, „Ist … erreichbar?“, „Ist … online?“. Nur einen Host, den die Person nennt. Beispiel: {\"host\":\"example.org\"}",
+	"ping":                 "Ping: prüfen, ob ein Host oder eine Adresse erreichbar ist (4 Pakete, Antwortzeit, Verlust). Für „Ping …“, „Ist … erreichbar?“, „Ist … online?“. Ein Aufruf schickt schon 4 Pakete: auch für „3-mal pingen“ nur einmal aufrufen. Nur einen Host, den die Person nennt oder der in einem Ergebnis steht (z. B. die Adresse einer VM). Beispiel: {\"host\":\"example.org\"}",
 	"speedtest":            "Speedtest: Internetgeschwindigkeit des NAS messen (Download, Upload, Ping, Jitter; dauert bis 45 s und verbraucht bis 86 MB herunter, 41 MB hoch). Für „Speedtest“, „Wie schnell ist mein Internet?“, „Geschwindigkeit messen“. Beispiel: {}",
 	"firewall_status":      "Zustand und Regeln der Firewall. Beispiel: {}",
 	"accounts_list":        "Die Konten des NAS mit Rolle. Beispiel: {}",

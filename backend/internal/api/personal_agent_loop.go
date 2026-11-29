@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,14 +70,18 @@ type personalTurnState struct {
 	changeFree pa.Level // the right change.free of the account
 	seen       strings.Builder
 	words      string // what the person wrote in this chat (1.50: ping)
-	measures   []json.RawMessage
-	speed      string // the result of this answer's speed test (one per answer)
-	proposals  []pa.Proposal
-	keys       map[string]bool
-	results    map[string]string
-	calls      int
-	budget     int
-	english    bool
+	// nasSeen is what the NAS's own tools answered in this answer (VMs,
+	// containers, system): a host standing there literally may be pinged
+	// like one the person wrote (1.53, owner: the IP of a VM from the list).
+	nasSeen   strings.Builder
+	measures  []json.RawMessage
+	speed     string // the result of this answer's speed test (one per answer)
+	proposals []pa.Proposal
+	keys      map[string]bool
+	results   map[string]string
+	calls     int
+	budget    int
+	english   bool
 }
 
 func (st *personalTurnState) note(read string) {
@@ -124,6 +129,10 @@ func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, str
 		}
 		if j.Parent == "" {
 			words.WriteString("\n" + j.Request.Prompt)
+		}
+		if j.Request.Tool == personalPingCap && j.Status == "done" {
+			// 1.53: a host the person approved once stays approved in the chat.
+			words.WriteString("\n" + string(j.Request.Args))
 		}
 		mark := p.Read
 		other := ""
@@ -493,7 +502,17 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 	}
 	if !free {
 		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap, "chat.ask"}, Ask: true, Prompt: r.Prompt}
-		st.proposals = append(st.proposals, prop)
+		// 1.53: the same call asks once per answer ("3-mal pingen" gave a
+		// card for every round).
+		asked := false
+		for _, p := range st.proposals {
+			if p.Tool == prop.Tool && bytes.Equal(p.Args, prop.Args) {
+				asked = true
+			}
+		}
+		if !asked {
+			st.proposals = append(st.proposals, prop)
+		}
 		what := personalDescribe(personalCall{Tool: name, Args: args})
 		return "", pick(st.english, "Dafür brauche ich zuerst deine Freigabe: "+what+". Danach antworte ich hier weiter.",
 			"I need your approval first: "+what+". Then I will answer here.")
@@ -515,6 +534,9 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 	case mt.Web:
 		st.note("web")
 		st.seen.WriteString("\n" + jsonPlain.Replace(text))
+	case strings.HasPrefix(mt.Cap, "nas.") && !mt.Net:
+		st.nasSeen.WriteString("\n" + text)
+		st.note("private")
 	case mt.Net:
 		if m := personalMeasurementOf(text); m != nil && len(st.measures) < personalAgentCalls {
 			st.measures = append(st.measures, m)
