@@ -82,10 +82,13 @@ async function test(name, run) {
 }
 
 /** A window of the settings of this width on a desktop. */
-async function openWindow(width, { role = "owner", theme = "graphit", href = "/settings/about" } = {}) {
+async function openWindow(
+  width,
+  { role = "owner", theme = "graphit", href = "/settings/about", font = 100, locale = "de" } = {},
+) {
   // The desktop needs a wide screen (narrow is the phone); the window has `width`.
   const screen = Math.max(1200, width + 120);
-  const made = await fixture(role, theme, screen, "de", {
+  const made = await fixture(role, theme, screen, locale, {
     nativeShell: true,
     serviceWorkers: "block",
     reducedMotion: "reduce",
@@ -93,6 +96,9 @@ async function openWindow(width, { role = "owner", theme = "graphit", href = "/s
     viewport: { width: screen, height: 940 },
   });
   await agentState(made.ctx);
+  await speechState(made.ctx);
+  // The largest font size (as test-ui-word-breaks).
+  made.data.prefs.appearance = { ...(made.data.prefs.appearance ?? {}), theme, font };
   await made.ctx.addInitScript(
     ({ w, href }) => {
       localStorage.setItem(
@@ -155,6 +161,86 @@ async function agentState(ctx) {
   await ctx.route("**/api/v1/personal-agent/limits/*", (route) =>
     json(route, { rights: {}, defaults: { "agent.example": "auto" } }),
   );
+}
+
+// Sprachdienste with example data (as test-ui-speech.mjs), so the page shows
+// its rows and not only an error.
+const GB = 1e9;
+const MB = 1e6;
+function speechData() {
+  return {
+    settings: {
+      enabled: true,
+      volume: "Data",
+      device: "0000:01:00.0",
+      whisperModel: "large-v3-turbo",
+      language: "de",
+      voice: "de_DE-thorsten-high",
+      speed: 1,
+      reach: "ha",
+      agent: true,
+    },
+    status: {
+      available: true,
+      whisper: {
+        phase: "running",
+        port: 10300,
+        listening: true,
+        version: "v3.8.1-ls13",
+        seen: { at: "2026-11-14T13:32:00Z", from: "192.168.10.40", ok: true },
+      },
+      piper: {
+        phase: "running",
+        port: 10200,
+        listening: true,
+        version: "2.5.3-ls138",
+      },
+    },
+    jobs: { "model/small": { done: 300 * MB, total: 486 * MB } },
+    devices: [
+      {
+        id: "0000:01:00.0",
+        title: "NVIDIA GeForce RTX 3060",
+        available: true,
+        memoryUsedBytes: 9.4 * GB,
+        memoryTotalBytes: 12 * GB,
+      },
+      {
+        id: "0000:02:00.0",
+        title: "NVIDIA GeForce GTX 1650",
+        available: false,
+        reason: "vm",
+      },
+    ],
+    models: [
+      { id: "large-v3-turbo", bytes: 1622 * MB, vramBytes: 2700 * MB, recommended: true, installed: true },
+      { id: "large-v3", bytes: 3091 * MB, vramBytes: 4400 * MB, installed: true },
+      { id: "medium", bytes: 1531 * MB, installed: false },
+      { id: "small", bytes: 486 * MB, installed: false },
+      { id: "base", bytes: 148 * MB, installed: false },
+      { id: "tiny", bytes: 78 * MB, installed: false },
+    ],
+    voices: [
+      { id: "de_DE-thorsten-high", name: "thorsten", language: "de_DE", languageName: "Deutsch", country: "Germany", quality: "high", speakers: 1, bytes: 114 * MB, installed: true },
+      { id: "de_DE-thorsten-medium", name: "thorsten", language: "de_DE", languageName: "Deutsch", country: "Germany", quality: "medium", speakers: 1, bytes: 63 * MB, installed: true },
+      { id: "de_DE-kerstin-low", name: "kerstin", language: "de_DE", languageName: "Deutsch", country: "Germany", quality: "low", speakers: 1, bytes: 63 * MB, installed: false },
+      { id: "en_US-amy-medium", name: "amy", language: "en_US", languageName: "English", country: "United States", quality: "medium", speakers: 1, bytes: 63 * MB, installed: false },
+    ],
+    volumes: ["Data", "Fast"],
+    hosts: [
+      { kind: "lan", host: "192.168.10.20" },
+      { kind: "tailscale", host: "titan.tail1a2b3.ts.net" },
+    ],
+  };
+}
+
+async function speechState(ctx) {
+  await ctx.route("**/api/v1/speech**", (route) => {
+    const p = new URL(route.request().url()).pathname.slice(7);
+    if (p === "/speech" && route.request().method() === "GET")
+      return route.fulfill({ json: speechData() });
+    return route.fulfill({ json: {} });
+  });
 }
 
 /** The window's page goes to `path` the way a link would (client side). */
@@ -235,6 +321,66 @@ function lonelyRows() {
     .map((row) => row.querySelector(".srow-title")?.textContent.trim() ?? row.className);
 }
 
+/**
+ * Hard rule: text contrast at least 4.5:1, also on glass (as
+ * test-ui-settings-147; the colour behind the text is the first painted one
+ * around it, in a window the window's glass).
+ */
+const contrastOf = (target, selector) =>
+  target
+    .locator(selector)
+    .first()
+    .evaluate((el) => {
+      // "rgb(r g b / a)" or, from color-mix(), "color(srgb r g b / a)" with 0…1.
+      const rgb = (c) => {
+        const n = (c.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number);
+        if (!c.startsWith("color(srgb")) return n;
+        return n.map((v, i) => (i < 3 ? v * 255 : v));
+      };
+      const lum = ([r, g, b]) => {
+        const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const painted = (c) => c.length >= 3 && (c.length < 4 || c[3] > 0.5);
+      const fg = rgb(getComputedStyle(el).color);
+      let bg = null;
+      for (let n = el; n && !bg; n = n.parentElement) {
+        const c = rgb(getComputedStyle(n).backgroundColor);
+        if (painted(c)) bg = c;
+      }
+      for (let frame = window.frameElement; !bg && frame; frame = frame.ownerDocument.defaultView.frameElement)
+        for (let n = frame; n && !bg; n = n.parentElement) {
+          const c = rgb(n.ownerDocument.defaultView.getComputedStyle(n).backgroundColor);
+          if (painted(c)) bg = c;
+        }
+      if (!bg) {
+        const own = rgb(getComputedStyle(document.body).backgroundColor);
+        bg = painted(own)
+          ? own
+          : getComputedStyle(document.documentElement).colorScheme.includes("dark")
+            ? [0, 0, 0]
+            : [255, 255, 255];
+      }
+      const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+async function checkContrast(target, selectors, label) {
+  for (const selector of selectors) {
+    if (!(await target.locator(selector).count())) continue;
+    const ratio = await contrastOf(target, selector);
+    assert.ok(ratio >= 4.5, `${label}: contrast of ${selector} ${ratio.toFixed(2)} < 4.5`);
+  }
+}
+const HEAD_TEXT = [
+  ".sub-head h1",
+  ".sub-intro",
+  ".sgroup-title",
+  ".sgroup-desc",
+  ".sgroup > p.muted",
+  ".sgroup + p.muted",
+  ".srow-desc",
+];
+
 async function checkPage(page, frame, path, label) {
   await frame.locator(".sub-head h1").waitFor({ timeout: 15000 });
   // Let the page load its data (rows appear after the first answer).
@@ -243,7 +389,7 @@ async function checkPage(page, frame, path, label) {
   const h = await frame.evaluate(head);
   assert.ok(h, `${label}: head`);
   assert.ok(h.back.startsWith("/settings"), `${label}: back button (${h.back})`);
-  assert.match(h.backName, /^Zurück zu „.+“$/, `${label}: back button has a name`);
+  assert.match(h.backName, /^(Zurück zu „.+“|Back to “.+”)$/, `${label}: back button has a name`);
   assert.ok(h.search, `${label}: search button`);
   assert.ok(h.title && h.titleShown, `${label}: large title visible`);
   assert.ok(h.titleSize >= 24, `${label}: title is large (${h.titleSize}px)`);
@@ -257,9 +403,15 @@ async function checkPage(page, frame, path, label) {
 }
 
 // --- every page in a window, wide and narrow ----------------------------------
-for (const width of [1100, 520]) {
-  await test(`window ${width} px: every page without side bar, with back and large title`, async () => {
-    const { ctx, page, frame } = await openWindow(width);
+for (const [width, font, locale] of [
+  [1100, 100, "de"],
+  [700, 100, "de"],
+  [520, 100, "de"],
+  [480, 120, "de"],
+  [480, 100, "en"],
+]) {
+  await test(`window ${width} px, ${font} %, ${locale}: every page without side bar, with back and large title`, async () => {
+    const { ctx, page, frame } = await openWindow(width, { font, locale });
     const problems = [];
     for (const { path, back } of pagesFor(true)) {
       const href = `/settings/${path}`;
@@ -284,7 +436,13 @@ for (const width of [1100, 520]) {
               `agent: #${id} has rows`,
             );
         }
-        if (shots && ["network", "speech", "backups", "access", "updates", "backups/restore", "agent"].includes(path))
+        if (
+          shots &&
+          font === 100 &&
+          locale === "de" &&
+          [1100, 520].includes(width) &&
+          ["network", "speech", "backups", "access", "updates", "backups/restore", "agent"].includes(path)
+        )
           await page
             .locator("section.win")
             .screenshot({ path: `${shots}/${width}-${path.replace("/", "-")}.png` });
@@ -343,12 +501,18 @@ await test("window: the search button leads to the start page's search", async (
   await ctx.close();
 });
 
-await test("window, light theme: the head is readable", async () => {
-  const { ctx, page, frame } = await openWindow(800, { theme: "hell", href: "/settings/wireguard" });
-  await checkPage(page, frame, "wireguard", "wireguard hell");
-  if (shots) await page.locator("section.win").screenshot({ path: `${shots}/800-wireguard-hell.png` });
-  await ctx.close();
-});
+for (const theme of ["hell", "graphit"])
+  await test(`window, ${theme}: the head and the text around groups are readable`, async () => {
+    const { ctx, page, frame } = await openWindow(800, { theme, href: "/settings/wireguard" });
+    for (const path of ["wireguard", "temperatures", "backups", "network"]) {
+      await go(page, frame, `/settings/${path}`);
+      await checkPage(page, frame, path, `${path} ${theme}`);
+      await checkContrast(frame, HEAD_TEXT, `${path} ${theme}`);
+      if (shots && path === "wireguard")
+        await page.locator("section.win").screenshot({ path: `${shots}/800-wireguard-${theme}.png` });
+    }
+    await ctx.close();
+  });
 
 await test("window, role user: its pages, back to an area it sees", async () => {
   const { ctx, page, frame } = await openWindow(1100, { role: "user", href: "/settings/appearance" });
@@ -381,6 +545,7 @@ await test("phone 390 px: the phone's bar, no second back button, large title", 
     viewport: { width: 390, height: 844 },
   });
   await agentState(made.ctx);
+  await speechState(made.ctx);
   for (const path of ["network", "speech", "backups", "backups/coverage", "about"]) {
     await made.page.goto(`${base}/settings/${path}`);
     await made.page.locator("h1.large-title").waitFor({ timeout: 15000 });

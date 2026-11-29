@@ -554,8 +554,12 @@
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
+	/* Whole words only (owner 10.11.2026): a long name ("Anwendungswieder-
+	   herstellung") gets smaller with a narrow window instead of breaking;
+	   the settings layout is the container (settings-content). */
 	.sub-title {
 		margin: var(--space-1) 0 0;
+		font-size: clamp(1.25rem, 5.6cqi, 2rem);
 		overflow-wrap: normal;
 		word-break: normal;
 	}
