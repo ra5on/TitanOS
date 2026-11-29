@@ -421,7 +421,7 @@ try {
     // TitanOS's own data woke it most often: that hint comes first and
     // leads to where the volume for it is chosen.
     const link = history.getByRole("link", {
-      name: "Systemsteuerung › Daten und Sicherung › Systemdaten",
+      name: "Einstellungen › Daten und Speicher › Systemdaten",
     });
     assert.equal(await link.getAttribute("href"), "/settings/systemdata");
     assert.equal(await history.locator("p.hint").count(), 3);
@@ -444,7 +444,7 @@ try {
     await woke.getByText("RAID-Prüfung oder Wiederaufbau").waitFor();
     await page
       .getByRole("link", {
-        name: "Systemsteuerung › Daten und Sicherung › Systemdaten",
+        name: "Einstellungen › Daten und Speicher › Systemdaten",
       })
       .waitFor();
     await noOverflow(woke, "the wakes on the page Ruhezustand");

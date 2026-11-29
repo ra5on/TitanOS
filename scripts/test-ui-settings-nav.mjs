@@ -88,7 +88,7 @@ async function desk(role = "owner", path = "/settings", width = 1280) {
             id: "w1",
             app: "app:settings",
             href: path,
-            title: "Systemsteuerung",
+            title: "Einstellungen",
             x: 8,
             y: 4,
             w: width - 16,
@@ -360,7 +360,7 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
     (await page.locator("section.win .titlebar .titles").innerText())
       .replace(/\s*›\s*/g, " › ")
       .trim(),
-    "Systemsteuerung › System › Datum und Uhrzeit",
+    "Einstellungen › System › Datum und Uhrzeit",
   );
   assert.equal(await frame.locator(".set-path").count(), 0);
   assert.equal(

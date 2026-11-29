@@ -208,7 +208,7 @@
 	"vmhw.privateHint": "Has internet access but cannot be reached by devices in your network.",
 	"vmhw.home": "Your network",
 	"vmhw.homeHint": "Joins your network like any other device. Right for Home Assistant and apps that need to find devices at home.",
-	"vmhw.noBridge": "Needs the network bridge under Control Panel › Network.",
+	"vmhw.noBridge": "Needs the network bridge under Settings › Network.",
 	"vmhw.own": "Own network",
 	"vmhw.runningHint": "Processor, memory, disk and network can be changed while the VM is off. Autostart works at any time.",
 	"vmhw.saving": "Saving …",

@@ -88,7 +88,7 @@ async function openWindow(width, { role = "owner", theme = "graphit", href = "/s
             id: "w1",
             app: "app:settings",
             href,
-            title: "Systemsteuerung",
+            title: "Einstellungen",
             x: 40,
             y: 30,
             w,

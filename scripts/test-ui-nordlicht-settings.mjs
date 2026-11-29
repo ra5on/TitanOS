@@ -145,7 +145,7 @@ async function check(width) {
                 id: "w1",
                 app: "app:settings",
                 href: "/settings",
-                title: "Systemsteuerung",
+                title: "Einstellungen",
                 x: 10,
                 y: 12,
                 w: 1180,

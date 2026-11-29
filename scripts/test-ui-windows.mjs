@@ -274,7 +274,7 @@ const names = {
   users: "Benutzer",
   security: "Sicherheit",
   account: "Mein Konto",
-  settings: "Systemsteuerung",
+  settings: "Einstellungen",
 };
 
 /** The desktop with one window of a program at the given width; once more

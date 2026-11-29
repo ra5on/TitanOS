@@ -583,7 +583,7 @@ try {
           .replace(/\u00ad/g, "")
           .replace(/\s*›\s*/g, " › ")
           .trim(),
-        "Systemsteuerung › System › Datum und Uhrzeit",
+        "Einstellungen › System › Datum und Uhrzeit",
       );
       assert.equal(
         await side

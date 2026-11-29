@@ -43,7 +43,7 @@ for (const [width, height] of [
   await page.goto(base + "/");
   await page.locator(".dock").waitFor({ timeout: 15000 });
   // Open several programs: the offset of later windows must not push them down.
-  for (const name of ["Systemsteuerung", "Dateien", "Docker", "Monitor"]) {
+  for (const name of ["Einstellungen", "Dateien", "Docker", "Monitor"]) {
     await page
       .locator(".dock")
       .getByRole("button", { name, exact: true })

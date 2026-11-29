@@ -25,11 +25,11 @@ test('each speaks its language', () => {
 	assert.equal(en.lang, 'en');
 	assert.deepEqual(
 		en.shortcuts.map((s) => s.name),
-		['Files', 'Docker', 'Control panel'],
+		['Files', 'Docker', 'Settings'],
 	);
 	assert.deepEqual(
 		de.shortcuts.map((s) => s.name),
-		['Dateien', 'Docker', 'Systemsteuerung'],
+		['Dateien', 'Docker', 'Einstellungen'],
 	);
 	assert.match(en.description, /^Your NAS/);
 });

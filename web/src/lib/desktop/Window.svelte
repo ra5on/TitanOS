@@ -5,7 +5,7 @@
 	// apps always show their remote view (PLAN 63: the app runs in a browser
 	// on the NAS, its picture comes over the TitanOS address).
 	import Icon from '../components/Icon.svelte';
-	import { t } from '../i18n/index.svelte.ts';
+	import { i18n, t } from '../i18n/index.svelte.ts';
 	import DesktopIcon from './DesktopIcon.svelte';
 	import { pageDrawsSide, sideActive, SYSTEM_APPS, type SideItem } from './apps.ts';
 	import { frameMessage, ownPath, type FrameMessage } from './frame.ts';
@@ -206,6 +206,14 @@
 	const trail = $derived(
 		external ? [] : pageCrumbs.filter((c) => plainName(c.label) !== plainName(win.title)),
 	);
+	// 1.47: a window of a program of TitanOS is named by the program (also one
+	// restored from before a rename or a change of language).
+	$effect(() => {
+		const app = SYSTEM_APPS.find((a) => `app:${a.id}` === win.app);
+		if (!app || !i18n.ready) return;
+		const name = t(app.label);
+		if (name && untrack(() => win.title) !== name) win.title = name;
+	});
 	const homeHref = $derived(
 		win.app.startsWith('app:')
 			? (SYSTEM_APPS.find((app) => `app:${app.id}` === win.app)?.href ?? '')

@@ -121,7 +121,7 @@ async function phone() {
   assert.equal(en.share_target.action, "/share-target");
   assert.deepEqual(
     en.shortcuts.map((s) => s.name),
-    ["Files", "Docker", "Control panel"],
+    ["Files", "Docker", "Settings"],
   );
   for (const [locale, href] of [
     ["de", "/manifest.webmanifest"],

@@ -202,7 +202,7 @@ for (const theme of themes) {
             id: "w1",
             app: "app:settings",
             href: "/settings/appearance",
-            title: "Systemsteuerung",
+            title: "Einstellungen",
             x: 520,
             y: 40,
             w: 860,
