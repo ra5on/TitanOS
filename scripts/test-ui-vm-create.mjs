@@ -352,7 +352,7 @@ try {
     );
     await ctx.close();
   }
-  // The approved layout, all themes/languages and narrow layouts.
+  // 1.44 (§127): the new VM on one page, all themes/languages and narrow layouts.
   for (const [theme, width, locale] of [
     ["graphit", 1600, "de"],
     ["hell", 1600, "de"],
@@ -360,25 +360,34 @@ try {
     ["hell", 390, "en"],
     ["graphit", 1600, "en"],
   ]) {
-    const { ctx, page } = await context({ theme, width, locale });
+    const { ctx, page, requests } = await context({ theme, width, locale });
     await page.goto(`${base}/vms/new`);
     const name = page.locator('input[maxlength="160"]');
     await name.fill(
       locale === "de" ? "Debian Entwicklung" : "Debian development",
     );
-    await page.locator("#vm-vcpus").fill("4");
-    await page.locator("#vm-memory").fill("8");
+    const de = locale === "de";
+    const more = (what) =>
+      page
+        .getByRole("button", {
+          name: de ? `${what} erhöhen` : `Increase ${what}`,
+          exact: true,
+        })
+        .click();
+    await more(de ? "Prozessor" : "Processor");
+    await more(de ? "Prozessor" : "Processor");
+    for (let i = 0; i < 6; i++) await more(de ? "Arbeitsspeicher" : "Memory");
     await page.locator("#vm-iso").fill("/mnt/Data/isos/debian-13.iso");
     await page.waitForFunction(() =>
       document.querySelector(".bridge-setup")?.textContent?.includes("br0"),
     );
-    assert.equal(await page.locator("#vm-net").inputValue(), "bridge");
-    // Six groups of the form, each a plain heading above its rows (PLAN 78-5).
-    assert.equal(await page.locator(".steps > section.sgroup").count(), 6);
-    assert.equal(
-      await page.locator(".steps .tile, .steps .tile-title").count(),
-      0,
-    );
+    const home = page.getByRole("radio", {
+      name: new RegExp(de ? "^Dein Netzwerk" : "^Your network"),
+    });
+    assert.equal(await home.getAttribute("aria-checked"), "true");
+    // Name, start, what runs, power, network, advanced – one page, no steps.
+    assert.equal(await page.locator(".vmnew > section.sgroup").count(), 5);
+    assert.equal(await page.locator(".vmnew .tile-title, .steps").count(), 0);
     await shot(page, `${theme}-${width}-${locale}`);
     assert.ok(
       await page.evaluate(
@@ -386,12 +395,25 @@ try {
       ),
       "horizontal overflow",
     );
-    if (width === 1600) {
-      const [left, right] = await Promise.all([
-        page.locator(".steps").boundingBox(),
-        page.locator('aside[aria-labelledby="summary-title"]').boundingBox(),
-      ]);
-      assert.ok(right.x > left.x + left.width);
+    // The bar with the summary stays in view.
+    const bar = await page.locator(".vmnew .footer").boundingBox();
+    assert.ok(bar && bar.y + bar.height <= 1050 + 1, "summary bar in view");
+    if (de && width === 1600) {
+      await page
+        .locator(".vmnew .footer")
+        .getByText(/4 vCPU · 8 GB · 1 Platte \(neu, 64 GB\)/)
+        .waitFor();
+      await page
+        .getByRole("button", { name: "VM erstellen", exact: true })
+        .click();
+      await page.waitForTimeout(150);
+      const body = requests.find(
+        ([m, p]) => m === "POST" && p === "/api/v1/vms",
+      )?.[2];
+      assert.equal(body.vcpus, 4);
+      assert.equal(body.memoryMiB, Math.round((8 * 1e9) / 1024 ** 2));
+      assert.equal(body.disks.length, 1);
+      assert.equal(body.start, true);
     }
     await ctx.close();
   }
@@ -413,14 +435,12 @@ try {
     await page
       .getByRole("button", { name: "Heimnetz aktivieren", exact: true })
       .click();
-    await page
-      .getByRole("button", { name: "Nur erstellen", exact: true })
-      .waitFor();
-    assert.ok(
-      await page
-        .getByRole("button", { name: "Nur erstellen", exact: true })
-        .isDisabled(),
-    );
+    const create = page.getByRole("button", {
+      name: "VM erstellen",
+      exact: true,
+    });
+    await create.waitFor();
+    assert.ok(await create.isDisabled());
     await page
       .locator(".bridge-setup")
       .getByRole("button", {
@@ -434,14 +454,14 @@ try {
       "Bridge draft",
     );
     assert.equal(
-      await page.locator("#vm-net").inputValue(),
-      revert ? "user" : "bridge",
+      await page
+        .getByRole("radio", { name: /^Dein Netzwerk/ })
+        .getAttribute("aria-checked"),
+      revert ? "false" : "true",
     );
     assert.equal(state.bridgeCalls, 2);
     if (!revert) {
-      await page
-        .getByRole("button", { name: "Nur erstellen", exact: true })
-        .click();
+      await create.click();
       await page.waitForTimeout(150);
       assert.equal(
         requests.filter(([m, p]) => m === "POST" && p === "/api/v1/vms").length,
@@ -450,7 +470,8 @@ try {
     }
     await ctx.close();
   }
-  // All disk sources, pinning, passthrough, folders and guest firmware survive regrouping.
+  // All disk sources, pinning, passthrough, folders and guest firmware stay
+  // under "Erweitert" of the new VM.
   {
     const { ctx, page, requests } = await context();
     await ctx.route("**/api/v1/hardware", (r) =>
@@ -490,10 +511,13 @@ try {
     );
     await page.goto(`${base}/vms/new`);
     await page.locator('input[maxlength="160"]').fill("Hardware test");
-    await openRow(page, "VM-Ordner");
+    await page.getByRole("radio", { name: "Windows 11", exact: true }).click();
+    await page.getByRole("button", { name: /^Alle \d+ zeigen$/ }).click();
+    await openRow(page, "Ordner der VM");
     await page
       .locator('input[placeholder="hardware-test"]')
       .fill("custom-folder");
+    await openRow(page, "Prozessor");
     await page
       .getByRole("radio", { name: "Kerne festlegen", exact: true })
       .click();
@@ -501,24 +525,25 @@ try {
     await page
       .getByLabel("Diese Kerne exklusiv reservieren, solange die VM läuft")
       .check();
+    await openRow(page, "Weitere Platten");
     await page
       .getByRole("button", { name: "+ Neue Platte", exact: true })
       .click();
     await page
       .getByRole("button", { name: "+ Vorhandenes Abbild", exact: true })
       .click();
-    assert.ok(
-      await page
-        .getByRole("button", { name: "Erstellen und starten", exact: true })
-        .isDisabled(),
-    );
+    // A copy is made in the background: the VM cannot start right away.
+    await page
+      .locator(".vmnew .footer")
+      .getByText(/nach dem Kopieren auf ihrer Seite starten/)
+      .waitFor();
     await page
       .getByRole("radio", { name: "Datei direkt verwenden", exact: true })
       .click();
     await page
       .getByRole("button", { name: "+ Ganze Platte", exact: true })
       .click();
-    assert.equal(await page.locator(".disk").count(), 4);
+    assert.equal(await page.locator(".disk").count(), 3);
     await openRow(page, "Geräte durchreichen");
     await page.getByLabel("Grafikkarte · Fixture GPU", { exact: true }).check();
     await page.getByLabel("USB · Fixture USB", { exact: true }).check();
@@ -532,18 +557,22 @@ try {
       .getByRole("button", { name: "+ Ordner hinzufügen", exact: true })
       .click();
     await page.getByLabel("Name in der VM", { exact: true }).fill("documents");
-    await page.getByRole("radio", { name: /^Windows/ }).click();
-    await openRow(page, "Start-Firmware");
-    await page.locator("#vm-firmware").selectOption("bios");
-    await page.locator("#vm-firmware").selectOption("uefi");
     await page
-      .getByRole("button", { name: "Nur erstellen", exact: true })
+      .getByRole("radio", { name: "Legacy-BIOS (SeaBIOS)", exact: true })
+      .click();
+    await page.getByRole("radio", { name: "UEFI (OVMF)", exact: true }).click();
+    // Only create, without starting.
+    await page.getByLabel("Gleich nach dem Erstellen starten").uncheck();
+    await page
+      .getByRole("button", { name: "VM erstellen", exact: true })
       .click();
     await page.waitForTimeout(150);
     const body = requests.find(
       ([m, p]) => m === "POST" && p === "/api/v1/vms",
     )?.[2];
     assert.ok(body);
+    assert.equal(body.start, false);
+    assert.equal(body.template, "windows");
     assert.deepEqual(body.cpuPin, [2, 10]);
     assert.equal(body.exclusive, true);
     assert.equal(body.firmware, "uefi");

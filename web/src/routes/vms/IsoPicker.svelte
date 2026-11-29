@@ -5,7 +5,7 @@
 	import { api, type FileEntry } from '#lib/api.ts';
 	import { formatBytes } from '#lib/format.ts';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
-	import { isISO, isoLocation, isoPath, matchMedia } from '#lib/iso-browser.ts';
+	import { isImage, isISO, isoLocation, isoPath, matchMedia } from '#lib/iso-browser.ts';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 
@@ -18,6 +18,8 @@
 		error?: string;
 		onpick: (path: string) => void;
 		onclose: () => void;
+		/** 1.44: disk images instead of ISO files; the search goes over the images the NAS found. */
+		images?: { path: string; sizeBytes: number }[];
 	};
 	let {
 		title,
@@ -28,7 +30,9 @@
 		error = '',
 		onpick,
 		onclose,
+		images,
 	}: Props = $props();
+	const fits = (name: string) => (images ? isImage(name) : isISO(name));
 
 	let volumes = $state<string[]>([]);
 	let volume = $state('');
@@ -44,10 +48,12 @@
 	const found = $derived(media && query.trim() ? matchMedia(media, query) : []);
 
 	onMount(async () => {
-		api.get<{ media: { path: string; sizeBytes: number }[] }>('/vms/media').then(
-			(result) => (media = result.media),
-			() => (media = []),
-		);
+		if (images) media = images;
+		else
+			api.get<{ media: { path: string; sizeBytes: number }[] }>('/vms/media').then(
+				(result) => (media = result.media),
+				() => (media = []),
+			);
 		try {
 			const roots = await api.get<{ id: string; name: string; kind: string }[]>('/files/roots');
 			volumes = roots.filter((r) => r.kind === 'volume').map((r) => r.name);
@@ -58,8 +64,8 @@
 		const at = isoLocation(initial, volumes);
 		if (at) await open(at.volume, at.dir);
 		else if (volumes.length) {
-			// New volumes get an "iso" folder; start there when it exists.
-			if (!(await open(volumes[0], 'iso', true))) await open(volumes[0], '');
+			// New volumes get an "iso" folder; start there when it exists (images: the VM folders).
+			if (!(await open(volumes[0], images ? 'vms' : 'iso', true))) await open(volumes[0], '');
 		}
 	});
 
@@ -74,7 +80,7 @@
 			volume = next;
 			dir = path;
 			entries = list
-				.filter((e) => !e.name.startsWith('.') && (e.dir || isISO(e.name)))
+				.filter((e) => !e.name.startsWith('.') && (e.dir || fits(e.name)))
 				.sort(
 					(a, b) =>
 						Number(b.dir) - Number(a.dir) ||

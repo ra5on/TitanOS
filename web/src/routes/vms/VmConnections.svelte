@@ -27,6 +27,7 @@
 		usb = $bindable(),
 		autoGPU = $bindable(),
 		folders = $bindable(),
+		network = true,
 	}: {
 		status: VMStatus | null;
 		hardware: Hardware | null;
@@ -45,6 +46,8 @@
 		usb: string[];
 		autoGPU: boolean;
 		folders: Folder[];
+		/** 1.44: the new VM shows the network as cards of its own. */
+		network?: boolean;
 	} = $props();
 
 	const usedElsewhere = (id: string) => (hardware?.usedBy[id] ?? []).filter((vm) => vm !== vmName);
@@ -64,19 +67,23 @@
 	<a href="/settings/network">{t('netcfg.title')}</a>
 {/snippet}
 
-<fieldset class="srows" disabled={running}>
-	<FormRow label={t('vms.form.network')} id="vm-net" more={!status?.bridge ? noBridge : undefined}>
-		<select id="vm-net" class="field" bind:value={net}>
-			<option value="user">{t('vms.form.netUser')}</option>
-			<option value="bridge" disabled={!status?.bridge}>{t('vms.form.netBridge')}</option>
-			{#each status?.networks?.filter((n) => n.bridge) ?? [] as n}<option value={`network:${n.id}`}
-					>{n.name}{n.vlan ? ` · VLAN ${n.vlan}` : ''}</option
-				>{/each}
-		</select>
-	</FormRow>
+{#if network}<fieldset class="srows" disabled={running}>
+		<FormRow
+			label={t('vms.form.network')}
+			id="vm-net"
+			more={!status?.bridge ? noBridge : undefined}
+		>
+			<select id="vm-net" class="field" bind:value={net}>
+				<option value="user">{t('vms.form.netUser')}</option>
+				<option value="bridge" disabled={!status?.bridge}>{t('vms.form.netBridge')}</option>
+				{#each status?.networks?.filter((n) => n.bridge) ?? [] as n}<option
+						value={`network:${n.id}`}>{n.name}{n.vlan ? ` · VLAN ${n.vlan}` : ''}</option
+					>{/each}
+			</select>
+		</FormRow>
 
-	{#if !running}<NetworkBridgeSetup onstate={onbridgestate} />{/if}
-</fieldset>
+		{#if !running}<NetworkBridgeSetup onstate={onbridgestate} />{/if}
+	</fieldset>{/if}
 <!-- The two rows open also while the VM runs; their fields are locked then. -->
 <SettingRow
 	id="vm-devices"

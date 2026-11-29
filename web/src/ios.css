@@ -218,3 +218,23 @@ main.in-window,
 dialog {
 	border-radius: calc(24px * var(--radius-scale, 1));
 }
+
+/* 1.44 (§127): in a narrow window and on the phone a switch or a − / +
+   stays at the right of its row like in iOS; only wider controls move
+   below the text (app.css). The text beside it wraps between words. */
+@media (max-width: 639px) {
+	:root:root .srow-head > .srow-ctl:has(> input.switch:only-child),
+	:root:root .srow-sub > .srow-ctl:has(> input.switch:only-child),
+	:root:root .srow-head > .srow-ctl:has(> .stepper:only-child) {
+		order: 0;
+		flex: none;
+		max-width: none;
+		padding-left: 0;
+		justify-content: flex-end;
+	}
+	:root:root .srow-head:has(> .srow-ctl > input.switch:only-child),
+	:root:root .srow-sub:has(> .srow-ctl > input.switch:only-child),
+	:root:root .srow-head:has(> .srow-ctl > .stepper:only-child) {
+		flex-wrap: nowrap;
+	}
+}

@@ -26,6 +26,7 @@
 		pinned = $bindable(),
 		exclusive = $bindable(),
 		firmware = $bindable(),
+		pinningOnly = false,
 	}: {
 		status: VMStatus | null;
 		cpus: VMHost['cpus'];
@@ -45,6 +46,8 @@
 		pinned: number[];
 		exclusive: boolean;
 		firmware: 'uefi' | 'bios';
+		/** 1.44: only the pinning (the new VM sets cores and memory with − / +, firmware apart). */
+		pinningOnly?: boolean;
 	} = $props();
 
 	const machine = $derived(
@@ -115,12 +118,12 @@
 				>
 			</div>
 		</FormRow>
-		{#if !pinning}
+		{#if !pinning && !pinningOnly}
 			<FormRow label={t('vms.new.vcpus')} id="vm-vcpus" hint={t('vms.form.autoBrief')}>
 				<span class="mono">{t('vms.new.of', { value: vcpus, max: machine.cpus })}</span>
 				<input id="vm-vcpus" type="range" min="1" max={machine.cpus} step="1" bind:value={vcpus} />
 			</FormRow>
-		{:else}
+		{:else if pinning}
 			<FormRow
 				label={t('vms.form.pin')}
 				hint={t('vms.form.pinSummary', {
@@ -176,62 +179,62 @@
 				/>
 			</FormRow>
 		{/if}
-		<FormRow
-			label={t('vms.new.memory')}
-			id="vm-memory"
-			more={memoryNote || (template === 'windows' && memoryMiB < 4096) ? memoryNotes : undefined}
-		>
-			<span class="mono"
-				>{t('vms.new.memoryValue', {
-					value: formatDecimal((memoryMiB * MIB) / GB),
-					free: formatBytes(freeMemory),
-				})}</span
-			>
-			<input
+		{#if !pinningOnly}<FormRow
+				label={t('vms.new.memory')}
 				id="vm-memory"
-				type="range"
-				min="1"
-				max={maxMemory}
-				step="1"
-				bind:value={
-					// The slider moves in whole GB; an untouched value keeps its MiB exactly.
-					() => (memoryMiB * MIB) / GB,
-					(gb: number) => (memoryMiB = Math.round((Number(gb) * GB) / MIB))
-				}
-			/>
-		</FormRow>
+				more={memoryNote || (template === 'windows' && memoryMiB < 4096) ? memoryNotes : undefined}
+			>
+				<span class="mono"
+					>{t('vms.new.memoryValue', {
+						value: formatDecimal((memoryMiB * MIB) / GB),
+						free: formatBytes(freeMemory),
+					})}</span
+				>
+				<input
+					id="vm-memory"
+					type="range"
+					min="1"
+					max={maxMemory}
+					step="1"
+					bind:value={
+						// The slider moves in whole GB; an untouched value keeps its MiB exactly.
+						() => (memoryMiB * MIB) / GB,
+						(gb: number) => (memoryMiB = Math.round((Number(gb) * GB) / MIB))
+					}
+				/>
+			</FormRow>{/if}
 	{/if}
 </fieldset>
 <!-- Outside the locked rows: the row opens also while the VM runs. -->
-<SettingRow
-	id="vm-firmware-row"
-	title={t('vms.form.firmware')}
-	summary={firmware === 'uefi' ? 'UEFI' : 'BIOS'}
->
-	<SettingSub
+{#if !pinningOnly}<SettingRow
+		id="vm-firmware-row"
 		title={t('vms.form.firmware')}
-		desc={t(editing ? 'vms.form.firmwareFixed' : 'vms.form.firmwareNote')}
-		for="vm-firmware"
+		summary={firmware === 'uefi' ? 'UEFI' : 'BIOS'}
 	>
-		{#snippet control()}
-			<select id="vm-firmware" class="field" bind:value={firmware} disabled={editing || busy}>
-				<option value="uefi">{t('vms.form.uefi')}</option>
-				<option value="bios">{t('vms.form.bios')}</option>
-			</select>
-		{/snippet}
-	</SettingSub>
-	<div class="srow-block">
-		{#if firmware === 'bios' && template === 'windows'}<small class="warn"
-				>{t('vms.form.biosWindows')}</small
-			>{/if}
-		<div class="facts">
-			<span class="chip">{t(firmware === 'bios' ? 'vms.form.bios' : 'vms.form.uefi')}</span>
-			<span class="chip">{t('vms.new.machine')}</span>
-			<span class="chip">{t('vms.new.cpuMode')}</span>
-			{#if secure}<span class="chip">{t('vms.form.secureChip')}</span>{/if}
+		<SettingSub
+			title={t('vms.form.firmware')}
+			desc={t(editing ? 'vms.form.firmwareFixed' : 'vms.form.firmwareNote')}
+			for="vm-firmware"
+		>
+			{#snippet control()}
+				<select id="vm-firmware" class="field" bind:value={firmware} disabled={editing || busy}>
+					<option value="uefi">{t('vms.form.uefi')}</option>
+					<option value="bios">{t('vms.form.bios')}</option>
+				</select>
+			{/snippet}
+		</SettingSub>
+		<div class="srow-block">
+			{#if firmware === 'bios' && template === 'windows'}<small class="warn"
+					>{t('vms.form.biosWindows')}</small
+				>{/if}
+			<div class="facts">
+				<span class="chip">{t(firmware === 'bios' ? 'vms.form.bios' : 'vms.form.uefi')}</span>
+				<span class="chip">{t('vms.new.machine')}</span>
+				<span class="chip">{t('vms.new.cpuMode')}</span>
+				{#if secure}<span class="chip">{t('vms.form.secureChip')}</span>{/if}
+			</div>
 		</div>
-	</div>
-</SettingRow>
+	</SettingRow>{/if}
 
 <style>
 	small {

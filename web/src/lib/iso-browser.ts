@@ -6,6 +6,9 @@ export const MOUNT_ROOT = '/mnt';
 
 export const isISO = (name: string) => /\.iso$/i.test(name);
 
+/** 1.44: the disk images a VM can use or copy (as the NAS's image search knows them). */
+export const isImage = (name: string) => /\.(qcow2|img|raw|vmdk|vhdx|vdi)$/i.test(name);
+
 /** Path QEMU gets for a file in a folder of a volume. */
 export function isoPath(volume: string, dir: string, name: string): string {
 	return [MOUNT_ROOT, volume, ...dir.split('/').filter(Boolean), name].join('/');
