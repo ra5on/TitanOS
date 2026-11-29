@@ -1656,3 +1656,74 @@ fieldset.srows {
 		animation: none;
 	}
 }
+
+/* 1.51 Einstellungen-Unterseiten (§138-4, owner 29.11.2026 "wie am Handy",
+   draft Entwuerfe/127-ios/bilder/settings-phone-sub.png): a page below the
+   start page of the settings has no side bar on the desktop; PageHead draws
+   the back button, the large title and one sentence (.sub-head). The rows
+   of a group form one rounded block (ios.css); the text around a group
+   stands in from the edge like its title, as under a group of iOS. The
+   phone keeps its own rules. */
+:is(main.in-window, main.phone-page):has(.sub-head) {
+	padding-top: var(--page-pad);
+}
+:root:not([data-phone]) .settings-shell .sgroup-desc,
+:root:not([data-phone]) .settings-shell .sgroup > :is(p.muted, p.hint, p.group-note),
+:root:not([data-phone]) .settings-shell .sgroup + :is(p.muted, p.hint) {
+	padding-inline: var(--space-4);
+	font-size: var(--text-sm);
+	line-height: 1.45;
+}
+/* A note right below a group belongs to it (its footer). */
+:root:not([data-phone]) .settings-shell .sgroup + :is(p.muted, p.hint) {
+	margin-top: calc(-1 * var(--gap, var(--space-4)) + var(--space-1-5, 6px));
+}
+/* The save button of a group stands in like its rows' text. */
+:root:not([data-phone]) .settings-shell .sgroup > :is(.row-actions, .actions, .save),
+:root:not([data-phone]) .settings-shell .sgroup + :is(.row-actions, .actions) {
+	padding-inline: var(--space-4);
+}
+/* Rows that a page has to wrap (a form around one row, an anchor that
+   scrolls into view, a list of areas) stay rows of their group's one block:
+   the wrapper gets the class "srow-pass" and passes the block through. */
+:root:root .sgroup > .srow-pass {
+	display: block;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+:root:root .sgroup > .srow-pass > .srow {
+	position: relative;
+	border: 0;
+	border-radius: 0;
+}
+:root:root
+	.sgroup
+	> .srow-pass:not(:is(.srow, .srow-pass) ~ .srow-pass)
+	> .srow:not(.srow ~ .srow) {
+	border-top-left-radius: var(--ios-radius);
+	border-top-right-radius: var(--ios-radius);
+}
+:root:root .sgroup > .srow-pass:not(:has(~ :is(.srow, .srow-pass))) > .srow:not(:has(~ .srow)) {
+	border-bottom-left-radius: var(--ios-radius);
+	border-bottom-right-radius: var(--ios-radius);
+}
+:root:root .sgroup > .srow-pass ~ .srow {
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
+:root:root .sgroup > .srow:has(~ .srow-pass) {
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+:root:root .sgroup > .srow-pass > .srow + .srow::before,
+:root:root .sgroup > :is(.srow, .srow-pass) + .srow-pass > .srow:not(.srow ~ .srow)::before,
+:root:root .sgroup > .srow-pass + .srow::before {
+	content: '';
+	position: absolute;
+	top: 0;
+	right: 0;
+	left: var(--srow-indent);
+	border-top: 1px solid var(--ios-sep);
+	pointer-events: none;
+}

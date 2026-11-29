@@ -14,14 +14,14 @@
 <!-- PLAN 78-1: the two other ways back as rows; the steps of a new stick
      open inside their row (open at first: they are what this row is for). -->
 <SettingGroup>
-	<div id="restore-config" use:revealTarget>
+	<div id="restore-config" class="srow-pass" use:revealTarget>
 		<SettingRow icon="undo" title={t('safeguard.configRestore')} desc={t('safeguard.restoreHint')}>
 			{#snippet control()}<a class="btn" href="/settings/backups/configuration#config-downloads"
 					>{t('safeguard.download')}</a
 				>{/snippet}
 		</SettingRow>
 	</div>
-	<div id="stick-replace" use:revealTarget>
+	<div id="stick-replace" class="srow-pass" use:revealTarget>
 		<SettingRow
 			id="stick-replace-steps"
 			anchors={['stick-replace']}

@@ -173,11 +173,9 @@ async function check(width) {
         }, href);
     };
     // 1.47: the start page searches in the page itself, also in a window
-    // (it has no side bar there); the pages below it keep the window's side
-    // bar and its search.
+    // (it has no side bar there); 1.51 (§138-4): the pages below it have no
+    // side bar either – their search button leads to that search.
     const search = () => settings().locator(".home-search").getByRole("searchbox");
-    const sideSearch = () =>
-      page.locator("section.win nav.side").getByRole("searchbox");
     // The start page: the NAS beside the list (in a window) or above it.
     const home = () => settings().locator("#settings-home-nas");
     await page.goto(base + (desktop ? "/" : "/settings"));
@@ -210,7 +208,8 @@ async function check(width) {
       .getByText("Dieses Laufwerk ist nicht (mehr) angeschlossen.")
       .waitFor();
     if (desktop) {
-      await sideSearch().waitFor();
+      await settings().locator(".sub-head").waitFor();
+      assert.equal(await page.locator("section.win nav.side").count(), 0);
       await openSetting("/settings");
       await home().waitFor();
     } else {
@@ -284,12 +283,18 @@ async function check(width) {
         .getByRole("dialog")
         .getByText("Nordlicht: Immich server ready")
         .waitFor();
-    // In a window the page below keeps the side bar: its search finds the
-    // container's logs too.
+    // In a window a page's search button leads to the start page's search,
+    // which finds the container's logs too.
     if (desktop) {
-      await sideSearch().fill("Immich Logs");
-      await page
-        .locator("nav.side .result")
+      await settings().locator(".sub-head").waitFor();
+      await page.waitForTimeout(500);
+      await settings()
+        .getByRole("button", { name: "In allen Einstellungen suchen" })
+        .click();
+      await home().waitFor();
+      await search().fill("Immich Logs");
+      await settings()
+        .locator(".groups .hit a")
         .filter({ hasText: "immich" })
         .first()
         .click();

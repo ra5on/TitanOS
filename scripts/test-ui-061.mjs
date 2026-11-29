@@ -471,29 +471,16 @@ try {
       "README screenshots captured from 0.6.1 with isolated example data.",
     );
   } else {
-    // PLAN 71: the Systemsteuerung window's side bar lists the areas and
-    // searches them; a hit opens the area at the section found. 1.47
-    // (§127): the start page has no side bar – the NAS beside the list, its
-    // own search, every page as a row; the pages below it have the side bar.
+    // PLAN 71/86: the search of the settings finds single settings; a hit
+    // opens the page at the row found. 1.47 (§127): the start page has no
+    // side bar – the NAS beside the list, its own search, every page as a
+    // row; 1.51 (§138-4): the pages below it have none either.
     {
       const desk = await context("owner", "graphit", 1440, "desktop");
       const { page } = desk;
       await page.goto(base + "/settings");
       const side = page.locator("section.win nav.side");
       const frame = page.frameLocator("section.win iframe").first();
-      // The entries of the column; areas and pages without the badge "neu"
-      // (it comes and goes with the date).
-      const texts = (locator) =>
-        locator.evaluateAll((a) =>
-          a.map((x) => {
-            const copy = x.cloneNode(true);
-            for (const chip of copy.querySelectorAll(".chip")) chip.remove();
-            return copy.textContent.trim();
-          }),
-        );
-      const search = side.getByRole("searchbox", {
-        name: "Einstellung suchen",
-      });
       await frame.locator("#settings-home-nas .facts").waitFor({ timeout: 15000 });
       assert.equal(await side.count(), 0, "no side bar on the start page");
       await frame
@@ -530,44 +517,20 @@ try {
           href,
           { timeout: 8000 },
         );
-      // A row of the start page opens its page; there the column lists the
-      // overview and the seven areas (1.42), the area of the page open with
-      // its pages in the order of the draft, the account and its real role
-      // on top.
+      // A row of the start page opens its page. 1.51 (§138-4): no side bar
+      // there either – a round back button to the area, the search of all
+      // settings and the page's name large.
       await frame
         .locator('#settings-home-group-system a.srow[href="/settings/about"]')
         .click();
       await at("/settings/about");
-      await search.waitFor({ timeout: 15000 });
-      assert.deepEqual(await texts(side.locator(".items > .item")), [
-        "Übersicht",
-        "System",
-        "Persönlich",
-        "Daten und Speicher",
-        "Netzwerk",
-        "Sicherheit und Zugriff",
-        "Hardware und Energie",
-        "Apps, KI und Smart Home",
-      ]);
-      assert.equal(
-        (await side.locator(".side-account small").textContent()).trim(),
-        "Besitzer",
-      );
-      assert.equal(
-        await side
-          .getByRole("button", { name: "System", exact: true })
-          .getAttribute("aria-expanded"),
-        "true",
-      );
-      assert.deepEqual(await texts(side.locator(".pages .item")), [
-        "Updates",
-        "Datum und Uhrzeit",
-        "Über TitanOS",
-        "Dienste",
-        "Benachrichtigungen",
-      ]);
-      // A page in the column opens it; its title is the path "area › page".
-      await side.getByRole("button", { name: "Datum und Uhrzeit" }).click();
+      await frame.locator(".sub-head").waitFor({ timeout: 15000 });
+      assert.equal(await side.count(), 0, "no side bar on a page");
+      await frame.getByRole("link", { name: "Zurück zu „System“" }).click();
+      await at("/settings?area=system");
+      await frame
+        .locator('#settings-home-group-system a.srow[href="/settings/timezone"]')
+        .click();
       await at("/settings/timezone");
       await frame
         .getByRole("heading", { name: "Datum und Uhrzeit", exact: true })
@@ -585,14 +548,10 @@ try {
           .trim(),
         "Einstellungen › System › Datum und Uhrzeit",
       );
-      assert.equal(
-        await side
-          .locator('.item[aria-current="page"] > span:not(.new)')
-          .evaluate((x) => x.textContent.trim()),
-        "Datum und Uhrzeit",
-      );
-      // The search finds single settings and leads to them (PLAN 86).
+      // The search finds single settings and leads to them (PLAN 86); a
+      // page's search button leads to it.
       await page.waitForTimeout(600);
+      const search = frame.locator(".home-search input[type=search]");
       for (const [query, hitText, href] of [
         ["SSH", "SSH-Zugang einschalten", "/settings/access#access-ssh"],
         [
@@ -603,9 +562,13 @@ try {
         ["Zeitzone", "Zeitzone", "/settings/timezone#find=Zeitzone"],
         ["Backup", "Sicherungen", "/settings/backups"],
       ]) {
+        await frame
+          .getByRole("button", { name: "In allen Einstellungen suchen" })
+          .click();
+        await at("/settings");
         await search.fill(query);
-        const hit = side
-          .locator(".items .item")
+        const hit = frame
+          .locator(".groups .hit a.srow")
           .filter({ hasText: new RegExp("^\\s*" + hitText) })
           .first();
         await hit.waitFor();
@@ -613,9 +576,9 @@ try {
         await at(href);
         // Let the window's page finish loading before the next search.
         await frame.locator("main h1").first().waitFor({ state: "attached" });
+        await frame.locator(".sub-head").waitFor();
         await page.waitForTimeout(600);
       }
-      await search.fill("");
       await page.screenshot({
         path: out + "/settings-desktop.png",
         fullPage: true,
@@ -806,47 +769,25 @@ try {
         }
         await ctx.close();
       }
-    // The window's side bar lists only the areas a user may open (plus the overview).
+    // 1.51: a user's window shows no side bar on the pages either; the
+    // start page lists only the pages the account may open, and back from
+    // a page leads to an area the account sees.
     const userDesk = await context("user", "graphit", 1440, "desktop");
     await userDesk.page.goto(base + "/settings");
-    const userSide = userDesk.page.locator("section.win nav.side");
-    await userSide
-      .getByRole("searchbox", { name: "Einstellung suchen" })
-      .waitFor({ timeout: 15000 });
-    await userSide.locator(".items .item").first().waitFor();
-    // PLAN 86: the overview and the areas with a page the account may open,
-    // under its real role; one with a single page opens it directly.
-    assert.deepEqual(
-      await userSide
-        .locator(".items .item")
-        .evaluateAll((a) => a.map((x) => x.textContent.trim())),
-      [
-        "Übersicht",
-        "System",
-        "Hardware und Energie",
-        "Sicherheit und Konten",
-        "Smart Home und KI",
-      ],
-    );
-    assert.equal(
-      (await userSide.locator(".side-account small").textContent()).trim(),
-      "Benutzer",
-    );
-    // An area lists only the pages the account may open.
-    await userSide.getByRole("button", { name: "System", exact: true }).click();
-    await userSide.locator(".pages").waitFor();
-    assert.deepEqual(
-      await userSide
-        .locator(".pages .item > span:not(.new)")
-        .evaluateAll((a) => a.map((x) => x.textContent.trim())),
-      ["Über TitanOS", "Darstellung"],
-    );
-    assert.equal(
-      await userSide
-        .getByRole("button", { name: "Hardware und Energie" })
-        .getAttribute("aria-expanded"),
-      null,
-    );
+    const userFrame = userDesk.page.frameLocator("section.win iframe").first();
+    await userFrame.locator("#settings-home-nas .facts").waitFor({ timeout: 15000 });
+    const userLinks = await userFrame
+      .locator("#settings-home-results a.srow, #settings-home-results a.srow-link")
+      .evaluateAll((a) => a.map((x) => x.getAttribute("href")));
+    assert.ok(userLinks.includes("/settings/about"), userLinks.join(" "));
+    assert.ok(!userLinks.includes("/settings/access"), userLinks.join(" "));
+    await userFrame
+      .locator('#settings-home-group-system a.srow[href="/settings/about"]')
+      .click();
+    await userFrame.locator(".sub-head").waitFor({ timeout: 15000 });
+    assert.equal(await userDesk.page.locator("section.win nav.side").count(), 0);
+    await userFrame.getByRole("link", { name: "Zurück zu „System“" }).click();
+    await userFrame.locator('[data-pill="system"][aria-selected="true"]').waitFor();
     await userDesk.ctx.close();
     const user = await context("user");
     for (const path of [

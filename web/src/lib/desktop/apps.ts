@@ -20,8 +20,10 @@ export type SideItem =
 			icon: IconName;
 			match?: string[];
 			/** PLAN 69: on this entry's pages the page draws the window's one side
-			 * bar itself (the file manager's folder tree); the window shows none. */
-			page?: true | 'exact';
+			 * bar itself (the file manager's folder tree); the window shows none.
+			 * 'exact': only the entry's own address; 'below' (1.51): the address
+			 * and every page under it, whatever other entry stands for them. */
+			page?: true | 'exact' | 'below';
 			/** PLAN 74: a command of the program (e.g. "Neue Freigabe"), never the current page. */
 			action?: true;
 			/** PLAN 79-7: only these roles see the entry (the NVR's cameras, settings, diagnosis). */
@@ -470,12 +472,16 @@ export const SYSTEM_APPS: SystemApp[] = [
 		// account only the areas with a page it may open.
 		side: [
 			// 1.47 (§127): the start page draws its own column (the NAS and its values).
+			// 1.51 (§138-4, owner 29.11.2026 "wie am Handy"): every page below it
+			// has no side bar either – a round back button, a large title and the
+			// grouped rows (PageHead); the entries stay for the phone's ⋯ menu
+			// and the menu bar.
 			{
 				href: '/settings',
 				label: 'desktop.side.allSettings',
 				icon: 'home',
 				match: ['/settings'],
-				page: 'exact',
+				page: 'below',
 			},
 			...settingsGroups.map((group) => ({
 				href: settingsGroupHref(group),
@@ -558,10 +564,13 @@ export function pageDrawsSide(items: SideItem[], path: string): boolean {
 		(item) =>
 			'page' in item &&
 			item.page &&
-			// 'exact': only the entry's own address, never a page below it.
+			// 'exact': only the entry's own address, never a page below it;
+			// 'below': the address and every page under it.
 			(item.page === 'exact'
 				? path.replace(/\/$/, '') === item.href
-				: sideActive(item, path, items)),
+				: item.page === 'below'
+					? path.replace(/\/$/, '') === item.href || path.startsWith(item.href + '/')
+					: sideActive(item, path, items)),
 	);
 }
 
