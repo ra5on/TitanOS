@@ -304,9 +304,9 @@ try {
       return {
         list: rect(".layout>aside"),
         frame: rect("main .frame"),
-        tabs: rect(".command-bar>.tabs"),
         tools: rect(".command-bar>.toolbar"),
-        head: rect(".vm-page .win-toolbar"),
+        // 1.44 (§127): the head of the VM with its pills, no tab row.
+        head: rect(".vm-page .vm-head"),
       };
     });
     assert.ok(
@@ -314,13 +314,9 @@ try {
       "VM list and VNC frame must align",
     );
     assert.ok(
-      Math.abs(
-        (boxes.tabs.top + boxes.tabs.bottom) / 2 -
-          (boxes.tools.top + boxes.tools.bottom) / 2,
-      ) <= 2,
-      "Tabs and console tools must share one row",
+      boxes.head.bottom <= boxes.tools.top,
+      "the head stands above the console tools",
     );
-    assert.ok(boxes.head.bottom <= boxes.tabs.top);
     await clearFrame(page);
     await noOverflow(page);
     await page.screenshot({
@@ -370,7 +366,7 @@ try {
     await clearFrame(page);
     await page.goto(base + "/vms?vm=vm2&tab=overview");
     await page.getByText("192.168.1.55", { exact: true }).waitFor();
-    assert.equal(await page.locator(".command-bar>.tabs>a").count(), 5);
+    assert.equal(await page.locator(".vm-head .pills").count(), 1);
     assert.equal(await page.locator(".command-bar>.toolbar").count(), 0);
     await page.screenshot({
       path: out + "/overview-graphit-1600.png",
@@ -418,9 +414,9 @@ try {
     await noOverflow(page);
     assert.ok(
       await page.evaluate(() => window.scrollY <= 1),
-      "Connecting must keep the VM heading and tabs in view",
+      "Connecting must keep the VM heading and its pills in view",
     );
-    assert.equal(await page.locator(".command-bar>.tabs>a").count(), 5);
+    assert.equal(await page.locator(".vm-head .pills").count(), 1);
     if (width <= 760) {
       assert.equal(await page.locator(".vm").first().isVisible(), false);
       await page.locator(".picker").click();
@@ -433,7 +429,7 @@ try {
       fullPage: true,
     });
     await page.goto(base + "/vms?vm=vm2&tab=overview");
-    await page.locator("#ov-network").waitFor();
+    await page.locator("#hw-network").waitFor();
     await noOverflow(page);
     await page.goto(base + "/vms?vm=vm2&tab=snapshots");
     await page.getByText("Vor dem Update", { exact: true }).waitFor();
@@ -442,7 +438,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "ok – VM alignment, tabs, controls, RFB resize/reconnect, clear fullscreen/popout, DE/EN and five responsive sizes",
+    "ok – VM alignment, head with pills, controls, RFB resize/reconnect, clear fullscreen/popout, DE/EN and five responsive sizes",
   );
 } catch (error) {
   console.error(errors);

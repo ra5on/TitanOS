@@ -208,14 +208,18 @@ const PROGRAMS: Record<string, Menu[]> = {
 		menu('tools', 'menubar.menu.tools', [
 			check('storage.scrub', 'menubar.storage.scrub'),
 			go('storage.go.smart', 'menubar.storage.smart', '/storage/smart'),
-			cmd('storage.sleep', 'menubar.storage.sleep'),
+			go('storage.go.sleep', 'menubar.storage.sleep', '/storage/sleep'),
 			cmd('storage.rescan', 'menubar.storage.rescan'),
+			go('storage.go.checks', 'desktop.side.checks', '/storage/checks'),
 			go('storage.go.diskTools', 'desktop.side.diskTools', '/tools/disks'),
 			go('storage.go.maintenance', 'ops.maintenance', '/tools/maintenance'),
 		]),
 		menu('view', 'menubar.menu.view', [
-			radio('storage.tab.volumes', 'menubar.storage.volumes'),
-			radio('storage.tab.disks', 'menubar.storage.disks'),
+			// 1.44: the areas are pages of their own.
+			go('storage.go.overview', 'desktop.side.overview', '/storage'),
+			go('storage.go.volumes', 'menubar.storage.volumes', '/storage/volumes'),
+			go('storage.go.disks', 'menubar.storage.disks', '/storage/disks'),
+			go('storage.go.cache', 'desktop.side.cache', '/storage/cache'),
 			sep,
 			go('storage.go.manage', 'desktop.side.manage', '/storage/manage'),
 			go('storage.go.memory', 'desktop.side.memory', '/settings/memory'),
@@ -263,9 +267,9 @@ const PROGRAMS: Record<string, Menu[]> = {
 			cmd('vms.remove', 'menubar.vms.remove'),
 		]),
 		menu('view', 'menubar.menu.view', [
+			// 1.44: Übersicht and Hardware are one page, the settings of the VM.
 			radio('vms.tab.overview', 'menubar.vms.overview'),
 			radio('vms.tab.screen', 'menubar.vms.screen'),
-			radio('vms.tab.hardware', 'menubar.vms.hardware'),
 			radio('vms.tab.snapshots', 'menubar.vms.snapshots'),
 			radio('vms.tab.schedule', 'menubar.vms.schedule'),
 		]),

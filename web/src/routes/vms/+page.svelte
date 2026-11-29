@@ -22,7 +22,7 @@
 	import ScreenToolbar from './ScreenToolbar.svelte';
 	import Snapshots from './Snapshots.svelte';
 	import VmActionDialog from './VmActionDialog.svelte';
-	import VmButtons from './VmButtons.svelte';
+	import VmHeader from './VmHeader.svelte';
 	import VmList from './VmList.svelte';
 	import VmRowMenu from './VmRowMenu.svelte';
 	import VmXmlDialog from './VmXmlDialog.svelte';
@@ -30,7 +30,7 @@
 	import VncKeyBar from './VncKeyBar.svelte';
 	import { noticeClass } from './vm-page.ts';
 	import { registerVmsMenu } from './vms-menu.ts';
-	import { TABS, VmsPage } from './vms-page.svelte.ts';
+	import { VmsPage } from './vms-page.svelte.ts';
 
 	// State and actions live in vms-page.svelte.ts.
 	const p = new VmsPage();
@@ -77,11 +77,6 @@
 	</div>
 {/if}
 
-{#snippet vmState(current: VM)}
-	<span class="chip" class:ok={current.state === 'running'}>{t(`vms.state.${current.state}`)}</span>
-	{#if current.autostart}<span class="chip">{t('vms.autostart')}</span>{/if}
-{/snippet}
-
 {#if status && p.vms.length === 0}
 	{#if !status.kvm}<p class="notice-warn" role="status">{t('vms.noKvm')}</p>{/if}
 	<PageHead title={t('vms.title')}>
@@ -97,27 +92,24 @@
 	<EmptyState title={t('vms.empty')} />
 {:else if status && current}
 	<div class="vm-page">
-		<!-- PLAN 64: in a window the title bar names the VM; state and buttons form the tool bar. -->
-		<PageHead title={vmLabel(current)} id="vm-title">
-			{#snippet actions()}
-				{#if !p.phone}<strong class="bar-name" aria-hidden="true">{vmLabel(current)}</strong
-					>{@render vmState(current)}<span class="spacer"></span>{/if}
-				<VmButtons {p} {current} tasks={false} />
-			{/snippet}
-		</PageHead>
-		<!-- On the phone the bar keeps only the buttons; the state gets a row of its own. -->
-		{#if p.phone}<div class="phone-state">
-				{@render vmState(current)}<TasksPanel compact />
-			</div>{/if}
-		{#if current.description || current.ioError}<div class="title">
-				{#if current.description}<span class="description muted">{current.description}</span>{/if}
-				{#if current.ioError}<p class="notice-error io-error" role="alert">
-						{t('vms.ioError')}
-						<button type="button" class="btn small" onclick={() => p.act(current, 'resume')}
-							>{t('vms.resume')}</button
-						>
-					</p>{/if}
-			</div>{/if}
+		<!-- 1.44 (§127): the head with tile, name, state and the actions as pills;
+		     in a window the title bar names the VM, the page shows it large. -->
+		<PageHead
+			title={vmLabel(current)}
+			id="vm-title"
+			section={p.tab === 'snapshots'
+				? t('snapshots.title')
+				: p.tab === 'schedule'
+					? t('vms.sched.title')
+					: undefined}
+		/>
+		<VmHeader {p} {current} />
+		{#if current.ioError}<p class="notice-error io-error" role="alert">
+				{t('vms.ioError')}
+				<button type="button" class="btn small" onclick={() => p.act(current, 'resume')}
+					>{t('vms.resume')}</button
+				>
+			</p>{/if}
 
 		{#if p.notices.length}
 			<div class="notices">
@@ -161,22 +153,7 @@
 			</div>
 		{/if}
 
-		<div class="command-bar">
-			<nav class="tabs" aria-label={t('vms.tabs')}>
-				{#each TABS as entry (entry)}
-					<a
-						href={p.link(current, entry)}
-						aria-current={p.tab === entry ? 'page' : undefined}
-						data-sveltekit-replacestate
-						data-sveltekit-noscroll>{t(`vms.tab.${entry}`)}</a
-					>
-				{/each}
-			</nav>
-
-			{#if p.tab === 'screen'}
-				<ScreenToolbar {p} {current} />
-			{/if}
-		</div>
+		{#if p.tab === 'screen'}<div class="command-bar"><ScreenToolbar {p} {current} /></div>{/if}
 		<div class="layout">
 			{#if !inWindow && (p.sidebar || p.tab !== 'screen')}
 				<VmList {p} {current} />
@@ -189,17 +166,17 @@
 						part={p.tab}
 						host={p.status?.host}
 						bridge={!!p.status?.bridge}
+						networks={(p.status?.networks ?? []).filter((n) => n.bridge)}
 						vm={current}
 						history={p.history[current.name] ?? []}
 						volumes={storage.status?.volumes ?? []}
-						canStart={p.canStart(current)}
 						busy={p.isBusy(current)}
-						onstart={() => p.act(current, 'start')}
 						onchanged={p.load}
-						onsnapshots={() => goto(p.link(current, 'snapshots'), { replaceState: true })}
+						snapshotsHref={p.link(current, 'snapshots')}
+						scheduleHref={p.link(current, 'schedule')}
 					/>
-					<!-- Removing stands apart, at the end of the hardware. -->
-					{#if p.tab === 'hardware'}<DangerZone
+					<!-- Removing stands apart, at the end of the settings. -->
+					{#if p.tab !== 'schedule'}<DangerZone
 							hint={t(current.state === 'running' ? 'vms.removeStopFirst' : 'vms.removeHint')}
 						>
 							<button
@@ -366,14 +343,6 @@
 	/>{/if}
 
 <style>
-	/* PLAN 67: the VM's name leads the tool bar (the heading itself stays for screen readers). */
-	.bar-name {
-		min-width: 0;
-		max-width: 40%;
-		font-size: var(--text-lg);
-		font-weight: 600;
-		overflow-wrap: anywhere;
-	}
 	.vm-page {
 		width: 100%;
 		max-width: 1480px;
@@ -401,20 +370,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
-	}
-	.title {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		min-width: 0;
-	}
-	.description {
-		font-size: var(--text-md);
-	}
-	.icon-btn {
-		width: 2.375rem;
-		padding: 0;
-		justify-content: center;
 	}
 	.notices {
 		display: flex;
@@ -444,32 +399,6 @@
 		height: 2rem;
 		padding: 0 var(--space-2-5);
 		font-size: var(--text-base);
-	}
-	.tabs {
-		display: flex;
-		gap: 26px;
-		align-self: stretch;
-		align-items: center;
-		flex: none;
-	}
-	.tabs a {
-		display: flex;
-		align-items: center;
-		align-self: stretch;
-		padding: 0 2px;
-		border-bottom: 2px solid transparent;
-		color: var(--muted);
-		font-size: var(--text-md);
-		text-decoration: none;
-		white-space: nowrap;
-	}
-	.tabs a:hover {
-		color: var(--text);
-	}
-	.tabs a[aria-current='page'] {
-		border-bottom-color: var(--accent);
-		color: var(--text);
-		font-weight: 600;
 	}
 	/* Width and height are dragged at the bottom right corner; it is never
 	   wider than its column and never taller than the rest of the window
@@ -547,24 +476,5 @@
 			flex-wrap: wrap;
 			gap: var(--space-2);
 		}
-		.tabs {
-			min-height: 44px;
-			/* Five tabs (PLAN 67): they scroll sideways in a narrow window, the page does not. */
-			flex: 1 1 100%;
-			min-width: 0;
-			gap: 20px;
-			overflow-x: auto;
-			scrollbar-width: none;
-		}
-	}
-	/* PLAN 64: the state at the left of the window's tool bar, buttons right. */
-	.spacer {
-		flex: 1;
-	}
-	.phone-state {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
 	}
 </style>

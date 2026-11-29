@@ -23,12 +23,12 @@ test('USB wait denotes a failed job that will resume when its drive returns', ()
 });
 
 test('notifications link to existing local destinations and encode untrusted subjects', () => {
-	assert.equal(noticeLink('volume_full', 'data'), '/storage#volume-data');
+	assert.equal(noticeLink('volume_full', 'data'), '/storage/volumes#volume-data');
 	assert.equal(noticeLink('backup_failed', 'daily'), '/settings/backups/data#backup-daily');
 	assert.equal(noticeLink('config_backup_failed', 'data'), '/settings/backups/configuration');
 	assert.equal(noticeLink('update_available', '0.6.0'), '/settings/updates');
 	assert.equal(noticeLink('disk_test_failed', 'sda'), '/tools/disks');
-	assert.equal(noticeLink('volume_failed', 'x/#?"'), '/storage#volume-x%2F%23%3F%22');
+	assert.equal(noticeLink('volume_failed', 'x/#?"'), '/storage/volumes#volume-x%2F%23%3F%22');
 	assert.equal(noticeLink('unknown', 'https://evil.example'), null);
 	// Notifications of the removed IPv64 account area that are still listed
 	// lead to dynamic DNS, never to a tab that is gone.

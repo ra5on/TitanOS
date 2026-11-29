@@ -13,6 +13,7 @@
 	import { appsFor, EDITOR, extOf, webAppKey } from '#lib/webapps/protocol.ts';
 	import { appForFile, webapps } from '#lib/webapps/webapps.svelte.ts';
 	import { dockerAppForExt, fileOpeners, type FileOpener } from '#lib/docker-opens.ts';
+	import { NEW_VM, newVmKind } from '#lib/iso-browser.ts';
 
 	// 1.43 (owner 28.11.2026, draft files-desktop / files-phone-menu): the menu
 	// in groups like iOS – open · copy and move · keep and share · information
@@ -117,6 +118,14 @@
 				name: t('files.openWith.editor'),
 				note: standard === EDITOR ? t('files.openWith.standard') : t('files.openWith.titanos'),
 			});
+		// 1.44 (§127): a disk image or an ISO on a volume starts a new VM
+		// with it ("Fertiges Abbild" or "Von ISO installieren").
+		if (
+			root?.kind === 'volume' &&
+			['owner', 'admin'].includes(session.data?.user?.role ?? '') &&
+			newVmKind(entry.name)
+		)
+			list.push({ key: NEW_VM, name: t('vmnew.openWith'), note: t('files.openWith.titanos') });
 		const dockerStandard = dockerAppForExt(ext);
 		for (const o of dockerApps)
 			list.push({

@@ -32,7 +32,7 @@ test('a locked array still takes disks below its encryption, a locked Btrfs volu
 });
 
 test('the "waiting for password" notice leads to the volume', () => {
-	assert.equal(noticeLink('volume_locked', 'safe'), '/storage#volume-safe');
+	assert.equal(noticeLink('volume_locked', 'safe'), '/storage/volumes#volume-safe');
 });
 
 test('every encryption text exists in both languages', () => {

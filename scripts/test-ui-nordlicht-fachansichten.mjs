@@ -65,7 +65,8 @@ const host = {
   cpuModel: "Test CPU",
 };
 const sections = [
-  ["storage", "/storage"],
+  // 1.44: the volumes with their details are Speicher › Volumes.
+  ["storage", "/storage/volumes"],
   ["shares", "/shares"],
   ["vms", "/vms?vm=debian&tab=overview"],
   ["lxc", "/lxc"],
@@ -205,18 +206,19 @@ async function test(base, baseline, section, route) {
       }
     } else if (section === "vms") {
       await frame.getByText("Debian Test", { exact: true }).first().waitFor();
-      const toolbar = frame.locator(".win-toolbar").first();
-      await toolbar.waitFor();
+      // 1.44 (§127): the actions are pills in the head of the VM; in a
+      // narrow window they wrap, the rest waits in "⋯".
+      const pills = frame.locator(".vm-head .pills").first();
+      await pills.waitFor();
       await shot("aktionen");
       if (!baseline) {
-        assert.equal(
-          await toolbar.getByRole("button", { name: "Neu starten" }).count(),
-          0,
-        );
-        await toolbar
+        await pills
           .getByRole("button", { name: "Weitere Aktionen" })
           .press("Enter");
-        await frame.getByRole("menuitem", { name: "Neu starten" }).waitFor();
+        await frame
+          .getByRole("menuitem", { name: /Bearbeiten/ })
+          .first()
+          .waitFor();
         await page.keyboard.press("Escape");
         await narrow();
       }

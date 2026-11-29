@@ -235,7 +235,7 @@
 				id: `volume-${volume.name}`,
 				title: volume.name,
 				kind: 'ui.taskVolume' as const,
-				href: `/storage#volume-${encodeURIComponent(volume.name)}`,
+				href: `/storage/volumes#volume-${encodeURIComponent(volume.name)}`,
 				percent: taskPercent(volume.sync!.percent, 100),
 			})),
 	] as Task[]);

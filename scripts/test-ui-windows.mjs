@@ -69,7 +69,8 @@ const representative = [
   ["storage", "/storage", "Übersicht", true],
   ["storage", "/storage/smart", null, true],
   ["shares", "/shares", null, false], // PLAN 74: "Neue Freigabe" is in the side bar
-  ["vms", "/vms?vm=source", "Source VM", true],
+  // 1.44 (§127, draft vm-desktop): the actions of a VM are pills in its head.
+  ["vms", "/vms?vm=source", "Source VM", false],
   ["files", "/files", null, false],
   ["vms", "/vms/media", null, false],
   ["lxc", "/lxc", null, true],

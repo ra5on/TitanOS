@@ -128,6 +128,13 @@ export const ICONS = {
 	link: 'link',
 	fileZip: 'file-zip',
 	newWindow: 'app-window',
+	// 1.44: storage and virtual machines.
+	moon: 'moon',
+	sun: 'sun',
+	layers: 'stack',
+	heartbeat: 'heartbeat',
+	warning: 'warning',
+	drives: 'hard-drives',
 };
 
 /** Program symbols of the desktop (DesktopIcon glyph → Phosphor, fill). */

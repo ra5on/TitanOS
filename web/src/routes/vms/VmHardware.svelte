@@ -9,7 +9,9 @@
 	// PUT /vms/<name> replaces every setting of the VM, so each change sends
 	// all of them as they are (folders, devices, pinning stay as they were).
 	import { api, ApiError, type VM, type VMStatus } from '#lib/api.ts';
-	import Icon from '#lib/components/Icon.svelte';
+	import ChoiceCards from '#lib/components/ChoiceCards.svelte';
+	import Stepper from '#lib/components/Stepper.svelte';
+	import type { NASNetwork } from '#lib/network.ts';
 	import Segments from '#lib/components/Segments.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
@@ -20,12 +22,15 @@
 		vm,
 		host,
 		bridge,
+		networks = [],
 		busy,
 		onchanged,
 	}: {
 		vm: VM;
 		host: VMStatus['host'] | undefined;
 		bridge: boolean;
+		/** 1.44: the named networks with a bridge, as further cards. */
+		networks?: NASNetwork[];
 		busy: boolean;
 		onchanged: () => void;
 	} = $props();
@@ -85,6 +90,9 @@
 			error = apiErrorText(err);
 			vcpus = vm.vcpus;
 			memoryMiB = vm.memoryMiB;
+			// The switch shows what the VM has again.
+			const autostart = document.getElementById('hw-autostart') as HTMLInputElement | null;
+			if (autostart) autostart.checked = vm.autostart;
 		} finally {
 			saving = false;
 		}
@@ -119,82 +127,54 @@
 	);
 </script>
 
-{#snippet stepper(
-	label: string,
-	value: string,
-	down: () => void,
-	up: () => void,
-	canDown: boolean,
-	canUp: boolean,
-)}
-	<span class="step" role="group" aria-label={label}>
-		<button
-			type="button"
-			class="round"
-			aria-label={t('vmhw.less', { name: label })}
-			disabled={!canDown}
-			onclick={down}><Icon name="minus" size={16} /></button
-		>
-		<output class="value" aria-live="polite">{value}</output>
-		<button
-			type="button"
-			class="round"
-			aria-label={t('vmhw.more', { name: label })}
-			disabled={!canUp}
-			onclick={up}><Icon name="plus" size={16} /></button
-		>
-	</span>
-{/snippet}
-
 <div class="hw">
 	<SettingGroup title={t('vmhw.power')} id="hw-power">
-		<SettingRow icon="chip" title={t('vms.ov.cpus')} desc={t('vmhw.cpusHint', { count: maxCPUs })}>
-			{#snippet control()}{@render stepper(
-					t('vms.ov.cpus'),
-					t('vmhw.cores', { count: vcpus }),
-					() => {
+		<SettingRow title={t('vms.ov.cpus')} desc={t('vmhw.cpusHint', { count: maxCPUs })}>
+			{#snippet control()}<Stepper
+					label={t('vms.ov.cpus')}
+					value={t('vmhw.cores', { count: vcpus })}
+					ondown={() => {
 						vcpus = Math.max(1, vcpus - 1);
 						later({ vcpus });
-					},
-					() => {
+					}}
+					onup={() => {
 						vcpus = Math.min(maxCPUs, vcpus + 1);
 						later({ vcpus });
-					},
-					!locked && vcpus > 1,
-					!locked && vcpus < maxCPUs,
-				)}{/snippet}
+					}}
+					canDown={!locked && vcpus > 1}
+					canUp={!locked && vcpus < maxCPUs}
+				/>{/snippet}
 		</SettingRow>
 		<SettingRow
-			icon="memory"
 			title={t('vms.ov.memory')}
 			desc={t('vmhw.memoryHint', { max: formatBytes(maxMiB * MIB) })}
 		>
-			{#snippet control()}{@render stepper(
-					t('vms.ov.memory'),
-					formatBytes(memoryMiB * MIB),
-					() => {
+			{#snippet control()}<Stepper
+					label={t('vms.ov.memory')}
+					value={formatBytes(memoryMiB * MIB)}
+					ondown={() => {
 						memoryMiB = Math.max(512, memoryMiB - (memoryMiB > 2048 ? 1024 : 512));
 						later({ memoryMiB });
-					},
-					() => {
+					}}
+					onup={() => {
 						memoryMiB = Math.min(maxMiB, memoryMiB + (memoryMiB >= 2048 ? 1024 : 512));
 						later({ memoryMiB });
-					},
-					!locked && memoryMiB > 512,
-					!locked && memoryMiB < maxMiB,
-				)}{/snippet}
+					}}
+					canDown={!locked && memoryMiB > 512}
+					canUp={!locked && memoryMiB < maxMiB}
+				/>{/snippet}
 		</SettingRow>
 		{#if disk}
-			<SettingRow icon="disk" title={t('vmhw.disk')} desc={t('vmhw.diskHint')}>
+			<SettingRow title={t('vmhw.disk')} desc={t('vmhw.diskHint')}>
 				{#snippet control()}
-					{@render stepper(
-						t('vmhw.disk'),
-						formatBytes(diskBytes),
-						() => (diskBytes = Math.max(disk!.sizeBytes, diskBytes - DISK_STEP)),
-						() => (diskBytes = Math.min(16 * 1024 * GB, diskBytes + DISK_STEP)),
-						!locked && diskBytes > disk!.sizeBytes,
-						!locked,
-					)}
+					<Stepper
+						label={t('vmhw.disk')}
+						value={formatBytes(diskBytes)}
+						ondown={() => (diskBytes = Math.max(disk!.sizeBytes, diskBytes - DISK_STEP))}
+						onup={() => (diskBytes = Math.min(16 * 1024 * GB, diskBytes + DISK_STEP))}
+						canDown={!locked && diskBytes > disk!.sizeBytes}
+						canUp={!locked}
+					/>
 					{#if diskBytes > disk!.sizeBytes}<button
 							type="button"
 							class="btn btn-primary"
@@ -207,7 +187,7 @@
 	</SettingGroup>
 
 	<SettingGroup title={t('vmhw.start')} id="hw-start">
-		<SettingRow icon="power" title={t('vms.ov.firmware')} desc={t('vmhw.fixed')}>
+		<SettingRow title={t('vms.ov.firmware')} desc={t('vmhw.fixed')}>
 			{#snippet control()}<Segments
 					compact
 					disabled
@@ -219,24 +199,7 @@
 					]}
 				/>{/snippet}
 		</SettingRow>
-		<SettingRow icon="disk" title={t('vmhw.bus')} desc={t('vmhw.busHint')}>
-			{#snippet control()}<Segments
-					compact
-					disabled
-					label={t('vmhw.bus')}
-					value={vm.template === 'linux' ? 'virtio' : 'sata'}
-					options={[
-						{ value: 'virtio', label: 'VirtIO' },
-						{ value: 'sata', label: 'SATA' },
-					]}
-				/>{/snippet}
-		</SettingRow>
-		<SettingRow
-			icon="restart"
-			title={t('vms.autostart')}
-			desc={t('vmhw.autostartHint')}
-			for="hw-autostart"
-		>
+		<SettingRow title={t('vmnew.autostart')} desc={t('vmhw.autostartHint')} for="hw-autostart">
 			{#snippet control()}<input
 					id="hw-autostart"
 					type="checkbox"
@@ -250,40 +213,43 @@
 	</SettingGroup>
 
 	<SettingGroup title={t('vms.ov.network')} id="hw-network">
-		<div class="choices" role="radiogroup" aria-label={t('vms.ov.network')}>
-			<button
-				type="button"
-				role="radio"
-				class="choice"
-				aria-checked={network === 'user'}
+		<!-- A refused change shows the network the VM has again. -->
+		{#key `${vm.network}|${error}`}
+			<ChoiceCards
+				label={t('vms.ov.network')}
+				value={vm.network}
 				disabled={locked || saving}
-				onclick={() => network !== 'user' && void save({ network: 'user' })}
-			>
-				<span class="radio" aria-hidden="true"></span>
-				<span><b>{t('vmhw.private')}</b><small>{t('vmhw.privateHint')}</small></span>
-			</button>
-			<button
-				type="button"
-				role="radio"
-				class="choice"
-				aria-checked={network === 'bridge'}
-				disabled={locked || saving || (!bridge && network !== 'bridge')}
-				onclick={() => network !== 'bridge' && void save({ network: 'bridge' })}
-			>
-				<span class="radio" aria-hidden="true"></span>
-				<span
-					><b>{t('vmhw.home')}</b><small
-						>{bridge || network === 'bridge' ? t('vmhw.homeHint') : t('vmhw.noBridge')}</small
-					></span
-				>
-			</button>
-			{#if network === 'own'}
-				<div class="choice" role="radio" aria-checked="true" aria-disabled="true">
-					<span class="radio" aria-hidden="true"></span>
-					<span><b>{t('vmhw.own')}</b><small>{vm.network.replace(/^network:/, '')}</small></span>
-				</div>
-			{/if}
-		</div>
+				onchange={(value) => void save({ network: value })}
+				options={[
+					{ value: 'user', title: t('vmhw.private'), desc: t('vmhw.privateHint'), icon: 'shield' },
+					{
+						value: 'bridge',
+						title: t('vmhw.home'),
+						desc: bridge || network === 'bridge' ? t('vmhw.homeHint') : t('vmhw.noBridge'),
+						icon: 'home',
+						disabled: !bridge && network !== 'bridge',
+					},
+					...networks
+						.filter((n) => n.bridge || vm.network === `network:${n.id}`)
+						.map((n) => ({
+							value: `network:${n.id}` as const,
+							title: n.name,
+							desc: n.vlan ? `VLAN ${n.vlan}` : t('vmhw.own'),
+							icon: 'globe' as const,
+						})),
+					...(network === 'own' && !networks.some((n) => vm.network === `network:${n.id}`)
+						? [
+								{
+									value: vm.network,
+									title: t('vmhw.own'),
+									desc: vm.network.replace(/^network:/, ''),
+									icon: 'globe' as const,
+								},
+							]
+						: []),
+				]}
+			/>
+		{/key}
 	</SettingGroup>
 	{#if running}<p class="muted small">{t('vmhw.runningHint')}</p>{/if}
 	{#if saving}<p class="muted small" role="status">{t('vmhw.saving')}</p>{/if}
@@ -295,86 +261,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--gap, 16px);
-	}
-	.step {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-	}
-	.round {
-		display: grid;
-		place-items: center;
-		width: 36px;
-		height: 36px;
-		border-radius: 50%;
-		border: 1px solid var(--border);
-		background: none;
-		color: var(--text);
-		cursor: pointer;
-	}
-	.round:disabled {
-		opacity: 0.35;
-		cursor: default;
-	}
-	.value {
-		min-width: 6.5em;
-		padding: 6px 10px;
-		border-radius: 9px;
-		border: 1px solid var(--border);
-		background: var(--bg);
-		text-align: center;
-		font-weight: 600;
-		white-space: nowrap;
-	}
-	.choices {
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-	}
-	.choice {
-		display: flex;
-		align-items: flex-start;
-		gap: 14px;
-		width: 100%;
-		padding: 12px 16px;
-		border: 1px solid var(--border);
-		border-radius: 12px;
-		background: var(--surface);
-		color: var(--text);
-		font: inherit;
-		text-align: start;
-		cursor: pointer;
-	}
-	.choice:disabled {
-		cursor: default;
-		opacity: 0.6;
-	}
-	.choice[aria-checked='true'] {
-		border-color: var(--accent);
-		opacity: 1;
-	}
-	.choice > span:last-child {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
-	.choice small {
-		color: var(--muted);
-		overflow-wrap: anywhere;
-	}
-	.radio {
-		flex: none;
-		width: 18px;
-		height: 18px;
-		margin-top: 2px;
-		border-radius: 50%;
-		border: 2px solid var(--muted);
-	}
-	.choice[aria-checked='true'] .radio {
-		border-color: var(--accent);
-		box-shadow: inset 0 0 0 3px var(--surface);
-		background: var(--accent);
 	}
 	.muted {
 		color: var(--muted);

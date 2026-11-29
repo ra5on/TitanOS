@@ -247,7 +247,7 @@ const compose = `services:
 const pages = [
   {
     id: "storage",
-    path: "/storage",
+    path: "/storage/volumes",
     prepare: async (page) => {
       await page.getByRole("button", { name: /^Data/ }).first().click();
       await page.getByRole("heading", { name: "Details" }).waitFor();

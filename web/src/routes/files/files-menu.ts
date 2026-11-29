@@ -8,6 +8,8 @@ import { currentPlace, layouts } from './mobile-views.svelte.ts';
 import { hasTrash } from './commands.ts';
 import type { FilesPage } from './files-page.svelte.ts';
 import { join } from './files-state.svelte.ts';
+import { NEW_VM, newVmKind } from '#lib/iso-browser.ts';
+import { session } from '#lib/session.svelte.ts';
 
 /** Registers the commands of the page's menu bar; call while the page's component starts. */
 export function registerFilesMenu(p: FilesPage) {
@@ -110,6 +112,13 @@ export function registerFilesMenu(p: FilesPage) {
 						text: t('files.openWith.editor'),
 						checked: standard === EDITOR,
 					});
+				// 1.44: a new VM with this image or ISO (only on a volume, for admins).
+				if (
+					p.root?.kind === 'volume' &&
+					['owner', 'admin'].includes(session.data?.user?.role ?? '') &&
+					newVmKind(entry.name)
+				)
+					list.push({ id: NEW_VM, text: t('vmnew.openWith'), checked: false });
 				return list;
 			},
 			run: (app) => {

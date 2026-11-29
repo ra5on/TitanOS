@@ -93,7 +93,9 @@ export class VmsPage {
 	tab = $derived.by<Tab>(() => {
 		const asked = page.url.searchParams.get('tab');
 		if (TABS.includes(asked as Tab)) return asked as Tab;
-		return this.current?.state === 'running' ? 'screen' : 'overview';
+		// 1.44 (§127, draft vm-desktop): a VM opens on its settings; the
+		// screen is the first pill of its head.
+		return 'overview';
 	});
 	link = (vm: VM, next?: Tab) =>
 		`/vms?vm=${encodeURIComponent(vm.name)}${next ? `&tab=${next}` : ''}`;

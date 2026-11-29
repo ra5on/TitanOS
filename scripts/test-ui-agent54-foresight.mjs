@@ -355,7 +355,7 @@ for (const [width, height, tag] of [
   // 1. Durchspielen from the volume card: disk sdb fails (Entwurf 09).
   {
     const { ctx, page, seen } = await open(width, height);
-    await page.goto(base + "/storage");
+    await page.goto(base + "/storage/volumes");
     await page.getByRole("button", { name: /^Data/ }).first().click();
     const play = page.getByRole("button", { name: /Durchspielen/ }).first();
     await play.waitFor();
@@ -415,7 +415,7 @@ for (const [width, height, tag] of [
   // 2. Off: no button on the storage page.
   {
     const { ctx, page } = await open(width, height, { whatIfOn: false });
-    await page.goto(base + "/storage");
+    await page.goto(base + "/storage/volumes");
     await page.getByRole("button", { name: /^Data/ }).first().click();
     await page
       .getByRole("link", { name: "Speicherverbrauch" })

@@ -257,7 +257,7 @@ try {
   ]) {
     const { ctx, page } = await context("owner", theme, width);
     await page.goto(base + "/storage");
-    await page.getByRole("button", { name: "Neues Volume" }).click();
+    await page.getByRole("button", { name: "Volume anlegen" }).click();
     const dialog = page.getByRole("dialog");
     await dialog
       .getByText(

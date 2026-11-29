@@ -5,6 +5,7 @@
 	import { session } from '#lib/session.svelte.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import PageHead from '#lib/components/PageHead.svelte';
+	import AdoptReplaceNav from '../AdoptReplaceNav.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
@@ -107,12 +108,13 @@
 				>{t('ops.refresh')}</button
 			>{/snippet}</PageHead
 	>
+	<AdoptReplaceNav />
 	<p class="muted">{t('ops.importHint')}</p>
 	{#if error}<p class="notice-error" role="alert">{error}</p>{/if}{#if registered}<p
 			class="notice"
 			role="status"
 		>
-			<a href="/storage">{registered} →</a>
+			<a href="/storage/volumes">{registered} →</a>
 		</p>{/if}
 	<!-- PLAN 78-5: every found array is a flat row with its button. -->
 	<div class="candidates">

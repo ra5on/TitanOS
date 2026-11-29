@@ -30,6 +30,13 @@ export function sleepOrigin(from: DiskSleepOrigin): string {
 	);
 }
 
+/** 1.44: "3 von 4 Festplatten schlafen", in singular where German needs it. */
+export function sleepCount(asleep: number, total: number): string {
+	if (total === 1) return t('sleep.countOneDisk', { asleep });
+	if (asleep === 1) return t('sleep.countOne', { total });
+	return t('sleep.count', { asleep, total });
+}
+
 /** True when the sleep status lists volumes and disks (also empty lists). */
 export function sleepListed(status: DiskSleepStatus | undefined): boolean {
 	return (

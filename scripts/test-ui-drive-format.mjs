@@ -91,12 +91,23 @@ const disks = () => [
 ];
 
 async function openDialog(page) {
-  await page.getByRole("button", { name: /^Laufwerke/ }).click();
-  await page
+  // 1.44: Platten is a page of its own (Speicher › Platten); in a narrow
+  // bar the button waits in "⋯".
+  await page.locator("table").first().waitFor();
+  const button = page
     .getByRole("button", { name: "Laufwerk formatieren …" })
     .filter({ visible: true })
-    .first()
-    .click();
+    .first();
+  if (await button.count()) await button.click();
+  else {
+    await page
+      .getByRole("button", { name: "Weitere Aktionen", exact: true })
+      .first()
+      .click();
+    await page
+      .getByRole("menuitem", { name: "Laufwerk formatieren …" })
+      .click();
+  }
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
   await dialog.getByRole("radio").first().waitFor();
@@ -107,7 +118,7 @@ try {
   {
     const { ctx, page, data } = await create("owner");
     data.usbDisks = disks();
-    await page.goto(base + "/storage");
+    await page.goto(base + "/storage/disks");
     const dialog = await openDialog(page);
     const text = await dialog.textContent();
     // Empty drives, foreign content and why others cannot be formatted.
@@ -175,7 +186,7 @@ try {
     data.usbDisks = disks();
     data.formatError = "usb_not_formattable";
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(base + "/storage");
+    await page.goto(base + "/storage/disks");
     const dialog = await openDialog(page);
     await dialog.getByRole("radio", { name: /Samsung SSD 980/ }).click();
     await dialog.getByRole("button", { name: "Formatieren …" }).click();
@@ -231,7 +242,7 @@ try {
       };
       await dialog.getByText("Fertig.").waitFor({ timeout: 5000 });
     };
-    await page.goto(base + "/storage");
+    await page.goto(base + "/storage/disks");
     const list = await openDialog(page);
     await list
       .locator(".drive-row", { hasText: "Ultra Fit" })
@@ -365,8 +376,8 @@ try {
   {
     // Accounts with the role "user" do not see the button.
     const { ctx, page } = await create("user");
-    await page.goto(base + "/storage");
-    await page.getByRole("button", { name: /^Laufwerke/ }).click();
+    await page.goto(base + "/storage/disks");
+    await page.locator("table").first().waitFor();
     assert.equal(
       await page
         .getByRole("button", { name: "Laufwerk formatieren …" })

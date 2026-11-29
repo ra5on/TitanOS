@@ -28,8 +28,6 @@
 		onremove: (disk: string) => void;
 		onprofile: () => void;
 		diskSleep?: DiskSleepStatus;
-		onsleepsaved: (status: DiskSleepStatus) => void;
-		onsleepopen: () => void;
 	};
 	let {
 		volume,
@@ -41,8 +39,6 @@
 		onremove,
 		onprofile,
 		diskSleep,
-		onsleepsaved,
-		onsleepopen,
 	}: Props = $props();
 
 	const tone = $derived(stateTone(volume));
@@ -180,13 +176,7 @@
 		</div>
 	</div>
 
-	<VolumeSleep
-		volume={volume.name}
-		status={diskSleep}
-		{canAdminister}
-		onsaved={onsleepsaved}
-		onopen={onsleepopen}
-	/>
+	<VolumeSleep volume={volume.name} status={diskSleep} {canAdminister} />
 
 	{#if volume.mounted}
 		<div class="block">

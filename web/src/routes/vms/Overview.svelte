@@ -1,16 +1,19 @@
 <script lang="ts">
-	// The tabs "Übersicht", "Hardware" and "Zeitplan" of a VM (PLAN 67; rows
-	// instead of cards since PLAN 78-5): groups under a plain heading, every
-	// fact a flat row with its name left and its value right. The overview shows the load, the
-	// network and a summary of the hardware with "Bearbeiten"; the hardware
-	// tab every part; the schedule tab the start and stop times. The CD drive
-	// can be changed on both, also while the VM runs.
+	// The settings of a VM and its tab "Zeitplan". 1.44 (§127): "Übersicht"
+	// and "Hardware" are one page – power, start and network in their rows,
+	// everything else (load, address and guest agent, disks and CD drive,
+	// connection of the disk, processor, devices, folders, snapshots,
+	// schedule, all settings) under "Erweitert". The CD drive can be changed
+	// also while the VM runs.
 	import { poll } from '#lib/poll.ts';
 	import { api, ApiError, type Hardware, type Volume, type VM, type VMStatus } from '#lib/api.ts';
 	import VmHardware from './VmHardware.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
+	import SettingSub from '#lib/components/settings/SettingSub.svelte';
+	import Segments from '#lib/components/Segments.svelte';
+	import type { NASNetwork } from '#lib/network.ts';
 	import Sparkline from '#lib/components/Sparkline.svelte';
 	import { formatBytes, formatDateTime, formatDuration, formatPercent } from '#lib/format.ts';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
@@ -23,29 +26,45 @@
 		/** The last CPU loads of the VM, oldest first. */
 		history: number[];
 		volumes: Volume[];
-		canStart: boolean;
 		busy: boolean;
-		onstart: () => void;
 		onchanged: () => void;
-		onsnapshots: () => void;
 		part?: 'overview' | 'hardware' | 'schedule';
 		/** §121: the machine's CPUs and memory and whether the bridge exists (hardware tab). */
 		host?: VMStatus['host'];
 		bridge?: boolean;
+		/** 1.44: named networks with a bridge (status.networks). */
+		networks?: NASNetwork[];
+		/** 1.44: where the rows "Snapshots" and "Zeitplan" lead. */
+		snapshotsHref?: string;
+		scheduleHref?: string;
 	};
 	let {
 		vm,
 		history,
 		volumes,
-		canStart,
 		busy,
-		onstart,
 		onchanged,
-		onsnapshots,
 		part = 'overview',
 		host,
 		bridge = false,
+		networks = [],
+		snapshotsHref = '',
+		scheduleHref = '',
 	}: Props = $props();
+	function snapshotLine(status: SnapshotStatus): string {
+		const latest = status.snapshots
+			.filter((s) => !s.incomplete)
+			.sort((a, b) => b.created.localeCompare(a.created))[0];
+		const parts = [
+			status.snapshots.length === 1
+				? t('vmpage.snapshotCountOne')
+				: t('vmpage.snapshotCount', { count: status.snapshots.length }),
+		];
+		if (latest) parts.push(formatDateTime(new Date(latest.created)));
+		if (status.schedule.enabled)
+			parts.push(t('vms.ov.snapshotPlanOn', { time: status.schedule.time }));
+		return parts.join(' · ');
+	}
 	const editHref = $derived(`/vms/edit?vm=${encodeURIComponent(vm.name)}`);
 
 	const running = $derived(vm.state === 'running');
@@ -240,302 +259,278 @@
 	{/if}
 {/snippet}
 
-{#snippet cdRow()}
-	<SettingRow title={t('vms.ov.cd')}>
-		{#snippet control()}
-			{#if vm.iso}
-				<span class="mono name" title={vm.iso}>{fileName(vm.iso)}</span>
-			{:else}
-				<span class="muted name">{t('vms.ov.cdEmpty')}</span>
-			{/if}
-			<button type="button" class="btn" onclick={chooseMedium} disabled={mediumBusy}
-				>{t(vm.iso ? 'vms.ov.cdChange' : 'vms.ov.cdInsert')}</button
-			>
-			{#if vm.iso && vm.disks.length}<button
-					type="button"
-					class="btn"
-					onclick={() => setMedium('')}
-					disabled={mediumBusy}>{t('vms.ov.cdEject')}</button
-				>{/if}
-		{/snippet}
-	</SettingRow>
-{/snippet}
-
-{#snippet diskRows()}
-	{#each vm.disks as disk, index (index)}
-		{@const volume = diskVolume(disk)}
-		<SettingRow title="{t('vms.ov.disk')}{vm.disks.length > 1 ? ` ${index + 1}` : ''}">
-			{#snippet control()}
-				<span class="mono name" title={disk.path || disk.file}
-					>{disk.path ? fileName(disk.path) : disk.file}</span
-				>
-				<span class="muted">{formatBytes(disk.sizeBytes)}</span>
-				{#if volume}<span
-						class="chip"
-						class:warn={usage(volume) >= 0.9}
-						title={t('vms.ov.volumeUse', {
-							volume: volume.name,
-							percent: Math.round(usage(volume) * 100),
-						})}>{volume.name} · {Math.round(usage(volume) * 100)} %</span
-					>{/if}
-			{/snippet}
-		</SettingRow>
-	{/each}
-{/snippet}
-
 <!-- PLAN 78-5: every group is a plain heading above its facts as flat rows
      (name left, value right); the buttons of a group stand beside its heading. -->
-<div class="cards sfacts" class:two={part === 'overview'}>
-	{#if part === 'overview'}
-		<SettingGroup title={t('vms.ov.load')} id="ov-load">
+<!-- 1.44 (§127, draft vm-desktop): the settings of the VM – power with
+     − / +, start and network in their rows (VmHardware), everything else
+     under "Erweitert" as rows that open or lead to their page. -->
+<div class="cards sfacts">
+	{#if part === 'overview' || part === 'hardware'}
+		<VmHardware {vm} {host} {bridge} {networks} {busy} {onchanged} />
+
+		<SettingGroup title={t('vmnew.advanced')} id="ov-advanced">
 			{#if running}
-				<SettingRow title={t('vms.ov.cpus')}>
-					{#snippet control()}
-						<span class="meter">
-							<span class="meter-top"
-								><span>{formatPercent(vm.cpuPercent)}</span><span class="muted"
-									>{vm.vcpus} vCPU</span
-								></span
-							>
-							<Sparkline values={history} label={t('vms.ov.cpuHistory')} />
-						</span>
-					{/snippet}
-				</SettingRow>
-				<SettingRow title={t('vms.ov.memory')}>
-					{#snippet control()}
-						<span class="meter">
-							<span class="meter-top"
-								><span>{formatBytes(vm.memoryBytes)}</span><span class="muted"
-									>{t('vms.ov.of', { total: formatBytes(vm.memoryMiB * 1024 * 1024) })}</span
-								></span
-							>
-							<span class="bar" aria-hidden="true"
-								><span class="metric-level" style:width="{memoryShare}%"></span></span
-							>
-						</span>
-					{/snippet}
-				</SettingRow>
-				{#if uptime}<SettingRow title={t('vms.ov.uptime')}>
-						{#snippet control()}<span>{uptime}</span>{/snippet}
-					</SettingRow>{/if}
-			{:else}
-				<SettingRow title={t('vms.ov.off')}>
-					{#snippet control()}
-						<button
-							type="button"
-							class="btn btn-primary"
-							onclick={onstart}
-							disabled={busy || !canStart}>{t('vms.startVm')}</button
-						>
-					{/snippet}
+				<SettingRow
+					id="ov-load"
+					icon="activity"
+					title={t('vms.ov.load')}
+					summary={`${formatPercent(vm.cpuPercent)} · ${formatBytes(vm.memoryBytes)}`}
+				>
+					<SettingSub title={t('vms.ov.cpus')}>
+						{#snippet control()}
+							<span class="meter">
+								<span class="meter-top"
+									><span>{formatPercent(vm.cpuPercent)}</span><span class="muted"
+										>{vm.vcpus} vCPU</span
+									></span
+								>
+								<Sparkline values={history} label={t('vms.ov.cpuHistory')} />
+							</span>
+						{/snippet}
+					</SettingSub>
+					<SettingSub title={t('vms.ov.memory')}>
+						{#snippet control()}
+							<span class="meter">
+								<span class="meter-top"
+									><span>{formatBytes(vm.memoryBytes)}</span><span class="muted"
+										>{t('vms.ov.of', { total: formatBytes(vm.memoryMiB * 1024 * 1024) })}</span
+									></span
+								>
+								<span class="bar" aria-hidden="true"
+									><span class="metric-level" style:width="{memoryShare}%"></span></span
+								>
+							</span>
+						{/snippet}
+					</SettingSub>
+					{#if uptime}<SettingSub title={t('vms.ov.uptime')}>
+							{#snippet control()}<span>{uptime}</span>{/snippet}
+						</SettingSub>{/if}
 				</SettingRow>
 			{/if}
-		</SettingGroup>
-	{/if}
-
-	{#if part === 'overview'}
-		<SettingGroup title={t('vms.ov.network')} id="ov-network">
-			{#if running}
-				<SettingRow title={t('vms.ov.address')}>
+			<SettingRow
+				id="ov-network"
+				icon="globe"
+				title={t('vmpage.address')}
+				summary={addresses?.addresses[0] ??
+					(vm.network === 'bridge' ? t('vms.ov.bridge') : t('vms.ov.user'))}
+			>
+				{#if running}
+					<SettingSub title={t('vms.ov.address')}>
+						{#snippet control()}
+							{#if addresses === null}
+								<span class="muted">{t('common.loading')}</span>
+							{:else if addresses.addresses.length}
+								{#each addresses.addresses as address (address)}
+									<span class="address">
+										<span class="mono">{address}</span>
+										<button
+											type="button"
+											class="icon"
+											aria-label={t('vms.ov.copyAddress', { address })}
+											title={t('vms.ov.copyAddress', { address })}
+											onclick={() => copy(address)}
+											><Icon name={copied === address ? 'check' : 'copy'} size={14} /></button
+										>
+									</span>
+								{/each}
+								<span class="muted small"
+									>{t(addresses.source === 'agent' ? 'vms.ov.fromAgent' : 'vms.ov.fromArp')}</span
+								>
+							{:else}
+								<span class="muted"
+									>{t(vm.network === 'bridge' ? 'vms.ov.noAddress' : 'vms.ov.noAddressUser')}</span
+								>
+							{/if}
+						{/snippet}
+					</SettingSub>
+				{/if}
+				<SettingSub title={t('vms.ov.connection')}>
+					{#snippet control()}<span
+							>{t(vm.network === 'bridge' ? 'vms.ov.bridge' : 'vms.ov.user')}</span
+						>{/snippet}
+				</SettingSub>
+				<SettingSub title="MAC">
+					{#snippet control()}<span class="mono">{vm.mac}</span>{/snippet}
+				</SettingSub>
+			</SettingRow>
+			{#if running && addresses?.agent}
+				<SettingRow id="ov-agent" icon="terminal" title={t('vms.ov.agent')}>
+					{#snippet description()}
+						{#if addresses?.agent === 'missing'}
+							<p>
+								{t(
+									vm.template === 'windows' ? 'vms.ov.agentMissingWindows' : 'vms.ov.agentMissing',
+								)}
+							</p>
+							{#if vm.template !== 'windows'}
+								<p class="install-title">{t('vms.ov.agentInstall')}</p>
+								<ul class="install">
+									{#each agentCommands as command (command.os)}
+										<li>
+											<span class="muted small">{command.os}</span>
+											<span class="command">
+												<code class="mono">{command.line}</code>
+												<button
+													type="button"
+													class="icon"
+													aria-label={t('vms.ov.copyCommand', { os: command.os })}
+													title={t('vms.ov.copyCommand', { os: command.os })}
+													onclick={() => copy(command.line)}
+													><Icon
+														name={copied === command.line ? 'check' : 'copy'}
+														size={14}
+													/></button
+												>
+											</span>
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						{/if}
+					{/snippet}
 					{#snippet control()}
-						{#if addresses === null}
-							<span class="muted">…</span>
-						{:else if addresses.addresses.length}
-							{#each addresses.addresses as address (address)}
-								<span class="address">
-									<span class="mono">{address}</span>
-									<button
-										type="button"
-										class="icon"
-										aria-label={t('vms.ov.copyAddress', { address })}
-										title={t('vms.ov.copyAddress', { address })}
-										onclick={() => copy(address)}
-										><Icon name={copied === address ? 'check' : 'copy'} size={14} /></button
-									>
-								</span>
-							{/each}
-							<span class="muted small"
-								>{t(addresses.source === 'agent' ? 'vms.ov.fromAgent' : 'vms.ov.fromArp')}</span
+						{#if addresses?.agent === 'connected'}
+							<span class="agent-ok"
+								><Icon name="check" size={14} />{t('vms.ov.agentConnected')}</span
 							>
 						{:else}
-							<span class="muted"
-								>{t(vm.network === 'bridge' ? 'vms.ov.noAddress' : 'vms.ov.noAddressUser')}</span
+							<span class="agent-missing"
+								><Icon name="info" size={14} />{t('vms.ov.agentMissingShort')}</span
 							>
 						{/if}
 					{/snippet}
 				</SettingRow>
-				{#if addresses?.agent}
-					<SettingRow title={t('vms.ov.agent')}>
-						{#snippet description()}
-							{#if addresses?.agent === 'missing'}
-								<p>
-									{t(
-										vm.template === 'windows'
-											? 'vms.ov.agentMissingWindows'
-											: 'vms.ov.agentMissing',
-									)}
-								</p>
-								{#if vm.template !== 'windows'}
-									<p class="install-title">{t('vms.ov.agentInstall')}</p>
-									<ul class="install">
-										{#each agentCommands as command (command.os)}
-											<li>
-												<span class="muted small">{command.os}</span>
-												<span class="command">
-													<code class="mono">{command.line}</code>
-													<button
-														type="button"
-														class="icon"
-														aria-label={t('vms.ov.copyCommand', { os: command.os })}
-														title={t('vms.ov.copyCommand', { os: command.os })}
-														onclick={() => copy(command.line)}
-														><Icon
-															name={copied === command.line ? 'check' : 'copy'}
-															size={14}
-														/></button
-													>
-												</span>
-											</li>
-										{/each}
-									</ul>
-								{/if}
-							{/if}
-						{/snippet}
-						{#snippet control()}
-							{#if addresses?.agent === 'connected'}
-								<span class="agent-ok"
-									><Icon name="check" size={14} />{t('vms.ov.agentConnected')}</span
-								>
-							{:else}
-								<span class="agent-missing"
-									><Icon name="info" size={14} />{t('vms.ov.agentMissingShort')}</span
-								>
-							{/if}
-						{/snippet}
-					</SettingRow>
-				{/if}
 			{/if}
-			<SettingRow title={t('vms.ov.connection')}>
-				{#snippet control()}<span
-						>{t(vm.network === 'bridge' ? 'vms.ov.bridge' : 'vms.ov.user')}</span
-					>{/snippet}
+			<SettingRow
+				id="ov-disks"
+				icon="disk"
+				title={t('vms.ov.disks')}
+				summary={t('vmpage.disksSummary', {
+					count: vm.disks.length,
+					cd: vm.iso ? fileName(vm.iso) : t('vmpage.cdEmpty'),
+				})}
+				anchors={['ov-cd']}
+			>
+				{#each vm.disks as disk, index (index)}
+					{@const volume = diskVolume(disk)}
+					<SettingSub title="{t('vms.ov.disk')}{vm.disks.length > 1 ? ` ${index + 1}` : ''}">
+						{#snippet control()}
+							<span class="mono name" title={disk.path || disk.file}
+								>{disk.path ? fileName(disk.path) : disk.file}</span
+							>
+							<span class="muted">{formatBytes(disk.sizeBytes)}</span>
+							{#if volume}<span
+									class="chip"
+									class:warn={usage(volume) >= 0.9}
+									title={t('vms.ov.volumeUse', {
+										volume: volume.name,
+										percent: Math.round(usage(volume) * 100),
+									})}>{volume.name} · {Math.round(usage(volume) * 100)} %</span
+								>{/if}
+						{/snippet}
+					</SettingSub>
+				{/each}
+				<SettingSub title={t('vms.ov.cd')} id="ov-cd">
+					{#snippet control()}
+						{#if vm.iso}
+							<span class="mono name" title={vm.iso}>{fileName(vm.iso)}</span>
+						{:else}
+							<span class="muted name">{t('vms.ov.cdEmpty')}</span>
+						{/if}
+						<button type="button" class="btn" onclick={chooseMedium} disabled={mediumBusy}
+							>{t(vm.iso ? 'vms.ov.cdChange' : 'vms.ov.cdInsert')}</button
+						>
+						{#if vm.iso && vm.disks.length}<button
+								type="button"
+								class="btn"
+								onclick={() => setMedium('')}
+								disabled={mediumBusy}>{t('vms.ov.cdEject')}</button
+							>{/if}
+					{/snippet}
+				</SettingSub>
+				<div class="srow-block">
+					{#if ejectError}<p class="notice-error" role="alert">{ejectError}</p>{/if}
+					{#if running}<p class="muted small">{t('vms.ov.cdLive')}</p>{/if}
+				</div>
 			</SettingRow>
-			<SettingRow title="MAC">
-				{#snippet control()}<span class="mono">{vm.mac}</span>{/snippet}
+			<SettingRow icon="disk" title={t('vmhw.bus')} desc={t('vmhw.busHint')}>
+				{#snippet control()}<Segments
+						compact
+						disabled
+						label={t('vmhw.bus')}
+						value={vm.template === 'linux' ? 'virtio' : 'sata'}
+						options={[
+							{ value: 'virtio', label: 'VirtIO' },
+							{ value: 'sata', label: 'SATA' },
+						]}
+					/>{/snippet}
 			</SettingRow>
-		</SettingGroup>
-	{/if}
-
-	{#if part === 'overview'}
-		<div class="wide">
-			<SettingGroup title={t('vms.ov.hardware')} id="ov-hardware" tools={editButton}>
-				<SettingRow title={t('vms.ov.system')}>
-					{#snippet control()}<span
-							>{t(`vms.template.${vm.template}`)} · {vm.firmware === 'bios' ? 'BIOS' : 'UEFI'} · {vm.vcpus}
-							vCPU · {formatBytes(vm.memoryMiB * 1024 * 1024)}</span
-						>{/snippet}
-				</SettingRow>
-				{@render diskRows()}
-				{@render cdRow()}
-				{#if devices.length || vm.folders?.length}
-					<SettingRow title={t('vms.ov.devices')}>
-						{#snippet control()}<span
-								>{[
-									...deviceRows.map((row) => deviceName(row.id)),
-									...(vm.folders ?? []).map((f) => f.tag),
-								].join(', ')}</span
-							>{/snippet}
-					</SettingRow>
-				{/if}
-				<SettingRow title={t('vms.sched.title')}>
-					{#snippet control()}<span class="column">{@render scheduleSummary()}</span>{/snippet}
-				</SettingRow>
-				{#if ejectError}<p class="notice-error" role="alert">{ejectError}</p>{/if}
-			</SettingGroup>
-		</div>
-
-		<div class="wide">
-			<SettingGroup title={t('snapshots.title')} id="ov-snapshots">
-				{#snippet tools()}
-					<button type="button" class="btn" onclick={onsnapshots}>{t('snapshots.manage')}</button>
-				{/snippet}
-				{#if snapshots}
-					{@const latest = snapshots.snapshots
-						.filter((s) => !s.incomplete)
-						.sort((a, b) => b.created.localeCompare(a.created))[0]}
-					<SettingRow title={t('vms.ov.snapshotCount')}>
-						{#snippet control()}<span>{snapshots?.snapshots.length}</span>{/snippet}
-					</SettingRow>
-					<SettingRow title={t('vms.ov.snapshotLatest')}>
-						{#snippet control()}<span
-								>{latest ? new Date(latest.created).toLocaleString() : '–'}</span
-							>{/snippet}
-					</SettingRow>
-					<SettingRow title={t('vms.ov.snapshotPlan')}>
-						{#snippet control()}<span
-								>{snapshots?.schedule.enabled
-									? t('vms.ov.snapshotPlanOn', { time: snapshots.schedule.time })
-									: t('vms.ov.no')}</span
-							>{/snippet}
-					</SettingRow>
-					{#if snapshots.reason}<p class="muted small">
-							{t(`snapshots.reason.${snapshots.reason}`)}
-						</p>{/if}
-				{:else}
-					<p class="muted">…</p>
-				{/if}
-			</SettingGroup>
-		</div>
-	{/if}
-
-	{#if part === 'hardware'}
-		<!-- §121: processor, memory, disk, start and network set in their rows. -->
-		<div class="wide">
-			<VmHardware {vm} {host} {bridge} {busy} {onchanged} />
-		</div>
-		<SettingGroup title={t('vms.ov.hardware')} id="hw-system" tools={editButton}>
-			<SettingRow title={t('vms.ov.system')}>
-				{#snippet control()}<span>{t(`vms.template.${vm.template}`)}</span>{/snippet}
-			</SettingRow>
-			{#if vm.cpuPin?.length || vm.exclusive}<SettingRow title={t('vms.ov.cpus')}>
-					{#snippet control()}<span
-							>{#if vm.cpuPin?.length}{t('vms.ov.pinned', {
-									cpus: vm.cpuPin.join(', '),
-								})}{/if}{#if vm.exclusive}{' · '}{t('vms.ov.exclusive')}{/if}</span
-						>{/snippet}
-				</SettingRow>{/if}
-			{#if vm.secureBoot || vm.tpm}<SettingRow title={t('vms.ov.firmware')}>
+			<SettingRow
+				icon="chip"
+				title={t('vmnew.cpu')}
+				href={editHref + '#vm-cpu'}
+				desc={t('vmpage.cpuDesc')}
+				summary={vm.cpuPin?.length
+					? t('vms.ov.pinned', { cpus: vm.cpuPin.join(', ') }) +
+						(vm.exclusive ? ` · ${t('vms.ov.exclusive')}` : '')
+					: t('vmpage.cpuHost')}
+			/>
+			{#if vm.secureBoot || vm.tpm}<SettingRow icon="lock" title={t('vms.ov.firmware')}>
 					{#snippet control()}<span
 							>{[vm.secureBoot ? 'Secure Boot' : '', vm.tpm ? 'TPM 2.0' : '']
 								.filter(Boolean)
 								.join(' · ')}</span
 						>{/snippet}
 				</SettingRow>{/if}
-		</SettingGroup>
-
-		<SettingGroup title={t('vms.ov.disks')} id="ov-disks">
-			{@render diskRows()}
-			{@render cdRow()}
-			{#if ejectError}<p class="notice-error" role="alert">{ejectError}</p>{/if}
-			{#if running}<p class="muted small">{t('vms.ov.cdLive')}</p>{/if}
-		</SettingGroup>
-
-		{#if devices.length || vm.folders?.length}
-			<SettingGroup title={t('vms.ov.devices')} id="ov-devices">
+			<SettingRow
+				id="ov-devices"
+				icon="gpu"
+				title={t('vmpage.devices')}
+				summary={deviceRows.length ? String(deviceRows.length) : t('vmpage.none')}
+			>
 				{#each deviceRows as row (row.id)}
-					<SettingRow title={deviceName(row.id)}>
+					<SettingSub title={deviceName(row.id)}>
 						{#snippet control()}<span class="mono muted">{row.ids.join(', ')}</span>{/snippet}
-					</SettingRow>
+					</SettingSub>
 				{/each}
+				<div class="srow-block">
+					{#if gpu}<p class="muted small">{t('vms.ov.gpuScreen')}</p>{/if}
+					<a href={editHref + '#vm-devices'}>{t('vmpage.change')}</a>
+				</div>
+			</SettingRow>
+			<SettingRow
+				id="ov-folders"
+				icon="folder"
+				title={t('vms.form.step5')}
+				summary={vm.folders?.length ? String(vm.folders.length) : t('vmpage.none')}
+			>
 				{#each vm.folders ?? [] as folder (folder.tag)}
-					<SettingRow title={folder.tag}>
+					<SettingSub title={folder.tag}>
 						{#snippet control()}<span class="mono" title={folder.path}>{folder.path}</span
 							>{#if folder.readOnly}<span class="chip">{t('vms.ov.readOnly')}</span>{/if}{/snippet}
-					</SettingRow>
+					</SettingSub>
 				{/each}
-				{#if gpu}<p class="muted small">{t('vms.ov.gpuScreen')}</p>{/if}
-			</SettingGroup>
-		{/if}
+				<div class="srow-block"><a href={editHref + '#vm-folders'}>{t('vmpage.change')}</a></div>
+			</SettingRow>
+			<SettingRow
+				icon="archive"
+				title={t('snapshots.title')}
+				href={snapshotsHref}
+				summary={snapshots ? snapshotLine(snapshots) : undefined}
+			/>
+			<SettingRow
+				icon="clock"
+				title={t('vms.sched.title')}
+				href={scheduleHref}
+				summary={vm.powerSchedule?.enabled ? t('vms.ov.scheduleOn') : t('vms.sched.off')}
+			/>
+			<SettingRow
+				icon="edit"
+				title={t('vmpage.editAll')}
+				desc={t('vmpage.editAllDesc')}
+				href={editHref}
+			/>
+		</SettingGroup>
 	{/if}
 
 	{#if part === 'schedule'}
@@ -590,17 +585,6 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-5) var(--gap, var(--space-4));
 		align-items: start;
-	}
-	.cards.two {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-	.cards.two .wide {
-		grid-column: 1 / -1;
-	}
-	@media (max-width: 760px) {
-		.cards.two {
-			grid-template-columns: minmax(0, 1fr);
-		}
 	}
 	.column {
 		display: flex;

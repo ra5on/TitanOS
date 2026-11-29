@@ -117,6 +117,12 @@
 		link: 1,
 		fileZip: 1,
 		newWindow: 1,
+		moon: 1,
+		sun: 1,
+		layers: 1,
+		heartbeat: 1,
+		warning: 1,
+		drives: 1,
 	} as const;
 	export type IconName = keyof typeof NAMES;
 	/** The drawing of a symbol (inside a 0 0 256 256 frame). */

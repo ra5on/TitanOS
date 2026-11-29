@@ -21,6 +21,7 @@
 		virtioISO = $bindable(),
 		virtioPending = $bindable(),
 		autostart = $bindable(),
+		autostartRow = true,
 	}: {
 		media: { path: string; sizeBytes: number }[];
 		template: string;
@@ -35,6 +36,8 @@
 		virtioISO: string;
 		virtioPending: boolean;
 		autostart: boolean;
+		/** 1.44: the new VM asks for autostart at the top of its page. */
+		autostartRow?: boolean;
 	} = $props();
 
 	let browsing = $state(false);
@@ -86,6 +89,12 @@
 			onbusy={(value) => (virtioPending = value)}
 		/>{/if}
 </fieldset>
-<FormRow label={t('vms.autostartLabel')} id="vm-autostart">
-	<input id="vm-autostart" class="switch" type="checkbox" role="switch" bind:checked={autostart} />
-</FormRow>
+{#if autostartRow}<FormRow label={t('vms.autostartLabel')} id="vm-autostart">
+		<input
+			id="vm-autostart"
+			class="switch"
+			type="checkbox"
+			role="switch"
+			bind:checked={autostart}
+		/>
+	</FormRow>{/if}

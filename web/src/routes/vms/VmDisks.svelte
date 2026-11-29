@@ -24,6 +24,8 @@
 		ontouch,
 		disks = $bindable(),
 		grow = $bindable(),
+		offset = 0,
+		dataOnly = false,
 	}: {
 		existing?: VM;
 		host: VMHost;
@@ -40,11 +42,15 @@
 		ontouch: () => void;
 		disks: DiskDraft[];
 		grow: Record<number, number>;
+		/** 1.44: files the new VM makes before these disks (its system disk). */
+		offset?: number;
+		/** 1.44: the new VM has its system disk apart; these are all data disks. */
+		dataOnly?: boolean;
 	} = $props();
 
 	const newDisks = $derived(disks.filter((disk) => disk.mode === 'new' || disk.mode === 'copy'));
 	const fileOf = (disk: DiskDraft) =>
-		`vdisk${(existing?.disks.filter((old) => !old.path).length ?? 0) + newDisks.indexOf(disk) + 1}.${disk.format === 'raw' ? 'img' : 'qcow2'}`;
+		`vdisk${(existing?.disks.filter((old) => !old.path).length ?? 0) + offset + newDisks.indexOf(disk) + 1}.${disk.format === 'raw' ? 'img' : 'qcow2'}`;
 	const pathOf = (disk: DiskDraft) =>
 		disk.mode === 'direct' || disk.mode === 'block'
 			? disk.path
@@ -168,7 +174,9 @@
 									? t('vms.form.existingImage')
 									: fileOf(disk)}</span
 						>
-						<p class="srow-desc">{t(index === 0 ? 'vms.new.systemDisk' : 'vms.new.dataDisk')}</p>
+						<p class="srow-desc">
+							{t(index === 0 && !dataOnly ? 'vms.new.systemDisk' : 'vms.new.dataDisk')}
+						</p>
 					</div>
 					<div class="srow-ctl">
 						{#if disk.mode === 'new' || disk.mode === 'copy'}

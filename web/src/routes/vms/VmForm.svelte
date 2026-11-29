@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { guardWindowClose } from '#lib/desktop/unsaved.svelte.ts';
-	// The form a VM is made and changed with. With `existing` it edits that
-	// VM: the internal identifier, template and firmware stay fixed. The
+	// The form a VM is changed with (1.44: a new VM is made on VmNew). The
+	// internal identifier, template and firmware stay fixed. The
 	// sections live in VmCpu, VmDisks, VmInstall and VmConnections; this
 	// component owns the values, checks and sends them.
 	import { untrack } from 'svelte';
@@ -21,23 +21,19 @@
 	import FormRow from '#lib/components/appform/FormRow.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
-	import SettingSub from '#lib/components/settings/SettingSub.svelte';
 	import VmConnections from './VmConnections.svelte';
 	import VmCpu from './VmCpu.svelte';
 	import VmDisks from './VmDisks.svelte';
 	import VmInstall from './VmInstall.svelte';
 	import VmSchedule from './VmSchedule.svelte';
 	import { GB, diskBlocked, folderProblem, freeOn, type DiskDraft } from './vm-form.ts';
-	import { rememberStartError } from './vm-page.ts';
 	import { MIB, formatBytes } from '#lib/format.ts';
 	import { scheduleDraft, schedulePayload, scheduleProblems } from '#lib/vm-schedule.ts';
 	import { apiErrorText, errorText, t } from '#lib/i18n/index.svelte.ts';
 	import { storage } from '#lib/storage.svelte.ts';
-	import { newVMIdentifier, validVMDisplayName, vmLabel } from '#lib/vm-name.ts';
+	import { validVMDisplayName, vmLabel } from '#lib/vm-name.ts';
 
-	let { existing }: { existing?: VM } = $props();
-
-	const TEMPLATES = ['linux', 'windows', 'other'] as const;
+	let { existing }: { existing: VM } = $props();
 
 	let status = $state<VMStatus | null>(null);
 	let host = $state<VMHost>({ cpus: [], images: [], disks: [] });
@@ -47,14 +43,7 @@
 
 	// The form is made anew for every VM, so what it starts from is read once.
 	const initial = untrack(() => existing);
-	let template = $state<(typeof TEMPLATES)[number]>(initial?.template ?? 'linux');
-	let chosenDirectory = $state(initial?.directory ?? '');
-	let reuseImageFolder = $state(true);
-	const directFolder = $derived.by(() => {
-		const image = disks.find((d) => d.mode === 'direct');
-		const match = image?.path.match(/^\/mnt\/([^/]+)\/vms\/([^/]+)\/[^/]+$/);
-		return match ? { volume: match[1], directory: match[2] } : null;
-	});
+	const template = initial.template;
 	let displayName = $state(initial ? vmLabel(initial) : '');
 	let description = $state(initial?.description ?? '');
 	let vcpus = $state(initial?.vcpus ?? 2);
@@ -104,11 +93,7 @@
 	const running = $derived(existing?.state === 'running');
 	const volumes = $derived((storage.status?.volumes ?? []).filter((volume) => volume.mounted));
 	const free = (volume: string) => freeOn(volumes, volume);
-	const taken = $derived((status?.vms ?? []).map((vm) => vm.name));
-	const name = $derived(initial?.name ?? newVMIdentifier(displayName, taken));
-	const directory = $derived(
-		chosenDirectory.trim() || (reuseImageFolder ? directFolder?.directory : '') || name,
-	);
+	const directory = initial.directory || initial.name;
 
 	const fail = (err: unknown) => (error = { text: apiErrorText(err), detail: '' });
 	// What the sections offer comes from separate reads; a failed one says so
@@ -139,21 +124,10 @@
 			for (const part of PARTS) loadPart(part);
 		});
 	});
-	// A first disk, once it is known where it can lie.
-	$effect(() => {
-		if (!existing && disks.length === 0 && volumes.length > 0 && !touched)
-			disks.push({ mode: 'new', format: 'qcow2', sizeGB: 64, volume: volumes[0].name, path: '' });
-	});
-	// Windows 11 asks for a TPM and Secure Boot: on with that template
-	// unless switched off, and not offered with the others.
-	$effect(() => {
-		if (!existing) secure = template === 'windows' && firmware === 'uefi';
-	});
 
 	const vcpuCount = $derived(pinning ? pinned.length : vcpus);
 
 	async function growDisk(index: number) {
-		if (!existing) return;
 		busy = true;
 		error = null;
 		try {
@@ -194,7 +168,6 @@
 		if (displayName.trim() === '') list.push(t('vms.form.openName'));
 		else if (!validVMDisplayName(displayName)) list.push(t('vms.displayNameInvalid'));
 		else if (duplicateName) list.push(t('vms.new.nameExists'));
-		if (!existing && disks.length === 0 && iso.trim() === '') list.push(t('vms.form.openDisk'));
 		disks.forEach((disk, index) => {
 			if (diskBlocked(disk, host.images, free))
 				list.push(t('vms.form.openDiskInvalid', { n: index + 1 }));
@@ -226,9 +199,6 @@
 	// the starting point along.
 	const formState = $derived(
 		JSON.stringify({
-			template,
-			chosenDirectory,
-			reuseImageFolder,
 			displayName,
 			description,
 			vcpus,
@@ -310,51 +280,7 @@
 		network: net,
 	});
 
-	async function create(start: boolean) {
-		busy = true;
-		error = null;
-		try {
-			const made = await api.post<{
-				started?: boolean;
-				startError?: { code: string; message: string };
-			}>('/vms', {
-				name,
-				directory: directory !== name ? directory : undefined,
-				volume: reuseImageFolder && directFolder ? directFolder.volume : undefined,
-				displayName: displayName.trim(),
-				description,
-				template,
-				firmware,
-				autostart,
-				powerSchedule: schedulePayload(schedule),
-				tpm: secure,
-				secureBoot: secure,
-				...hardwareSettings(),
-				disks: disks.map((disk) =>
-					disk.mode === 'direct' || disk.mode === 'block'
-						? { path: disk.path }
-						: {
-								format: disk.format,
-								sizeBytes: Math.round(disk.sizeGB * GB),
-								volume: disk.volume,
-								source: disk.mode === 'copy' ? disk.path : undefined,
-							},
-				),
-				// A disk that is still being copied cannot be started from.
-				start: start && !disks.some((disk) => disk.mode === 'copy'),
-			});
-			// Created, but the first start failed: the page of the VM says
-			// why, instead of this form staying open as if nothing was made.
-			if (made?.startError) rememberStartError(name, made.startError);
-			await goto(`/vms?vm=${name}`);
-		} catch (err) {
-			problem(err);
-			busy = false;
-		}
-	}
-
 	async function save() {
-		if (!existing) return;
 		busy = true;
 		error = null;
 		try {
@@ -375,9 +301,7 @@
 
 <svelte:window onbeforeunload={unload} />
 
-<PageHead
-	title={existing ? t('vms.dialog.edit', { name: vmLabel(existing) }) : t('vms.new.title')}
-/>
+<PageHead title={t('vms.dialog.edit', { name: vmLabel(existing) })} />
 
 {#if host?.virt}<VirtCheck virt={host.virt} problemsOnly />{:else if status && !status.kvm}<p
 		class="notice-warn"
@@ -409,34 +333,6 @@
 		role="presentation"
 	>
 		<SettingGroup title={t('vms.form.general')} id="vm-general">
-			{#if !existing}
-				<FormRow label={t('vms.new.template')} wide>
-					<div class="templates" role="radiogroup" aria-label={t('vms.new.template')}>
-						{#each TEMPLATES as entry (entry)}
-							<button
-								type="button"
-								role="radio"
-								aria-checked={template === entry}
-								onclick={() => (template = entry)}
-							>
-								<span class="name">{t(`vms.template.${entry}`)}</span>
-								<span class="muted">{t(`vms.template.${entry}.brief`)}</span>
-							</button>
-						{/each}
-					</div>
-				</FormRow>
-				{#if template === 'windows' && firmware === 'uefi'}
-					<FormRow label={t('vms.form.secure')} id="vm-secure" hint={t('vms.form.secureNote')}>
-						<input
-							id="vm-secure"
-							class="switch"
-							type="checkbox"
-							role="switch"
-							bind:checked={secure}
-						/>
-					</FormRow>
-				{/if}
-			{/if}
 			<FormRow label={t('vms.new.name')} id="vm-name" more={nameProblem ? nameWarning : undefined}>
 				<input
 					id="vm-name"
@@ -461,43 +357,13 @@
 			<SettingRow
 				id="vm-directory"
 				title={t('vms.directory')}
-				summary={existing ? existing.directory || existing.name : directory}
+				summary={existing.directory || existing.name}
 			>
-				{#if !existing}
-					<SettingSub
-						title={t('vms.directory')}
-						desc={t('vms.directoryHint')}
-						for="vm-directory-name"
-					>
-						{#snippet control()}<input
-								id="vm-directory-name"
-								class="field"
-								bind:value={chosenDirectory}
-								placeholder={directory}
-								disabled={busy}
-							/>{/snippet}
-					</SettingSub>
-					{#if directFolder}<SettingSub
-							title={t('vms.reuseDirectory', { name: directFolder.directory })}
-							for="vm-directory-reuse"
-						>
-							{#snippet control()}<input
-									id="vm-directory-reuse"
-									class="switch"
-									type="checkbox"
-									role="switch"
-									bind:checked={reuseImageFolder}
-									disabled={busy || !!chosenDirectory.trim()}
-								/>{/snippet}
-						</SettingSub>{/if}
-					<div class="srow-block">
-						<p class="mono muted">{t('vms.directoryPreview', { name: directory })}</p>
-					</div>
-				{:else}<div class="srow-block">
-						<p class="mono muted">
-							{t('vms.directoryPreview', { name: existing.directory || existing.name })}
-						</p>
-					</div>{/if}
+				<div class="srow-block">
+					<p class="mono muted">
+						{t('vms.directoryPreview', { name: existing.directory || existing.name })}
+					</p>
+				</div>
 			</SettingRow>
 		</SettingGroup>
 		<SettingGroup title={t('vms.new.step2')} id="vm-cpu">
@@ -587,17 +453,6 @@
 				true,
 			)}
 			{@render fact(t('vms.new.memory'), formatBytes(memoryMiB * MIB), true)}
-			{#if !existing}{@render fact(
-					t('vms.new.step3'),
-					disks
-						.map((disk) =>
-							disk.mode === 'block' || disk.mode === 'direct'
-								? disk.path.split('/').at(-1)
-								: `${disk.sizeGB} GB ${disk.format === 'raw' ? 'img' : 'qcow2'} (${disk.volume})`,
-						)
-						.join(', ') || '–',
-					true,
-				)}{/if}
 			{@render fact(
 				t('vms.form.network'),
 				net.startsWith('network:')
@@ -628,30 +483,16 @@
 				</ul>
 			</div>
 		{/if}
-		{#if existing}
-			<button type="button" class="btn btn-primary" onclick={save} disabled={blocked}
-				>{t('vms.submit.edit')}</button
-			>
-			<a class="btn" href="/vms?vm={existing.name}">{t('common.cancel')}</a>
-		{:else}
-			{#if disks.some((disk) => disk.mode === 'copy')}<small>{t('vms.form.copyNote')}</small>{/if}
-			<button
-				type="button"
-				class="btn btn-primary"
-				onclick={() => create(true)}
-				disabled={blocked || !status?.kvm || disks.some((disk) => disk.mode === 'copy')}
-				>{t('vms.new.createStart')}</button
-			>
-			<button type="button" class="btn" onclick={() => create(false)} disabled={blocked}
-				>{t('vms.new.createOnly')}</button
-			>
-		{/if}
+		<button type="button" class="btn btn-primary" onclick={save} disabled={blocked}
+			>{t('vms.submit.edit')}</button
+		>
+		<a class="btn" href="/vms?vm={existing.name}">{t('common.cancel')}</a>
 	</aside>
 </div>
 
 {#if leaving}
 	<Dialog title={t('shares.unsaved')} onclose={() => (leaving = null)}>
-		<p>{t(existing ? 'vms.form.unsavedEdit' : 'vms.form.unsavedNew')}</p>
+		<p>{t('vms.form.unsavedEdit')}</p>
 		<div class="dialog-actions">
 			<button type="button" class="btn" onclick={() => (leaving = null)}
 				>{t('shares.keepEditing')}</button
@@ -696,44 +537,6 @@
 		.layout > aside {
 			position: static;
 		}
-	}
-	.templates {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: var(--space-2-5);
-	}
-	.templates button {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1);
-		padding: var(--space-3) 14px;
-		background: transparent;
-		border: 2px solid var(--border);
-		border-radius: var(--radius-ctl);
-		color: var(--text);
-		font: inherit;
-		font-size: var(--text-base);
-		text-align: left;
-		cursor: pointer;
-	}
-	.templates .muted {
-		font-size: var(--text-sm);
-	}
-	@media (max-width: 600px) {
-		.templates {
-			grid-template-columns: minmax(0, 1fr);
-		}
-	}
-	.templates button[aria-checked='true'] {
-		border-color: var(--accent);
-	}
-	.name {
-		font-size: var(--text-md);
-		font-weight: 600;
-	}
-	small {
-		font-size: var(--text-sm);
-		color: var(--muted);
 	}
 	.warn {
 		color: var(--warn-text);

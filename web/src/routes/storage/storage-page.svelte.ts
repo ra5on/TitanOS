@@ -52,17 +52,16 @@ export class StoragePage {
 	error = $state<{ text: string; detail: string } | null>(null);
 	diskSleep = $derived(storage.status?.diskSleep);
 
-	navigation = storageNavigation(session.data?.user?.name ?? '');
-	tab = $state(this.navigation.tab);
-	query = $state(this.navigation.query);
-	filter = $state(this.navigation.filter);
-	volumeFilter = $state(this.navigation.volume);
-	sort = $state(this.navigation.sort);
+	/** 1.44: Volumes and Platten are pages of their own (/storage/volumes, /storage/disks). */
+	tab: 'volumes' | 'disks';
+	navigation: ReturnType<typeof storageNavigation>;
+	query = $state('');
+	filter = $state('');
+	volumeFilter = $state('');
+	sort = $state('');
 	pendingDisk = $state('');
-	selected = $state(this.navigation.selected);
-	selectedDisk = $state(this.navigation.disk);
-	sleepOpen = $state(false);
-	sleepFocus = $state<{ kind: 'volume' | 'disk'; key: string } | undefined>();
+	selected = $state('');
+	selectedDisk = $state('');
 	detail = $derived(this.volumes.find((v) => v.name === this.selected));
 	diskDetail = $derived(
 		this.disks.find((d) => (d.identity || d.serial || d.name) === this.selectedDisk),
@@ -194,11 +193,6 @@ export class StoragePage {
 	detailName = $derived(this.detail?.name ?? '');
 	usageFor = (volume: string) => (this.usage.volume === volume ? this.usage.data : null);
 
-	switchTab = (value: 'volumes' | 'disks') => {
-		this.tab = value;
-		this.filter = 'all';
-	};
-
 	// Dialogs work on the live volume, so that they follow its state.
 	dialogVolume = $derived.by(() => {
 		const current = this.dialog;
@@ -260,10 +254,20 @@ export class StoragePage {
 		refreshStorage();
 	};
 
-	constructor() {
+	/** The page this object serves; the overview and the checks only borrow its state. */
+	place: 'volumes' | 'disks' | 'overview' | 'checks';
+	constructor(tab: 'volumes' | 'disks', place: StoragePage['place'] = tab) {
+		this.tab = tab;
+		this.place = place;
+		this.navigation = storageNavigation(session.data?.user?.name ?? '', place);
+		this.query = this.navigation.query;
+		this.filter = this.navigation.filter;
+		this.volumeFilter = this.navigation.volume;
+		this.sort = this.navigation.sort;
+		this.selected = this.navigation.selected;
+		this.selectedDisk = this.navigation.disk;
 		beforeNavigate(() =>
 			Object.assign(this.navigation, {
-				tab: this.tab,
 				query: this.query,
 				filter: this.filter,
 				volume: this.volumeFilter,
@@ -276,7 +280,6 @@ export class StoragePage {
 		$effect(() => {
 			const url = page.url;
 			untrack(() => {
-				const requested = url.searchParams.get('tab');
 				const volume = url.searchParams.get('volume');
 				let hash = '';
 				try {
@@ -284,25 +287,18 @@ export class StoragePage {
 				} catch {
 					return;
 				}
-				if (requested === 'disks' || requested === 'volumes') {
-					this.tab = requested;
-					this.query = '';
-					this.filter = 'all';
-				}
 				if (volume !== null) {
 					this.volumeFilter = volume;
 					this.query = '';
 					this.filter = 'all';
 					this.selectedDisk = '';
 				}
-				if (hash.startsWith('volume-') && requested !== 'disks') {
-					this.tab = 'volumes';
+				if (hash.startsWith('volume-') && this.place === 'volumes') {
 					this.selected = hash.slice(7);
 					this.query = '';
 					this.filter = 'all';
 				}
-				if (hash.startsWith('disk-')) {
-					this.tab = 'disks';
+				if (hash.startsWith('disk-') && this.place === 'disks') {
 					this.pendingDisk = hash.slice(5);
 					this.query = '';
 					this.filter = 'all';
@@ -319,7 +315,8 @@ export class StoragePage {
 
 		$effect(() => {
 			const name = this.detailName;
-			if (this.canAdminister && name && this.tab === 'volumes') untrack(() => this.loadUsage(name));
+			if (this.canAdminister && name && this.place === 'volumes')
+				untrack(() => this.loadUsage(name));
 		});
 
 		$effect(() => {

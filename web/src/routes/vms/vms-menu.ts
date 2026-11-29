@@ -40,7 +40,8 @@ export function registerVmsMenu(p: VmsPage) {
 				{
 					run: () => p.current && goto(p.link(p.current, next)),
 					enabled: () => !!p.current,
-					checked: () => !!p.current && p.tab === next,
+					checked: () =>
+						!!p.current && (p.tab === next || (next === 'overview' && p.tab === 'hardware')),
 				},
 			]),
 		),
