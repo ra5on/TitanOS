@@ -130,6 +130,22 @@ type Job struct {
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	Seen    bool      `json:"seen"`
+	// Steps are the tools of the job's workflow, and Activity what a
+	// running answer does right now (a tool inside the answer, its stage).
+	// Both are set in HTTP responses only, for the named steps of the
+	// path (1.50, PLAN §136); older clients ignore them.
+	Steps    []string  `json:"steps,omitempty"`
+	Activity *Activity `json:"activity,omitempty"`
+}
+
+// Activity is the tool a running answer calls now (1.50): the model's tool
+// name, its stage where the tool reports one (speedtest: latency,
+// download, upload; "done" once its result went back to the model) and a
+// short detail (the host of a ping, the server of a speed test …).
+type Activity struct {
+	Tool   string `json:"tool"`
+	Stage  string `json:"stage,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 type Chat struct {
 	ID      string    `json:"id"`

@@ -41,7 +41,10 @@ func personalNetFixture(t *testing.T) (*testServer, *pimstore.Store, *personalFa
 		}
 		return nettest.Ping{Host: host, Address: "93.184.215.14", Sent: 4, Received: 4, MinMs: 11.8, AvgMs: 12.3, MaxMs: 13.1, Reachable: true, Method: "icmp"}, nil
 	}
-	ts.server.personal.speed = func(_ context.Context, own string) (nettest.Speed, error) {
+	ts.server.personal.speed = func(_ context.Context, own string, progress func(string)) (nettest.Speed, error) {
+		if progress != nil {
+			progress("download")
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if f.busy {
@@ -346,5 +349,39 @@ func TestPersonalAgentSpeedtestSettings(t *testing.T) {
 	}
 	if err := ts.store.ReadJSON(personalWebFile, &old); err != nil || old.Searx != "http://10.0.0.2:8580" {
 		t.Fatal("older reader", err)
+	}
+}
+
+// The named steps of the path: a running answer says which tool it calls
+// and at which stage, a workflow names its steps; both only while useful.
+func TestPersonalAgentActivity(t *testing.T) {
+	ts, _, model, _ := personalNetFixture(t)
+	u, _ := ts.users.Get("alex")
+	var during *pa.Activity
+	ts.server.personal.speed = func(_ context.Context, own string, progress func(string)) (nettest.Speed, error) {
+		progress("upload")
+		during = ts.server.personalActivityOf(u, "act-1")
+		return nettest.Speed{Server: "cloudflare", Name: "Cloudflare", DownloadMbps: 1, UploadMbps: 1}, nil
+	}
+	model.add(personalCallReply("speedtest", `{}`), personalTextReply("ok"))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "act-1", Tool: "chat.ask", Prompt: "Speedtest"})
+	workOne(t, ts.server)
+	if during == nil || during.Tool != "speedtest" || during.Stage != "upload" || during.Detail != "cloudflare" {
+		t.Fatalf("activity: %+v", during)
+	}
+	if ts.server.personalActivityOf(u, "act-1") != nil {
+		t.Fatal("activity kept after the answer")
+	}
+	if done := personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+j.ID, nil); done.Activity != nil || len(done.Steps) != 0 {
+		t.Fatalf("single step: %+v", done)
+	}
+	// A read at ask is a workflow of two named steps.
+	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{personalPingCap: "ask"}})
+	model.add(personalCallReply("ping", `{"host":"example.org"}`))
+	k := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "act-2", Tool: "chat.ask", Prompt: "Ping example.org"})
+	workOne(t, ts.server)
+	child := personalChild(t, ts, k.ID)
+	if strings.Join(child.Steps, ",") != personalPingCap+",chat.ask" {
+		t.Fatalf("steps: %v", child.Steps)
 	}
 }

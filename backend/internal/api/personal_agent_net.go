@@ -10,6 +10,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/nettest"
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
@@ -57,10 +58,85 @@ func (s *Server) personalPing(ctx context.Context, host string) (nettest.Ping, e
 }
 
 func (s *Server) personalSpeed(ctx context.Context, own string) (nettest.Speed, error) {
+	progress, _ := ctx.Value(personalProgressKey{}).(func(string))
 	if s.personal.speed != nil {
-		return s.personal.speed(ctx, own)
+		return s.personal.speed(ctx, own, progress)
 	}
-	return nettest.Measure(ctx, nil, own, nettest.DefaultPlan)
+	plan := nettest.DefaultPlan
+	plan.Progress = progress
+	return nettest.Measure(ctx, nil, own, plan)
+}
+
+// personalProgressKey carries the stage callback of a tool inside an
+// answer (1.50, the named steps).
+type personalProgressKey struct{}
+
+func personalActivityKey(u auth.User, requestID string) string {
+	return personalKey(u) + "\x00" + requestID
+}
+
+// personalActivitySet notes what an answer does now; a zero Activity
+// clears it.
+func (s *Server) personalActivitySet(u auth.User, requestID string, a pa.Activity) {
+	s.personal.acts.Lock()
+	defer s.personal.acts.Unlock()
+	key := personalActivityKey(u, requestID)
+	if a.Tool == "" {
+		delete(s.personal.activity, key)
+		return
+	}
+	if s.personal.activity == nil {
+		s.personal.activity = map[string]pa.Activity{}
+	}
+	s.personal.activity[key] = a
+}
+
+func (s *Server) personalActivityStage(u auth.User, requestID, stage string) {
+	s.personal.acts.Lock()
+	defer s.personal.acts.Unlock()
+	key := personalActivityKey(u, requestID)
+	if a, ok := s.personal.activity[key]; ok {
+		a.Stage = stage
+		s.personal.activity[key] = a
+	}
+}
+
+func (s *Server) personalActivityOf(u auth.User, requestID string) *pa.Activity {
+	s.personal.acts.Lock()
+	defer s.personal.acts.Unlock()
+	if a, ok := s.personal.activity[personalActivityKey(u, requestID)]; ok {
+		return &a
+	}
+	return nil
+}
+
+// personalActivityDetail is the short detail of a tool call for the step
+// path: what the call is about, in the person's own terms.
+func personalActivityDetail(name string, args json.RawMessage) string {
+	var a map[string]any
+	_ = json.Unmarshal(args, &a)
+	str := func(k string) string {
+		v, _ := a[k].(string)
+		return personalLimitText(strings.TrimSpace(v), 120)
+	}
+	switch name {
+	case "speedtest":
+		if str("server") == "own" {
+			return "own"
+		}
+		return "cloudflare"
+	case "files_list", "file_read", "document_read", "file_write", "document_edit":
+		if p := str("path"); p != "" {
+			return p
+		}
+		return strings.TrimPrefix(str("root"), "share/")
+	}
+	for _, k := range []string{"host", "query", "url", "container", "vm", "volume", "app", "entity", "title", "subject"} {
+		if v := str(k); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func personalMB(n int64) string {

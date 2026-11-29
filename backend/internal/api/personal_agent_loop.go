@@ -117,6 +117,7 @@ func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, str
 func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
 	ctx, cancel := context.WithTimeout(ctx, personalAgentTime)
 	defer cancel()
+	defer s.personalActivitySet(u, r.RequestID, pa.Activity{})
 	var history []personalTurn
 	var memory []string
 	var err error
@@ -448,7 +449,11 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		return "", pick(st.english, "Dafür brauche ich zuerst deine Freigabe: "+what+". Danach antworte ich hier weiter.",
 			"I need your approval first: "+what+". Then I will answer here.")
 	}
-	text, err := mt.read(ctx, u, args)
+	// The named steps of the job show the tool, its stage and detail.
+	s.personalActivitySet(u, r.RequestID, pa.Activity{Tool: name, Detail: personalActivityDetail(name, args)})
+	progress := func(stage string) { s.personalActivityStage(u, r.RequestID, stage) }
+	text, err := mt.read(context.WithValue(ctx, personalProgressKey{}, progress), u, args)
+	s.personalActivityStage(u, r.RequestID, "done")
 	if err != nil {
 		return personalToolError(err), ""
 	}

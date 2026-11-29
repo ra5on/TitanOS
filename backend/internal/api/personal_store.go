@@ -82,7 +82,10 @@ type personalRuntime struct {
 	web        *personalWebSettings            // guarded by personalWebMu (1.45)
 	// Tests replace the measurements of the network (1.50); nil is real.
 	ping  func(context.Context, string) (nettest.Ping, error)
-	speed func(context.Context, string) (nettest.Speed, error)
+	speed func(context.Context, string, func(string)) (nettest.Speed, error)
+	// What running answers do now (1.50, named steps), only in RAM.
+	acts     sync.Mutex
+	activity map[string]pa.Activity
 }
 type personalLease struct {
 	Owner   string

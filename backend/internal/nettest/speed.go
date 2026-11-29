@@ -37,6 +37,8 @@ type Plan struct {
 	Uploads   []int64
 	Long      time.Duration
 	Total     time.Duration
+	// Progress hears the stage: "latency", "download", "upload".
+	Progress func(stage string) `json:"-"`
 }
 
 // DefaultPlan is the plan of the Agent's speed test.
@@ -119,12 +121,19 @@ func measure(ctx context.Context, client *http.Client, own string, ep endpoints,
 	}
 	res := Speed{Server: ep.server, Name: ep.name}
 	m := &meter{client: client}
+	stage := func(s string) {
+		if plan.Progress != nil {
+			plan.Progress(s)
+		}
+	}
+	stage("latency")
 	lat, loc, err := m.latency(ctx, ep.ping, max(3, plan.Pings))
 	if err != nil {
 		return res, fmt.Errorf("the speed test server did not answer: %w", err)
 	}
 	res.LatencyMs, res.JitterMs, res.Location = round(lat.ms, 1), round(lat.jitter, 1), loc
 	rtt := time.Duration(lat.ms * float64(time.Millisecond))
+	stage("download")
 	res.DownloadMbps, res.DownloadBytes, err = m.phase(ctx, plan, plan.Downloads, rtt, func(n int64) (*http.Request, error) {
 		return http.NewRequestWithContext(ctx, http.MethodGet, ep.down(n), nil)
 	})
@@ -132,6 +141,7 @@ func measure(ctx context.Context, client *http.Client, own string, ep endpoints,
 		return res, fmt.Errorf("the download could not be measured: %w", err)
 	}
 	if ctx.Err() == nil {
+		stage("upload")
 		res.UploadMbps, res.UploadBytes, err = m.phase(ctx, plan, plan.Uploads, rtt, func(n int64) (*http.Request, error) {
 			r, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.upload, &filler{left: n})
 			if err == nil {
