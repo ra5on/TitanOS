@@ -26,13 +26,22 @@ func (s *Server) personalChatContext(u auth.User, r pa.Request) ([]personalTurn,
 		for i := current - 1; i >= 0 && len(turns) < 8; i-- {
 			j := a.Jobs[i]
 			plan := a.Plans[j.ID]
-			if plan == nil || len(plan.Steps) != 1 || plan.Steps[0] != "chat.ask" {
+			if plan == nil || len(plan.Steps) == 0 || r.ChatID == "" || j.Request.ChatID != r.ChatID || j.Request.RequestID == r.RequestID || personalDigest(j.Request.Sources) != scope {
 				continue
 			}
-			if r.ChatID == "" || j.Request.ChatID != r.ChatID || j.Request.Tool != "chat.ask" || j.Request.RequestID == r.RequestID || j.Status != "done" || j.Result == nil || personalDigest(j.Request.Sources) != scope {
-				continue
+			last := plan.Steps[len(plan.Steps)-1]
+			switch {
+			case last == "chat.ask" && (len(plan.Steps) == 1 && j.Request.Tool == "chat.ask" || j.Parent != "") && j.Status == "done" && j.Result != nil:
+				turns = append(turns, personalTurn{Prompt: personalLimitText(j.Request.Prompt, 1024), Answer: personalLimitText(j.Result.Text, 2048)})
+			case j.Parent != "" && last != "chat.ask":
+				// 1.45: what became of a change the Agent proposed, so that
+				// the next answer knows (no prompt: the person wrote none).
+				what := j.Status
+				if j.Result != nil {
+					what += ": " + j.Result.Title
+				}
+				turns = append(turns, personalTurn{Answer: personalLimitText("[Agent-Vorschlag "+last+"] "+what, 512)})
 			}
-			turns = append(turns, personalTurn{Prompt: personalLimitText(j.Request.Prompt, 1024), Answer: personalLimitText(j.Result.Text, 2048)})
 		}
 		slices.Reverse(turns)
 		available := 8192

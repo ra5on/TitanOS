@@ -34,7 +34,9 @@ type Request struct {
 	// MailTriggered is set only for an observed inbox event by the broker.
 	MailTriggered bool `json:"-"`
 	// PreviousText is inert data from a preceding step and cannot be posted by a client.
-	PreviousText string          `json:"-"`
+	PreviousText string `json:"-"`
+	// PreviousTool names the step PreviousText came from (1.45).
+	PreviousTool string          `json:"-"`
 	Tool         string          `json:"tool"`
 	Prompt       string          `json:"prompt,omitempty"`
 	Sources      []Source        `json:"sources,omitempty"`
@@ -44,20 +46,44 @@ type Request struct {
 	RunAt        time.Time       `json:"runAt,omitzero"`
 }
 type Preview struct {
-	Silent  bool            `json:"-"`
+	Silent bool `json:"-"`
+	// Proposals are follow-up jobs the model of chat.ask proposed (1.45);
+	// the broker enqueues them only after the answer finished and passed
+	// its final permission check. Never set by a client.
+	Proposals []Proposal `json:"-"`
+	// Read says what the answer's own tool calls read: "", "web" or
+	// "private" (account data). It decides the internet rule of the chat.
+	Read    string          `json:"-"`
 	Title   string          `json:"title"`
 	Text    string          `json:"text,omitempty"`
 	Sources []Source        `json:"sources,omitempty"`
 	Data    json.RawMessage `json:"data,omitempty"` // renderable fields bound into the approval
 }
 type Result struct {
-	Silent  bool            `json:"-"`
-	Title   string          `json:"title"`
-	Text    string          `json:"text,omitempty"`
-	Sources []Source        `json:"sources,omitempty"`
-	Link    string          `json:"link,omitempty"`
-	Data    json.RawMessage `json:"data,omitempty"`
+	Silent    bool            `json:"-"`
+	Proposals []Proposal      `json:"-"`
+	Read      string          `json:"-"`
+	Title     string          `json:"title"`
+	Text      string          `json:"text,omitempty"`
+	Sources   []Source        `json:"sources,omitempty"`
+	Link      string          `json:"link,omitempty"`
+	Data      json.RawMessage `json:"data,omitempty"`
 }
+
+// Proposal is one job the model asked for: a change (always through its
+// own preview and the rights of its capability) or a read that needs the
+// person first, followed by chat.ask with its result.
+type Proposal struct {
+	Tool  string          `json:"tool"`
+	Args  json.RawMessage `json:"args,omitempty"`
+	Steps []string        `json:"steps"`
+	// Ask forces the person's approval whatever the level says.
+	Ask bool `json:"ask,omitempty"`
+	// Change marks a proposed change: its preview is the approval.
+	Change bool   `json:"change,omitempty"`
+	Prompt string `json:"prompt,omitempty"`
+}
+
 type Capability struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
@@ -65,6 +91,8 @@ type Capability struct {
 	Sensitive bool   `json:"sensitive"`
 	Effective Level  `json:"effective"`
 	Ceiling   Level  `json:"ceiling"`
+	// Preferred is the personal level while the account chose none (1.45).
+	Preferred Level  `json:"preferred,omitempty"`
 	Reason    string `json:"reason,omitempty"`
 }
 type Audit struct {
@@ -85,16 +113,18 @@ type Job struct {
 	Audit          []Audit   `json:"audit,omitempty"`
 	Receipts       []Receipt `json:"receipts,omitempty"`
 	ID             string    `json:"id"`
-	Request        Request   `json:"request"`
-	Status         string    `json:"status"` // planned, running, waiting, paused, done, failed
-	Phase          string    `json:"phase"`  // queued, permission, preparing, approval, executing, complete, uncertain
-	Preview        *Preview  `json:"preview,omitempty"`
-	Token          string    `json:"token,omitempty"`
-	Result         *Result   `json:"result,omitempty"`
-	Error          string    `json:"error,omitempty"`
-	Created        time.Time `json:"created"`
-	Updated        time.Time `json:"updated"`
-	Seen           bool      `json:"seen"`
+	// Parent is the chat.ask job whose model proposed this job (1.45).
+	Parent  string    `json:"parent,omitempty"`
+	Request Request   `json:"request"`
+	Status  string    `json:"status"` // planned, running, waiting, paused, done, failed
+	Phase   string    `json:"phase"`  // queued, permission, preparing, approval, executing, complete, uncertain
+	Preview *Preview  `json:"preview,omitempty"`
+	Token   string    `json:"token,omitempty"`
+	Result  *Result   `json:"result,omitempty"`
+	Error   string    `json:"error,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	Seen    bool      `json:"seen"`
 }
 type Chat struct {
 	ID      string    `json:"id"`

@@ -42,6 +42,7 @@ func (s *Server) personalStepRequest(j *pa.Job, p *personalPlan, tool string) pa
 	// The workflow never turns source text into a prompt, tool, destination or arbitrary argument.
 	if p != nil && p.Index > 0 && p.Prior != "" {
 		req.PreviousText = p.Prior
+		req.PreviousTool = p.Steps[p.Index-1]
 	}
 	return req
 }

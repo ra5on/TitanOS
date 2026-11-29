@@ -40,6 +40,9 @@ type personalPlan struct {
 	Ask         bool                       `json:"ask,omitempty"`
 	ReadOK      bool                       `json:"readOK,omitempty"`
 	Approval    string                     `json:"approval,omitempty"`
+	// Read is what this job read for the internet rule (1.45): "web" or
+	// "private"; see personalChatRead.
+	Read string `json:"read,omitempty"`
 }
 type personalAccount struct {
 	Effects     map[string]string            `json:"effects,omitempty"`
@@ -75,6 +78,7 @@ type personalRuntime struct {
 	cursor     int
 	looking    sync.Mutex                      // guards seen (1.39, personal_presence.go)
 	seen       map[string]map[string]time.Time // account key → Agent window → last "in view"
+	web        *personalWebSettings            // guarded by personalWebMu (1.45)
 }
 type personalLease struct {
 	Owner   string

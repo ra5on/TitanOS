@@ -16,6 +16,15 @@ type personalTool struct {
 	ID, Title, App string
 	Sensitive      bool
 	Default        pa.Level // shipped ceiling, otherwise never; personal default ask or never
+	// Preferred is the personal level while the account chose none; empty
+	// is ask (1.45: reading for the model may start at auto).
+	Preferred pa.Level
+	// Describe words what a waiting read will look at, for its permission
+	// card; nil shows the prompt (1.45).
+	Describe func(pa.Request) string
+	// MustApprove forces the approval of one concrete preview whatever the
+	// level says (1.45: a whole series, a dangerous call of the catalog).
+	MustApprove func(pa.Preview) bool
 	Available      func(auth.User) error
 	Check          func(context.Context, auth.User, pa.Request) error
 	Prepare        func(context.Context, auth.User, pa.Request) (pa.Preview, error)

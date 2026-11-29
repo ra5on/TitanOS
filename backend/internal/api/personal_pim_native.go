@@ -106,6 +106,7 @@ type pimCreateFields struct {
 	Notes      string `json:"notes,omitempty"`
 	Due        string `json:"due,omitempty"`
 	Email      string `json:"email,omitempty"`
+	Phone      string `json:"phone,omitempty"` // 1.45, from the Agent's model
 }
 
 func pimWriteUID(user auth.User, r pa.Request) string {
@@ -116,7 +117,7 @@ func (p personalPIM) createPlan(ctx context.Context, u auth.User, r pa.Request) 
 	if err := p.check(ctx, u, r); err != nil {
 		return pa.Preview{}, "", nil, err
 	}
-	if json.Unmarshal(r.Args, &in) != nil || strings.TrimSpace(in.Title) == "" || len(in.Title) > 512 || len(in.Notes) > 4096 || !store.ValidCollection(in.Collection) {
+	if json.Unmarshal(r.Args, &in) != nil || strings.TrimSpace(in.Title) == "" || len(in.Title) > 512 || len(in.Notes) > 4096 || len(in.Phone) > 64 || !store.ValidCollection(in.Collection) {
 		return pa.Preview{}, "", nil, errors.New("invalid fields or collection")
 	}
 	col, err := p.area.store.GetCollection(p.kind, u.Name, in.Collection)
@@ -140,12 +141,19 @@ func (p personalPIM) createPlan(ctx context.Context, u auth.User, r pa.Request) 
 		if in.Email != "" {
 			raw["emails"] = []cardweb.Value{{Type: "other", Value: in.Email}}
 		}
+		if in.Phone != "" {
+			raw["phones"] = []cardweb.Value{{Type: "other", Value: in.Phone}}
+		}
 		var card cardweb.Input
 		err = json.Unmarshal(jsonPIM(raw), &card)
 		if err == nil {
 			data, err = cardweb.Build(card, uid, stamp)
 		}
-		lines = append(lines, in.Email, in.Notes)
+		lines = append(lines, in.Email)
+		if in.Phone != "" {
+			lines = append(lines, in.Phone)
+		}
+		lines = append(lines, in.Notes)
 	case store.Tasks:
 		task := tasks.Input{List: in.Collection, Title: &in.Title, Notes: &in.Notes, Timezone: in.Timezone}
 		if in.Due != "" {
