@@ -48,6 +48,10 @@ const (
 // change of a shared collection only its owner makes). 403.
 var ErrReadOnly = errors.New("pim: not allowed on this shared collection")
 
+// ErrOwnerOnly: a change only the owner of a shared collection makes
+// (name, colour, deleting it, sharing). 403.
+var ErrOwnerOnly = errors.New("pim: only the owner changes this")
+
 // ErrShareInvalid: a grant that cannot be made (oneself, an unknown
 // account, too many). 400.
 var ErrShareInvalid = errors.New("pim: invalid share")

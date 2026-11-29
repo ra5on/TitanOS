@@ -42,7 +42,8 @@ func (a pimDataArea) taskService(w http.ResponseWriter) (tasks.Service, bool) {
 		writePIMUnavailable(w, pimstore.Calendar)
 		return tasks.Service{}, false
 	}
-	return tasks.Service{Store: a.store, Now: a.now}, true
+	// 1.49: the web pages see the lists shared with the account too.
+	return tasks.Service{Store: a.store, Now: a.now, Shared: a.shared}, true
 }
 
 var taskMessages = map[string]string{
@@ -57,6 +58,8 @@ var taskMessages = map[string]string{
 	"task_invalid":         "the reminder, its dates, repetition or the list are not valid",
 	"calendar_window":      calendarMessages["calendar_window"],
 	"calendar_unavailable": "the reminders cannot be read now",
+	"share_read_only":      shareMessages["share_read_only"],
+	"share_owner_only":     shareMessages["share_owner_only"],
 	"internal":             "the reminders could not be read or written",
 }
 
@@ -67,6 +70,10 @@ func taskCode(err error, notFound string) (int, string) {
 		return http.StatusServiceUnavailable, "calendar_unavailable"
 	case errors.Is(err, pimstore.ErrNotFound), errors.Is(err, pimstore.ErrInvalidCollection), errors.Is(err, pimstore.ErrInvalidName):
 		return http.StatusNotFound, notFound
+	case errors.Is(err, pimstore.ErrReadOnly):
+		return http.StatusForbidden, "share_read_only"
+	case errors.Is(err, pimstore.ErrOwnerOnly):
+		return http.StatusForbidden, "share_owner_only"
 	case errors.Is(err, pimstore.ErrPrecondition):
 		return http.StatusConflict, "task_conflict"
 	case errors.Is(err, pimstore.ErrLastCollection):

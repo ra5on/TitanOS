@@ -116,6 +116,8 @@ type Task struct {
 	Alarms           []string         `json:"alarms,omitempty"`
 	Rule             *calweb.RuleView `json:"rule,omitempty"`
 	RecurUnsupported bool             `json:"recurUnsupported,omitempty"`
+	// ReadOnly (1.49): the reminder is in a list shared read-only.
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // List is a reminder list.
@@ -130,6 +132,12 @@ type List struct {
 	// Virtual: the default list before its first write (its name in the
 	// language asked for).
 	Virtual bool `json:"virtual,omitempty"`
+	// 1.49 (Service.Shared only): SharedBy is the owner of a list shared
+	// with the account, ReadOnly that it may only be read; SharedWith the
+	// number of accounts an own list is shared with.
+	SharedBy   string `json:"sharedBy,omitempty"`
+	ReadOnly   bool   `json:"readOnly,omitempty"`
+	SharedWith int    `json:"sharedWith,omitempty"`
 }
 
 // ListInput is a new list or a change of one; nil fields stay.

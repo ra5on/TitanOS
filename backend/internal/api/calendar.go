@@ -85,9 +85,14 @@ type calendarView struct {
 	Color    string `json:"color"`
 	Order    int    `json:"order"`
 	ReadOnly bool   `json:"readOnly"`
-	Kind     string `json:"kind"` // "own" or "birthdays"
+	Kind     string `json:"kind"` // "own", "shared" (1.49) or "birthdays"
 	Count    int    `json:"count"`
 	Hidden   bool   `json:"hidden"`
+	// SharedBy is the owner of a calendar shared with the account (kind
+	// "shared"); SharedWith the number of accounts an own one is shared
+	// with (1.49).
+	SharedBy   string `json:"sharedBy,omitempty"`
+	SharedWith int    `json:"sharedWith,omitempty"`
 	// Unavailable: the birthdays only, when the contacts cannot be read
 	// now (the calendars can).
 	Unavailable bool `json:"unavailable,omitempty"`
@@ -98,7 +103,30 @@ func ownCalendar(c pimstore.Collection, hidden []string) calendarView {
 	if color == "" {
 		color = pimstore.DefaultColor
 	}
-	return calendarView{ID: c.ID, Name: c.Name, Color: color, Order: c.Order, Kind: "own", Count: c.Count, Hidden: slices.Contains(hidden, c.ID)}
+	v := calendarView{ID: c.ID, Name: c.Name, Color: color, Order: c.Order, Kind: "own", Count: c.Count, Hidden: slices.Contains(hidden, c.ID)}
+	if c.SharedBy != "" {
+		v.Kind, v.SharedBy, v.ReadOnly = "shared", c.SharedBy, c.ReadOnly
+	}
+	return v
+}
+
+// viewCalendars are the calendars an account sees (1.49): its own ones,
+// then those shared with it; own ones say with how many accounts they are
+// shared.
+func (a pimDataArea) viewCalendars(store *pimstore.Store, user string) ([]pimstore.Collection, map[string]int, error) {
+	cols, err := store.Collections(pimstore.Calendar, user)
+	if err != nil || !a.shared {
+		return cols, nil, err
+	}
+	shared, err := store.SharedCollections(pimstore.Calendar, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	counts, err := store.SharedCounts(pimstore.Calendar, user)
+	if err != nil {
+		return nil, nil, err
+	}
+	return append(cols, shared...), counts, nil
 }
 
 // calendarStore is the store when the calendars can be read now; else it
@@ -161,6 +189,10 @@ func calendarCode(err error, notFound string) (int, string) {
 	case errors.Is(err, pimstore.ErrNotFound), errors.Is(err, pimstore.ErrInvalidCollection), errors.Is(err, pimstore.ErrInvalidName),
 		errors.Is(err, calweb.ErrNoOccurrence), errors.Is(err, recur.ErrNoSeries):
 		return http.StatusNotFound, notFound
+	case errors.Is(err, pimstore.ErrReadOnly):
+		return http.StatusForbidden, "share_read_only"
+	case errors.Is(err, pimstore.ErrOwnerOnly):
+		return http.StatusForbidden, "share_owner_only"
 	case errors.Is(err, pimstore.ErrPrecondition):
 		return http.StatusConflict, "calendar_conflict"
 	case errors.Is(err, pimstore.ErrLastCollection):
@@ -193,6 +225,8 @@ var calendarMessages = map[string]string{
 	"calendar_too_large":    "the event or file is too large",
 	"calendar_window":       "from and to must span at most 400 days",
 	"calendar_invalid":      "the event, rule or calendar is not valid",
+	"share_read_only":       shareMessages["share_read_only"],
+	"share_owner_only":      shareMessages["share_owner_only"],
 	"internal":              "the calendar could not be read or written",
 }
 
@@ -217,7 +251,7 @@ func (a pimDataArea) handleCalendars(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := currentUser(r).Name
-	cols, err := store.Collections(pimstore.Calendar, user)
+	cols, counts, err := a.viewCalendars(store, user)
 	if err != nil {
 		calendarFail(w, r, "", err, "calendar_not_found")
 		return
@@ -226,8 +260,12 @@ func (a pimDataArea) handleCalendars(w http.ResponseWriter, r *http.Request) {
 	out := make([]calendarView, 0, len(cols)+1)
 	last := 0
 	for _, c := range cols {
-		out = append(out, ownCalendar(c, hidden))
-		last = max(last, c.Order)
+		v := ownCalendar(c, hidden)
+		if c.SharedBy == "" {
+			v.SharedWith = counts[c.ID]
+			last = max(last, c.Order)
+		}
+		out = append(out, v)
 	}
 	birthdays := calendarView{ID: calweb.BirthdaysID, Name: "Geburtstage", Color: birthdayColor, Order: last + 1, ReadOnly: true,
 		Kind: "birthdays", Hidden: slices.Contains(hidden, calweb.BirthdaysID)}
@@ -322,6 +360,13 @@ func (a pimDataArea) handleUpdateCalendar(w http.ResponseWriter, r *http.Request
 		patch.Name = &name
 	}
 	user := currentUser(r).Name
+	if ref, err := a.ref(store, pimstore.Calendar, user, id); err != nil || ref.Shared() {
+		if err == nil {
+			err = pimstore.ErrOwnerOnly // name, colour and order are the owner's (1.49)
+		}
+		calendarFail(w, r, id, err, "calendar_not_found")
+		return
+	}
 	c, err := store.UpdateCollection(pimstore.Calendar, user, id, patch)
 	if err != nil {
 		calendarFail(w, r, id, err, "calendar_not_found")
@@ -343,6 +388,13 @@ func (a pimDataArea) handleDeleteCalendar(w http.ResponseWriter, r *http.Request
 		return
 	}
 	user := currentUser(r).Name
+	if ref, err := a.ref(store, pimstore.Calendar, user, id); err != nil || ref.Shared() {
+		if err == nil {
+			err = pimstore.ErrOwnerOnly // a recipient removes it from its view (DELETE …/shares)
+		}
+		calendarFail(w, r, id, err, "calendar_not_found")
+		return
+	}
 	if err := store.DeleteCollection(pimstore.Calendar, user, id, ""); err != nil {
 		calendarFail(w, r, id, err, "calendar_not_found")
 		return

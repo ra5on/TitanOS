@@ -186,13 +186,13 @@ func (rq *request) propstats(res *resource, pr propRequest, extra map[xml.Name]e
 // The rights of the device on each level, one element per right (iOS
 // shows a calendar read-only without write).
 var (
-	collectionRights   = []string{"read", "write", "write-properties", "write-content", "bind", "unbind", "read-current-user-privilege-set"}
+	collectionRights = []string{"read", "write", "write-properties", "write-content", "bind", "unbind", "read-current-user-privilege-set"}
 	// 1.49: a collection shared with the account. Read-only: nothing but
 	// reading, so iOS shows it read-only. Read and write: the entries
 	// (DAV:write as most clients look for it, write-content, bind, unbind),
 	// never write-properties: name, colour and order are the owner's.
-	sharedReadRights  = []string{"read", "read-current-user-privilege-set"}
-	sharedWriteRights = []string{"read", "write", "write-content", "bind", "unbind", "read-current-user-privilege-set"}
+	sharedReadRights   = []string{"read", "read-current-user-privilege-set"}
+	sharedWriteRights  = []string{"read", "write", "write-content", "bind", "unbind", "read-current-user-privilege-set"}
 	calendarHomeRights = []string{"read", "bind", "unbind", "read-current-user-privilege-set"}
 	// One address book per account (TECHNIK 1.4: MKCOL 403 for CardDAV).
 	contactsHomeRights = []string{"read", "read-current-user-privilege-set"}

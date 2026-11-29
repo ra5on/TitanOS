@@ -83,6 +83,17 @@ func (a pimDataArea) handleContactsOverview(w http.ResponseWriter, r *http.Reque
 		}
 		out.Duplicates += len(cardweb.Duplicates(objects))
 	}
+	// 1.49: the books shared with the account (no groups, no duplicates:
+	// those are the owner's), and with how many an own one is shared.
+	shared, err := a.sharedBooks(store, user)
+	if err != nil {
+		contactsFail(w, r, "", err, "contact_not_found")
+		return
+	}
+	for i := range out.Books {
+		out.Books[i].SharedWith = shared.counts[out.Books[i].ID]
+	}
+	out.Books = append(out.Books, shared.books...)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -145,7 +156,11 @@ func (a pimDataArea) handleContactSearch(w http.ResponseWriter, r *http.Request)
 // page puts it in place instead of reading the list again); nil when it
 // cannot be read now.
 func (a pimDataArea) contactRow(store *pimstore.Store, user, book, name string) *cardweb.Item {
-	info, err := store.Stat(pimstore.Contacts, user, book, name)
+	ref, err := a.ref(store, pimstore.Contacts, user, book)
+	if err != nil {
+		return nil
+	}
+	info, err := store.Stat(pimstore.Contacts, ref.Owner, ref.Col, name)
 	if err != nil || info.Group {
 		return nil
 	}

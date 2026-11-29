@@ -270,19 +270,25 @@ func (a pimDataArea) handleExportCalendar(w http.ResponseWriter, r *http.Request
 	}
 	id := r.PathValue("id")
 	user := currentUser(r).Name
-	col, err := store.GetCollection(pimstore.Calendar, user, id)
+	// 1.49: a calendar shared with the account exports with read rights.
+	ref, err := a.ref(store, pimstore.Calendar, user, id)
 	if err != nil {
 		calendarFail(w, r, id, err, "calendar_not_found")
 		return
 	}
-	objects, err := store.Objects(pimstore.Calendar, user, id)
+	col, err := store.Collection(ref)
+	if err != nil {
+		calendarFail(w, r, id, err, "calendar_not_found")
+		return
+	}
+	objects, err := store.Objects(pimstore.Calendar, ref.Owner, ref.Col)
 	if err != nil {
 		calendarFail(w, r, id, err, "calendar_not_found")
 		return
 	}
 	// One open of the folder for all entries (1.13), each read without
 	// the collection's lock.
-	rd, err := store.Reader(pimstore.Calendar, user, id)
+	rd, err := store.Reader(pimstore.Calendar, ref.Owner, ref.Col)
 	if err != nil {
 		calendarFail(w, r, id, err, "calendar_not_found")
 		return

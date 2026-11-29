@@ -34,11 +34,15 @@ func (a pimDataArea) handleContactPhoto(w http.ResponseWriter, r *http.Request) 
 	}
 	book, name := r.PathValue("book"), r.PathValue("id")
 	user := currentUser(r).Name
-	if _, err := store.GetCollection(pimstore.Contacts, user, book); err != nil {
+	ref, err := a.ref(store, pimstore.Contacts, user, book)
+	if err == nil {
+		_, err = store.GetCollection(pimstore.Contacts, ref.Owner, ref.Col)
+	}
+	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
 	}
-	info, err := store.Stat(pimstore.Contacts, user, book, name)
+	info, err := store.Stat(pimstore.Contacts, ref.Owner, ref.Col, name)
 	if err == nil && info.Group {
 		err = errNoContact
 	}
@@ -60,9 +64,9 @@ func (a pimDataArea) handleContactPhoto(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	jpeg, etag, err := store.PhotoTag(user, name)
+	jpeg, etag, err := store.PhotoTag(ref.Owner, name)
 	if errors.Is(err, pimstore.ErrNotFound) {
-		obj, gerr := store.Get(pimstore.Contacts, user, book, name)
+		obj, gerr := store.Get(pimstore.Contacts, ref.Owner, ref.Col, name)
 		if gerr != nil {
 			contactsFail(w, r, book, gerr, "contact_not_found")
 			return
@@ -77,9 +81,11 @@ func (a pimDataArea) handleContactPhoto(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		etag = obj.ETag
-		if book == pimstore.DefaultBook {
-			if serr := store.SavePhoto(user, name, obj.ETag, jpeg); serr != nil && !errors.Is(serr, pimstore.ErrPrecondition) {
-				slog.Warn("Contacts: picture not kept", "account", user, "err", serr)
+		if ref.Col == pimstore.DefaultBook && ref.CanWrite() {
+			// The cache lives in the owner's book (a reader of a book
+			// shared read-only writes nothing there).
+			if serr := store.SavePhoto(ref.Owner, name, obj.ETag, jpeg); serr != nil && !errors.Is(serr, pimstore.ErrPrecondition) {
+				slog.Warn("Contacts: picture not kept", "account", ref.Owner, "err", serr)
 			}
 		}
 	} else if err != nil {
@@ -217,6 +223,10 @@ func (a pimDataArea) handlePutContactPhoto(w http.ResponseWriter, r *http.Reques
 	}
 	book, name := r.PathValue("book"), r.PathValue("id")
 	user := currentUser(r).Name
+	if _, err := a.writeRef(store, pimstore.Contacts, user, book); errors.Is(err, pimstore.ErrReadOnly) {
+		contactsFail(w, r, book, err, "contact_not_found")
+		return
+	}
 	_, obj, err := a.openContact(store, user, book, name)
 	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
@@ -267,6 +277,10 @@ func (a pimDataArea) handleDeleteContactPhoto(w http.ResponseWriter, r *http.Req
 	}
 	book, name := r.PathValue("book"), r.PathValue("id")
 	user := currentUser(r).Name
+	if _, err := a.writeRef(store, pimstore.Contacts, user, book); errors.Is(err, pimstore.ErrReadOnly) {
+		contactsFail(w, r, book, err, "contact_not_found")
+		return
+	}
 	_, obj, err := a.openContact(store, user, book, name)
 	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
@@ -284,6 +298,11 @@ func (a pimDataArea) handleDeleteContactPhoto(w http.ResponseWriter, r *http.Req
 func (a pimDataArea) writeContactPhoto(w http.ResponseWriter, r *http.Request, store *pimstore.Store, book, name string, obj pimstore.Object, jpeg []byte) {
 	user := currentUser(r).Name
 	has := jpeg != nil
+	ref, err := a.writeRef(store, pimstore.Contacts, user, book)
+	if err != nil {
+		contactsFail(w, r, book, err, "contact_not_found")
+		return
+	}
 	data, err := cardweb.SetPhoto(obj.Data, jpeg, a.now())
 	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
@@ -291,7 +310,7 @@ func (a pimDataArea) writeContactPhoto(w http.ResponseWriter, r *http.Request, s
 	}
 	etag := obj.ETag
 	if !bytes.Equal(data, obj.Data) {
-		res, err := store.Put(pimstore.Contacts, user, book, name, data, pimstore.PutOptions{IfMatch: obj.ETag})
+		res, err := store.Put(pimstore.Contacts, ref.Owner, ref.Col, name, data, pimstore.PutOptions{IfMatch: obj.ETag, BeforeCommit: store.Guard(ref, nil)})
 		if errors.Is(err, pimstore.ErrPrecondition) {
 			a.contactConflict(w, store, user, book, name)
 			return
@@ -302,9 +321,9 @@ func (a pimDataArea) writeContactPhoto(w http.ResponseWriter, r *http.Request, s
 		}
 		etag = res.ETag
 	}
-	if has && book == pimstore.DefaultBook {
-		if err := store.SavePhoto(user, name, etag, jpeg); err != nil && !errors.Is(err, pimstore.ErrPrecondition) {
-			slog.Warn("Contacts: picture not kept", "account", user, "err", err)
+	if has && ref.Col == pimstore.DefaultBook {
+		if err := store.SavePhoto(ref.Owner, name, etag, jpeg); err != nil && !errors.Is(err, pimstore.ErrPrecondition) {
+			slog.Warn("Contacts: picture not kept", "account", ref.Owner, "err", err)
 		}
 	}
 	writeJSON(w, http.StatusOK, contactWritten{ID: name, Book: book, ETag: etag, HasPhoto: &has, Item: a.contactRow(store, user, book, name), ListETag: a.listTagNow(store, user), CTag: a.ctagOf(store, user, book)})
