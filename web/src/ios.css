@@ -301,16 +301,62 @@ dialog {
    of the phone shows the wallpaper through its panels and rows, like the
    home screen; "Flach" and less transparency keep them solid. */
 :root[data-nordlicht][data-surface='glass'] {
-	--nord-surface: color-mix(in srgb, var(--surface) 62%, transparent);
+	--phone-glass: color-mix(in srgb, var(--surface) 62%, transparent);
+	--nord-surface: var(--phone-glass);
 }
-:root[data-nordlicht][data-surface='glass'] main.phone-page {
-	--panel-bg: var(--nord-surface);
+/* 1.51 (§138-1, owner 29.11.2026: "unterschiedliche Transparenztöne,
+   teilweise auch keine … so wie auf dem Startbildschirm. Gerade bei
+   Docker"): Docker showed five tones – a solid bar, grey cards at 62 %,
+   rows at 6.5 %, fields at 10 %. Now every surface at the top of a phone
+   page takes the one tone of the home screen (its cards and tab bar use
+   --nord-chrome); in a light theme the text is dark, so the light glass
+   stays, but one tone for all. What lies inside a surface (a chosen
+   segment, a button in a row) keeps the light tint of the text colour. */
+:root[data-nordlicht][data-surface='glass'][data-mode='dark'] {
+	--phone-glass: var(--nord-chrome);
+}
+/* Every page of the phone shell (data-nordlicht is only set there), also
+   the bare ones like Sicherungen. */
+:root[data-nordlicht][data-surface='glass'] main {
+	--ios-row: var(--phone-glass);
+	--ios-fill: var(--phone-glass);
+	--ios-fill-hover: color-mix(in srgb, var(--text) 8%, var(--phone-glass));
+	--panel-bg: var(--phone-glass);
 	--panel-border: var(--nord-line);
 	--panel-backdrop: var(--nord-blur);
-	--srow-bg: var(--nord-surface);
+	--srow-bg: var(--phone-glass);
+	--nord-paper: var(--phone-glass);
+	--win-toolbar-bg: var(--phone-glass);
+}
+:root[data-nordlicht][data-surface='glass'] main :is(
+		.srow,
+		.panel,
+		.tile,
+		.card,
+		.segmented,
+		[class*='nord-'],
+		.app-rows,
+		.data-table,
+		.notice,
+		.tabs
+	)
+	> * {
+	--ios-row: color-mix(in srgb, var(--text) 6.5%, transparent);
+	--ios-fill: color-mix(in srgb, var(--text) 10%, transparent);
+	--ios-fill-hover: color-mix(in srgb, var(--text) 15%, transparent);
+	--srow-bg: var(--ios-row);
+}
+:root[data-nordlicht][data-surface='glass'] :is(header.phone-bar, main .win-toolbar) {
+	background: var(--phone-glass);
+	-webkit-backdrop-filter: var(--nord-blur);
+	backdrop-filter: var(--nord-blur);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
 	:root[data-nordlicht][data-surface='glass'] {
+		--phone-glass: var(--surface);
 		--nord-surface: var(--surface);
+	}
+	:root[data-nordlicht][data-surface='glass'][data-mode='dark'] {
+		--phone-glass: var(--nord-chrome);
 	}
 }
