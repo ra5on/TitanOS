@@ -15,6 +15,7 @@
 		y,
 		app,
 		busy,
+		running,
 		update,
 		inTailnet,
 		primaryServices,
@@ -32,6 +33,8 @@
 		/** The catalog app of the row, '' for loose containers. */
 		app: string;
 		busy: boolean;
+		/** 1.46: the row runs (Stop) or not (Start) – the phone's rows show no stop button. */
+		running: boolean;
 		/** An update waits for one of the containers. */
 		update: boolean;
 		inTailnet: boolean;
@@ -44,6 +47,7 @@
 		savingLayout: boolean;
 		onclose: () => void;
 		on: {
+			power: () => void;
 			restart: () => void;
 			openRemote: (app: string) => void;
 			logs: (c: DockerContainer) => void;
@@ -65,6 +69,11 @@
 	{#if primaryServices[group.id] && !stackPrimary(group, primaryServices)}<p class="menu-title">
 			{t('docker.primaryMissing', { service: primaryServices[group.id] })}
 		</p>{/if}
+	<button type="button" role="menuitem" disabled={busy} onclick={() => on.power()}
+		><Icon name={running ? 'stop' : 'play'} size={16} /><span
+			>{t(running ? 'docker.stop' : 'docker.start')}</span
+		></button
+	>
 	<button type="button" role="menuitem" disabled={busy} onclick={() => on.restart()}
 		><Icon name="restart" size={16} /><span>{t('docker.restart')}</span></button
 	>

@@ -228,7 +228,9 @@
 	/* Always in reach at the bottom of the window while editing. */
 	.apply {
 		position: sticky;
-		bottom: 0;
+		/* 1.46: above the bar at the bottom of the phone, when there is one
+		   (it covered "Fertig" and "Als Compose-Datei bearbeiten"). */
+		bottom: calc(var(--phone-dock-height, -10px) + 10px);
 		z-index: 5;
 		display: flex;
 		flex-wrap: wrap;

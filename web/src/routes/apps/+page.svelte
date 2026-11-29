@@ -625,10 +625,13 @@
 			transform: none;
 		}
 	}
+	/* 1.46: no lines of the shared card head and foot (app.css) inside a
+	   catalog card; on the phone they ran across the rows above the chip. */
 	.card-head {
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
+		border: 0;
 	}
 	.monogram {
 		width: 48px;
@@ -664,6 +667,7 @@
 		overflow-wrap: anywhere;
 	}
 	.card-foot {
+		border: 0;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
@@ -746,12 +750,9 @@
 			linear-gradient(0deg, var(--surface), transparent);
 		padding: 14px;
 	}
+	/* 1.46: the whole description, never cut after two lines with "…". */
 	.mobile-catalog .feature .description {
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
+		display: block;
 		grid-column: 1/-1;
 		margin: 0;
 	}

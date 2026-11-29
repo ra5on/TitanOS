@@ -3,6 +3,7 @@
 	import { api } from '#lib/api.ts';
 	import StatusBar from '#lib/components/explorer/StatusBar.svelte';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
+	import BreakName from '#lib/components/BreakName.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
@@ -218,16 +219,23 @@
 							{@const used = usedByText(n.usedBy)}
 							<tr>
 								<td class="name">
-									<span class="mono nname">{n.name}</span>
+									<span class="mono nname"><BreakName text={n.name} /></span>
 									{#if n.protected || n.kind !== 'user'}<span class="chip" title={t('dnet.kept')}
 											><Icon name="lock" size={11} />{reason(n)}</span
 										>{/if}
 									{#if n.internal}<span class="chip">{t('dnet.internal')}</span>{/if}
-									<span class="sub narrow">{used || t('dres.unused')}</span>
+									<span class="sub narrow"
+										>{#if used}<BreakName text={used} />{:else}{t('dres.unused')}{/if}</span
+									>
 								</td>
 								<td class="driver muted">{n.driver}</td>
-								<td class="mono subnet">{n.subnets.join(', ') || '–'}</td>
-								<td class="used" class:muted={!used}>{used || t('dres.unused')}</td>
+								<td class="mono subnet"
+									>{#each n.subnets as subnet, i (subnet)}{#if i > 0},
+										{/if}<span class="addr">{subnet}</span>{:else}–{/each}</td
+								>
+								<td class="used" class:muted={!used}
+									>{#if used}<BreakName text={used} />{:else}{t('dres.unused')}{/if}</td
+								>
 								<td class="actions">
 									{#if n.kind === 'user' && !n.protected && !used}<button
 											type="button"
@@ -261,7 +269,9 @@
 					<span class="lan-line"
 						>{parents.find((p) => p.id === n.parent)?.name ?? n.parent} · {n.driver}</span
 					>
-					<span class="lan-line mono">{n.subnet} · {n.range}</span>
+					<span class="lan-line mono"
+						><span class="addr">{n.subnet}</span> · <span class="addr">{n.range}</span></span
+					>
 					<span class="lan-line"
 						>{t('netx.gateway')}: {n.gateway}{n.hostAccess
 							? ` · ${t('lan.hostAddress')}: ${n.hostAddress}`
@@ -499,6 +509,10 @@
 	}
 	.mono {
 		overflow-wrap: anywhere;
+	}
+	/* 1.46: an address never breaks inside ("172.30." / "0.0/24"). */
+	.addr {
+		white-space: nowrap;
 	}
 	form,
 	label,

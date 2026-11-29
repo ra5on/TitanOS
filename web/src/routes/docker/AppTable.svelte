@@ -48,6 +48,14 @@
 	>
 {/snippet}
 
+{#snippet figures(cpu: string, ram: string)}
+	<!-- A figure and its unit stay together ("900 MB" never over two lines). -->
+	<span class="figures"
+		><span class="fig">{t('docker146.cpu', { value: cpu })}</span> ·
+		<span class="fig">{t('docker146.ram', { value: ram })}</span></span
+	>
+{/snippet}
+
 {#snippet stateMark(state: string, word: string, update: boolean)}
 	<span class="state {state}"
 		><span class="mark" aria-hidden="true"></span><span class="state-word">{word}</span></span
@@ -122,12 +130,10 @@
 								>{@render stateMark(state, stateWord(group), p.groupUpdate(group))}</span
 							>
 							<span class="figure-cell"
-								>{#if on}<span class="figures"
-										>{t('docker146.figures', {
-											cpu: formatPercent(cpu),
-											ram: formatBytes(p.groupRam(group)),
-										})}</span
-									>{/if}{#if ports.length}<span class="ports"
+								>{#if on}{@render figures(
+										formatPercent(cpu),
+										formatBytes(p.groupRam(group)),
+									)}{/if}{#if ports.length}<span class="ports"
 										>{t('docker146.ports', { ports: ports.join(', ') })}</span
 									>{/if}</span
 							>
@@ -141,6 +147,7 @@
 							<button
 								type="button"
 								class={on ? 'btn round' : 'btn pill'}
+								class:beside-open={on && !!link}
 								disabled={busy || p.globalBusy}
 								aria-label={t(on ? 'docker.table.stopNamed' : 'docker.table.startNamed', {
 									name: group.name,
@@ -184,12 +191,10 @@
 										)}</span
 									>
 									<span class="figure-cell"
-										>{#if cOn}<span class="figures"
-												>{t('docker146.figures', {
-													cpu: formatPercent(c.cpuPercent),
-													ram: formatBytes(c.memoryBytes),
-												})}</span
-											>{/if}{#if portLabels(c).length}<span class="ports"
+										>{#if cOn}{@render figures(
+												formatPercent(c.cpuPercent),
+												formatBytes(c.memoryBytes),
+											)}{/if}{#if portLabels(c).length}<span class="ports"
 												>{t('docker146.ports', { ports: portLabels(c).join(', ') })}</span
 											>{/if}</span
 									>
@@ -424,7 +429,13 @@
 		font-size: var(--text-sm);
 		line-height: 1.4;
 	}
+	/* A part breaks inside only when it alone is longer than the line. */
 	.image-part {
+		display: inline-block;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+	}
+	.fig {
 		white-space: nowrap;
 	}
 	.extra {
@@ -561,8 +572,17 @@
 			font-size: var(--text-sm);
 		}
 	}
-	/* The phone: the figures get a line of their own. */
+	/* The phone: state and figures over the row's width under the image;
+	   beside "Öffnen" only ⋯ (Stop is in its menu), as in the draft. */
 	@container docker-list (max-width: 30rem) {
+		.app-row {
+			grid-template-areas:
+				'tile main acts'
+				'tile meta meta';
+		}
+		.acts .beside-open {
+			display: none;
+		}
 		.meta {
 			flex-direction: column;
 			align-items: flex-start;

@@ -3,6 +3,7 @@
 	// them and how big they are. Deleting one deletes its data for good: a
 	// plain confirmation that says so (CLAUDE.md, no name to type), the
 	// dangerous button left of "Cancel", never the focused one.
+	import BreakName from '#lib/components/BreakName.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
@@ -182,7 +183,7 @@
 								{@const free = !used && !volume.titanos}
 								<tr class:unused={free}>
 									<td class="name">
-										<span class="mono vname">{volume.name}</span>
+										<span class="mono vname"><BreakName text={volume.name} /></span>
 										{#if volume.titanos}<span
 												class="chip info"
 												title={t('dres.volumes.titanosHint')}
@@ -190,10 +191,14 @@
 											>{/if}
 										{#if volume.anonymous}<span class="chip">{t('dres.volumes.anonymousChip')}</span
 											>{/if}
-										<span class="sub narrow">{used || t('dres.unused')}</span>
+										<span class="sub narrow"
+											>{#if used}<BreakName text={used} />{:else}{t('dres.unused')}{/if}</span
+										>
 									</td>
 									<td class="num" class:muted={volume.size === undefined}>{size(volume)}</td>
-									<td class="used" class:muted={!used}>{used || t('dres.unused')}</td>
+									<td class="used" class:muted={!used}
+										>{#if used}<BreakName text={used} />{:else}{t('dres.unused')}{/if}</td
+									>
 									<td class="driver muted">{volume.driver}</td>
 									<td class="actions">
 										{#if free}

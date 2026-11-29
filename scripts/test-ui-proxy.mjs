@@ -205,7 +205,7 @@ try {
     assert.ok(
       await page
         .locator(".win-toolbar")
-        .getByRole("checkbox", { name: "HTTPS-Namen eingeschaltet" })
+        .getByRole("switch", { name: "HTTPS-Namen eingeschaltet" })
         .isChecked(),
     );
     await page.screenshot({
