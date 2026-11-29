@@ -202,3 +202,44 @@ export function requestId() {
 	const bytes = crypto.getRandomValues(new Uint8Array(16));
 	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** A scheduled task made by hand (1.55): an instruction at its times. */
+export type Repeat = {
+	kind: 'once' | 'days' | 'weekdays' | 'monthly' | 'yearly' | 'hours';
+	every?: number;
+	days?: number[];
+	times: string[];
+	start: string;
+	end?: '' | 'never' | 'date' | 'count';
+	endDate?: string;
+	endCount?: number;
+};
+export type Task = {
+	id: string;
+	title: string;
+	prompt: string;
+	repeat: Repeat;
+	paused?: boolean;
+	created: string;
+	next?: string;
+	last?: string;
+	lastJob?: string;
+	runs?: number;
+	chatId?: string;
+};
+export type TaskInput = { title: string; prompt: string; repeat: Repeat; paused?: boolean };
+export function listTasks() {
+	return api.get<Task[]>(base + '/tasks');
+}
+export function addTask(t: TaskInput) {
+	return api.post<Task>(base + '/tasks', t);
+}
+export function changeTask(id: string, t: Partial<TaskInput>) {
+	return api.put<Task>(base + '/tasks/' + encodeURIComponent(id), t);
+}
+export function deleteTask(id: string) {
+	return api.delete<{ ok: boolean }>(base + '/tasks/' + encodeURIComponent(id));
+}
+export function runTask(id: string) {
+	return api.post<Job>(base + '/tasks/' + encodeURIComponent(id) + '/run', {});
+}

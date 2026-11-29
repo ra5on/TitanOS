@@ -1,0 +1,375 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+)
+
+// Scheduled tasks of the personal Agent (1.55, PLAN §139, owner
+// 29.11.2026: "dass ich geplante Aufgaben manuell erstellen kann. Zum
+// Beispiel Titel, die Anweisung und wann er das ausführen soll. An
+// bestimmten Tagen, zu bestimmten Uhrzeiten, mit Wiederholungen"). The
+// decisions of the round of questions: on the page Aufträge, repetition
+// as in the calendar.
+//
+// A task is not a second engine: at its time the scheduler puts one
+// ordinary chat.ask job with the instruction into the queue, in the chat
+// of the task. Everything after that – tools, rights, approval cards,
+// notices – is the Agent as if the person had typed the instruction then.
+// A change at "Nachfragen" waits on its card; nothing runs with more
+// rights than the person has.
+//
+// Runs missed while the NAS was off are caught up once, not one by one.
+
+const (
+	personalTasksMax   = 50
+	personalTaskPrompt = 8000
+	personalTaskTitle  = 120
+	personalTaskTimes  = 12
+)
+
+var personalTaskClock = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+// personalTaskCheck checks a repetition and puts it in order.
+func personalTaskCheck(r *pa.Repeat) error {
+	if len(r.Times) == 0 || len(r.Times) > personalTaskTimes {
+		return errPersonalInvalid
+	}
+	for _, t := range r.Times {
+		if !personalTaskClock.MatchString(t) {
+			return errPersonalInvalid
+		}
+	}
+	slices.Sort(r.Times)
+	r.Times = slices.Compact(r.Times)
+	if _, err := time.Parse(time.DateOnly, r.Start); err != nil {
+		return errPersonalInvalid
+	}
+	switch r.Kind {
+	case "once", "monthly", "yearly":
+		r.Every, r.Days = max(r.Every, 1), nil
+		if r.Kind == "once" {
+			r.Times, r.End, r.EndDate, r.EndCount = r.Times[:1], "", "", 0
+		}
+	case "days":
+		r.Days = nil
+		if r.Every < 1 || r.Every > 365 {
+			return errPersonalInvalid
+		}
+	case "weekdays":
+		r.Every = 1
+		if len(r.Days) == 0 || len(r.Days) > 7 {
+			return errPersonalInvalid
+		}
+		for _, d := range r.Days {
+			if d < 0 || d > 6 {
+				return errPersonalInvalid
+			}
+		}
+		slices.Sort(r.Days)
+		r.Days = slices.Compact(r.Days)
+	case "hours":
+		r.Days, r.Times = nil, r.Times[:1]
+		if r.Every < 1 || r.Every > 168 {
+			return errPersonalInvalid
+		}
+	default:
+		return errPersonalInvalid
+	}
+	switch r.End {
+	case "", "never":
+		r.End, r.EndDate, r.EndCount = "", "", 0
+	case "date":
+		end, err := time.Parse(time.DateOnly, r.EndDate)
+		start, _ := time.Parse(time.DateOnly, r.Start)
+		if err != nil || end.Before(start) {
+			return errPersonalInvalid
+		}
+		r.EndCount = 0
+	case "count":
+		if r.EndCount < 1 || r.EndCount > 10000 {
+			return errPersonalInvalid
+		}
+		r.EndDate = ""
+	default:
+		return errPersonalInvalid
+	}
+	return nil
+}
+
+// personalTaskNext is the first run of a task after a moment, in the
+// zone of the NAS; zero when none is left (once done, end reached).
+func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time {
+	r := t.Repeat
+	if r.End == "count" && t.Runs >= r.EndCount {
+		return time.Time{}
+	}
+	start, err := time.ParseInLocation(time.DateOnly, r.Start, zone)
+	if err != nil || len(r.Times) == 0 {
+		return time.Time{}
+	}
+	var until time.Time
+	if r.End == "date" {
+		if d, err := time.ParseInLocation(time.DateOnly, r.EndDate, zone); err == nil {
+			until = d.AddDate(0, 0, 1) // the whole last day
+		}
+	}
+	at := func(day time.Time, clock string) time.Time {
+		h, _ := strconv.Atoi(clock[:2])
+		m, _ := strconv.Atoi(clock[3:])
+		return time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, zone)
+	}
+	ok := func(x time.Time) bool { return x.After(after) && (until.IsZero() || x.Before(until)) }
+	if r.Kind == "hours" {
+		first := at(start, r.Times[0])
+		step := time.Duration(r.Every) * time.Hour
+		if ok(first) {
+			return first
+		}
+		n := after.Sub(first)/step + 1
+		x := first.Add(n * step)
+		if ok(x) {
+			return x
+		}
+		return time.Time{}
+	}
+	if r.Kind == "once" {
+		if x := at(start, r.Times[0]); ok(x) && t.Runs == 0 {
+			return x
+		}
+		return time.Time{}
+	}
+	day := start
+	if a := after.In(zone); a.After(day) {
+		day = time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, zone)
+	}
+	// Five years of days at most: every repetition has a run in it.
+	for i := 0; i < 366*5; i++ {
+		d := day.AddDate(0, 0, i)
+		if !until.IsZero() && !d.Before(until) {
+			break
+		}
+		if !personalTaskOnDay(r, start, d) {
+			continue
+		}
+		for _, c := range r.Times {
+			if x := at(d, c); ok(x) {
+				return x
+			}
+		}
+	}
+	return time.Time{}
+}
+
+func personalTaskOnDay(r pa.Repeat, start, d time.Time) bool {
+	switch r.Kind {
+	case "days":
+		days := int(time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.UTC).Sub(time.Date(start.Year(), start.Month(), start.Day(), 12, 0, 0, 0, time.UTC)).Hours() / 24)
+		return days >= 0 && days%r.Every == 0
+	case "weekdays":
+		return slices.Contains(r.Days, int(d.Weekday()))
+	case "monthly":
+		months := (d.Year()-start.Year())*12 + int(d.Month()) - int(start.Month())
+		if months < 0 || months%r.Every != 0 {
+			return false
+		}
+		// The 31st runs on the last day of shorter months.
+		last := time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, d.Location()).Day()
+		return d.Day() == min(start.Day(), last)
+	case "yearly":
+		if d.Month() != start.Month() || d.Year() < start.Year() {
+			return false
+		}
+		last := time.Date(d.Year(), d.Month()+1, 0, 0, 0, 0, 0, d.Location()).Day()
+		return d.Day() == min(start.Day(), last)
+	}
+	return false
+}
+
+// personalTaskInput is a task as the page sends it.
+type personalTaskInput struct {
+	Title  string    `json:"title"`
+	Prompt string    `json:"prompt"`
+	Repeat pa.Repeat `json:"repeat"`
+	Paused *bool     `json:"paused"`
+}
+
+func (in *personalTaskInput) check() error {
+	in.Title, in.Prompt = strings.TrimSpace(in.Title), strings.TrimSpace(in.Prompt)
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > personalTaskTitle || in.Prompt == "" || len(in.Prompt) > personalTaskPrompt ||
+		!utf8.ValidString(in.Title+in.Prompt) || strings.ContainsAny(in.Title, "\r\n\x00") || strings.ContainsRune(in.Prompt, 0) {
+		return errPersonalInvalid
+	}
+	return personalTaskCheck(&in.Repeat)
+}
+
+func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	var out any
+	var in personalTaskInput
+	write := r.Method != http.MethodGet
+	if write && !readPersonalJSON(w, r, &in) {
+		return
+	}
+	err := s.personalTxn(u, write, func(a *personalAccount) error {
+		switch r.Method {
+		case http.MethodPost:
+			if err := in.check(); err != nil {
+				return err
+			}
+			if len(a.Tasks) >= personalTasksMax {
+				return errPersonalFull
+			}
+			if personalCap(s.personal.tools["chat.ask"], a).Effective == pa.Never {
+				return errPersonalDenied
+			}
+			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, Created: time.Now().UTC()}
+			if in.Paused != nil {
+				t.Paused = *in.Paused
+			}
+			t.Next = personalTaskNext(t, time.Now(), s.personalZone())
+			a.Tasks = append(a.Tasks, t)
+			if a.TaskOrigins == nil {
+				a.TaskOrigins = map[string]string{}
+			}
+			a.TaskOrigins[t.ID] = personalOrigin(r)
+			out = t
+			return nil
+		}
+		out = a.Tasks
+		return nil
+	})
+	if out == nil {
+		out = []pa.Task{}
+	}
+	personalRespond(w, out, err)
+}
+
+func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	id := r.PathValue("id")
+	var out any = map[string]bool{"ok": true}
+	var in personalTaskInput
+	if r.Method == http.MethodPut && !readPersonalJSON(w, r, &in) {
+		return
+	}
+	err := s.personalTxn(u, true, func(a *personalAccount) error {
+		at := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == id })
+		if at < 0 {
+			return errPersonalMissing
+		}
+		t := &a.Tasks[at]
+		switch r.Method {
+		case http.MethodDelete:
+			// The run already in the queue stays (it is a job like any other);
+			// the next ones never come.
+			a.Tasks = slices.Delete(a.Tasks, at, at+1)
+			delete(a.TaskOrigins, id)
+			return nil
+		case http.MethodPut:
+			if in.Title == "" && in.Prompt == "" && in.Paused != nil {
+				// Pause or continue only.
+				t.Paused = *in.Paused
+			} else {
+				if err := in.check(); err != nil {
+					return err
+				}
+				if in.Repeat.End != t.Repeat.End || in.Repeat.Kind != t.Repeat.Kind || in.Repeat.Start != t.Repeat.Start {
+					t.Runs = 0 // a new repetition counts anew
+				}
+				t.Title, t.Prompt, t.Repeat = in.Title, in.Prompt, in.Repeat
+				if in.Paused != nil {
+					t.Paused = *in.Paused
+				}
+			}
+			t.Next = personalTaskNext(*t, time.Now(), s.personalZone())
+			out = *t
+			return nil
+		}
+		return errPersonalInvalid
+	})
+	personalRespond(w, out, err)
+}
+
+// personalRunTask starts a task now, once, without moving its plan.
+func (s *Server) personalRunTask(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	id := r.PathValue("id")
+	var out pa.Job
+	err := s.personalTxn(u, true, func(a *personalAccount) error {
+		at := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == id })
+		if at < 0 {
+			return errPersonalMissing
+		}
+		j, err := s.personalTaskEnqueue(u, a, &a.Tasks[at], "now:"+strconv.FormatInt(time.Now().UnixNano(), 36), time.Time{})
+		out = j
+		return err
+	})
+	personalRespond(w, out, err)
+}
+
+// personalTaskEnqueue puts one run of a task into the queue, in its chat.
+func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task, mark string, at time.Time) (pa.Job, error) {
+	if t.ChatID != "" && !slices.ContainsFunc(a.Chats, func(c pa.Chat) bool { return c.ID == t.ChatID }) {
+		t.ChatID = "" // the person deleted the chat: a new one
+	}
+	if t.ChatID == "" {
+		t.ChatID = personalID()
+		a.Chats = append(a.Chats, pa.Chat{ID: t.ChatID, Title: t.Title, Created: time.Now().UTC()})
+	}
+	req := pa.Request{Origin: a.TaskOrigins[t.ID], Tool: "chat.ask", Prompt: t.Prompt, ChatID: t.ChatID, RequestID: "task:" + t.ID + ":" + mark, RunAt: at}
+	j, err := s.personalEnqueue(u, a, req, []string{"chat.ask"}, false)
+	if err != nil {
+		return j, err
+	}
+	t.LastJob = j.ID
+	return j, nil
+}
+
+// personalTaskTick queues the runs that are due and moves each task to
+// its next time. It writes only when something is due.
+func (s *Server) personalTaskTick(u auth.User, now time.Time) error {
+	due := false
+	if err := s.personalTxn(u, false, func(a *personalAccount) error {
+		for _, t := range a.Tasks {
+			if !t.Paused && !t.Next.IsZero() && !t.Next.After(now) {
+				due = true
+			}
+		}
+		return nil
+	}); err != nil || !due {
+		return err
+	}
+	zone := s.personalZone()
+	return s.personalTxn(u, true, func(a *personalAccount) error {
+		if a.Settings.Paused {
+			return nil // "Alle pausieren": the runs wait like every job
+		}
+		for i := range a.Tasks {
+			t := &a.Tasks[i]
+			if t.Paused || t.Next.IsZero() || t.Next.After(now) {
+				continue
+			}
+			_, err := s.personalTaskEnqueue(u, a, t, strconv.FormatInt(t.Next.Unix(), 10), time.Time{})
+			if err != nil && !errors.Is(err, errPersonalConflict) {
+				// The Agent may not answer any more (chat.ask "Nie"): the
+				// task pauses instead of trying every minute.
+				t.Paused = true
+				t.Next = time.Time{}
+				continue
+			}
+			t.Last, t.Runs = t.Next, t.Runs+1
+			t.Next = personalTaskNext(*t, now, zone)
+		}
+		return nil
+	})
+}

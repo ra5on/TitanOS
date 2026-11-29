@@ -59,6 +59,12 @@ type personalAccount struct {
 	Settings    pa.Settings                  `json:"settings"`
 	Skills      []pa.Skill                   `json:"skills"`
 	Memory      []string                     `json:"memory"`
+	// Tasks are the scheduled tasks of 1.55 (optional: 1.54 drops them
+	// when it saves the file).
+	Tasks []pa.Task `json:"tasks,omitempty"`
+	// TaskOrigins is the address each task was made from (for links in
+	// its runs); kept apart so that the task list never shows it.
+	TaskOrigins map[string]string `json:"taskOrigins,omitempty"`
 }
 
 func newPersonalAccount() personalAccount {
@@ -200,6 +206,11 @@ func (a *personalAccount) nextDue() time.Time {
 		}
 		if next.IsZero() || due.Before(next) {
 			next = due
+		}
+	}
+	for _, t := range a.Tasks {
+		if !t.Paused && !t.Next.IsZero() && (next.IsZero() || t.Next.Before(next)) {
+			next = t.Next
 		}
 	}
 	return next

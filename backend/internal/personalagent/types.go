@@ -182,6 +182,39 @@ type Settings struct {
 	RoutinesOff map[string]bool `json:"routinesOff,omitempty"`
 }
 
+// Task is a scheduled task the person made by hand (1.55, PLAN §139):
+// an instruction the Agent answers at the times of its repetition, like a
+// question typed into the chat at that moment.
+type Task struct {
+	ID      string    `json:"id"`
+	Title   string    `json:"title"`
+	Prompt  string    `json:"prompt"`
+	Repeat  Repeat    `json:"repeat"`
+	Paused  bool      `json:"paused,omitempty"`
+	Created time.Time `json:"created"`
+	// Next is the next run (zero: none any more); Last the last one.
+	Next    time.Time `json:"next,omitzero"`
+	Last    time.Time `json:"last,omitzero"`
+	LastJob string    `json:"lastJob,omitempty"`
+	Runs    int       `json:"runs,omitempty"`
+	// ChatID collects the runs in one chat of the task.
+	ChatID string `json:"chatId,omitempty"`
+}
+
+// Repeat is the repetition of a task, as in the calendar: once, every N
+// days, on chosen weekdays, monthly, yearly or every N hours, at free
+// times, from a start day, ending never, on a day or after N runs.
+type Repeat struct {
+	Kind     string   `json:"kind"` // once, days, weekdays, monthly, yearly, hours
+	Every    int      `json:"every,omitempty"`
+	Days     []int    `json:"days,omitempty"` // weekdays 0 (Sunday) … 6
+	Times    []string `json:"times"`          // "07:30"
+	Start    string   `json:"start"`          // 2026-12-01
+	End      string   `json:"end,omitempty"`  // never, date, count
+	EndDate  string   `json:"endDate,omitempty"`
+	EndCount int      `json:"endCount,omitempty"`
+}
+
 // Profile are fixed facts of the person the Agent uses when a question
 // names nothing else (1.54, "Was der Agent über dich weiß").
 type Profile struct {

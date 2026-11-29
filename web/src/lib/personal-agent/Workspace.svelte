@@ -1156,6 +1156,7 @@
 				paused={snapshot.settings.paused}
 				{select}
 				{pending}
+				onopen={openChat}
 				toggle={() => void save({ paused: !snapshot?.settings.paused }).catch(() => {})}
 			/>
 		{:else}
