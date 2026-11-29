@@ -420,7 +420,11 @@ async function inspect(frame) {
         !el.closest(".sr-only")
       );
     };
-    const h1 = [...document.querySelectorAll("main h1")].filter(visible);
+    // 1.51 (§138-4): a page of the settings in their own window shows its
+    // name large under the back button, like on the phone (.sub-head).
+    const h1 = [...document.querySelectorAll("main h1")].filter(
+      (el) => visible(el) && !el.closest(".sub-head"),
+    );
     const bar = document.querySelector(".win-toolbar");
     const box = bar?.getBoundingClientRect();
     const overflowX =
@@ -468,6 +472,7 @@ async function inspect(frame) {
       }
     return {
       h1: h1.map((el) => el.textContent.trim()),
+      subHead: !!document.querySelector(".sub-head h1"),
       toolbar: !!bar && visible(bar),
       overflowX,
       covered,
@@ -499,6 +504,8 @@ for (const w of allOnly ? [] : [800, 1100]) {
       !res.h1.length,
       `${where}: no big heading inside the window (${res.h1})`,
     );
+    if (app === "settings")
+      check(res.subHead, `${where}: back button and large title (.sub-head)`);
     if (path.startsWith("/settings")) {
       const bar = (
         await page.locator("section.win .titlebar .titles").innerText()
@@ -629,7 +636,8 @@ if (!allOnly && !onlyPaths) {
 // PLAN 71 ("Variante C"): Systemsteuerung has one menu – the side bar with
 // its search – on its pages; the side bar covers the desktop completely.
 // 1.47 (§127): the start page draws its own column (the NAS) and searches in
-// the page itself; the window shows no side bar there.
+// the page itself; the window shows no side bar there – since 1.51 on its
+// pages neither.
 if (!allOnly && (!onlyPaths || onlyPaths.includes("/settings"))) {
   const made = await openWindow("settings", "/settings", 1100);
   const { page, frame } = made;
@@ -672,7 +680,26 @@ if (!allOnly && (!onlyPaths || onlyPaths.includes("/settings"))) {
     `page search "ssh" finds Zugang › SSH first (${firstHit})`,
   );
   await pageSearch.fill("");
-  // A page below the start page: the window's side bar is back.
+  // The page search finds what the side bar's search found before.
+  for (const [query, label] of [
+    ["zeitzone", "Zeitzone"],
+    ["platten-ruhe", "Energie"],
+  ]) {
+    await pageSearch.fill(query);
+    await frame
+      .locator(".groups .hit .srow-title")
+      .first()
+      .waitFor({ timeout: 8000 })
+      .catch(() => {});
+    const found = await frame
+      .locator(".groups .hit .srow-title")
+      .evaluateAll((a) => a.map((x) => x.textContent.trim()));
+    check(found.includes(label), `page search "${query}" finds ${label} (${found})`);
+  }
+  await pageSearch.press("Escape");
+  // 1.51 (§138-4): a page below the start page has no side bar either – the
+  // back button, the large title and a search button that leads to the
+  // start page's search.
   await page.evaluate(() =>
     document
       .querySelector("section.win iframe")
@@ -681,88 +708,21 @@ if (!allOnly && (!onlyPaths || onlyPaths.includes("/settings"))) {
         location.origin,
       ),
   );
-  await page.locator("section.win .side").waitFor({ timeout: 10000 });
+  await frame.waitForSelector(".sub-head", { timeout: 10000 });
   await page.waitForTimeout(600);
-  const side = page.locator("section.win .side");
-  const bg = await side.evaluate((el) => getComputedStyle(el).backgroundColor);
-  const alpha = /rgba?\(([^)]+)\)/
-    .exec(bg)?.[1]
-    .split(/[\s,/]+/)
-    .filter(Boolean)[3];
   check(
-    alpha === undefined || Number(alpha) >= 0.99,
-    `the window's side bar is opaque (${bg})`,
+    (await page.locator("section.win .side").count()) === 0,
+    "/settings/about in a window: no side bar",
   );
-  const items = () =>
-    side
-      .locator(".items .item")
-      .evaluateAll((a) => a.map((x) => x.textContent.trim()));
-  // The overview and the areas (an open area adds its pages below it).
-  const areas = () => side.locator(".items > .item").count();
-  const all = await areas();
-  const search = side.getByRole("searchbox", { name: "Einstellung suchen" });
-  // PLAN 86: hits are single settings with their place below the name.
-  const labels = () =>
-    side
-      .locator(".items .item.result .two > span")
-      .evaluateAll((a) => a.map((x) => x.textContent.trim()));
-  await search.fill("ssh");
-  await side.locator(".items .item.result").first().waitFor();
-  // The hits settle a moment after the first one shows (1.02: read too
-  // early, the test saw the list of the half-typed word).
-  await page
-    .waitForFunction(
-      () =>
-        document
-          .querySelector(".items .item.result .two > span")
-          ?.textContent?.trim() === "SSH-Zugang einschalten",
-      null,
-      { timeout: 5000 },
-    )
-    .catch(() => {});
-  check(
-    (await labels())[0] === "SSH-Zugang einschalten",
-    `side bar search "ssh" finds Zugang › SSH first (${await labels()})`,
-  );
-  // By keyboard: the window's page loads after Enter (no wait for it here).
-  await search.focus();
-  await page.keyboard.press("Enter");
-  await page.waitForFunction(
-    () =>
-      document.querySelector("section.win iframe")?.contentWindow?.location
-        .hash === "#access-ssh",
-    null,
-    { timeout: 8000 },
-  );
-  await search.fill("zeitzone");
-  check(
-    (await labels()).includes("Datum und Uhrzeit"),
-    "side bar search finds Zeitzone",
-  );
-  await search.fill("platten-ruhe");
-  check(
-    (await labels()).includes("Energie"),
-    "side bar search finds Platten-Ruhe",
-  );
-  await search.press("Escape");
-  check((await areas()) === all, "Escape clears the side bar search");
-  // Ablage › Einstellungen suchen puts the cursor in the side bar's search.
+  // Ablage › Einstellungen suchen on a page: the start page's search.
   await page.locator('[data-menu="file"]').first().click();
   await page.getByRole("menuitem", { name: /Einstellungen suchen/ }).click();
-  await page.waitForTimeout(300);
+  await frame
+    .waitForSelector('.home-search input[type="search"]:focus', { timeout: 8000 })
+    .catch(() => {});
   check(
-    await search.evaluate((el) => el === document.activeElement),
-    "Ablage › Einstellungen suchen focuses the side bar search",
-  );
-  // Folded: only the magnifier; a click unfolds and focuses the field.
-  await side.locator(".fold").click();
-  await side.getByRole("button", { name: "Einstellung suchen" }).click();
-  await page.waitForTimeout(300);
-  check(
-    await side
-      .getByRole("searchbox")
-      .evaluate((el) => el === document.activeElement),
-    "the magnifier of the folded side bar opens the search",
+    await pageSearch.evaluate((el) => el === document.activeElement).catch(() => false),
+    "Ablage › Einstellungen suchen on a page focuses the start page's search",
   );
   await made.ctx.close();
 }

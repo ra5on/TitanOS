@@ -44,6 +44,9 @@ type personalPlan struct {
 	// Read is what this job read for the internet rule (1.45): "web" or
 	// "private"; see personalChatRead.
 	Read string `json:"read,omitempty"`
+	// ReadOwn (1.51): Read was only the person's own data. Missing in
+	// plans of older versions, which then count as foreign: stricter.
+	ReadOwn bool `json:"readOwn,omitempty"`
 }
 type personalAccount struct {
 	Effects     map[string]string            `json:"effects,omitempty"`

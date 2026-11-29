@@ -721,11 +721,21 @@
 		margin-top: var(--space-2);
 	}
 	/* The list of names: lines with a hair line between, no box. */
+	/* 1.51 (§138-4): the routes are one rounded block like the rows of a
+	   group – name and addresses at the left, the switch at the right. */
 	.routes {
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-3);
-		margin-top: var(--space-2);
+		margin-top: var(--space-3);
+		background: var(--srow-bg);
+		border-radius: var(--srow-radius, var(--radius));
+	}
+	.routes > p,
+	.routes > .row-actions {
+		padding: var(--space-3) var(--space-4) 0;
+	}
+	.routes > .row-actions:last-child {
+		padding-bottom: var(--space-3);
 	}
 	.routes p {
 		margin: 0;
@@ -745,11 +755,28 @@
 	}
 	.route {
 		display: grid;
-		grid-template-columns: auto minmax(0, 1fr) auto;
+		grid-template-columns: minmax(0, 1fr) auto auto;
 		align-items: start;
 		gap: var(--space-1) var(--space-3);
-		padding-top: var(--space-3);
+		padding: var(--space-3) var(--space-4);
+	}
+	.route + .route {
 		border-top: 1px solid var(--srow-line);
+	}
+	.route > .check {
+		order: 2;
+	}
+	.route > :global(.dropdown) {
+		order: 3;
+	}
+	/* Narrow (the phone): the compact routes of before, no taller rows. */
+	@media (max-width: 640px) {
+		.routes {
+			padding-bottom: var(--space-3);
+		}
+		.route {
+			padding: var(--space-3) var(--space-3) 0;
+		}
 	}
 	.route > .check,
 	.route > :global(.dropdown) {

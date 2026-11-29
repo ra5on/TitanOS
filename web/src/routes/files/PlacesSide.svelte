@@ -8,6 +8,8 @@
 	import type { FilesPage } from './files-page.svelte.ts';
 	import Places from './Places.svelte';
 	import { hasTrash } from './commands.ts';
+	import { sectionShown } from '#lib/file-side.ts';
+	import { sideOrder } from '#lib/side-order.svelte.ts';
 
 	let { p, roots }: { p: FilesPage; roots: FileRoot[] } = $props();
 	// 1.43: "Zuletzt" lists the folders opened before on this page, newest
@@ -29,6 +31,8 @@
 		return out.slice(0, 8);
 	});
 	const trashHere = $derived(hasTrash(p.root));
+	// 1.51 (PLAN 141): order and switches from Einstellungen › Dateien.
+	const side = $derived(sideOrder());
 </script>
 
 <nav
@@ -44,6 +48,8 @@
 	<div class="side-tree">
 		<Places
 			{recent}
+			sectionOrder={side.files}
+			hidden={side.filesHidden}
 			windowed={inWindow}
 			{roots}
 			current={p.trash ? '' : p.rootId}
@@ -72,22 +78,22 @@
 	</div>
 	<!-- 1.43 (draft files-desktop): the recycle bin of the open place at the
 	     bottom; USB drives and the stick have none, the entry says so. -->
-	<div class="side-bin">
-		<button
-			type="button"
-			class="side-item bin"
-			class:current={p.trash}
-			aria-current={p.trash ? 'location' : undefined}
-			disabled={!trashHere}
-			title={p.sideFolded && inWindow ? t('files.trash') : undefined}
-			aria-label={p.sideFolded && inWindow ? t('files.trash') : undefined}
-			onclick={() => p.command('trash')}
-			><span class="bin-tile" aria-hidden="true"><Icon name="trash" size={17} fill /></span><span
-				class="bin-text"
-				>{t('files.trash')}{#if !trashHere}<small>{t('files.side.trashNone')}</small>{/if}</span
-			></button
-		>
-	</div>
+	{#if sectionShown('trash', side.filesHidden)}<div class="side-bin">
+			<button
+				type="button"
+				class="side-item bin"
+				class:current={p.trash}
+				aria-current={p.trash ? 'location' : undefined}
+				disabled={!trashHere}
+				title={p.sideFolded && inWindow ? t('files.trash') : undefined}
+				aria-label={p.sideFolded && inWindow ? t('files.trash') : undefined}
+				onclick={() => p.command('trash')}
+				><span class="bin-tile" aria-hidden="true"><Icon name="trash" size={17} fill /></span><span
+					class="bin-text"
+					>{t('files.trash')}{#if !trashHere}<small>{t('files.side.trashNone')}</small>{/if}</span
+				></button
+			>
+		</div>{/if}
 	{#if inWindow}
 		<!-- PLAN 69: the program's other entries and folding, as in every window's side bar. -->
 		<div class="side-foot">

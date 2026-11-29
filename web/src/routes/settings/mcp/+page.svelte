@@ -287,7 +287,7 @@
 				</div>
 			{/snippet}
 			{#if saved}<p class="notice-ok" role="status">{t('mcp.saved')}</p>{/if}
-			<div class="areas">
+			<div class="areas srow-pass">
 				{#each groups as group (group.area)}
 					{@const on = group.tools.some((tool) => modes[tool.name] !== 'off')}
 					<SettingRow
@@ -426,9 +426,6 @@
 	}
 	/* The rows stay direct parts of their group; a tool's name is its
 	   technical name. */
-	.areas {
-		display: contents;
-	}
 	.areas :global(.srow-sub .srow-title) {
 		font-family: var(--font-mono);
 		font-size: var(--text-base);

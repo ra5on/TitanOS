@@ -204,36 +204,46 @@ try {
     });
 
     // The settings search finds MCP as the page, no longer a section.
-    // PLAN 71: the search sits in the side bar of the Systemsteuerung window;
-    // only "MCP-Server" is left (not "API und CLI" with its old section), and
-    // it opens the page.
+    // Only "MCP-Server" is left (not "API und CLI" with its old section), and
+    // it opens the page (since 1.51 through the start page's search).
     if (width === 1440) {
       const desk = await fixture("user", theme, width);
       await desk.ctx.addInitScript(() =>
         localStorage.removeItem("titanos.layout"),
       );
       await desk.page.goto(base + "/settings/about");
-      const side = desk.page.locator("section.win nav.side");
-      const search = side.getByRole("searchbox", {
-        name: "Einstellung suchen",
-      });
-      await search.waitFor({ timeout: 15000 });
+      // 1.51 (§138-4): the pages have no side bar; their search button leads
+      // to the start page's search.
+      const frame = desk.page.frameLocator("section.win iframe").first();
+      await frame.locator(".sub-head").waitFor({ timeout: 15000 });
+      assert.equal(await desk.page.locator("section.win nav.side").count(), 0);
+      await desk.page.waitForTimeout(500);
+      await frame
+        .getByRole("button", { name: "In allen Einstellungen suchen" })
+        .click();
+      const search = frame.locator(".home-search input[type=search]");
+      await frame.locator(".home-search input[type=search]:focus").waitFor();
       await search.fill("mcp");
       // PLAN 86: the page first, then single settings of pages a user may
       // open – none of an admin page.
-      await side.locator(".items .item.result").first().waitFor();
-      const found = await side
-        .locator(".items .item.result")
+      await frame.locator(".groups .hit a.srow").first().waitFor();
+      await frame
+        .locator(".groups .hit .srow-title")
+        .first()
+        .filter({ hasText: /^MCP-Server$/ })
+        .waitFor({ timeout: 8000 });
+      const found = await frame
+        .locator(".groups .hit a.srow")
         .evaluateAll((a) =>
           a.map((x) => [
-            x.querySelector(".two > span").textContent.trim(),
-            x.querySelector(".two > small").textContent.trim(),
+            x.querySelector(".srow-title").textContent.trim(),
+            x.getAttribute("href"),
           ]),
         );
-      assert.deepEqual(found[0], ["MCP-Server", "Smart Home und KI"]);
-      for (const [, where] of found)
-        assert.match(where, /^(Smart Home und KI|MCP-Server|API und CLI)/);
-      await side.locator(".items .item.result").first().click();
+      assert.equal(found[0][0], "MCP-Server");
+      for (const [, href] of found)
+        assert.match(href, /^\/settings\/(mcp|api)/, href);
+      await frame.locator(".groups .hit a.srow").first().click();
       await desk.page.waitForFunction(
         () => {
           const loc =

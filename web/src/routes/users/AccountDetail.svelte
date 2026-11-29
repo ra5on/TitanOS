@@ -310,6 +310,8 @@
 				<label class="app">
 					<input
 						type="checkbox"
+						class="switch"
+						role="switch"
 						checked={mailOn}
 						disabled={mailBusy}
 						onchange={(event) => saveMail(event.currentTarget.checked)}
@@ -353,6 +355,8 @@
 				<label class="new">
 					<input
 						type="checkbox"
+						class="switch"
+						role="switch"
 						checked={apps.newApps}
 						disabled={appsBusy}
 						onchange={(event) => saveApps({ newApps: event.currentTarget.checked })}

@@ -4,7 +4,7 @@
 // every page as a row; on the phone one list under a large title.
 // Checks, in windows of 1440, 1100 and 800 px (graphit and hell) and on a
 // 390 px phone, for the owner and an account with the role "user":
-//   - the start page has no window side bar, its pages still have one;
+//   - the start page has no window side bar (since 1.51 its pages neither);
 //   - nothing the old start page, overview and phone list reached is lost:
 //     every settings page the account may open, Mein Konto, Speicher,
 //     Freigaben, Live-Nutzung, locking, logging out, restarting and shutting
@@ -346,9 +346,11 @@ for (const role of ["owner", "user"])
     await ctx.close();
   });
 
-await test("window: the pages keep the side bar", async () => {
-  const { ctx, page } = await openWindow(1100, { href: "/settings/network" });
-  await page.locator("section.win nav.side").waitFor({ timeout: 20000 });
+// 1.51 (§138-4): the pages below have no side bar either (test-ui-settings-151.mjs).
+await test("window: the pages have no side bar either", async () => {
+  const { ctx, page, frame } = await openWindow(1100, { href: "/settings/network" });
+  await frame.locator(".sub-head h1").waitFor({ timeout: 20000 });
+  assert.equal(await page.locator("section.win nav.side").count(), 0, "no side bar");
   await ctx.close();
 });
 

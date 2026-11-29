@@ -347,13 +347,16 @@
 		remote: () => remote,
 		restartApp,
 		openTab,
-		// 1.47: the start page of the settings has no side bar; its own search answers.
+		// 1.47/1.51: the settings have no side bar; the start page's search answers.
 		focusSearch: () => {
 			if (sideBar) return sideBar.focusSearch();
 			try {
-				frame?.contentWindow?.document
-					.querySelector<HTMLInputElement>('.home-search input[type="search"]')
-					?.focus();
+				const doc = frame?.contentWindow?.document;
+				const field = doc?.querySelector<HTMLInputElement>('.home-search input[type="search"]');
+				// 1.51: a page below the start page has no side bar either; its
+				// search button leads to the start page's search.
+				if (field) field.focus();
+				else doc?.querySelector<HTMLElement>('[data-settings-search]')?.click();
 			} catch {
 				/* a page of another origin: never ours */
 			}

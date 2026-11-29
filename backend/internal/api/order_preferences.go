@@ -46,7 +46,20 @@ const (
 var orderMailboxID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // orderKeys are the keys the kind holds.
-var orderKeys = map[string]bool{"mail": true, "contacts": true, "calendar": true, "mailAccounts": true, "mailHidden": true}
+var orderKeys = map[string]bool{"mail": true, "contacts": true, "calendar": true, "mailAccounts": true, "mailHidden": true, "files": true, "filesHidden": true}
+
+// 1.51 (PLAN 141, owner 29.11.2026: "links die ganze Leiste will ich
+// bearbeiten können … alles einzeln. Ich möchte das sehen oder das nicht
+// sehen"): "files" is the order of the side bar of Dateien, "filesHidden"
+// what it leaves out – its sections (recent, favorites, shares, volumes,
+// usb, stick, trash) and single places ("share/<name>", "volume/<id>").
+const orderFileEntries = 300
+
+var orderFileEntry = regexp.MustCompile(`^(?:recent|favorites|shares|volumes|usb|stick|trash|(?:share|volume)/[^\x00-\x1f\x7f/]{1,255})$`)
+
+func validOrderFileEntry(s string) bool {
+	return utf8.ValidString(s) && len(s) <= 270 && orderFileEntry.MatchString(s)
+}
 
 // validOrderPrefs checks a PUT of the kind "order": only the known keys,
 // each null or of its shape, within the bounds above, no name twice.
@@ -65,6 +78,13 @@ func validOrderPrefs(value json.RawMessage) bool {
 		if key == "mailAccounts" {
 			var ids []string
 			if json.Unmarshal(raw, &ids) != nil || !orderList(ids, orderMailboxes, orderMailboxID.MatchString) {
+				return false
+			}
+			continue
+		}
+		if key == "files" || key == "filesHidden" {
+			var entries []string
+			if json.Unmarshal(raw, &entries) != nil || !orderList(entries, orderFileEntries, validOrderFileEntry) {
 				return false
 			}
 			continue

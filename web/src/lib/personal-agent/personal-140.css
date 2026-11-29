@@ -25,6 +25,9 @@ html.pa-locked main:has(> .pa-shell) {
 	right: 0;
 	top: var(--pa-vvtop, 0px);
 	height: var(--pa-vvh, 100dvh);
+	/* 1.51: the page's min-height of 100dvh (Shell) must not keep the Agent
+	   taller than what can be seen above the keyboard. */
+	min-height: 0;
 }
 .pa-small .pa-chat-scroll {
 	overscroll-behavior: contain;
@@ -833,4 +836,47 @@ html.pa-keyboard .pa-small .pa-compose {
 }
 .pa-waitline .pa-dots {
 	margin-inline-end: 2px;
+}
+
+/* 1.51 (§138-5, owner 29.11.2026: "beim KI-Agent haben wir alles so schön
+   gemacht. Aber dann haben wir so einen schwarzen Hintergrund im Chat. Auch
+   die Farben ist ja jetzt nicht Apple-Style"): in a window of the desktop
+   the Agent lies on the window's glass like every other program – the
+   chat without its own sheet, the side bar and the composer with the light
+   tint of the iOS rows, the person's message as the accent bubble of iOS.
+   --pa-background stays the opaque base the muted text is mixed from;
+   sheets and drawers that float above keep their solid colours. */
+/* Only while the Agent's own theme matches TitanOS (or follows it): a light
+   Agent in a dark window keeps its own sheet, dark text never lies on dark
+   glass. */
+:is(
+	main.in-window .pa-shell[data-theme-choice='system'],
+	:root[data-mode='dark'] main.in-window .pa-shell[data-theme-choice='dark'],
+	:root[data-mode='light'] main.in-window .pa-shell[data-theme-choice='light']
+) {
+	background: transparent;
+}
+main.in-window .pa-ui :is(.pa-nav, .pa-inspector) {
+	background: var(--ios-row, color-mix(in srgb, var(--pa-text) 6.5%, transparent));
+	border-radius: var(--ios-radius, 20px);
+}
+main.in-window .pa-ui .pa-input {
+	background: var(--ios-fill, color-mix(in srgb, var(--pa-text) 10%, transparent));
+	border-color: transparent;
+}
+main.in-window .pa-ui :is(.pa-start-card, .pa-suggest button, .pa-example, .pa-approval) {
+	background: var(--ios-row, color-mix(in srgb, var(--pa-text) 6.5%, transparent));
+}
+main.in-window .pa-ui .pa-user {
+	background: var(--accent);
+	border-color: transparent;
+	color: var(--on-accent);
+}
+main.in-window .pa-ui .pa-user :is(a, code) {
+	color: inherit;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	main.in-window .pa-shell {
+		background: var(--pa-background);
+	}
 }

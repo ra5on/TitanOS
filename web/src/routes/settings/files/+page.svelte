@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FilesSideSettings from './FilesSideSettings.svelte';
 	import FolderViewSettings from '../../files/FolderViewSettings.svelte';
 	import { MobileViews } from '../../files/mobile-views.svelte.ts';
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
@@ -122,6 +123,7 @@
 	<PageHead title={t('fileIndex.title')}><p class="muted">{t('fileIndex.intro')}</p></PageHead>
 {/if}
 <StandardApps />
+<FilesSideSettings />
 {#if loadError}<p class="notice-error" role="alert">
 		{loadError} <button class="btn" onclick={refresh}>{t('common.retry')}</button>
 	</p>{/if}

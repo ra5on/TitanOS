@@ -679,9 +679,9 @@ func TestPersonalAgentEveryCapability(t *testing.T) {
 	for _, c := range personalAgentCaps {
 		t.Run(c.ID, func(t *testing.T) {
 			tool := s.personal.tools[c.ID]
-			if c.ID == "web.free" {
+			if c.ID == "web.free" || c.ID == "change.free" {
 				if tool.Prepare != nil || tool.Preferred != pa.Ask {
-					t.Fatal("web.free must be a right only, asking by default")
+					t.Fatal("web.free and change.free must be a right only, asking by default")
 				}
 				return
 			}

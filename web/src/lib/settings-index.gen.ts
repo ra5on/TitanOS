@@ -703,6 +703,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/backups/restore', k: 'safeguard.configRestore', kind: 'row' },
 	{ p: '/settings/backups/restore', k: 'stick.replace', kind: 'row', id: 'stick-replace-steps' },
 	{ p: '/settings/files', k: 'webapps.standard.title', kind: 'group', id: 'standard-apps' },
+	{ p: '/settings/files', k: 'files.sideSettings.title', kind: 'group', id: 'files-side' },
 	{ p: '/settings/files', k: 'fileIndex.settings', kind: 'group', id: 'index-settings' },
 	{ p: '/settings/files', k: 'fileIndex.enabled', kind: 'row', in: ['fileIndex.settings'] },
 	{
@@ -1450,6 +1451,8 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/agent', k: 'pa.userLimits', kind: 'group', id: 'users' },
 	{ p: '/settings/agent', k: 'pa.webSearch', kind: 'group', id: 'web' },
 	{ p: '/settings/agent', k: 'pa.speedtest.title', kind: 'group', id: 'speedtest' },
+	{ p: '/settings/agent', k: 'pa.speedtest.address', kind: 'row', in: ['pa.speedtest.title'] },
+	{ p: '/settings/agent', k: 'pa.speedtest.default', kind: 'row', in: ['pa.speedtest.title'] },
 	{ p: '/settings/speech', k: 'speech.service', kind: 'group' },
 	{ p: '/settings/speech', k: 'speech.enable', kind: 'row', in: ['speech.service'] },
 	{ p: '/settings/speech', k: 'speech.device', kind: 'row', in: ['speech.service'], id: 'device' },

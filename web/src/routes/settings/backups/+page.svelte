@@ -134,6 +134,7 @@
 	title={t('safeguard.state')}
 	id="backup-status"
 	desc={checked ? t('safeguard.checked', { time: formatDateTime(checked) }) : undefined}
+	busy={loading}
 >
 	{#snippet tools()}
 		<button
@@ -169,42 +170,41 @@
 		title={t('safeguard.filesRestore')}
 		href="/settings/backups/restore#restore-files"
 	/>
-	<div class="state" aria-busy={loading}>
-		<SettingRow id="backup-last-data" icon="archive" title={t('safeguard.lastData')}>
-			{#snippet control()}<strong
-					>{unknown.length
-						? t('safeguard.unknown')
-						: jobs
-							? date(lastData)
-							: t(loading ? 'common.loading' : 'safeguard.unknown')}</strong
-				>{/snippet}
-		</SettingRow>
-		<SettingRow id="backup-last-probe" icon="shield" title={t('safeguard.lastProbe')}>
-			{#snippet control()}<strong>
-					{jobs
-						? lastProbe
-							? t(lastProbe.error ? 'safeguard.probeFailed' : 'safeguard.probePassed', {
-									time: date(lastProbe.at),
-								})
-							: t(unknown.length ? 'safeguard.unknown' : 'safeguard.probeNone')
-						: t(loading ? 'common.loading' : 'safeguard.unknown')}
-				</strong>{/snippet}
-		</SettingRow>
-		<SettingRow id="backup-last-config" icon="gear" title={t('safeguard.lastConfig')}>
-			{#snippet control()}<strong
-					>{config ? date(lastConfig) : t(loading ? 'common.loading' : 'safeguard.unknown')}</strong
-				>{/snippet}
-		</SettingRow>
-		<SettingRow id="backup-next" icon="clock" title={t('safeguard.next')}>
-			{#snippet control()}<strong
-					>{!jobs || !config
-						? t(loading ? 'common.loading' : 'safeguard.unknown')
-						: next
-							? formatDateTime(new Date(next))
-							: t('safeguard.noSchedule')}</strong
-				>{/snippet}
-		</SettingRow>
-	</div>
+	<!-- 1.51: the states are rows of the group itself (one rounded block). -->
+	<SettingRow id="backup-last-data" icon="archive" title={t('safeguard.lastData')}>
+		{#snippet control()}<strong
+				>{unknown.length
+					? t('safeguard.unknown')
+					: jobs
+						? date(lastData)
+						: t(loading ? 'common.loading' : 'safeguard.unknown')}</strong
+			>{/snippet}
+	</SettingRow>
+	<SettingRow id="backup-last-probe" icon="shield" title={t('safeguard.lastProbe')}>
+		{#snippet control()}<strong>
+				{jobs
+					? lastProbe
+						? t(lastProbe.error ? 'safeguard.probeFailed' : 'safeguard.probePassed', {
+								time: date(lastProbe.at),
+							})
+						: t(unknown.length ? 'safeguard.unknown' : 'safeguard.probeNone')
+					: t(loading ? 'common.loading' : 'safeguard.unknown')}
+			</strong>{/snippet}
+	</SettingRow>
+	<SettingRow id="backup-last-config" icon="gear" title={t('safeguard.lastConfig')}>
+		{#snippet control()}<strong
+				>{config ? date(lastConfig) : t(loading ? 'common.loading' : 'safeguard.unknown')}</strong
+			>{/snippet}
+	</SettingRow>
+	<SettingRow id="backup-next" icon="clock" title={t('safeguard.next')}>
+		{#snippet control()}<strong
+				>{!jobs || !config
+					? t(loading ? 'common.loading' : 'safeguard.unknown')
+					: next
+						? formatDateTime(new Date(next))
+						: t('safeguard.noSchedule')}</strong
+			>{/snippet}
+	</SettingRow>
 </SettingGroup>
 {#if dataError || configError}<div class="notice-error" role="alert">
 		{#if dataError}<p>{t('safeguard.data')}: {dataError}</p>{/if}
@@ -286,9 +286,6 @@
 </details>
 
 <style>
-	.state {
-		display: contents;
-	}
 	strong {
 		color: var(--text);
 		font-weight: 500;

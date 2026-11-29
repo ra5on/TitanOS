@@ -163,12 +163,14 @@ async function check(page, name) {
         t.y + t.h <= box.y + box.height &&
         t.x < box.x + box.width,
     );
+    // 1.51: the whole text, not only its middle – a line half under the
+    // open menu would be measured against the menu.
     const free = await page.evaluate(
       (list) =>
-        list.map(
-          (t) =>
-            document.elementFromPoint(t.x + t.w / 2, t.y + t.h / 2)?.tagName ===
-            "IFRAME",
+        list.map((t) =>
+          [t.x + 2, t.x + t.w / 2, t.x + t.w - 2].every(
+            (x) => document.elementFromPoint(x, t.y + t.h / 2)?.tagName === "IFRAME",
+          ),
         ),
       shown,
     );

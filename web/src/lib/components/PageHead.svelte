@@ -11,14 +11,22 @@
 	// bar (the bar above it names only the program).
 	import type { Snippet } from 'svelte';
 	import { largeTitle, pagePath, pageTitle, type PathCrumb } from '#lib/page-title.svelte.ts';
-	import { t } from '#lib/i18n/index.svelte.ts';
+	import { t, tOr } from '#lib/i18n/index.svelte.ts';
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
 	import { page } from '$app/state';
 	import { SYSTEM_APPS } from '#lib/desktop/apps.ts';
 	import Dropdown from './Dropdown.svelte';
-	import { settingsCrumbs } from '#lib/settings-search.ts';
+	import {
+		settingsAreas,
+		settingsBackHref,
+		settingsCrumbs,
+		settingsGroupLabel,
+	} from '#lib/settings-search.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { inWindow, windowApp } from '#lib/desktop/frame.ts';
+	import { goto } from '$app/navigation';
+	import { tick } from 'svelte';
+	import Icon from './Icon.svelte';
 
 	type Props = {
 		title: string;
@@ -106,6 +114,60 @@
 	});
 	// §121: on the phone the bar above names the page; a strip of its own only for actions.
 	const hasBar = $derived(!!actions);
+
+	// 1.51 (§138-4, owner 29.11.2026 "wie am Handy"): a page below the start
+	// page of the settings – in their window and in a tab of its own – has no
+	// side bar; it begins like the page on the phone (settings-phone-sub.png):
+	// a round back button one level up, the search of all settings at the
+	// right, the page's name large and one sentence below it. Not in the
+	// window of another program (Energie in Aufgabenplaner: its side bar
+	// stays) and not on the phone (its bar has the arrow already).
+	const subHead = $derived(
+		settingsPage &&
+			!phone &&
+			!hostProgram &&
+			!path &&
+			page.url.pathname.replace(/\/$/, '') !== '/settings',
+	);
+	const backHref = $derived(
+		section ? ownHref : subHead ? settingsBackHref(page.url.pathname, admin) : '/settings',
+	);
+	const backPlace = $derived.by(() => {
+		if (section) return title;
+		if (backHref === '/settings') return t('desktop.app.settings');
+		const parts = backHref.split('?')[0].split('/');
+		const area = settingsAreas.find((a) => a.id === parts[2]);
+		if (parts.length > 2 && area) return t(area.label);
+		return area || !backHref.includes('area=')
+			? t('desktop.app.settings')
+			: t(
+					settingsGroupLabel(
+						new URLSearchParams(backHref.split('?')[1]).get('area') as Parameters<
+							typeof settingsGroupLabel
+						>[0],
+					),
+				);
+	});
+	// A page that brings no sentence of its own says what it is for (the
+	// line of its row on the start page); pages below a page bring their own.
+	const fallbackIntro = $derived.by(() => {
+		if (!subHead || children) return '';
+		const parts = page.url.pathname.replace(/\/$/, '').split('/');
+		return tOr(`settings147.intro.${parts.slice(2).join('.')}`, '');
+	});
+	/** The search of all settings lives on the start page: go there and put the cursor in it. */
+	async function searchAll() {
+		try {
+			await goto('/settings');
+		} catch {
+			return; // another navigation came first
+		}
+		await tick();
+		const field = () =>
+			document.querySelector<HTMLInputElement>('.home-search input[type="search"]');
+		if (field()) field()?.focus();
+		else requestAnimationFrame(() => field()?.focus());
+	}
 
 	// 1.47: the settings on the phone show the page's name large (iOS); the
 	// bar hides its own name while this title is in sight.
@@ -277,7 +339,31 @@
 	</div>
 {/snippet}
 
-{#if large}
+{#if subHead}
+	<div class="sub-head">
+		<div class="sub-bar">
+			<a
+				class="round-btn"
+				href={backHref}
+				aria-label={t('settings147.backTo', { place: backPlace })}
+				title={t('settings147.backTo', { place: backPlace })}
+				><Icon name="chevronLeft" size={20} /></a
+			>
+			{#if hasBar}{@render toolbar()}{:else}<span class="sub-gap"></span>{/if}
+			<button
+				type="button"
+				class="round-btn"
+				data-settings-search
+				aria-label={t('settings147.searchAll')}
+				title={t('settings147.searchAll')}
+				onclick={() => void searchAll()}><Icon name="search" size={19} /></button
+			>
+		</div>
+		<h1 class="large-title sub-title" {id}>{section ?? title}</h1>
+		{#if children}<div class="win-intro alone sub-intro">{@render children()}</div>
+		{:else if fallbackIntro}<p class="win-intro alone sub-intro">{fallbackIntro}</p>{/if}
+	</div>
+{:else if large}
 	<h1 class="large-title" {id} bind:this={big}>{section ?? title}</h1>
 	{#if actions}<div class="nord-tools">{@render toolbar()}</div>{/if}
 	{#if children}<div class="win-intro alone">{@render children()}</div>{/if}
@@ -428,6 +514,59 @@
 		letter-spacing: -0.02em;
 		overflow-wrap: break-word;
 		hyphens: manual;
+	}
+	/* 1.51: the head of a settings page on the desktop (settings-phone-sub.png). */
+	.sub-head {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+	.sub-bar {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+	.sub-bar > .win-toolbar {
+		justify-content: flex-end;
+	}
+	.sub-gap {
+		flex: 1 1 auto;
+	}
+	.round-btn {
+		flex: none;
+		display: inline-grid;
+		place-items: center;
+		width: 2.5rem;
+		height: 2.5rem;
+		border-radius: 50%;
+		border: 1px solid var(--ios-sep, var(--border));
+		background: var(--ios-fill, var(--surface-2));
+		color: var(--text);
+		cursor: pointer;
+		text-decoration: none;
+	}
+	.round-btn:hover {
+		background: var(--ios-fill-hover, var(--surface-3, var(--surface-2)));
+	}
+	.round-btn:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	/* Whole words only (owner 10.11.2026): a long name ("Anwendungswieder-
+	   herstellung") gets smaller with a narrow window instead of breaking;
+	   the settings layout is the container (settings-content). */
+	.sub-title {
+		margin: var(--space-1) 0 0;
+		font-size: clamp(1.25rem, 5.6cqi, 2rem);
+		overflow-wrap: normal;
+		word-break: normal;
+	}
+	.sub-intro {
+		max-width: 60rem;
+		font-size: var(--text-md, var(--text-base));
+		line-height: 1.45;
 	}
 	/* The phone: the page's name and the main action; a second row for the rest. */
 	.win-toolbar.phone {

@@ -352,7 +352,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 				}
 			}
 		} else {
-			result = pa.Result{Silent: preview.Silent, Title: preview.Title, Text: preview.Text, Sources: preview.Sources, Data: preview.Data, Proposals: preview.Proposals, Read: preview.Read}
+			result = pa.Result{Silent: preview.Silent, Title: preview.Title, Text: preview.Text, Sources: preview.Sources, Data: preview.Data, Proposals: preview.Proposals, Read: preview.Read, ReadOwn: preview.ReadOwn}
 		}
 	}
 	// A verified irreversible response remains a completed step even if the right was
@@ -502,8 +502,12 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 			j.Receipts = append(j.Receipts, pa.Receipt{Step: p.Index + 1, Tool: p.Steps[p.Index], Title: result.Title, At: j.Updated})
 			j.Result = &result
 			j.Preview = nil
-			if result.Read != "" && p.Read != "private" {
-				p.Read = result.Read
+			if result.Read != "" {
+				// Own only while everything read so far was own data.
+				p.ReadOwn = (p.Read == "" || p.ReadOwn) && result.ReadOwn
+				if p.Read != "private" {
+					p.Read = result.Read
+				}
 			}
 			if len(result.Proposals) > 0 && p.Index+1 == len(p.Steps) {
 				follow, parent = result.Proposals, *j

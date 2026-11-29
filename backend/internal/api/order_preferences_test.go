@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -166,5 +167,45 @@ func TestContactsPreferences(t *testing.T) {
 	res, body := ts.request("GET", "/api/v1/preferences", nil)
 	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), "alex-muster.vcf") || !strings.Contains(string(body), `"sort":"last"`) {
 		t.Fatalf("get: %d %s", res.StatusCode, body)
+	}
+}
+
+// 1.51 (PLAN 141): the side bar of Dateien keeps its order and what it
+// hides per account; only its own entry names, within the bounds.
+func TestOrderPreferencesFilesSide(t *testing.T) {
+	ok := []string{
+		`{"files":["shares","recent","share/Patrick","share/Alicia&Patrick","volume/nvme","trash"]}`,
+		`{"filesHidden":["recent","share/Backup"]}`,
+		`{"files":null}`,
+	}
+	for _, v := range ok {
+		if !validOrderPrefs(json.RawMessage(v)) {
+			t.Errorf("refused %s", v)
+		}
+	}
+	bad := []string{
+		`{"files":["recent","recent"]}`,
+		`{"files":["somewhere"]}`,
+		`{"files":["share/a/b"]}`,
+		`{"filesHidden":["share/"]}`,
+		`{"files":["share/a\u0001"]}`,
+		`{"filesHidden":"recent"}`,
+	}
+	for _, v := range bad {
+		if validOrderPrefs(json.RawMessage(v)) {
+			t.Errorf("accepted %s", v)
+		}
+	}
+	many := make([]string, orderFileEntries+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("share/s%d", i)
+	}
+	raw, _ := json.Marshal(map[string][]string{"files": many})
+	if validOrderPrefs(raw) {
+		t.Error("accepted too many entries")
+	}
+	merged, err := mergeOrderPrefs(json.RawMessage(`{"mail":{"a":["INBOX"]}}`), json.RawMessage(`{"filesHidden":["recent"]}`))
+	if err != nil || !strings.Contains(string(merged), `"mail"`) || !strings.Contains(string(merged), `"filesHidden":["recent"]`) {
+		t.Fatalf("merge: %s %v", merged, err)
 	}
 }

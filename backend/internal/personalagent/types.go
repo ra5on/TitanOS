@@ -36,14 +36,16 @@ type Request struct {
 	// PreviousText is inert data from a preceding step and cannot be posted by a client.
 	PreviousText string `json:"-"`
 	// PreviousTool names the step PreviousText came from (1.45).
-	PreviousTool string          `json:"-"`
-	Tool         string          `json:"tool"`
-	Prompt       string          `json:"prompt,omitempty"`
-	Sources      []Source        `json:"sources,omitempty"`
-	Args         json.RawMessage `json:"args,omitempty"`
-	ChatID       string          `json:"chatId,omitempty"`
-	RequestID    string          `json:"requestId"`
-	RunAt        time.Time       `json:"runAt,omitzero"`
+	PreviousTool string `json:"-"`
+	// PreviousOwn (1.51): what the job read so far was only own data.
+	PreviousOwn bool            `json:"-"`
+	Tool        string          `json:"tool"`
+	Prompt      string          `json:"prompt,omitempty"`
+	Sources     []Source        `json:"sources,omitempty"`
+	Args        json.RawMessage `json:"args,omitempty"`
+	ChatID      string          `json:"chatId,omitempty"`
+	RequestID   string          `json:"requestId"`
+	RunAt       time.Time       `json:"runAt,omitzero"`
 }
 type Preview struct {
 	Silent bool `json:"-"`
@@ -53,7 +55,12 @@ type Preview struct {
 	Proposals []Proposal `json:"-"`
 	// Read says what the answer's own tool calls read: "", "web" or
 	// "private" (account data). It decides the internet rule of the chat.
-	Read    string          `json:"-"`
+	Read string `json:"-"`
+	// ReadOwn (1.51): everything Read names was the person's own data –
+	// calendars, contacts and reminder lists of the account, none shared
+	// by another account. A change after it follows its level; after
+	// foreign content the right change.free decides (PLAN 138-3).
+	ReadOwn bool            `json:"-"`
 	Title   string          `json:"title"`
 	Text    string          `json:"text,omitempty"`
 	Sources []Source        `json:"sources,omitempty"`
@@ -63,6 +70,7 @@ type Result struct {
 	Silent    bool            `json:"-"`
 	Proposals []Proposal      `json:"-"`
 	Read      string          `json:"-"`
+	ReadOwn   bool            `json:"-"`
 	Title     string          `json:"title"`
 	Text      string          `json:"text,omitempty"`
 	Sources   []Source        `json:"sources,omitempty"`

@@ -231,7 +231,7 @@
 							><small data-word={figure}
 								>{[
 									j.status === 'paused'
-										? msg('paused')
+										? msg('pausedResume')
 										: j.status === 'running'
 											? figureWord(figure, j.activity?.tool ?? stepTool(j))
 											: msg(j.status),

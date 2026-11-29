@@ -355,9 +355,64 @@
 		void scrollBottom();
 	}
 	async function scrollBottom() {
+		following = true;
 		await tick();
 		if (scroller) scroller.scrollTop = scroller.scrollHeight;
 	}
+	// 1.51 (owner 29.11.2026: "dass automatisch, wenn der Chat arbeitet, dass
+	// der mit nach unten scrollt. Wenn ich aber dann einmal hochscrolle, dass
+	// der dann aufhört automatisch zu scrollen"): while the chat is at its
+	// end, what grows (steps, the words of an answer, cards) keeps it there.
+	// Scrolling up stops that; back at the end it follows again.
+	let following = true;
+	const END = 48;
+	$effect(() => {
+		const el = scroller;
+		if (!el) return;
+		let last = el.scrollTop;
+		const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+		const onScroll = () => {
+			if (gap() <= END) following = true;
+			else if (el.scrollTop < last - 2) following = false;
+			last = el.scrollTop;
+		};
+		// A finger or the wheel going up says so at once, before the content
+		// moves on.
+		const up = (e: WheelEvent) => {
+			if (e.deltaY < 0) following = false;
+		};
+		let touchY = 0;
+		const touchStart = (e: TouchEvent) => (touchY = e.touches[0]?.clientY ?? 0);
+		const touchMove = (e: TouchEvent) => {
+			if ((e.touches[0]?.clientY ?? 0) > touchY + 6) following = false;
+		};
+		const keep = () => {
+			if (following && gap() > 1) el.scrollTop = el.scrollHeight;
+			last = el.scrollTop;
+		};
+		const sizes = new ResizeObserver(keep);
+		const watch = () => {
+			for (const child of el.children) sizes.observe(child);
+		};
+		watch();
+		const changes = new MutationObserver(() => {
+			watch();
+			keep();
+		});
+		changes.observe(el, { childList: true, subtree: true, characterData: true });
+		el.addEventListener('scroll', onScroll, { passive: true });
+		el.addEventListener('wheel', up, { passive: true });
+		el.addEventListener('touchstart', touchStart, { passive: true });
+		el.addEventListener('touchmove', touchMove, { passive: true });
+		return () => {
+			sizes.disconnect();
+			changes.disconnect();
+			el.removeEventListener('scroll', onScroll);
+			el.removeEventListener('wheel', up);
+			el.removeEventListener('touchstart', touchStart);
+			el.removeEventListener('touchmove', touchMove);
+		};
+	});
 	async function seen(j: Job) {
 		if (j.status !== 'done' || !j.result || j.seen || visited.has(j.id)) return;
 		visited.add(j.id);
@@ -532,20 +587,43 @@
 		const vv = window.visualViewport;
 		if (!vv || inWindow) return;
 		const root = document.documentElement;
+		// 1.51 (owner's photo 29.11.2026 on 1.50: the composer stood a good
+		// bit above the keyboard): newer iOS makes the window itself as low as
+		// what can be seen when the keyboard opens, so "less than the window"
+		// never held and the home-bar gap stayed. The height seen while no
+		// field has the focus is the full one; the keyboard is open when a
+		// field has the focus and clearly less than that can be seen.
+		let full = 0;
+		const typing = () =>
+			!!document.activeElement?.matches(
+				'input:not([type=checkbox], [type=radio], [type=range], [type=button]), textarea, [contenteditable="true"]',
+			);
 		const set = () => {
 			root.style.setProperty('--pa-vvh', vv.height + 'px');
 			root.style.setProperty('--pa-vvtop', vv.offsetTop + 'px');
-			// The keyboard is open when much less than the window can be seen;
-			// then the composer sits right on it, without the home-bar gap.
-			root.classList.toggle('pa-keyboard', vv.height < window.innerHeight - 120);
+			if (!typing()) full = Math.max(vv.height, window.innerHeight);
+			const tallest = Math.max(full, window.innerHeight);
+			root.classList.toggle('pa-keyboard', typing() && vv.height < tallest - 120);
 		};
+		// Turning the phone gives a new full height.
+		const turned = () => {
+			full = 0;
+			set();
+		};
+		const focus = () => requestAnimationFrame(set);
 		set();
 		root.classList.add('pa-locked');
 		vv.addEventListener('resize', set);
 		vv.addEventListener('scroll', set);
+		window.addEventListener('orientationchange', turned);
+		document.addEventListener('focusin', focus);
+		document.addEventListener('focusout', focus);
 		return () => {
 			vv.removeEventListener('resize', set);
 			vv.removeEventListener('scroll', set);
+			window.removeEventListener('orientationchange', turned);
+			document.removeEventListener('focusin', focus);
+			document.removeEventListener('focusout', focus);
 			root.classList.remove('pa-locked', 'pa-keyboard');
 			root.style.removeProperty('--pa-vvh');
 			root.style.removeProperty('--pa-vvtop');
