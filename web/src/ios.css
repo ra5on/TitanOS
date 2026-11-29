@@ -264,3 +264,23 @@ dialog {
 		flex: 1 1 9rem;
 	}
 }
+
+/* ---------- the phone's pages on the wallpaper (1.48, §131) ----------
+   Owner 29.11.2026: the home screen lay on glass, Dateien and the other
+   pages of the phone on solid panels – two designs. With "Glas" every page
+   of the phone shows the wallpaper through its panels and rows, like the
+   home screen; "Flach" and less transparency keep them solid. */
+:root[data-nordlicht][data-surface='glass'] {
+	--nord-surface: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+:root[data-nordlicht][data-surface='glass'] main.phone-page {
+	--panel-bg: var(--nord-surface);
+	--panel-border: var(--nord-line);
+	--panel-backdrop: var(--nord-blur);
+	--srow-bg: var(--nord-surface);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	:root[data-nordlicht][data-surface='glass'] {
+		--nord-surface: var(--surface);
+	}
+}

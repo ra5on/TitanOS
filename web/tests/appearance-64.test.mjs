@@ -3,13 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	accountLook,
 	cssVariables,
+	dataAttributes,
 	defaultAppearance,
 	globalLook,
 	resolveAccent,
 	resolvePalette,
 	sanitizeAppearance,
-	withCorners,
 	ACCENTS,
 } from '../src/lib/theme/themes.ts';
 import { contrast, saturate } from '../src/lib/theme/color.ts';
@@ -21,7 +22,7 @@ import {
 	sanitizeDock,
 } from '../src/lib/desktop/prefs.ts';
 
-test('colour strength: optional, 100 without it, limited to 50–150', () => {
+test('colour strength: optional, 100 without it, limited to 50–150 (still read, §132)', () => {
 	assert.equal(defaultAppearance().saturation, 100);
 	// Stored by an older version: no field.
 	const { saturation: _gone, ...old } = defaultAppearance();
@@ -43,39 +44,103 @@ test('colour strength: optional, 100 without it, limited to 50–150', () => {
 	assert.equal(kept.nav.layout, 'side');
 });
 
-test('colour strength changes the accent, never below 3:1 on light themes', () => {
+test('the accent stays visible on light themes (3:1)', () => {
 	const dark = defaultAppearance();
 	const p = resolvePalette(dark, false);
 	assert.equal(resolveAccent(dark, p).toLowerCase(), ACCENTS.blau.hex.toLowerCase());
-	assert.notEqual(resolveAccent({ ...dark, saturation: 50 }, p), resolveAccent(dark, p));
-	for (const saturation of [50, 100, 150]) {
-		const light = { ...defaultAppearance(), theme: 'hell', saturation };
+	for (const accent of Object.keys(ACCENTS)) {
+		const light = { ...defaultAppearance(), theme: 'hell', accent };
 		const lp = resolvePalette(light, true);
-		assert.ok(contrast(resolveAccent(light, lp), lp.bg) >= 3, `contrast at ${saturation}`);
+		assert.ok(contrast(resolveAccent(light, lp), lp.bg) >= 3, `contrast of ${accent}`);
 	}
 	// Grey stays grey; hue and lightness stay.
 	assert.equal(saturate('#808080', 1.5), '#808080');
 	assert.equal(saturate('#6CB6FF', 1), '#6CB6FF');
 });
 
-test('the CSS variables for the desktop follow the sliders', () => {
-	const a = { ...defaultAppearance(), glass: 90, blur: 30, rTile: 28, saturation: 120 };
+test('the CSS variables for the desktop follow the transparency', () => {
+	const a = accountLook({
+		...defaultAppearance(),
+		glass: 90,
+		blur: 30,
+		rTile: 28,
+		saturation: 120,
+	});
 	const v = cssVariables(a, false);
-	assert.equal(v['--radius-scale'], '2.00');
+	// §132: corners and colour strength are the standard whatever is stored.
+	assert.equal(v['--radius-scale'], '1.00');
+	assert.equal(v['--wallpaper-filter'], 'saturate(1.00)');
 	assert.equal(v['--desk-blur'], '36px');
-	assert.equal(v['--wallpaper-filter'], 'saturate(1.20)');
 	// Desktop glass keeps text readable: at least 45 % opaque on dark themes.
 	assert.match(v['--desk-surface'], /0\.45\)$/);
 	const flat = cssVariables(globalLook({ ...a, glass: 0, blur: 0 }), false);
 	assert.equal(flat['--desk-blur'], '0px');
 });
 
-test('corners: one slider sets tiles and controls', () => {
-	const a = withCorners(defaultAppearance(), 20);
-	assert.equal(a.rTile, 20);
-	assert.equal(a.rCtl, 14);
-	assert.equal(withCorners(defaultAppearance(), 99).rTile, 32);
-	assert.equal(withCorners(defaultAppearance(), 32).rCtl, 22);
+test('§132: removed settings stay stored, the standard is applied', () => {
+	// What an account may have set before 1.48.
+	const stored = sanitizeAppearance({
+		desktopProfile: 'kompakt',
+		theme: 'eigen',
+		custom: {
+			bg: '#FFFFFF',
+			surface: '#EEEEEE',
+			header: '#DDDDDD',
+			text: '#111111',
+			border: '#999999',
+		},
+		shine: 55,
+		rTile: 30,
+		rCtl: 20,
+		glow: 80,
+		glowColor: '#FF0000',
+		saturation: 140,
+		menus: { own: true, glass: 10, blur: 2, shine: 50 },
+		dialogs: { own: true, glass: 10, blur: 2, shine: 50, dim: 20 },
+		// Settings that stay.
+		accent: 'rose',
+		glass: 60,
+		blur: 22,
+		font: 110,
+		density: 'kompakt',
+		motion: false,
+	});
+	// Still read as stored, so that older versions get them back (way back).
+	assert.equal(stored.desktopProfile, 'kompakt');
+	assert.equal(stored.theme, 'eigen');
+	assert.equal(stored.custom.bg, '#FFFFFF');
+	assert.equal(stored.rTile, 30);
+	assert.equal(stored.saturation, 140);
+	assert.equal(stored.glow, 80);
+	assert.equal(stored.menus.own, true);
+	assert.equal(stored.dialogs.dim, 20);
+	// Shown exactly like the standard with the settings that stay.
+	const standard = {
+		...defaultAppearance(),
+		accent: 'rose',
+		glass: 60,
+		blur: 22,
+		font: 110,
+		density: 'kompakt',
+		motion: false,
+	};
+	for (const systemLight of [false, true]) {
+		assert.deepEqual(
+			cssVariables(accountLook(stored), systemLight),
+			cssVariables(standard, systemLight),
+		);
+		assert.deepEqual(
+			dataAttributes(accountLook(stored), systemLight),
+			dataAttributes(standard, systemLight),
+		);
+	}
+	// The dark variants show as Graphit; light and automatic stay.
+	for (const theme of ['graphit', 'schwarz', 'mitternacht', 'eigen'])
+		assert.equal(accountLook({ ...defaultAppearance(), theme }).theme, 'graphit');
+	for (const theme of ['hell', 'auto'])
+		assert.equal(accountLook({ ...defaultAppearance(), theme }).theme, theme);
+	// Own colours no longer decide light or dark (wallpaper variant, dock preview).
+	assert.equal(resolvePalette(stored, false).dark, true);
 });
 
 test('the sliders count everywhere: glass style, menus and dialogs follow them', () => {
@@ -125,33 +190,4 @@ test('dock settings: order, sanitising and the standard set', () => {
 	assert.deepEqual(dockPinned(prefs, known), ['app:files', 'app:docker', 'app:settings']);
 	prefs.dock = { ...prefs.dock, pinned: ['app:settings', 'app:gone'], customPinned: true };
 	assert.deepEqual(dockPinned(prefs, known), ['app:settings']);
-});
-
-test('desktop profiles keep account sliders, wallpaper, text size and motion choices intact', async () => {
-	const { desktopLook, defaultAppearance, sanitizeAppearance } =
-		await import('../src/lib/theme/themes.ts');
-	const saved = {
-		...defaultAppearance(),
-		font: 120,
-		glass: 35,
-		blur: 14,
-		motion: false,
-		bgVersion: 42,
-	};
-	assert.equal(
-		sanitizeAppearance({ ...saved, desktopProfile: 'unknown' }).desktopProfile,
-		'custom',
-	);
-	for (const desktopProfile of ['custom', 'nordlicht', 'klar', 'kompakt']) {
-		const account = sanitizeAppearance({ ...saved, desktopProfile });
-		assert.equal(desktopLook(account, false), account);
-		const applied = desktopLook(account, true);
-		assert.equal(applied.font, 120);
-		assert.equal(applied.motion, false);
-		assert.equal(applied.bgVersion, 42);
-		assert.equal(account.glass, 35);
-		if (desktopProfile === 'klar') assert.equal(applied.style, 'flat');
-		if (desktopProfile === 'kompakt') assert.equal(applied.density, 'kompakt');
-		if (desktopProfile === 'custom') assert.equal(applied, account);
-	}
 });

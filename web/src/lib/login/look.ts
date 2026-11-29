@@ -5,6 +5,7 @@
 
 import { contrast, isHex, type Hex } from '../theme/color.ts';
 import {
+	accountLook,
 	ACCENT_IDS,
 	defaultAppearance,
 	glassAlpha,
@@ -244,8 +245,10 @@ export function loginTexts(
  */
 export function loginAppearance(
 	look: LoginLook | null,
-	inherited: Appearance,
+	stored: Appearance,
 ): { appearance: Appearance; scoped: boolean } {
+	// §132: the account's look without the removed settings, as everywhere.
+	const inherited = accountLook(stored);
 	if (!look || (look.theme === 'inherit' && look.background.source === 'theme'))
 		return { appearance: inherited, scoped: false };
 	const base: Appearance =

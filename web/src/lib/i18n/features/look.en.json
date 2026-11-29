@@ -6,7 +6,7 @@
 	"look.mode.dark": "Dark",
 	"look.mode.auto": "Automatic",
 	"look.variant": "Dark variant",
-	"look.sliders": "Opacity, corners and colour strength",
+	"look.sliders": "Transparency",
 	"look.langText": "Language and text",
 	"look.glassHint": "How much windows, menus and bars let through",
 	"look.liquid": "Opacity",
@@ -45,5 +45,7 @@
 	"look.shineHint": "Bright top edge of glass surfaces",
 	"look.glowHint": "Glow around cards, 0 = off",
 	"look.dimHint": "How much the page behind a dialog is darkened",
-	"look.languageHint": "Language of the interface for this account."
+	"look.languageHint": "Language of the interface for this account.",
+	"look.glassOn": "Transparency",
+	"look.glassOnHint": "Windows, menus and pages let the wallpaper show through. Off: solid surfaces."
 }

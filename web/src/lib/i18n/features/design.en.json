@@ -151,7 +151,7 @@
 	"look.customColors": "Own colours",
 	"look.densityHint": "Compact shows more rows at once",
 	"look.details": "Details",
-	"look.detailsHint": "Spacing, edges, glow and motion. Like everything here it applies at once.",
+	"look.detailsHint": "Spacing and motion. Like everything here it applies at once.",
 	"look.effects": "Effects",
 	"look.fileHint": "Save the theme as a file or take it over from another NAS",
 	"look.fxHint": "Small animations and gradients",

@@ -12,7 +12,7 @@ Die Tabelle führt alle 30 Einstiegsseiten auf. Jede ID bezeichnet weiterhin die
 | Datum und Uhrzeit · `timezone` | System | System | Zeitzone, Uhrzeit | Besitzer/Admin |
 | Über TitanOS · `about` | System | System | Version, Lizenz, Ersteinrichtung | Alle |
 | Dienste · `services` | System | System | Docker, VMs, LXC ein- und ausschalten | Besitzer/Admin |
-| Darstellung · `appearance` | System | Darstellung und Mitteilungen | Desktop-Profil, Farben, Schrift und Dock | Alle |
+| Darstellung · `appearance` | System | Darstellung und Mitteilungen | Modus, Akzentfarbe, Transparenz, Schrift und Dock | Alle |
 | Benachrichtigungen · `notifications` | Benachrichtigungen | Darstellung und Mitteilungen | E-Mail, Push, Messenger | Besitzer/Admin |
 | Sicherungen · `backups` | Daten und Sicherung | Daten und Sicherung | Daten, Apps, Stick, Wiederherstellung | Besitzer/Admin |
 | Dateisuche · `files` | Daten und Sicherung | Daten und Sicherung | Ordneransichten, Dateisuche und Vorschaubilder | Besitzer/Admin |
@@ -45,7 +45,7 @@ Die Daten-Sicherung hat weiterhin eigene Seiten für Datenaufträge (`backups/da
 
 „Backup wiederherstellen“ und „Restore backup“ führen zur Auswahl der Sicherung. „Immich Logs“ sucht in der für Administratoren freigegebenen aktuellen Containerliste. Bei mehreren Diensten gibt es je Dienst einen benannten Treffer. Die ID öffnet dasselbe Protokollfenster wie das Zeilenmenü von Docker. Ein inzwischen entfernter Container wird als solcher gemeldet. Hauptmenü, Systemsteuerung und Befehlspalette teilen die Trefferlogik. Die 610 automatisch erfassten Register, Abschnitte und Einstellungen einschließlich der Bereiche von „Mein Konto“ stehen in `web/src/lib/settings-index.gen.ts`. Der Generator gleicht die Liste mit den Seitentexten ab.
 
-Die Desktop-Profile Nordlicht, Klar und Kompakt verändern Glas, Dichte, Radien, Leuchten und Übergangsdauer im Desktop-Fenster. „Eigene Werte“ nutzt die bereits gespeicherten Einzelwerte. Schriftgröße, Akzent, Modus, Bewegungspräferenz, Hintergrundbild sowie Dock- und Fensterbelegung bleiben bei der Profilwahl erhalten. Der Bereich „Erweitert“ bündelt die zusätzlichen Regler und den Dateiaustausch. Bestehende Suchanker öffnen ihn. Das Handy verwendet die bisherigen Darstellungswerte.
+Seit §132 (Entscheidung des Inhabers vom 29.11.2026, 1.48) gibt es keine Desktop-Profile, keinen Bereich „Erweitert“ und keinen Dateiaustausch mehr. Die Darstellung bietet Modus, Akzentfarbe, Transparenz, Sprache, Schriftgröße, Dichte, Bewegung und Effekte, Hintergrundbild, Dock und Handy (`docs/rules/WEB-UI.md`, „Darstellung seit §132“). Ein gespeichertes Profil und die früheren Einzelwerte bleiben für ältere Versionen gespeichert, angezeigt wird der Standard. Der Suchanker `#h-sliders` öffnet die Transparenz.
 
 ## Abnahme
 

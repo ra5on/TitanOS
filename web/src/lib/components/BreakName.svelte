@@ -5,8 +5,12 @@
 	// page never scrolls sideways.
 	import { breakParts, IMAGE_BREAKS, NAME_BREAKS } from '#lib/image-parts.ts';
 
-	let { text, image = false }: { text: string; image?: boolean } = $props();
-	const parts = $derived(breakParts(text, image ? IMAGE_BREAKS : NAME_BREAKS));
+	let {
+		text,
+		image = false,
+		breaks,
+	}: { text: string; image?: boolean; breaks?: string } = $props();
+	const parts = $derived(breakParts(text, breaks ?? (image ? IMAGE_BREAKS : NAME_BREAKS)));
 </script>
 
 {#each parts as part, i (i)}{#if i > 0}<wbr />{/if}<span class="part">{part}</span>{/each}

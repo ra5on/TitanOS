@@ -19,7 +19,7 @@
 	"settingshome.desc.about": "Version, license, first setup",
 	"settingshome.desc.updates": "System, apps, kernel",
 	"settingshome.desc.timezone": "Time zone, clock",
-	"settingshome.desc.appearance": "Desktop profile, colours, text and dock",
+	"settingshome.desc.appearance": "Mode, accent colour, transparency, text and dock",
 	"settingshome.desc.hardware": "Graphics, drivers, USB disks",
 	"settingshome.desc.temperatures": "Sensors, fans, warnings",
 	"settingshome.desc.energy": "Schedule, Wake-on-LAN, disk sleep",
