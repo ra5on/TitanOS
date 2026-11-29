@@ -345,9 +345,10 @@ func TestShareStream(t *testing.T) {
 	}
 }
 
-// TestShareAgentOwnOnly: the agents' area resolves no shared id (1.49:
-// they reach own collections only).
-func TestShareAgentOwnOnly(t *testing.T) {
+// TestShareAgentArea: the area the agents' tools use resolves no shared id
+// by itself (1.49); since 1.50 the tools resolve with the person's rights
+// first (agent_pim_shared.go) and hand the area the owner's collection.
+func TestShareAgentArea(t *testing.T) {
 	e := newShareEnv(t)
 	if _, err := e.pim.Put(pimstore.Calendar, "alex", "privat", "a.ics", pimEvent("a"), pimstore.PutOptions{}); err != nil {
 		t.Fatal(err)
@@ -362,9 +363,12 @@ func TestShareAgentOwnOnly(t *testing.T) {
 	if _, _, err := web.openEvent(e.pim, "bea", id, "a.ics", ""); err != nil {
 		t.Fatalf("the web area: %v", err)
 	}
+	// 1.50 (PLAN §133 end): the agents' tools resolve shares themselves
+	// (agent_pim_shared.go, agent_pim_shared_test.go); the raw area stays
+	// own-only, the reminder tools list the shared list with its owner.
 	e.share(pimstore.Tasks, "/api/v1/calendar/tasklists/"+pimstore.DefaultTaskList+"/shares", map[string]any{"account": "bea", "write": true})
 	b := &agentToolbox{s: e.ts.server}
-	if lists, err := b.tasksService().Lists("bea", "de"); err != nil || len(lists) != 1 {
+	if lists, err := b.tasksService().Lists("bea", "de"); err != nil || len(lists) != 2 || lists[1].SharedBy != "alex" {
 		t.Fatalf("agent's lists %+v %v", lists, err)
 	}
 }

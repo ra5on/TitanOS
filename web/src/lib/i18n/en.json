@@ -25,6 +25,7 @@
 	"error.personal_agent_model_invalid": "Check the provider, model name and address.",
 	"error.personal_agent_model_unavailable": "The selected model is unavailable.",
 	"error.personal_agent_web_invalid": "The address of the search must be http(s)://host[:port].",
+	"error.personal_agent_speedtest_invalid": "The address of the speed test server must be http(s)://host[:port][/path], without a login, “?” or “#”.",
 	"error.personal_agent_web_unavailable": "The setting could not be saved.",
 	"error.too_many_requests": "Too many requests. Try again in a moment.",
 	"error.invalid_credentials": "Wrong name or password.",

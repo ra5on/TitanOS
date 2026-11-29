@@ -5,7 +5,9 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { sourceTitle, msg, iconFor, jobTitle, outputKind, failure, capTitle } from './labels.ts';
 	import { jobOutput, mailFields, sourceLocation, stepTool, visibleSources } from './sources.ts';
-	import { motifFor } from './guide.ts';
+	import { didAct, figureWord, jobFigure, namedSteps } from './activity.ts';
+	import { measurements } from './measure.ts';
+	import MeasureCards from './MeasureCards.svelte';
 	import { answerHtml } from './markdown.ts';
 	import { proposalView } from './proposal.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
@@ -55,7 +57,9 @@
 	// 1.40 (§125): what changed while this chat was open. B3: a job that
 	// finishes in view first shows the three dots becoming a tick, then its
 	// answer appears word by word. D2: a job that leaves "waiting" opens its
-	// lock. D4: a message that arrives in view slides in.
+	// lock. D4: a message that arrives in view slides in. 1.50 (§136 "Nur
+	// bei erledigten Aufträgen"): the tick only where the job really did
+	// something (didAct); an answer or a reading appears word by word at once.
 	const seen = new Map<string, string>();
 	let first = true;
 	const finishing = new SvelteSet<string>(),
@@ -67,7 +71,7 @@
 			const before = seen.get(j.id);
 			if (before === undefined && !first) fresh.add(j.id);
 			if (before && before !== 'done' && j.status === 'done' && jobOutput(j)?.text) {
-				if (reduced || settings.motion === 'off') reveal.add(j.id);
+				if (reduced || settings.motion === 'off' || !didAct(j, caps)) reveal.add(j.id);
 				else finishing.add(j.id);
 			}
 			if (before === 'waiting' && j.status !== 'waiting') {
@@ -103,15 +107,6 @@
 			}
 			t.replaceWith(frag);
 		}
-	}
-	function stepText(j: Job) {
-		const total = j.totalSteps ?? 0,
-			done = Math.min(total, j.completedSteps ?? 0);
-		return total > 1
-			? msg('stepOf')
-					.replace('{n}', String(Math.min(total, done + 1)))
-					.replace('{m}', String(total))
-			: '';
 	}
 	function doing(j: Job) {
 		const id = j.currentTool || j.request.tool;
@@ -152,6 +147,7 @@
 			{@const sources = visibleSources(j)}
 			{@const draft = mailFields(j)}
 			{@const proposal = draft ? null : proposalView(j, caps, output?.text ?? '')}
+			{@const path = ['done', 'failed', 'canceled'].includes(j.status) ? [] : namedSteps(j, caps)}
 			{#if index === 0 || date(j.created) !== date(jobs[index - 1].created)}<p class="pa-date">
 					{date(j.created)}
 				</p>{/if}
@@ -194,12 +190,15 @@
 							use:words={reveal.has(j.id)}
 						>
 							{@html answerHtml(output.text)}
-						</div>{/key}
+						</div>{/key}{#if measurements(j).length}<MeasureCards items={measurements(j)} />{/if}
 				{:else if j.error}<p class="pa-warning"><Icon name="info" />{failure(j)}</p>
 				{:else if j.status === 'waiting' || unlocked.has(j.id)}<button
 						class="pa-status pa-waitline"
 						onclick={() => select(j)}
-						><span class="pa-padlock" class:open={unlocked.has(j.id)} aria-hidden="true"
+						><AgentDots shape="breathe" calm={reduced || settings.motion !== 'full'} /><span
+							class="pa-padlock"
+							class:open={unlocked.has(j.id)}
+							aria-hidden="true"
 							><svg viewBox="0 0 32 32" width="22" height="22"
 								><path class="sh" d="M11 15v-4a5 5 0 0 1 10 0v4" /><rect
 									x="8"
@@ -217,10 +216,11 @@
 				{:else if j.status === 'done'}<p class="pa-readable pa-bubble pa-agent">
 						{output?.title || msg('done')}
 					</p>
-				{:else}<div class="pa-status" aria-live="polite" data-guide={'step-' + j.id}>
+				{:else}{@const figure = jobFigure(j)}
+					<div class="pa-status" aria-live="polite" data-guide={'step-' + j.id}>
 						<AgentDots
 							phase={phaseFor(j.id)}
-							motif={motifFor(stepTool(j))}
+							shape={figure}
 							paused={j.status === 'paused'}
 							calm={reduced ||
 								settings.motion !== 'full' ||
@@ -228,33 +228,37 @@
 						/><span class="pa-doing"
 							><b class:pa-shimmer={!reduced && settings.motion !== 'off' && j.status !== 'paused'}
 								>{j.status === 'paused' ? msg('pausedHere') : doing(j)}</b
-							><small
+							><small data-word={figure}
 								>{[
-									msg(
-										j.status === 'running' && ['preparing', 'executing', 'queued'].includes(j.phase)
-											? j.phase
-											: j.status === 'paused'
-												? 'paused'
-												: j.status,
-									),
-									stepText(j),
+									j.status === 'paused'
+										? msg('paused')
+										: j.status === 'running'
+											? figureWord(figure, j.activity?.tool ?? stepTool(j))
+											: msg(j.status),
+									j.status === 'running' && ['preparing', 'executing'].includes(j.phase)
+										? msg(j.phase)
+										: '',
 								]
 									.filter(Boolean)
 									.join(' · ')}</small
 							></span
 						>
-					</div>
-					{#if (j.totalSteps ?? 0) > 1}<div class="pa-path" aria-hidden="true">
-							{#each Array.from({ length: j.totalSteps ?? 0 }) as _, i (i)}{#if i}<span
-										class="pa-path-bar"
-										><u style:transform={`scaleX(${i <= (j.completedSteps ?? 0) ? 1 : 0})`}
-										></u></span
-									>{/if}<span
-									class="pa-path-node"
-									class:done={i < (j.completedSteps ?? 0)}
-									class:now={i === (j.completedSteps ?? 0)}
-								></span>{/each}
-						</div>{/if}{/if}
+					</div>{/if}
+				{#if path.length}<ol class="pa-steps" aria-label={msg('stepsTitle')}>
+						{#each path as step, i (i)}<li class={step.state}>
+								<span class="pa-step-node" aria-hidden="true"
+									>{#if step.state === 'done'}<Icon name="check" size={12} />{:else}{i +
+											1}{/if}</span
+								><span class="pa-step-text"
+									><b
+										>{step.name}{#if step.state === 'now'}<em>{' · ' + msg('stepNow')}</em
+											>{/if}{#if step.state === 'done'}<span class="sr-only"
+												>{' · ' + msg('stepDone')}</span
+											>{/if}</b
+									>{#if step.detail}<small>{step.detail}</small>{/if}</span
+								>
+							</li>{/each}
+					</ol>{/if}
 				{#if sources.length}<div class="pa-chips pa-proof">
 						{#each sources as source, i}<button
 								data-guide={j.id + '-source-' + i}

@@ -128,7 +128,14 @@ func (s *Server) personalRedact(ctx context.Context, u auth.User, a *personalAcc
 		if plan := a.Plans[j.ID]; plan != nil && plan.Index >= 0 && plan.Index < len(plan.Steps) {
 			j.CurrentTool = plan.Steps[plan.Index]
 		}
+		if plan := a.Plans[j.ID]; plan != nil && len(plan.Steps) > 1 {
+			j.Steps = append([]string(nil), plan.Steps...)
+		}
+		if j.Status == "running" {
+			j.Activity = s.personalActivityOf(u, j.Request.RequestID)
+		}
 	} else {
+		j.Steps, j.Activity = nil, nil
 		j.CurrentTool = ""
 		j.Preview = nil
 		j.Result = nil

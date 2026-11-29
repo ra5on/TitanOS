@@ -746,3 +746,91 @@ html.pa-keyboard .pa-small .pa-compose {
 	height: auto;
 	min-height: auto;
 }
+
+/* 1.50 (§136, approved draft): the steps of a job with names. Done steps
+   have a tick in their node and say so to screen readers, the current one
+   says "läuft" in words, not only by colour; a detail line where the job
+   has one. Names wrap between whole words. */
+.pa-steps {
+	list-style: none;
+	margin: 8px 0 2px;
+	padding: 0;
+	display: grid;
+	max-width: 30rem;
+	min-width: 0;
+}
+.pa-steps li {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr);
+	gap: 9px;
+	align-items: start;
+	position: relative;
+	padding-bottom: 8px;
+}
+.pa-steps li:last-child {
+	padding-bottom: 0;
+}
+.pa-steps li::before {
+	content: '';
+	position: absolute;
+	left: 9px;
+	top: 18px;
+	bottom: 0;
+	width: 2px;
+	background: var(--pa-line);
+}
+.pa-steps li:last-child::before {
+	display: none;
+}
+.pa-step-node {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 11px;
+	font-weight: 700;
+	border: 2px solid var(--pa-line);
+	background: var(--pa-background);
+	color: var(--pa-muted);
+	position: relative;
+	z-index: 1;
+	box-sizing: border-box;
+}
+.pa-steps .done .pa-step-node {
+	border-color: var(--pa-done);
+	color: var(--pa-done);
+}
+.pa-steps .now .pa-step-node {
+	border-color: var(--pa-accent);
+	color: var(--pa-text);
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--pa-accent) 22%, transparent);
+}
+.pa-step-text {
+	display: grid;
+	gap: 1px;
+	min-width: 0;
+}
+.pa-step-text b {
+	font-weight: 600;
+	font-size: 14px;
+	overflow-wrap: normal;
+	word-break: normal;
+	hyphens: manual;
+}
+.pa-step-text em {
+	font-style: normal;
+	font-weight: 500;
+}
+.pa-steps .next .pa-step-text b {
+	font-weight: 500;
+	color: var(--pa-muted);
+}
+.pa-step-text small {
+	color: var(--pa-muted);
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+.pa-waitline .pa-dots {
+	margin-inline-end: 2px;
+}

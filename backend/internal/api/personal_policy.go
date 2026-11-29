@@ -41,7 +41,7 @@ func personalCap(t personalTool, a *personalAccount) pa.Capability {
 	if !ok {
 		pref = preferred
 	}
-	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Sensitive: t.Sensitive, Ceiling: ceiling, Preferred: preferred, Effective: lowerLevel(ceiling, pref)}
+	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Sensitive: t.Sensitive, Ceiling: ceiling, Preferred: preferred, Effective: lowerLevel(ceiling, pref), Change: t.Apply != nil && !t.Answer}
 	switch {
 	case ceiling == pa.Never:
 		c.Reason = "admin"

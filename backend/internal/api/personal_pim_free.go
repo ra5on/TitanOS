@@ -21,7 +21,12 @@ func (p personalPIM) free(ctx context.Context, u auth.User, r pa.Request) (pa.Pr
 		return out, errPersonalSource
 	}
 	src := r.Sources[0]
-	col, err := p.area.store.GetCollection(store.Calendar, u.Name, src.Ref["collection"])
+	// 1.50: also a calendar shared with the person (read rights suffice).
+	at, err := p.area.store.Resolve(store.Calendar, u.Name, src.Ref["collection"])
+	if err != nil {
+		return out, errPersonalSource
+	}
+	col, err := p.area.store.GetCollection(store.Calendar, at.Owner, at.Col)
 	if err != nil {
 		return out, errPersonalSource
 	}
@@ -34,7 +39,7 @@ func (p personalPIM) free(ctx context.Context, u auth.User, r pa.Request) (pa.Pr
 	if err = ctx.Err(); err != nil {
 		return out, err
 	}
-	entries, cut, err := p.area.store.Query(u.Name, col.ID, from, to, store.MaxQueryOccurrences)
+	entries, cut, err := p.area.store.Query(at.Owner, at.Col, from, to, store.MaxQueryOccurrences)
 	if err != nil || cut {
 		return out, errors.New("calendar availability could not be checked completely")
 	}
@@ -85,7 +90,11 @@ func init() {
 			if len(r.Sources) != 1 || r.Sources[0].Kind != "calendar.range" {
 				return errPersonalSource
 			}
-			if _, err := p.area.store.GetCollection(store.Calendar, u.Name, r.Sources[0].Ref["collection"]); err != nil {
+			at, err := p.area.store.Resolve(store.Calendar, u.Name, r.Sources[0].Ref["collection"])
+			if err != nil {
+				return errPersonalSource
+			}
+			if _, err := p.area.store.GetCollection(store.Calendar, at.Owner, at.Col); err != nil {
 				return errPersonalSource
 			}
 			return nil

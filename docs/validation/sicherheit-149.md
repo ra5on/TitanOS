@@ -28,6 +28,7 @@ Gegenstand: Kalender, Erinnerungs-Listen und das Adressbuch mit anderen Konten t
    - Der Live-Strom meldet „weg“.
    - Ein neues Konto gleichen Namens erbt nichts (`TestShareSurvivesRestartAndBindsAccounts`).
 5. **Agenten nur eigene Daten.** `shared` wird nur in `pimDataArea.register` gesetzt. Agent, persönlicher Agent, Erinnerungs-Hinweise, Android-App und die Erinnerungs-Werkzeuge (`tasks.Service` ohne `Shared`) lösen keine Freigabe auf (`TestShareAgentOwnOnly`).
+   - **Nachtrag 1.50:** Für die Agenten ersetzt durch `docs/validation/sicherheit-150.md` Punkt 1 – ihre Werkzeuge lösen Freigaben mit den Rechten der Person auf (Entscheidung des Inhabers vom 29.11.2026); der Bereich `pimDataArea` ohne `shared` bleibt eigen (`TestShareAgentArea`), Erinnerungs-Hinweise und Android-App unverändert.
 6. **Sicherungen.** `WriteArchive` und `ArchiveCollections` nehmen nur eigene Sammlungen; eine Wiederherstellung schreibt nie `shares.json`. Die Sicherung des Sticks sichert `.titanos` nicht.
 7. **Dateien und Sperren.**
    - Reihenfolge der Sperren: Sammlung → `shareMu`; Mitteilungen erst nach dem Freigeben.

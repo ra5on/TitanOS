@@ -28,6 +28,12 @@ const personalWebFile = "system/personal-agent-web.json"
 type personalWebSettings struct {
 	// Searx is the address of the person's own SearXNG ("" DuckDuckGo).
 	Searx string `json:"searx"`
+	// Speedtest is the address of an own LibreSpeed server (1.50, PLAN
+	// §137 "Beides wählbar"); SpeedtestDefault the server a speed test
+	// uses when the request names none: "cloudflare" ("" too) or "own".
+	// Older titand ignore both fields; a save there drops them.
+	Speedtest        string `json:"speedtest,omitempty"`
+	SpeedtestDefault string `json:"speedtestDefault,omitempty"`
 }
 
 var personalWebMu sync.Mutex
@@ -66,18 +72,62 @@ func personalSearxAddress(raw string) (string, bool) {
 	return strings.TrimRight(u.String(), "/"), true
 }
 
+// personalSpeedtestAddress checks the address of an own LibreSpeed
+// server: http or https, a host, optionally a path (the folder of the
+// server), no login, query or fragment.
+func personalSpeedtestAddress(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", true
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || len(raw) > 200 || strings.ContainsAny(raw, " \t\n") {
+		return "", false
+	}
+	return strings.TrimRight(u.String(), "/"), true
+}
+
 func (s *Server) personalWebSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPut {
-		var in personalWebSettings
+		// A field left out keeps its value: the page of 1.45 sends only
+		// searx and must not erase the speed test server.
+		var in struct {
+			Searx            *string `json:"searx"`
+			Speedtest        *string `json:"speedtest"`
+			SpeedtestDefault *string `json:"speedtestDefault"`
+		}
 		if !readPersonalJSON(w, r, &in) {
 			return
 		}
-		address, ok := personalSearxAddress(in.Searx)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "personal_agent_web_invalid", "the address of the search must be http(s)://host[:port]")
-			return
+		v := s.personalWeb()
+		if in.Searx != nil {
+			address, ok := personalSearxAddress(*in.Searx)
+			if !ok {
+				writeError(w, http.StatusBadRequest, "personal_agent_web_invalid", "the address of the search must be http(s)://host[:port]")
+				return
+			}
+			v.Searx = address
 		}
-		v := personalWebSettings{Searx: address}
+		if in.Speedtest != nil {
+			address, ok := personalSpeedtestAddress(*in.Speedtest)
+			if !ok {
+				writeError(w, http.StatusBadRequest, "personal_agent_speedtest_invalid", "the address of the speed test server must be http(s)://host[:port][/path]")
+				return
+			}
+			v.Speedtest = address
+		}
+		if in.SpeedtestDefault != nil {
+			switch *in.SpeedtestDefault {
+			case "", "cloudflare", "own":
+				v.SpeedtestDefault = *in.SpeedtestDefault
+			default:
+				writeError(w, http.StatusBadRequest, "personal_agent_speedtest_invalid", "the speed test server is cloudflare or own")
+				return
+			}
+		}
+		if v.SpeedtestDefault == "cloudflare" {
+			v.SpeedtestDefault = ""
+		}
 		if err := s.opts.Store.WriteJSON(personalWebFile, v); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "personal_agent_web_unavailable", "the setting could not be saved")
 			return

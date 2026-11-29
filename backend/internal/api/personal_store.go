@@ -16,6 +16,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
+	"github.com/ra5on/TitanOS/backend/internal/nettest"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 	"github.com/ra5on/TitanOS/backend/internal/volumedata"
 )
@@ -79,6 +80,17 @@ type personalRuntime struct {
 	looking    sync.Mutex                      // guards seen (1.39, personal_presence.go)
 	seen       map[string]map[string]time.Time // account key → Agent window → last "in view"
 	web        *personalWebSettings            // guarded by personalWebMu (1.45)
+	// Tests replace the measurements of the network (1.50); nil is real.
+	ping  func(context.Context, string) (nettest.Ping, error)
+	speed func(context.Context, string, func(string)) (nettest.Speed, error)
+	// The last speed test on the NAS and the least time to the next
+	// (zero: personalSpeedGap; tests set their own).
+	speedMu   sync.Mutex
+	speedLast *personalSpeedLast
+	speedGap  time.Duration
+	// What running answers do now (1.50, named steps), only in RAM.
+	acts     sync.Mutex
+	activity map[string]pa.Activity
 }
 type personalLease struct {
 	Owner   string

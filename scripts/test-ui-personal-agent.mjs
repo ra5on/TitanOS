@@ -73,6 +73,10 @@ const tools = [
   ["office.compare", "Angebote vergleichen"],
   ["office.pdf-merge", "PDF-Seiten sammeln"],
   ["files.search", "Im gewählten Ordner suchen"],
+  // 1.50: a change with its tick, and the two measurements.
+  ["calendar.create", "Termin anlegen"],
+  ["nas.network.ping", "Ping senden"],
+  ["nas.network.speedtest", "Internetgeschwindigkeit messen (Speedtest)"],
 ].map(([id, title]) => ({
   id,
   title,
@@ -80,6 +84,7 @@ const tools = [
   effective: id === "mail.send" ? "ask" : "auto",
   ceiling: "auto",
   sensitive: id === "mail.send",
+  change: ["mail.send", "calendar.create", "office.table"].includes(id),
 }));
 function makeJob(id, tool, prompt, status) {
   return {
@@ -102,12 +107,15 @@ async function workflowMotion(page, job, shot) {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const step = page.locator('[data-guide="step-draft"]');
   const dots = step.locator(".pa-dots");
-  await step.locator('[data-motif="mail"] svg').waitFor();
+  // 1.50 (§136): writing a reply is the figure "Schreiben", reading the
+  // calendar "Kreisen"; the same three dots go over softly.
+  await step.locator('[data-figure="write"]').waitFor();
   const firstDot = await dots.locator("i").first().elementHandle();
   job.currentTool = "calendar.free";
   job.completedSteps = 1;
   await page.locator('.guide.active [data-motif="calendar"]').waitFor();
-  await step.locator('[data-motif="calendar"] svg').waitFor();
+  await step.locator('[data-figure="orbit"]').waitFor();
+  assert.match(await step.innerText(), /Sucht …/);
   assert.ok(
     await firstDot.evaluate((el) => el.isConnected),
     "workflow step replaced the signature",
@@ -151,14 +159,239 @@ async function workflowMotion(page, job, shot) {
   );
   await shot("pausiert");
   job.status = "running";
-  await step.locator('[data-motif="calendar"] svg').waitFor();
+  await step.locator('[data-figure="orbit"]').waitFor();
   await page.emulateMedia({ reducedMotion: "reduce" });
   job.currentTool = "mail.reply";
   job.completedSteps = 2;
-  await step.locator('[data-motif="mail"]').waitFor();
+  await step.locator('[data-figure="write"]').waitFor();
+  assert.match(await step.innerText(), /Schreibt …/);
   assert.equal(await step.locator("svg").count(), 0);
   assert.equal(await page.locator(".guide.active:visible").count(), 0);
   assert.equal((await atRest()).moving, false);
+}
+// 1.50 (§136, §137): a figure for every kind of activity with its word,
+// still with reduced motion; named steps; result cards of a ping and a
+// speed test; the tick only after a job that really did something.
+const speedCard = {
+  kind: "speedtest",
+  server: "cloudflare",
+  name: "Cloudflare",
+  location: "FRA",
+  downloadMbps: 245.3,
+  uploadMbps: 41.2,
+  latencyMs: 13.9,
+  jitterMs: 0.8,
+  downloadBytes: 86000000,
+  uploadBytes: 41000000,
+  seconds: 12.4,
+};
+const pingCard = {
+  kind: "ping",
+  host: "example.org",
+  address: "93.184.215.14",
+  sent: 4,
+  received: 4,
+  lossPercent: 0,
+  minMs: 11.8,
+  avgMs: 12.3,
+  maxMs: 13.1,
+  reachable: true,
+};
+// The texts of the new elements: contrast against the nearest opaque
+// background (≥ 4.5:1) and no word broken across lines.
+function newTextProblems(selector) {
+  const parse = (c) => {
+    const m = c.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+    const srgb = c.startsWith("color(");
+    return { rgb: srgb ? m.slice(0, 3).map((v) => v * 255) : m.slice(0, 3), a: m[3] ?? 1 };
+  };
+  const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const ratio = (x, y) => {
+    const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const out = [];
+  for (const root of document.querySelectorAll(selector)) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      // The shimmer of the title paints the text with a gradient (1.40).
+      if (!n.textContent.trim() || !el || el.closest(".sr-only, .pa-shimmer")) continue;
+      let bg = null;
+      for (let up = el; up && !bg; up = up.parentElement) {
+        const c = parse(getComputedStyle(up).backgroundColor);
+        if (c.a >= 0.99) bg = c.rgb;
+      }
+      bg ??= [255, 255, 255];
+      const fg = parse(getComputedStyle(el).color);
+      const shown = fg.rgb.map((v, i) => v * fg.a + bg[i] * (1 - fg.a));
+      const r = ratio(shown, bg);
+      if (r < 4.5) out.push("contrast " + r.toFixed(2) + " " + n.textContent.trim());
+      for (const m of n.textContent.matchAll(/[\p{L}\p{N}]{4,}/gu)) {
+        const range = document.createRange();
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const tops = new Set([...range.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top)));
+        if (tops.size > 1) out.push("broken word " + m[0]);
+      }
+    }
+  }
+  return out;
+}
+async function checkNewTexts(page, snapshot, go, chat) {
+  for (const theme of ["light", "dark"]) {
+    snapshot.settings.theme = theme;
+    await go("?chat=" + chat);
+    await page.locator(".pa-measure, .pa-steps").first().waitFor();
+    await page.waitForFunction((t) => document.querySelector(".pa-shell")?.dataset.themeChoice === t, theme);
+    assert.deepEqual(await page.evaluate(newTextProblems, ".pa-measure, .pa-steps, .pa-doing"), [], theme);
+  }
+  snapshot.settings.theme = "system";
+}
+async function expectWeb(ok) {
+  for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(ok(), "speed test settings not saved");
+}
+async function motion150(page, snapshot, go, shot) {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  snapshot.settings.motion = "full";
+  snapshot.chats.push({ id: "net", title: "Netz prüfen", created: time });
+  const net = {
+    ...makeJob("net", "chat.ask", "Mach mal einen Speedtest", "running"),
+    request: {
+      chatId: "net",
+      requestId: "net",
+      tool: "chat.ask",
+      prompt: "Mach mal einen Speedtest",
+    },
+    currentTool: "chat.ask",
+    activity: { tool: "speedtest", stage: "download", detail: "cloudflare" },
+  };
+  snapshot.jobs.push(net);
+  await go("?chat=net");
+  const step = page.locator('[data-guide="step-net"]');
+  await step.locator('.pa-dots[data-figure="signal"]').waitFor();
+  assert.match(await step.innerText(), /Misst …/);
+  const steps = page.locator(".pa-steps li");
+  assert.deepEqual(
+    await steps.evaluateAll((items) => items.map((li) => li.className)),
+    ["done", "now", "next", "next"],
+  );
+  assert.match(await steps.nth(1).innerText(), /Download messen · läuft/);
+  assert.match(await steps.nth(1).innerText(), /Cloudflare/);
+  assert.equal(await steps.nth(0).locator("svg").count(), 1, "done step without its tick");
+  assert.doesNotMatch(await page.locator(".pa-conversation").innerText(), /Schritt \d von \d/);
+  const moving = () =>
+    step
+      .locator(".pa-dots i")
+      .first()
+      .evaluate((el) => el.getAnimations().some((a) => a.playState === "running"));
+  assert.equal(await moving(), true);
+  await checkNewTexts(page, snapshot, go, "net");
+  await step.locator('.pa-dots[data-figure="signal"]').waitFor();
+  const dot = await step.locator(".pa-dots i").first().elementHandle();
+  await shot("figur-signal");
+  for (const [change, figure, word] of [
+    [{ activity: { tool: "web_search" } }, "orbit", "Sucht …"],
+    [{ activity: { tool: "storage_overview" } }, "spin", "Prüft …"],
+    [{ activity: { tool: "speedtest", stage: "done" } }, "gather", "Trägt zusammen …"],
+    [{ activity: { tool: "calendar_create" } }, "write", "Schreibt …"],
+    [{ activity: undefined, currentTool: "office.table" }, "swap", "Rechnet …"],
+    [{ activity: undefined, currentTool: "chat.ask" }, "wave", "Denkt nach …"],
+  ]) {
+    Object.assign(net, change);
+    await step.locator('.pa-dots[data-figure="' + figure + '"]').waitFor();
+    assert.match(await step.innerText(), new RegExp(word));
+    assert.equal(await moving(), true, figure + " does not move");
+    assert.ok(await dot.evaluate((el) => el.isConnected), "the dots were made anew");
+  }
+  await shot("figur-welle");
+  // Waiting breathes, next to the lock.
+  net.status = "waiting";
+  net.phase = "permission";
+  await page.locator('.pa-waitline .pa-dots[data-figure="breathe"]').waitFor();
+  net.status = "running";
+  net.phase = "preparing";
+  // Reduced motion: nothing moves, the word says it.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await step.locator('.pa-dots[data-figure="wave"]').waitFor();
+  await page.waitForFunction(
+    () =>
+      ![...document.querySelectorAll('[data-guide="step-net"] .pa-dots i')].some((el) =>
+        el.getAnimations().some((a) => a.playState === "running"),
+      ),
+  );
+  assert.match(await step.innerText(), /Denkt nach …/);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  // The tick rule: an answer with measurements ends without a tick.
+  await page.evaluate(() => {
+    window.__ticks = 0;
+    new MutationObserver(() => {
+      if (document.querySelector(".pa-finish")) window.__ticks++;
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  Object.assign(net, {
+    status: "done",
+    phase: "complete",
+    activity: undefined,
+    receipts: [{ step: 1, tool: "chat.ask", title: "Antwort", at: time }],
+    result: {
+      title: "Antwort",
+      text: "Dein Internet ist schnell.",
+      data: { measurements: [speedCard, pingCard] },
+    },
+  });
+  const cards = page.locator(".pa-measure");
+  await cards.nth(1).waitFor();
+  const speed = await cards.nth(0).innerText();
+  assert.match(speed, /Download 245,3 Mbit\/s, Upload 41,2 Mbit\/s\./);
+  assert.match(speed, /86 MB herunter, 41 MB hoch/);
+  assert.match(speed, /Cloudflare \(FRA\)/);
+  assert.match(await cards.nth(1).innerText(), /example\.org ist erreichbar/);
+  assert.equal(await cards.nth(1).locator(".pa-measure-say svg").count(), 1);
+  await page.locator(".pa-conversation").getByText("Dein Internet ist schnell.").waitFor();
+  assert.equal(await page.evaluate(() => window.__ticks), 0, "tick after a plain answer");
+  assert.notEqual(await page.locator(".pa-input").getAttribute("data-trail"), "done");
+  const clipped = await page.evaluate(cutTextIn);
+  assert.deepEqual(clipped.filter((line) => line.includes("pa-measure")), []);
+  await shot("messkarten");
+  await checkNewTexts(page, snapshot, go, "net");
+  await page.evaluate(() => {
+    window.__ticks = 0;
+    new MutationObserver(() => {
+      if (document.querySelector(".pa-finish")) window.__ticks++;
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  // A change that was really done ends with the tick.
+  const done = {
+    ...makeJob("termin", "calendar.create", "", "running"),
+    parent: "net",
+    phase: "executing",
+    request: {
+      chatId: "net",
+      requestId: "termin",
+      tool: "calendar.create",
+      args: { title: "Zahnarzt", start: "2026-12-02T15:00", end: "2026-12-02T16:00", collection: "privat" },
+    },
+  };
+  snapshot.jobs.push(done);
+  await page.locator('[data-guide="step-termin"]').waitFor();
+  assert.deepEqual(
+    await page
+      .locator('[data-guide="reply-termin"] .pa-steps li')
+      .evaluateAll((items) => items.map((li) => li.className)),
+    ["done", "done", "now"],
+  );
+  Object.assign(done, {
+    status: "done",
+    phase: "complete",
+    receipts: [{ step: 1, tool: "calendar.create", title: "Zahnarzt", at: time }],
+    result: { title: "Zahnarzt", text: "Erledigt: Termin anlegen" },
+  });
+  await page.waitForFunction(() => window.__ticks > 0, undefined, { timeout: 8000 });
+  await shot("haken");
+  await page.emulateMedia({ reducedMotion: "reduce" });
 }
 async function run(width, height) {
   const mobile = width < 710;
@@ -194,6 +427,7 @@ async function run(width, height) {
     handoff = null,
     consumed = 0,
     limits = {},
+    web = { searx: "" },
     examples = 0;
   const output = process.env.UI_OUTPUT;
   async function shot(name) {
@@ -270,6 +504,10 @@ async function run(width, height) {
       return route.fulfill({ json: snapshot });
     }
     if (part === "memory") return route.fulfill({ json: { items: [] } });
+    if (part === "web") {
+      if (req.method() === "PUT") Object.assign(web, body);
+      return route.fulfill({ json: web });
+    }
     if (part === "skills") return route.fulfill({ json: { skills: [] } });
     if (part === "attachments") return route.fulfill({ json: { sources: [] } });
     if (part === "jobs" && body.tool === "mail.send") {
@@ -633,17 +871,34 @@ async function run(width, height) {
       true,
     );
     assert.equal(await page.locator(".guide:visible").count(), 0);
+    await motion150(page, snapshot, go, shot);
     if (!mobile) {
       await page.goto(origin + "/settings/agent");
       const section = page.locator(".pa-admin");
+      // The label is the translated title of mail.send (not the
+      // fixture's own title); the limits have their own save button after
+      // the groups of rights (1.50: the speed test has one as well).
       const limit = section.getByRole("combobox", {
-        name: "Antwort versenden",
+        name: "Antwort senden",
       });
       await limit.selectOption("never");
       await section
         .getByRole("button", { name: "Speichern", exact: true })
+        .last()
         .click();
       assert.equal(limits["mail.send"], "never");
+      // 1.50: the own speed test server and which one applies.
+      const address = page.getByLabel("Adresse des eigenen Servers (LibreSpeed)");
+      await address.fill("http://192.168.1.20:8080");
+      await page.getByRole("button", { name: "Eigener Server", exact: true }).click();
+      await address
+        .locator("xpath=ancestor::*[.//button[normalize-space()='Speichern']][1]")
+        .getByRole("button", { name: "Speichern", exact: true })
+        .click();
+      await page.getByText("Speedtest des Agenten").first().waitFor();
+      await expectWeb(() => web.speedtest === "http://192.168.1.20:8080" && web.speedtestDefault === "own");
+      assert.equal(web.searx, "", "the speed test changed the search");
+
       await page.setViewportSize({ width: 390, height });
       const clipped = await page.evaluate(cutTextIn);
       assert.deepEqual(

@@ -58,19 +58,24 @@ func (p personalPIM) read(ctx context.Context, u auth.User, r pa.Request) (pa.Pr
 	src := r.Sources[0]
 	ref := src.Ref
 	col, id := ref["collection"], ref["object"]
+	// 1.50: an entry of a collection shared with the person reads with
+	// read rights (the owner's collection, the person's id).
+	at, err := p.area.store.Resolve(p.kind, u.Name, col)
+	if err != nil {
+		return pa.Preview{}, errPersonalSource
+	}
 	var object any
 	var title, text, etag string
-	var err error
 	switch p.kind {
 	case store.Calendar:
 		var e calweb.View
-		e, _, err = p.area.openEvent(p.area.store, u.Name, col, id, ref["occurrence"])
+		e, _, err = p.area.openEvent(p.area.store, at.Owner, at.Col, id, ref["occurrence"])
 		title, etag = e.Title, e.ETag
 		text = strings.Join([]string{e.Title, e.Start + " – " + e.End, e.Location}, "\n")
 		object = e
 	case store.Contacts:
 		var c cardweb.Contact
-		c, _, err = p.area.openContact(p.area.store, u.Name, col, id)
+		c, _, err = p.area.openContact(p.area.store, at.Owner, at.Col, id)
 		title, etag = c.Name, c.ETag
 		lines := []string{c.Name, c.Org}
 		for _, v := range c.Emails {
@@ -83,7 +88,7 @@ func (p personalPIM) read(ctx context.Context, u auth.User, r pa.Request) (pa.Pr
 		object = c
 	case store.Tasks:
 		var t tasks.Task
-		t, err = (tasks.Service{Store: p.area.store}).Get(u.Name, col, id)
+		t, err = (tasks.Service{Store: p.area.store, Shared: true}).Get(u.Name, col, id)
 		title, etag = t.Title, t.ETag
 		text = strings.TrimSpace(t.Title + " " + t.Due)
 		object = t
@@ -120,9 +125,21 @@ func (p personalPIM) createPlan(ctx context.Context, u auth.User, r pa.Request) 
 	if json.Unmarshal(r.Args, &in) != nil || strings.TrimSpace(in.Title) == "" || len(in.Title) > 512 || len(in.Notes) > 4096 || len(in.Phone) > 64 || !store.ValidCollection(in.Collection) {
 		return pa.Preview{}, "", nil, errors.New("invalid fields or collection")
 	}
-	col, err := p.area.store.GetCollection(p.kind, u.Name, in.Collection)
+	// 1.50: also a collection shared with the person, only with the right
+	// to write there (PLAN §133 end).
+	ref, err := p.area.store.Resolve(p.kind, u.Name, in.Collection)
 	if err != nil {
 		return pa.Preview{}, "", nil, errPersonalSource
+	}
+	if !ref.CanWrite() {
+		return pa.Preview{}, "", nil, pimReadOnly(p.kind, ref.Owner)
+	}
+	col, err := p.area.store.Collection(ref)
+	if err != nil {
+		return pa.Preview{}, "", nil, errPersonalSource
+	}
+	if ref.Shared() {
+		col.Name = pimSharedName(col.Name, ref.Owner)
 	}
 	uid := pimWriteUID(u, r)
 	// The native writers need a timestamp. The final file uses the real apply
@@ -190,14 +207,18 @@ func (p personalPIM) write(ctx context.Context, u auth.User, r pa.Request, appro
 	if err := pa.Reauthorize(ctx); err != nil {
 		return pa.Result{}, err
 	}
-	written, err := p.area.store.Put(p.kind, u.Name, in.Collection, id, data, store.PutOptions{IfNoneMatch: true, BeforeCommit: func() error { return pa.CheckConsent(ctx) }})
+	ref, err := p.area.store.Resolve(p.kind, u.Name, in.Collection)
+	if err != nil || !ref.CanWrite() {
+		return pa.Result{}, errors.Join(pa.ErrNoEffect, errors.New("the collection is no longer writable"))
+	}
+	written, err := p.area.store.Put(p.kind, ref.Owner, ref.Col, id, data, store.PutOptions{IfNoneMatch: true, BeforeCommit: p.area.store.Guard(ref, func() error { return pa.CheckConsent(ctx) })})
 	if err != nil {
 		if errors.Is(err, pa.ErrNoEffect) {
 			return pa.Result{}, err
 		}
 		return pa.Result{}, errors.New("object creation could not be verified")
 	}
-	current, err := p.area.store.Get(p.kind, u.Name, in.Collection, id)
+	current, err := p.area.store.Get(p.kind, ref.Owner, ref.Col, id)
 	if err != nil || current.ETag != written.ETag {
 		return pa.Result{}, errors.New("written object could not be verified")
 	}

@@ -140,6 +140,11 @@ func (s *Server) invitePlan(ctx context.Context, u auth.User, r pa.Request) (pa.
 	}
 	src := r.Sources[0]
 	ref := src.Ref
+	// Invitations go out for events of the person's own calendars only: an
+	// event of a shared calendar belongs to its owner (1.50, clear answer).
+	if at, err := native.area.store.Resolve(store.Calendar, u.Name, ref["collection"]); err == nil && at.Shared() {
+		return p, "", out, errors.New("invitations are sent from own calendars only; this event belongs to " + at.Owner)
+	}
 	v, obj, err := native.area.openEvent(native.area.store, u.Name, ref["collection"], ref["object"], ref["occurrence"])
 	if err != nil || ref["etag"] != "" && ref["etag"] != obj.ETag {
 		return p, "", out, errPersonalSource
