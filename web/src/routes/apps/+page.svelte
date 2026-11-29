@@ -426,12 +426,6 @@
 				{#each visible.slice(0, limit) as app (`${app.source}/${app.id}`)}
 					<a
 						class="tile card"
-						class:feature={phone &&
-							!onlyInstalled &&
-							!search &&
-							category === 'all' &&
-							from === 'all' &&
-							app === visible[0]}
 						href={(phone || onlyInstalled) && installed(app)
 							? '/docker/apps/' + encodeURIComponent(app.id)
 							: '/apps/install/' +
@@ -734,29 +728,29 @@
 	.mobile-catalog .card + .card {
 		border-top: 1px solid var(--nord-line);
 	}
+	/* 1.48 (§134, owner's photo 29.11.2026): every app one row of the same
+	   shape – symbol, name and category, the button centred beside them
+	   (it sat low, under its own line); no first app as a big card. */
+	.mobile-catalog .card-head {
+		grid-column: 1;
+		grid-row: 1;
+		min-width: 0;
+		/* A long name wraps beside its symbol, between whole words. */
+		flex-wrap: nowrap;
+	}
+	.mobile-catalog .names {
+		flex: 1 1 auto;
+	}
 	.mobile-catalog .card-foot {
+		grid-column: 2;
+		grid-row: 1;
+		align-self: center;
+		margin: 0;
 		padding: 0;
 		min-width: 0;
 	}
 	.mobile-catalog .source-label,
 	.mobile-catalog .description {
 		display: none;
-	}
-	.mobile-catalog .feature {
-		min-height: 106px;
-		align-content: end;
-		background:
-			linear-gradient(140deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%),
-			linear-gradient(0deg, var(--surface), transparent);
-		padding: 14px;
-	}
-	/* 1.46: the whole description, never cut after two lines with "…". */
-	.mobile-catalog .feature .description {
-		display: block;
-		grid-column: 1/-1;
-		margin: 0;
-	}
-	.mobile-catalog .feature .name {
-		font-size: var(--text-lg);
 	}
 </style>
