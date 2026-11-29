@@ -27,6 +27,9 @@ func (r realApps) SpeechApps(ctx context.Context) ([]docker.SpeechApp, error) {
 	return r.manager().SpeechApps(ctx)
 }
 func (r realApps) Compose(name string) (string, error) { return r.manager().Compose(name) }
+func (r realApps) SpeechNetworkID(ctx context.Context) (string, error) {
+	return r.manager().SpeechNetworkID(ctx)
+}
 func (r realApps) AppJob(name string) (docker.Job, bool) {
 	if _, err := r.Compose(name); err != nil {
 		return docker.Job{}, false

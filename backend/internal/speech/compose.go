@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/docker"
@@ -66,6 +67,18 @@ func configureCompose(text, role string, cfg appConfig) (string, error) {
 	if service == nil {
 		return "", ErrNotSpeech
 	}
+	if cfg.engine != EnginePhonon {
+		// Whisper and Piper: one service, written out in full – nothing that
+		// comes from elsewhere (an anchor, a merge, extends, an include) and
+		// no other service that could take its folder or network.
+		if mapGet(root, "include") != nil || len(services.Content) != 2 {
+			return "", fmt.Errorf("%w: only the one service of the app", ErrNotSpeech)
+		}
+		if borrowed(service) {
+			return "", fmt.Errorf("%w: the service takes parts from elsewhere", ErrNotSpeech)
+		}
+		keepOnly(service, allowedKeys)
+	}
 	if cfg.image != "" {
 		mapSet(service, "image", str(cfg.image))
 	}
@@ -74,9 +87,7 @@ func configureCompose(text, role string, cfg appConfig) (string, error) {
 		if err := ownFolder(service, cfg.data); err != nil {
 			return "", err
 		}
-		for _, key := range []string{"ports", "expose", "network_mode", "privileged", "cap_add", "x-titanos-hardware"} {
-			mapDelete(service, key)
-		}
+		mapSet(service, "security_opt", &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{str("no-new-privileges=true")}})
 		mapSet(service, "networks", &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{str(docker.SpeechNetwork)}})
 		if len(cfg.hardware) > 0 {
 			list := &yaml.Node{Kind: yaml.SequenceNode}
@@ -109,6 +120,42 @@ func configureCompose(text, role string, cfg appConfig) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
+}
+
+// allowedKeys are what a Whisper or Piper service keeps of its file; all
+// else (ports, devices, capabilities, namespaces of the host, other
+// folders, …) goes when TitanOS enters its settings.
+var allowedKeys = []string{"image", "restart", "environment", "labels", "logging", "healthcheck", "cpuset", "cpus", "mem_limit", "mem_reservation", "stop_grace_period"}
+
+func keepOnly(m *yaml.Node, keys []string) {
+	kept := []*yaml.Node{}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if slices.Contains(keys, m.Content[i].Value) {
+			kept = append(kept, m.Content[i], m.Content[i+1])
+		}
+	}
+	m.Content = kept
+}
+
+// borrowed says whether a node takes content from elsewhere: an anchor,
+// an alias, a merge key or extends.
+func borrowed(n *yaml.Node) bool {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return true
+	}
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if k := n.Content[i].Value; k == "<<" || k == "extends" {
+				return true
+			}
+		}
+	}
+	for _, c := range n.Content {
+		if borrowed(c) {
+			return true
+		}
+	}
+	return false
 }
 
 // ownFolder makes data at /config the only folder of the service (a bind
@@ -175,15 +222,6 @@ func mapSet(m *yaml.Node, key string, value *yaml.Node) {
 		}
 	}
 	m.Content = append(m.Content, str(key), value)
-}
-
-func mapDelete(m *yaml.Node, key string) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		if m.Content[i].Value == key {
-			m.Content = append(m.Content[:i], m.Content[i+2:]...)
-			return
-		}
-	}
 }
 
 // label reads a label of a service, whether its labels are a map or a list.

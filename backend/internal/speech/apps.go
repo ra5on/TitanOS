@@ -61,6 +61,7 @@ type AppHost interface {
 	SetCompose(ctx context.Context, name, compose string) error
 	CreateApp(ctx context.Context, name, compose string, env map[string]string) error
 	AppJob(name string) (docker.Job, bool)
+	SpeechNetworkID(ctx context.Context) (string, error)
 }
 
 // Errors of the apps.
@@ -170,31 +171,85 @@ func engineDir(engine string) string {
 	return piperDir
 }
 
-// problem says why an app's container gets no connection, "" if none.
-// images are the image IDs the pinned digests have on this NAS.
-func (m *Manager) problem(a docker.SpeechApp, s Settings, images map[string]bool) string {
+// facts are what the checks of the apps compare a container with, read
+// once per look from Docker.
+type facts struct {
+	// ids are the IDs of the pinned images here (repository@digest → ID).
+	ids map[string]string
+	// network is the ID of the network of the speech services, only if it
+	// is that network (internal, its label); "" if there is none.
+	network string
+	// gpu are the CDI names of the chosen graphics card.
+	gpu []string
+}
+
+func (m *Manager) lookFacts(ctx context.Context, s Settings) facts {
+	f := facts{ids: map[string]string{}}
+	if m.Engine != nil {
+		for _, ref := range []string{WhisperRepository + "@" + WhisperDigest, WhisperRepository + "@" + WhisperGPUDigest, PiperRepository + "@" + PiperDigest} {
+			ictx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			id, err := m.Engine.NVRImageID(ictx, ref)
+			cancel()
+			if err == nil && id != "" {
+				f.ids[ref] = id
+			}
+		}
+	}
+	if m.Apps != nil {
+		nctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		f.network, _ = m.Apps.SpeechNetworkID(nctx)
+		cancel()
+	}
+	f.gpu, _ = m.cdi(ctx, s.Device)
+	return f
+}
+
+// problem says why an app's container gets no connection, "" if none. It
+// looks at the container as it runs (inspect), whatever its file says:
+// "image", "network", "privileged", "mounts"; "setup" while TitanOS has not
+// entered its folder yet.
+func (m *Manager) problem(a docker.SpeechApp, s Settings, f facts) string {
 	if imageRepository(a.Image) != engineRepository(a.Engine) || engineRole(a.Engine) != a.Role {
 		return "image"
 	}
-	if a.Privileged {
+	if a.Privileged || len(a.CapAdd) > 0 || a.HostSpaces || a.Unconfined || a.Devices > 0 {
 		return "privileged"
 	}
 	if a.Engine == EnginePhonon {
 		// Phonon loads its model from Hugging Face: it has a network with a
-		// way out by design. It must not see the private folders of TitanOS.
+		// way out by design – so never the network of the services without
+		// one, no device, and only folders of its own.
+		if _, on := a.Networks[docker.SpeechNetwork]; on || len(a.CDI) > 0 {
+			return "network"
+		}
 		for _, mount := range a.Mounts {
-			if m.seesTitanOS(mount.Source) {
+			if !m.ownAppFolder(a.App, mount.Source) {
 				return "mounts"
 			}
 		}
 		return ""
 	}
-	// Whisper and Piper: only the internal network, no port of the NAS.
-	if _, only := a.Networks[docker.SpeechNetwork]; a.HostNetwork || a.Published || len(a.Networks) != 1 || !only {
+	// Whisper and Piper: only the internal network (the real one), no port
+	// of the NAS.
+	if a.HostNetwork || a.Published || len(a.Networks) != 1 || f.network == "" || a.NetworkIDs[docker.SpeechNetwork] != f.network {
 		return "network"
 	}
-	if !images[a.ImageID] {
+	// The image this version pins for the engine and the device.
+	want := WhisperRepository + "@" + WhisperDigest
+	switch {
+	case a.Engine == EnginePiper:
+		want = PiperRepository + "@" + PiperDigest
+	case s.Device != DeviceCPU && s.Device != "":
+		want = WhisperRepository + "@" + WhisperGPUDigest
+	}
+	if f.ids[want] == "" || a.ImageID != f.ids[want] {
 		return "image"
+	}
+	// A graphics card only for speech to text, only the chosen one.
+	for _, name := range a.CDI {
+		if a.Engine != EngineWhisper || !slices.Contains(f.gpu, name) {
+			return "privileged"
+		}
 	}
 	// Their only folder is their own of .titanos/speech at /config.
 	own := m.hostPath(engineDir(a.Engine))
@@ -219,6 +274,31 @@ func (m *Manager) problem(a docker.SpeechApp, s Settings, images map[string]bool
 	return ""
 }
 
+// ownAppFolder says whether a folder mounted into an app (Phonon) is one of
+// its own: below its folder of appdata on a volume, one of its named
+// volumes, or the clock. Links are followed first.
+func (m *Manager) ownAppFolder(app, source string) bool {
+	source = filepath.Clean(source)
+	if source == "/etc/localtime" {
+		return true
+	}
+	if real, err := filepath.EvalSymlinks(source); err == nil {
+		source = real
+	}
+	if m.Mounted == nil {
+		return false
+	}
+	for _, v := range m.Mounted() {
+		own := filepath.Join(m.MountRoot, v, "appdata", app)
+		// Named volumes of the project: <volume>/.titanos/docker/volumes/<app>_<name>.
+		named := filepath.Join(m.MountRoot, v, ".titanos", "docker", "volumes", app+"_")
+		if strings.HasPrefix(source+"/", own+"/") || strings.HasPrefix(source, named) {
+			return true
+		}
+	}
+	return false
+}
+
 // seesTitanOS says whether a folder of the NAS is or holds private data of
 // TitanOS: a folder of .titanos, one above it (a volume, /mnt, /).
 func (m *Manager) seesTitanOS(source string) bool {
@@ -239,23 +319,6 @@ func (m *Manager) seesTitanOS(source string) bool {
 		}
 	}
 	return false
-}
-
-// pinnedIDs are the IDs of the pinned images on this NAS.
-func (m *Manager) pinnedIDs(ctx context.Context) map[string]bool {
-	out := map[string]bool{}
-	if m.Engine == nil {
-		return out
-	}
-	for _, ref := range []string{WhisperRepository + "@" + WhisperDigest, WhisperRepository + "@" + WhisperGPUDigest, PiperRepository + "@" + PiperDigest} {
-		ictx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		id, err := m.Engine.NVRImageID(ictx, ref)
-		cancel()
-		if err == nil && id != "" {
-			out[id] = true
-		}
-	}
-	return out
 }
 
 // lookApps reads the speech apps and judges the chosen one of each
@@ -279,10 +342,10 @@ func (m *Manager) lookApps(ctx context.Context, s Settings) {
 		}
 		return
 	}
-	images := m.pinnedIDs(ctx)
+	seen := m.lookFacts(ctx, s)
 	views := []AppView{}
 	for _, a := range list {
-		v := AppView{Name: a.App, Role: a.Role, Engine: a.Engine, Running: a.Running, Problem: m.problem(a, s, images)}
+		v := AppView{Name: a.App, Role: a.Role, Engine: a.Engine, Running: a.Running, Problem: m.problem(a, s, seen)}
 		if job, ok := m.Apps.AppJob(a.App); ok && job.State == "running" {
 			v.Busy = true
 		}
@@ -308,8 +371,14 @@ func (m *Manager) lookApps(ctx context.Context, s Settings) {
 			continue
 		}
 		a := list[i]
-		problem := m.problem(a, s, images)
+		problem := m.problem(a, s, seen)
+		// While Docker sets the app up or changes it, its container may be
+		// replaced: nothing is handed to it until the next look after that.
+		job, _ := m.Apps.AppJob(a.App)
 		switch {
+		case job.State == "running":
+			m.setApp(role, "starting", "", "", a.Engine)
+			continue
 		case problem == "setup" && (s.WhisperModel == "" && a.Engine == EngineWhisper || s.Voice == "" && a.Engine == EnginePiper):
 			m.setApp(role, "model", "", "", a.Engine)
 			continue
@@ -321,11 +390,7 @@ func (m *Manager) lookApps(ctx context.Context, s Settings) {
 			continue
 		}
 		if !a.Running {
-			phase := "stopped"
-			if job, ok := m.Apps.AppJob(a.App); ok && job.State == "running" {
-				phase = "starting"
-			}
-			m.setApp(role, phase, "", "", a.Engine)
+			m.setApp(role, "stopped", "", "", a.Engine)
 			continue
 		}
 		ip := a.Networks[docker.SpeechNetwork]
@@ -345,7 +410,13 @@ func (m *Manager) lookApps(ctx context.Context, s Settings) {
 		address := net.JoinHostPort(ip, strconv.Itoa(a.Wyoming))
 		if !m.answers(address) {
 			m.setApp(role, "starting", "", "", a.Engine)
-			time.AfterFunc(2*time.Second, m.Kick)
+			// Soon again while it loads its model, less often the longer it
+			// does not answer (2 s up to half a minute).
+			m.mu.Lock()
+			tries := m.appSvc[role].starts
+			m.appSvc[role].starts++
+			m.mu.Unlock()
+			time.AfterFunc(2*time.Second<<min(tries, 4), m.Kick)
 			continue
 		}
 		m.setApp(role, "running", "", address, a.Engine)
@@ -354,9 +425,22 @@ func (m *Manager) lookApps(ctx context.Context, s Settings) {
 
 func (m *Manager) setApp(role, phase, message, address, engine string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	svc := m.appSvc[role]
+	before := svc.address
 	svc.phase, svc.message, svc.address, svc.engine = phase, message, address, engine
+	if phase == "running" {
+		svc.starts = 0
+	}
+	m.mu.Unlock()
+	// Another container or none any more: what is still connected to the
+	// one before ends.
+	if before != "" && before != address {
+		g := m.whisper
+		if role == RoleTTS {
+			g = m.piper
+		}
+		g.drop()
+	}
 }
 
 // Apps are the speech apps found at the last look.
@@ -427,6 +511,10 @@ func (m *Manager) appCompose(ctx context.Context, s Settings, text, role, engine
 	}
 	cfg := appConfig{engine: engine, env: env}
 	if engine != EnginePhonon {
+		// The folder only on a volume that is there.
+		if s.Volume == "" || m.Mounted == nil || !slices.Contains(m.Mounted(), s.Volume) {
+			return "", false, ErrNoVolume
+		}
 		cfg.image = pinnedImage(engine, s.Device)
 		cfg.data = m.hostPath(engineDir(engine))
 		if engine == EngineWhisper && s.Device != DeviceCPU && s.Device != "" {
@@ -623,7 +711,7 @@ func (m *Manager) migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		images := m.pinnedIDs(ctx)
+		seen := m.lookFacts(ctx, chosen)
 		for _, t := range targets {
 			// A direction without a model or voice has nothing to answer
 			// with; it is chosen all the same and says so on the page.
@@ -635,7 +723,7 @@ func (m *Manager) migrate(ctx context.Context) error {
 				return fmt.Errorf("%w: %s has no container", ErrNoApp, t.name)
 			}
 			a := list[i]
-			if p := m.problem(a, chosen, images); p != "" {
+			if p := m.problem(a, chosen, seen); p != "" {
 				return fmt.Errorf("%w (%s): %s", errAppRefused, p, t.name)
 			}
 			ip := a.Networks[docker.SpeechNetwork]

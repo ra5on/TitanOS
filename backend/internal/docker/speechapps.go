@@ -49,13 +49,22 @@ type SpeechApp struct {
 	ImageID string
 	Running bool
 	State   string
-	// Networks the container is attached to, and its address there.
-	Networks map[string]string
+	// Networks the container is attached to, and its address there;
+	// NetworkIDs the IDs of those networks.
+	Networks   map[string]string
+	NetworkIDs map[string]string
 	// Published says whether a port of it is published on the NAS.
 	Published   bool
 	Privileged  bool
 	HostNetwork bool
-	Mounts      []SpeechMount
+	// More of what the container may do beyond its own namespaces.
+	CapAdd []string
+	// Devices are the devices of the host it has (plus CDI requests).
+	Devices    int
+	CDI        []string
+	HostSpaces bool // pid, ipc or user namespace of the host
+	Unconfined bool // a security option switched off (seccomp, apparmor)
+	Mounts     []SpeechMount
 	// Token says whether HF_TOKEN has a value (Phonon). Only that: the
 	// value itself is never kept.
 	Token bool
@@ -74,16 +83,26 @@ type speechAppInspect struct {
 		Labels map[string]string
 	}
 	HostConfig struct {
-		Privileged   bool
-		NetworkMode  string
-		PortBindings map[string][]struct{ HostPort string }
+		Privileged     bool
+		NetworkMode    string
+		PortBindings   map[string][]struct{ HostPort string }
+		CapAdd         []string
+		Devices        []struct{ PathOnHost string }
+		DeviceRequests []struct {
+			Driver    string
+			DeviceIDs []string
+		}
+		PidMode     string
+		IpcMode     string
+		UsernsMode  string
+		SecurityOpt []string
 	}
 	Mounts []struct {
 		Source      string
 		Destination string
 	}
 	NetworkSettings struct {
-		Networks map[string]struct{ IPAddress string }
+		Networks map[string]struct{ IPAddress, NetworkID string }
 	}
 }
 
@@ -114,7 +133,8 @@ func (m *Manager) SpeechApps(ctx context.Context) ([]SpeechApp, error) {
 		}
 		role, engine := c.Labels[SpeechRoleLabel], c.Labels[SpeechEngineLabel]
 		port, _ := strconv.Atoi(c.Labels[SpeechWyomingLabel])
-		if imageRepository(c.Image) == PhononRepository && engine == "" {
+		byImage := imageRepository(c.Image) == PhononRepository && engine == ""
+		if byImage {
 			role, engine, port = "tts", "phonon", 10200
 		}
 		if (role != "stt" && role != "tts") || (engine != "whisper" && engine != "piper" && engine != "phonon") || port < 1 || port > 65535 {
@@ -129,9 +149,23 @@ func (m *Manager) SpeechApps(ctx context.Context) ([]SpeechApp, error) {
 		}
 		a := SpeechApp{App: app, Service: c.Labels["com.docker.compose.service"], Container: info.ID, Role: role, Engine: engine,
 			Wyoming: port, Image: info.Config.Image, ImageID: info.Image, Running: info.State.Running, State: info.State.Status,
-			Networks: map[string]string{}, Privileged: info.HostConfig.Privileged, HostNetwork: info.HostConfig.NetworkMode == "host"}
+			Networks: map[string]string{}, NetworkIDs: map[string]string{}, Privileged: info.HostConfig.Privileged, HostNetwork: info.HostConfig.NetworkMode == "host",
+			CapAdd: info.HostConfig.CapAdd, Devices: len(info.HostConfig.Devices),
+			HostSpaces: info.HostConfig.PidMode == "host" || info.HostConfig.IpcMode == "host" || info.HostConfig.UsernsMode == "host"}
 		for name, n := range info.NetworkSettings.Networks {
-			a.Networks[name] = n.IPAddress
+			a.Networks[name], a.NetworkIDs[name] = n.IPAddress, n.NetworkID
+		}
+		for _, r := range info.HostConfig.DeviceRequests {
+			if r.Driver != "cdi" {
+				a.Devices++
+				continue
+			}
+			a.CDI = append(a.CDI, r.DeviceIDs...)
+		}
+		for _, opt := range info.HostConfig.SecurityOpt {
+			if strings.Contains(opt, "unconfined") {
+				a.Unconfined = true
+			}
 		}
 		for _, bindings := range info.HostConfig.PortBindings {
 			if len(bindings) > 0 {
@@ -141,14 +175,42 @@ func (m *Manager) SpeechApps(ctx context.Context) ([]SpeechApp, error) {
 		for _, mount := range info.Mounts {
 			a.Mounts = append(a.Mounts, SpeechMount{Source: mount.Source, Destination: mount.Destination})
 		}
+		wyoming := false
 		for _, env := range info.Config.Env {
 			if value, ok := strings.CutPrefix(env, "HF_TOKEN="); ok {
 				a.Token = strings.TrimSpace(value) != ""
 			}
+			wyoming = wyoming || strings.HasPrefix(env, "PTTS_WYOMING_ADDR=")
+		}
+		// Phonon without labels: only the service that speaks Wyoming, not
+		// the one that prepares its folder (same image).
+		if byImage && !wyoming {
+			continue
 		}
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// SpeechNetworkID is the ID of the network of the speech services, only
+// if it is that network: internal and with its label. "" if there is none.
+func (m *Manager) SpeechNetworkID(ctx context.Context) (string, error) {
+	var n struct {
+		ID       string `json:"Id"`
+		Internal bool
+		Labels   map[string]string
+	}
+	err := m.api.getJSON(ctx, "/networks/"+SpeechNetwork, nil, &n)
+	if notFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !n.Internal || n.Labels[SpeechLabel] != "1" {
+		return "", nil
+	}
+	return n.ID, nil
 }
 
 // AppJob is the setup, update or change of an app that runs or failed.

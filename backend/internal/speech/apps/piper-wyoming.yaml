@@ -18,7 +18,7 @@ x-titanos:
 
   tips:
     de: >-
-      Nach der Installation unter Einstellungen › Sprache bei „Text zu
+      Braucht TitanOS 1.52 oder neuer. Nach der Installation unter Einstellungen › Sprache bei „Text zu
       Sprache“ diese App wählen und eine Stimme laden; TitanOS trägt Stimme
       und Tempo hier ein und startet die App neu. Bis dahin hat sie keine
       Stimme und startet nicht. Jede Stimme hat ihre eigene Lizenz
@@ -28,7 +28,7 @@ x-titanos:
       Protocol“). Abbild: LinuxServer.io (GPL-3.0), Version und Digest gibt
       TitanOS vor.
     en: >-
-      After installing, choose this app under Settings › Speech for "Text
+      Needs TitanOS 1.52 or newer. After installing, choose this app under Settings › Speech for "Text
       to speech" and download a voice; TitanOS enters voice and speed here
       and restarts the app. Until then it has no voice and does not start.
       Every voice has its own license (the voice's model card). The app is

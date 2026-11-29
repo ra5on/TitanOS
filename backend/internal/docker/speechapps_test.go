@@ -26,6 +26,7 @@ func TestSpeechAppsAreFoundByLabelsAndImage(t *testing.T) {
 			 {"Id":"w1","Image":"lscr.io/linuxserver/faster-whisper:v3.8.1-ls13@sha256:abc","State":"running",
 			  "Labels":{"com.docker.compose.project":"whisper-wyoming","com.docker.compose.service":"whisper","titanos.speech.role":"stt","titanos.speech.engine":"whisper","titanos.speech.wyoming":"10300"}},
 			 {"Id":"p1","Image":"ghcr.io/gradium-ai/ptts-openai-server:latest","State":"running","Labels":{"com.docker.compose.project":"phonon","com.docker.compose.service":"phonon"}},
+			 {"Id":"pi","Image":"ghcr.io/gradium-ai/ptts-openai-server:latest","State":"exited","Labels":{"com.docker.compose.project":"phonon","com.docker.compose.service":"init"}},
 			 {"Id":"s1","Image":"ghcr.io/speaches-ai/speaches:latest-cuda","State":"running","Labels":{"com.docker.compose.project":"speaches"}},
 			 {"Id":"x1","Image":"lscr.io/linuxserver/piper:latest","State":"running","Labels":{"com.docker.compose.project":"foreign","titanos.speech.role":"tts","titanos.speech.engine":"piper","titanos.speech.wyoming":"10200"}},
 			 {"Id":"b1","Image":"x","State":"running","Labels":{"com.docker.compose.project":"whisper-wyoming","titanos.speech.role":"stt","titanos.speech.engine":"speaches","titanos.speech.wyoming":"1"}}]`))
@@ -35,9 +36,12 @@ func TestSpeechAppsAreFoundByLabelsAndImage(t *testing.T) {
 			 "HostConfig":{"NetworkMode":"titanos-speech","PortBindings":{}},
 			 "Mounts":[{"Source":"/mnt/Data/.titanos/speech/whisper","Destination":"/config"}],
 			 "NetworkSettings":{"Networks":{"titanos-speech":{"IPAddress":"172.30.0.5"}}}}`))
+		case strings.HasSuffix(r.URL.Path, "/containers/pi/json"):
+			// The service that prepares Phonon's folder: the same image, no Wyoming.
+			w.Write([]byte(`{"Id":"pi","Image":"sha256:ph","State":{"Running":false,"Status":"exited"},"Config":{"Image":"ghcr.io/gradium-ai/ptts-openai-server:latest","Env":["PATH=/bin"]}}`))
 		case strings.HasSuffix(r.URL.Path, "/containers/p1/json"):
 			w.Write([]byte(`{"Id":"p1","Image":"sha256:ph","State":{"Running":true,"Status":"running"},
-			 "Config":{"Image":"ghcr.io/gradium-ai/ptts-openai-server:latest","Env":["HF_TOKEN=hf_secret_value","PHONON_LANG=de"]},
+			 "Config":{"Image":"ghcr.io/gradium-ai/ptts-openai-server:latest","Env":["HF_TOKEN=hf_secret_value","PHONON_LANG=de","PTTS_WYOMING_ADDR=0.0.0.0:10200"]},
 			 "HostConfig":{"PortBindings":{"10200/tcp":[{"HostPort":"10220"}]}},
 			 "NetworkSettings":{"Networks":{"phonon_default":{"IPAddress":"172.18.0.3"}}}}`))
 		default:

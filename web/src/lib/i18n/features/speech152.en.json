@@ -55,5 +55,6 @@
 	"speech152.status": "{direction}: {state}",
 	"speech152.saving": "TitanOS enters the setting into the app and restarts it.",
 	"speech152.appsError": "The apps could not be read (Docker?).",
-	"speech152.haPort": "Port {port} goes to the chosen app"
+	"speech152.haPort": "Port {port} goes to the chosen app",
+	"speech152.phononPorts": "Its own ports (8880, 10220) have no sign-in and bypass TitanOS – no port forward on the router."
 }

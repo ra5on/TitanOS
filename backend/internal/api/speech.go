@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
+	"github.com/ra5on/TitanOS/backend/internal/docker"
 	"github.com/ra5on/TitanOS/backend/internal/speech"
 )
 
@@ -210,6 +211,12 @@ func (s *Server) handleSpeechSettings(w http.ResponseWriter, r *http.Request) {
 	// The settings are kept; what the chosen apps need of them is entered
 	// into their compose files now (a page save, never in the background).
 	if err := m.ApplyApps(ctx); err != nil {
+		// What docker compose said of a file may quote it: the page gets a
+		// fixed text, the details stay on the Docker page of the app.
+		if errors.Is(err, docker.ErrInvalid) {
+			writeError(w, http.StatusConflict, "speech_apply", "the app could not be changed; see its page under Docker")
+			return
+		}
 		speechError(w, err)
 		return
 	}

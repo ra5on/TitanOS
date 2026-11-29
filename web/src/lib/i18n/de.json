@@ -10285,5 +10285,6 @@
 	"error.speech_device": "Die gewählte Grafikkarte ist nicht verfügbar.",
 	"error.speech_no_migrate": "Die bisherigen Sprachdienste sind aus – es gibt nichts umzuziehen.",
 	"error.speech_migrating": "Der Umzug läuft schon.",
-	"error.speech_volume_locked": "Das Volume der Modelle lässt sich nur wechseln, solange nichts es nutzt."
+	"error.speech_volume_locked": "Das Volume der Modelle lässt sich nur wechseln, solange nichts es nutzt.",
+	"error.speech_apply": "Die App ließ sich nicht ändern; Einzelheiten auf ihrer Seite unter Docker."
 }

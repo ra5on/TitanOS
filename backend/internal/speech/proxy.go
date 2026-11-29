@@ -69,6 +69,20 @@ func (g *gate) close() {
 	}
 }
 
+// drop ends the connections handed through so far (the target changed);
+// the port stays open.
+func (g *gate) drop() {
+	g.mu.Lock()
+	var conns []net.Conn
+	for c := range g.conns {
+		conns = append(conns, c)
+	}
+	g.mu.Unlock()
+	for _, c := range conns {
+		c.Close()
+	}
+}
+
 func (g *gate) state() (listening bool, err string, seen *Seen) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

@@ -327,6 +327,7 @@
 		if (a.problem === 'setup') parts.push(t('speech152.state.setupDesc'));
 		else if (a.problem) parts.push(t(`speech152.problem.${a.problem}` as MessageKey));
 		parts.push(a.internet ? t('speech152.internet') : t('speech152.offline'));
+		if (a.engine === 'phonon') parts.push(t('speech152.phononPorts'));
 		return parts.join(' ');
 	};
 	const languages = $derived(

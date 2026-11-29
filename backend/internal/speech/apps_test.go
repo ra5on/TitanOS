@@ -33,9 +33,12 @@ func (f *fakeApps) SpeechApps(context.Context) ([]docker.SpeechApp, error) {
 	for _, name := range []string{"phonon", PiperApp, WhisperApp, "mine"} {
 		if a := f.apps[name]; a != nil {
 			c := *a
-			c.Networks = map[string]string{}
+			c.Networks, c.NetworkIDs = map[string]string{}, map[string]string{}
 			for k, v := range a.Networks {
 				c.Networks[k] = v
+			}
+			for k, v := range a.NetworkIDs {
+				c.NetworkIDs[k] = v
 			}
 			out = append(out, c)
 		}
@@ -71,12 +74,12 @@ func (f *fakeApps) run(name, text string) {
 	}
 	for service, s := range doc.Services {
 		a := &docker.SpeechApp{App: name, Service: service, Role: s.Labels[docker.SpeechRoleLabel], Engine: s.Labels[docker.SpeechEngineLabel],
-			Wyoming: 10300, Image: s.Image, ImageID: f.images[s.Image], Running: !f.failing[name], Networks: map[string]string{}, Published: len(s.Ports) > 0}
+			Wyoming: 10300, Image: s.Image, ImageID: f.images[s.Image], Running: !f.failing[name], Networks: map[string]string{}, NetworkIDs: map[string]string{}, Published: len(s.Ports) > 0}
 		if a.Engine == EnginePiper {
 			a.Wyoming = 10200
 		}
 		for _, n := range s.Networks {
-			a.Networks[n] = "172.30.0.9"
+			a.Networks[n], a.NetworkIDs[n] = "172.30.0.9", "net-"+strings.TrimPrefix(n, "titanos-")
 		}
 		for _, v := range s.Volumes {
 			source, target := volumeParts(&v)
@@ -104,6 +107,8 @@ func (f *fakeApps) CreateApp(_ context.Context, name, compose string, _ map[stri
 	f.run(name, compose)
 	return nil
 }
+
+func (f *fakeApps) SpeechNetworkID(context.Context) (string, error) { return "net-speech", nil }
 
 func (f *fakeApps) AppJob(name string) (docker.Job, bool) {
 	f.mu.Lock()
@@ -189,7 +194,7 @@ func TestEmbeddedTemplates(t *testing.T) {
 
 func TestConfigureCompose(t *testing.T) {
 	data := "/mnt/Data/.titanos/speech/whisper"
-	text := strings.Replace(template(t, WhisperApp), "    networks:\n      - titanos-speech\n", "    ports:\n      - 10300:10300\n    network_mode: bridge\n    privileged: true\n", 1)
+	text := strings.Replace(template(t, WhisperApp), "    networks:\n      - titanos-speech\n", "    ports:\n      - 10300:10300\n    network_mode: bridge\n    privileged: true\n    devices: [/dev/sda]\n    pid: host\n    cap_add: [SYS_ADMIN]\n", 1)
 	out, err := configureCompose(text, RoleSTT, appConfig{engine: EngineWhisper, image: pinnedImage(EngineWhisper, "gpu"), data: data,
 		env: [][2]string{{"WHISPER_MODEL", "/config/tiny"}, {"WHISPER_LANG", "de"}}, hardware: []string{"0000:01:00.0"}})
 	if err != nil {
@@ -208,7 +213,7 @@ func TestConfigureCompose(t *testing.T) {
 	if svc["image"] != pinnedImage(EngineWhisper, "gpu") || env["WHISPER_MODEL"] != "/config/tiny" || env["WHISPER_LANG"] != "de" || env["LOCAL_ONLY"] != "1" {
 		t.Errorf("service: %v", svc)
 	}
-	for _, key := range []string{"ports", "network_mode", "privileged"} {
+	for _, key := range []string{"ports", "network_mode", "privileged", "devices", "pid", "cap_add"} {
 		if _, ok := svc[key]; ok {
 			t.Errorf("%s stayed", key)
 		}
@@ -238,9 +243,13 @@ func TestConfigureCompose(t *testing.T) {
 
 	// Refused: a foreign image, no speech service, another folder of .titanos.
 	for name, bad := range map[string]string{
-		"image":  strings.Replace(text, "lscr.io/linuxserver/faster-whisper", "evil.example/whisper", 1),
-		"labels": strings.Replace(text, "titanos.speech.role: stt", "titanos.speech.role: tts", 1),
-		"broken": "services: [",
+		"image":   strings.Replace(text, "lscr.io/linuxserver/faster-whisper", "evil.example/whisper", 1),
+		"labels":  strings.Replace(text, "titanos.speech.role: stt", "titanos.speech.role: tts", 1),
+		"broken":  "services: [",
+		"merge":   strings.Replace(text, "services:\n  whisper:\n", "x-evil: &evil\n  cap_add: [SYS_ADMIN]\nservices:\n  whisper:\n    <<: *evil\n", 1),
+		"extends": strings.Replace(text, "  whisper:\n", "  whisper:\n    extends: {file: other.yaml, service: x}\n", 1),
+		"helper":  strings.Replace(text, "\nnetworks:\n", "\n  helper:\n    image: alpine\n    volumes_from: [whisper]\n\nnetworks:\n", 1),
+		"include": "include: [other.yaml]\n" + text,
 	} {
 		if _, err := configureCompose(bad, RoleSTT, appConfig{engine: EngineWhisper, image: pinnedImage(EngineWhisper, DeviceCPU), data: data}); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -325,12 +334,32 @@ func TestChosenAppsServeBothDirections(t *testing.T) {
 			t.Fatalf("phonon view: %+v", v)
 		}
 	}
-	// Phonon may have the internet, never the folders of TitanOS or above them.
-	apps.apps["phonon"].Mounts = []docker.SpeechMount{{Source: m.MountRoot + "/Data", Destination: "/data"}}
+	// Phonon may have the internet, only folders of its own, never the
+	// network of the services without one.
+	apps.apps["phonon"].Mounts = []docker.SpeechMount{{Source: m.MountRoot + "/Data/appdata/phonon/models", Destination: "/models"}}
 	m.tick(ctx)
-	if st := m.Status().Piper; st.Phase != "refused" || st.Message != "mounts" {
-		t.Fatalf("phonon with the volume: %+v", st)
+	if !m.Ready("piper") {
+		t.Fatalf("phonon with its own folder: %+v", m.Status().Piper)
 	}
+	for name, mounts := range map[string][]docker.SpeechMount{
+		"volume": {{Source: m.MountRoot + "/Data", Destination: "/data"}},
+		"other":  {{Source: m.MountRoot + "/Data/appdata/other", Destination: "/data"}},
+		"config": {{Source: "/config", Destination: "/data"}},
+		"socket": {{Source: "/var/run/docker.sock", Destination: "/var/run/docker.sock"}},
+	} {
+		apps.apps["phonon"].Mounts = mounts
+		m.tick(ctx)
+		if st := m.Status().Piper; st.Phase != "refused" || st.Message != "mounts" {
+			t.Fatalf("phonon with %s: %+v", name, st)
+		}
+	}
+	apps.apps["phonon"].Mounts = nil
+	apps.apps["phonon"].Networks["titanos-speech"] = "172.30.0.7"
+	m.tick(ctx)
+	if st := m.Status().Piper; st.Phase != "refused" || st.Message != "network" {
+		t.Fatalf("phonon in the network without a way out: %+v", st)
+	}
+	delete(apps.apps["phonon"].Networks, "titanos-speech")
 	s.TTSApp = PiperApp
 	m.SetSettings(s)
 
@@ -343,8 +372,15 @@ func TestChosenAppsServeBothDirections(t *testing.T) {
 		"folder": func(a *docker.SpeechApp) {
 			a.Mounts = append(a.Mounts, docker.SpeechMount{Source: m.MountRoot + "/Data/.titanos/docker", Destination: "/x"})
 		},
-		"image":      func(a *docker.SpeechApp) { a.ImageID = "sha256:other" },
-		"repository": func(a *docker.SpeechApp) { a.Image = "evil.example/faster-whisper:1" },
+		"image":       func(a *docker.SpeechApp) { a.ImageID = "sha256:other" },
+		"repository":  func(a *docker.SpeechApp) { a.Image = "evil.example/faster-whisper:1" },
+		"piper image": func(a *docker.SpeechApp) { a.ImageID = "sha256:piper" },
+		"fake net":    func(a *docker.SpeechApp) { a.NetworkIDs["titanos-speech"] = "net-other" },
+		"cap":         func(a *docker.SpeechApp) { a.CapAdd = []string{"SYS_ADMIN"} },
+		"device":      func(a *docker.SpeechApp) { a.Devices = 1 },
+		"pid":         func(a *docker.SpeechApp) { a.HostSpaces = true },
+		"seccomp":     func(a *docker.SpeechApp) { a.Unconfined = true },
+		"gpu":         func(a *docker.SpeechApp) { a.CDI = []string{"nvidia.com/gpu=GPU-9"} },
 	} {
 		apps.run(WhisperApp, apps.composes[WhisperApp])
 		change(apps.apps[WhisperApp])
