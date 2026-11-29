@@ -259,6 +259,18 @@ html {
 	font-size: calc(16px * var(--font-scale));
 }
 
+/* 1.48 (§135, owner's photos 29.11.2026): as an app on the iPhone's home
+   screen, iOS lays a soft blur under the status bar a little deeper than
+   the safe area; the phone bars and the Agent's head start below it. */
+:root {
+	--phone-top: env(safe-area-inset-top, 0px);
+}
+@media (display-mode: standalone), (display-mode: fullscreen) {
+	:root {
+		--phone-top: calc(env(safe-area-inset-top, 0px) + 14px);
+	}
+}
+
 body {
 	margin: 0;
 	min-height: 100vh;

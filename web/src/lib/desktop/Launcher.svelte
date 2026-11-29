@@ -709,10 +709,10 @@
 		position: fixed;
 		left: calc(8px + env(safe-area-inset-left));
 		right: calc(8px + env(safe-area-inset-right));
-		top: calc(64px + env(safe-area-inset-top));
+		top: calc(64px + var(--phone-top));
 		bottom: auto;
 		width: auto;
-		max-height: calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+		max-height: calc(100dvh - 72px - var(--phone-top) - env(safe-area-inset-bottom));
 		padding: var(--space-3);
 		overflow-y: auto;
 		z-index: 40;
