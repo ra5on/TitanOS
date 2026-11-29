@@ -24,16 +24,27 @@
 		// box around it with a blur, a transform or a filter (a glass tile)
 		// becomes the frame of "fixed", and the bar stands below the list in
 		// the middle of the window instead of at its lower edge.
-		if (bar.parentElement !== body) body.appendChild(bar);
-		const room = () => body.style.setProperty('--statusbar-height', bar!.offsetHeight + 'px');
+		// 1.47 (owner 29.11.2026): moved there it is no longer where Svelte put
+		// it, so leaving the page did not take it away – the bar of
+		// "Maschinen" stayed over "Neue Maschine", without its room below the
+		// page. A mark keeps its place; leaving puts it back (or removes it).
+		const own = bar;
+		const mark = document.createComment('statusbar');
+		if (own.parentElement !== body) {
+			own.before(mark);
+			body.appendChild(own);
+		}
+		const room = () => body.style.setProperty('--statusbar-height', own.offsetHeight + 'px');
 		const observer = new ResizeObserver(room);
-		observer.observe(bar);
+		observer.observe(own);
 		room();
 		body.classList.add('has-statusbar');
 		return () => {
 			observer.disconnect();
 			body.classList.remove('has-statusbar');
 			body.style.removeProperty('--statusbar-height');
+			if (mark.isConnected) mark.replaceWith(own);
+			else own.remove();
 		};
 	});
 </script>

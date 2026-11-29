@@ -223,7 +223,8 @@
 						confirmClose = false;
 						pendingURL = '';
 					}}>{t('shares.keepEditing')}</button
-				><button class="btn btn-warn" type="button" onclick={closeNow}>{t('shares.discard')}</button
+				><button class="btn btn-danger" type="button" onclick={closeNow}
+					>{t('shares.discard')}</button
 				><button
 					class="btn btn-primary"
 					type="button"

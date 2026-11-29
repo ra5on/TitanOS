@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { beforeNavigate, replaceState } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, type Account, type Share } from '#lib/api.ts';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -206,17 +206,18 @@
 	import { registerMenuCommands } from '#lib/menu-commands.svelte.ts';
 	const adminReady = () => canAdminister && accountReady;
 	// PLAN 74: "?new=1" comes from the entry "Neue Freigabe" in the window's side bar.
-	// 1.41 (§127-5): it counts once. Inside a desktop window replaceState may
-	// leave the address as it was; the reload after saving then changed
-	// `volumes` and opened the dialog a second time.
-	let newHandled = false;
+	// 1.41 (§127-5): it counts once per arrival – the reload after saving
+	// changes `volumes` and must not open the dialog again. 1.47: every
+	// arrival counts, also a second "Neue Freigabe" while the window still
+	// shows the address with "?new=1" (inside a desktop window replaceState
+	// may leave it so; the page then saw no change and never opened again).
+	let wantsNew = $state(false);
+	afterNavigate(() => {
+		if (page.url.searchParams.get('new') === '1') wantsNew = true;
+	});
 	$effect(() => {
-		if (page.url.searchParams.get('new') !== '1') {
-			newHandled = false;
-			return;
-		}
-		if (newHandled || !adminReady() || volumes.length === 0) return;
-		newHandled = true;
+		if (!wantsNew || !adminReady() || volumes.length === 0) return;
+		wantsNew = false;
 		untrack(() => {
 			try {
 				replaceState(location.pathname + location.hash, page.state);

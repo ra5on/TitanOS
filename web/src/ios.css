@@ -143,6 +143,26 @@ main.in-window,
 :root:root .btn-primary:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--accent) 88%, var(--text));
 }
+/* 1.47 (owner 29.11.2026, "Schließen ohne Speichern" was grey): the round
+   fill above must not take the colour of a destroying or warning button. */
+:root:root .btn-danger {
+	background: var(--status-error);
+	color: var(--on-warn);
+	font-weight: 600;
+}
+:root:root .btn-danger:hover:not(:disabled) {
+	background: var(--status-error);
+	filter: brightness(1.08);
+}
+:root:root .btn-warn {
+	background: var(--status-warn);
+	color: var(--on-warn);
+	font-weight: 600;
+}
+:root:root .btn-warn:hover:not(:disabled) {
+	background: var(--status-warn);
+	filter: brightness(1.08);
+}
 :root:root .btn-danger-outline {
 	background: color-mix(in srgb, var(--error-text, #f6b8a4) 12%, transparent);
 }

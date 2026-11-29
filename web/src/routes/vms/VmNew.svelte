@@ -1356,8 +1356,11 @@
 	}
 	.footer {
 		position: sticky;
-		/* Above the bar at the bottom of the phone, when there is one. */
-		bottom: calc(var(--phone-dock-height, -10px) + 10px + var(--space-3));
+		/* Above the bar at the bottom of the phone, when there is one, and
+		   (1.47, owner 29.11.2026) above the window's status bar. */
+		bottom: calc(
+			var(--phone-dock-height, -10px) + 10px + var(--space-3) + var(--statusbar-height, 0px)
+		);
 		z-index: 5;
 		display: flex;
 		flex-wrap: wrap;
