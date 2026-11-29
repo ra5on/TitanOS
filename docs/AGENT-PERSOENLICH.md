@@ -20,6 +20,65 @@ Ein wartender Auftrag akzeptiert `POST /jobs/{id}/approve` mit seinem aktuellen 
 
 Vor jeder externen Nebenwirkung setzt der Broker dauerhaft die Phase `executing`. Eine ausgebliebene Bestätigung, etwa nach einem Neustart, ergibt `failed/uncertain`. Für diesen Fall zeigt der Auftrag die letzte konkrete Vorschau. Eine bestätigte Ablehnung ergibt `effect_rejected`. Bei einer bestätigten Durchführung speichert der Broker einen Schrittbeleg und das Ergebnis. Adapter können für dasselbe native Objekt auch über verschiedene Request-IDs hinweg einen gemeinsamen Ausführungsschlüssel verwenden.
 
+## Fähigkeiten (seit 1.45)
+
+Inhaber 28.11.2026: „bei dem Agent, der konnte mir keinen Kalendereintrag erstellen … musst du mal alle Funktionen durchgehen, dass der wirklich auf Titan OS auch wirklich dann alles machen kann. Und dass der weiß, wie er es machen muss.“ und „hat der aktuell keinen Zugriff auf Echtzeitdaten. Ich habe den gerade nach dem Wetter gefragt.“
+
+**Ursache bis 1.44:** Freier Text ging an `chat.ask`, und das Modell bekam dort keine Werkzeuge (`inferUsing` schickt keine und verwirft Werkzeugaufrufe). `calendar.create` gab es, aber nur mit einer Auswahl aus Kalender, Kontakten oder Mail; im Chat ohne Auswahl bot das Eingabefeld nur `chat.ask`, `chat.cloud` und `backup.status` an. Eine Websuche hatte der persönliche Agent nicht.
+
+**Seit 1.45** bekommt das Modell von `chat.ask` Werkzeuge (`personal_agent_loop.go`, `personal_agent_tools.go`, `personal_agent_web.go`). Eine eigene Werkzeugliste gibt es nicht: Die Werkzeuge kommen aus dem festen Katalog von MCP (`catalogTools`, dieselbe Argumentprüfung, dieselben Pläne und dieselben In-Process-Aufrufe mit dem Konto), aus den Kalender-, Kontakt-, Erinnerungs- und Mailwerkzeugen des archivierten KI-Agenten (`agent_pim.go`, `agent_tasks.go`, `agent_pim_more.go`, `agent_mail.go`, ohne dessen Einstellungen) und aus dessen Websuche. Jedes Werkzeug gehört zu genau einer Fähigkeit, und deren Recht entscheidet:
+
+- **„Nie“** – das Modell bekommt das Werkzeug gar nicht; ruft es eines trotzdem, nennt TitanOS ihm die gesperrte Fähigkeit. Der Systemprompt zählt die gesperrten Fähigkeiten auf, damit der Agent sagen kann, wo man sie freigibt.
+- **Lesen bei „Auto“** läuft in der Antwort. Das Ergebnis geht als Daten an das Modell, nie als Anweisung (höchstens 12 000 Zeichen je Aufruf, höchstens 12 Aufrufe und sechs Runden je Antwort, vier Minuten).
+- **Lesen bei „Nachfragen“** hält die Antwort an: Ein eigener Auftrag `[Fähigkeit, chat.ask]` im selben Chat zeigt auf seiner Karte genau, was gelesen wird (`Describe`), und antwortet nach der Freigabe mit dem Ergebnis weiter.
+- **Jede Änderung** wird ein eigener Auftrag der Fähigkeit im selben Chat (`Job.parent` nennt die Antwort, aus der er kommt). Die Vorschau baut der Broker aus den aktuellen Daten; vor dem Schreiben baut er sie erneut und schreibt nur, wenn sie der freigegebenen gleicht. Hat die Antwort vorher irgendetwas gelesen (Kalender, Dateien, Mail, Web …), wartet die Änderung immer auf die Person, auch bei „Auto“ – Gelesenes könnte sie eingeflüstert haben. Sensible Fähigkeiten (Löschen, Senden, alles am NAS) warten immer; eine ganze Terminreihe ändern oder löschen und gefährliche Aufrufe des Katalogs (`danger`) ebenso (`MustApprove`). Aufrufe der Stufe `destroy` lehnt TitanOS ab.
+- Eine Antwort schlägt höchstens fünf Änderungen vor. Behauptet das Modell danach, etwas sei erledigt, hängt TitanOS „Noch nicht ausgeführt …“ an (`agent.ClaimsDone`). Die nächste Frage im Chat sieht im Verlauf, was aus einem Vorschlag wurde.
+
+Damit ein kleines Modell mit 16 384 Token nicht alle Werkzeuge auf einmal tragen muss (gemessen: 71 Werkzeuge, 36 KB), bekommt jede Antwort einen Kern (Termine, Erinnerungen, Kontakte suchen und anlegen, Websuche und Seite, Handbuch, Zustand des NAS; 10 KB) und die Bereiche, die die Frage nennt („Container“, „Licht“, „Mail“ …). Den Rest lädt das Modell mit `tools_load {"area": …}`. Jedes Werkzeug hat eine deutsche Beschreibung mit Beispielaufruf (`personalToolDE`); der Systemprompt nennt Datum, Uhrzeit und Zone, die Bereiche und die Regel „Werkzeuge benutzen, statt zu sagen, dass es nicht geht“. Kann ein lokales Modell keine Werkzeuge, antwortet es ohne.
+
+**Internet** (Regel des archivierten KI-Agenten, `docs/AGENT.md` „Internet“, beibehalten): Websuche und Seitenlesen stehen ab Werk auf „Auto“. Hat der Chat schon Daten des Kontos gelesen (Kalender, Kontakte, Erinnerungen, Mail, Dateien, Home Assistant, Protokolle, Container, ein Schritt aus Mail oder Dateien) oder kam der Auftrag aus der Mailbeobachtung, fragt jede Suche und jede Seite für den Rest des Chats nach, und die Karte zeigt die Suchwörter bzw. die Adresse. Ein Chat, der bisher nur das Web gelesen hat, sucht frei weiter und liest frei Seiten, deren Adresse wörtlich in den Worten der Person oder in einem Suchergebnis stand; eine selbst zusammengesetzte Adresse fragt. Den Schalter „Internet auch nach gelesenen Inhalten ohne Nachfrage“ des alten Agenten gibt es hier nicht. Gesucht wird beim eigenen SearXNG, wenn unter Einstellungen › Agent-Berechtigungen › „Websuche des Agenten“ eine Adresse steht (`PUT /api/v1/personal-agent/web {"searx"}`, nur Besitzer und Administratoren, `/config/system/personal-agent-web.json`; ohne eigene Datei gilt die Adresse des alten KI-Agenten), sonst und wenn sie nicht antwortet bei DuckDuckGo. Seiten nur im öffentlichen Internet, nie im Heimnetz oder auf dem NAS, auch nicht nach Weiterleitungen. Für das Wetter genügen Suche und Seite; einen eigenen Wetterdienst gibt es nicht.
+
+**Rechte ab Werk:** Lesen: Obergrenze und persönliche Voreinstellung „Auto“ (`Preferred`). Ändern: Obergrenze „Nachfragen“, ein Administrator kann sie je Konto heben. Sensibel (immer mit Karte): Löschen, Mail senden, verschieben und löschen, alle Änderungen am NAS. Home Assistant schalten ist nicht sensibel, die Obergrenze bleibt „Nachfragen“. Die Fähigkeiten des NAS außer „Zustand des NAS ansehen“ (für Benutzer nur Name und Version) und den Dateien des Kontos haben nur Besitzer und Administratoren; Docker, VMs und Home Assistant nur, solange der Dienst an bzw. verbunden ist. Kalender, Kontakte und Erinnerungen brauchen das Systemdatenvolume, Mail die Freigabe von Mail für das Konto. Jede Änderung steht im Aktivitätsprotokoll mit der Herkunft „per KI-Agent“.
+
+| Bereich | Was der Agent kann | Werkzeuge des Modells | Fähigkeit (Recht) | Ab Werk |
+|---|---|---|---|---|
+| Kalender | Kalender, Termine und freie Zeiten finden | `calendar_list`, `calendar_search`, `calendar_free` | `calendar.search` | Auto |
+| | Termin anlegen | `calendar_create` (wird zu `calendar.create`) | `calendar.create` | Nachfragen, eine Karte |
+| | Termin ändern (Reihe: dieser, folgende, alle) | `calendar_update` | `calendar.update` | Nachfragen; ganze Reihe immer Karte |
+| | Termin löschen | `calendar_delete` | `calendar.delete` | sensibel |
+| Kontakte | suchen, Dubletten | `contacts_search`, `contacts_duplicates` | `contacts.search` | Auto |
+| | anlegen (Name, E-Mail, Telefon, Notiz) | `contacts_create` (wird zu `contacts.create`) | `contacts.create` | Nachfragen |
+| | ändern / löschen | `contacts_update` / `contacts_delete` | `contacts.update` / `contacts.delete` | Nachfragen / sensibel |
+| Erinnerungen | ansehen | `tasks_list` | `reminders.search` | Auto |
+| | anlegen | `tasks_create` (wird zu `reminders.create`) | `reminders.create` | Nachfragen |
+| | ändern, abhaken / löschen | `tasks_update`, `tasks_complete` / `tasks_delete` | `reminders.update` / `reminders.delete` | Nachfragen / sensibel |
+| E-Mail | Postfächer, Ordner, suchen, lesen | `mail_folders`, `mail_list`, `mail_search`, `mail_read` | `mail.search` | Auto |
+| | Entwurf speichern / neue Mail senden | `mail_draft` / `mail_send` | `mail.draft` / `mail.new` | Nachfragen / sensibel |
+| | verschieben, in den Papierkorb | `mail_move`, `mail_delete` | `mail.organize` | sensibel |
+| Internet | suchen, Seite lesen (Wetter, Nachrichten …) | `web_search`, `web_read` | `web.search`, `web.read` | Auto, nach privaten Daten Karte |
+| Handbuch | im Handbuch suchen und lesen | `docs_search`, `docs_read` | `docs.read` | Auto |
+| Zustand des NAS | Name, Version, Last, Temperaturen, Meldungen, Netzwerk, Hardware, Protokoll, USV | `system_status`, `notifications`, `network_status`, `hardware_status`, `logs_search`, `ups_status`, `nas_info` | `nas.system.read` | Auto |
+| Updates | Stand ansehen / suchen, installieren, neu starten, ausschalten | `update_status` / `update_action`, `power_action` | `nas.updates.read` / `nas.updates.change` | Auto / sensibel |
+| Speicher | Volumes, Platten, Tests / Prüfung starten, Lese- und SMART-Test | `storage_overview`, `disk_tests` / `volume_action`, `disk_test` | `nas.storage.read` / `nas.storage.change` | Auto / sensibel |
+| Freigaben | ansehen / anlegen | `shares_list` / `share_create` | `nas.shares.read` / `nas.shares.change` | Auto / sensibel |
+| Dateien | auflisten, lesen, suchen (mit den Freigaberechten des Kontos) | `files_list`, `file_read`, `document_read`, `files_search`, `file_jobs`, `my_shares` | `nas.files.read` | Auto |
+| | Ordner anlegen, umbenennen, in den Papierkorb, schreiben, Word ändern, verschieben, kopieren | `folder_create`, `file_rename`, `file_delete`, `file_write`, `document_edit`, `files_move`, `file_copy` | `nas.files.change` | sensibel |
+| Apps und Container | ansehen, Protokoll / starten, stoppen, neu starten, aktualisieren, entfernen ohne Daten | `docker_list`, `container_logs`, `docker_auto_updates` / `container_action`, `app_action`, `apps_update_all`, `docker_check_updates`, `docker_auto_update` | `nas.docker.read` / `nas.docker.change` | Auto / sensibel |
+| VMs und LXC | ansehen / starten, herunterfahren, neu starten, entfernen ohne Platten | `vm_list`, `lxc_list` / `vm_action`, `lxc_action` | `nas.vms.read` / `nas.vms.change` | Auto / sensibel |
+| Sicherungen | Stand, Stände, Dateien / starten, prüfen, wiederherstellen, Zeitplan, Stick sichern | `backup_status`, `backup_snapshots`, `backup_files` / `backup_action`, `backup_check`, `backup_restore_files`, `backup_schedule`, `stick_backup` | `nas.backups.read` / `nas.backups.change` | Auto / sensibel |
+| Netzwerk | Diagnose, Firewall ansehen | `network_diagnostics`, `firewall_status` | `nas.network.read` | Auto |
+| Konten, Plugins | ansehen | `accounts_list`, `plugins_list` | `nas.accounts.read`, `nas.plugins.read` | Auto |
+| Home Assistant | Geräte, Zustand, Verlauf, Fähigkeiten / schalten, zurücknehmen | `ha_entities`, `ha_state`, `ha_history`, `ha_capabilities`, `ha_diagnostics` / `ha_call`, `ha_undo` | `nas.home.read` / `nas.home.change` | Auto / Nachfragen; nur Geräte, die unter Einstellungen › Home Assistant für MCP freigegeben sind |
+| Wie bisher, mit gewählter Quelle | Office, Mail zusammenfassen/antworten/Termin erkennen/nachfassen/beobachten, Antwort senden, Termin ansehen/einladen/absagen, freie Zeiten im gewählten Kalender, Dateien suchen/lesen, PDF lesen, Sicherungsstatus, OpenAI, Sprache | – (über „Quellen“ und das Werkzeugmenü im Eingabefeld oder aus Mail, Kalender, Kontakten, Dateien) | `office.*`, `mail.*`, `calendar.read/free/invite/cancelInvite`, `files.*`, `attachment.read`, `backup.status`, `chat.cloud`, `speech.*` | unverändert |
+
+**Bleibt unmöglich, und warum:**
+
+- **Nie über den Agenten** (wie bei MCP, `docs/rules/API.md`): Geheimnisse, Passwörter, 2FA und Passkeys, Tokenverwaltung, Shells und Konsolen, Netzwerk- und Firewall-Bestätigung, die Einstellungen von Agent und MCP. Diese Werkzeuge gibt es im Katalog nicht; Routen mit Websitzungspflicht lehnen In-Process-Aufrufe ab.
+- **Nicht angeboten, auch nicht mit Karte** (`personalExcluded`): Volume anlegen (löscht Platten), Freigabe löschen, Konten und Rollen, Firewallregeln, Plugins installieren, umschalten, aktualisieren, entfernen (volle Systemrechte). Diese Seiten zeigen Warnungen, die eine Karte nicht ersetzt; dafür ist TitanOS selbst da.
+- **Abgelehnt, Stufe `destroy`:** endgültig löschen (auch Dateien in einer Freigabe ohne Papierkorb), App samt Daten oder VM samt Platten entfernen, ein Volume löschen, eine Platte überschreiben, ein Community-Plugin aktualisieren.
+- **Mit `chat.cloud`** (OpenAI) gibt es keine Werkzeuge: Ergebnisse aus dem NAS gehen nie an einen externen Anbieter.
+- **Noch nicht angebunden** (eigene Werkzeuge des alten Agenten außerhalb des Katalogs): geplante Aufträge und Erinnerungsmeldungen (`schedule_*`; der persönliche Agent hat Rezepte), Gedächtnis selbst schreiben, Code-Sandbox, Bilder ansehen, Fotos (Immich), NVR-Ereignisse, Aktivitätsprotokoll, Monitoring-Verlauf und Kapazitätsprognose, Ablageorte, Clusterknoten, Verbindungen zu fremden MCP-Servern. Die Routen der öffentlichen API mit `Tool` bekommt der Agent nicht; der Katalog hat für sie dieselben Aktionen.
+
 ## Fragen, Fehler und Chats (seit 1.38)
 
 Eine Frage an das lokale Modell (`chat.ask`) läuft ohne Freigabe: Obergrenze und persönliche Voreinstellung sind ab Werk `auto` (Entscheidung des Inhabers vom 28.11.2026). Ein Administrator kann sie weiter auf `ask` oder `never` begrenzen, ein Konto selbst auf `ask` stellen. Werkzeuge mit Wirkung nach außen behalten ihre Freigaben.
@@ -75,6 +134,8 @@ Für `office.compare` werden zwei bis acht freigegebene Angebote und genau ein b
 Beide Werkzeuge begrenzen die Quelldateien zusammen auf 32 MiB und erzeugen eine neue Datei im gewählten Zielordner. Änderungen an einer Quelle verlangen eine frische Vorschau und Freigabe. Vor der Veröffentlichung prüft der Broker die Dateirechte und Inhalte erneut. Anschließend öffnet er die geschriebene Datei über denselben nativen Zugriff und prüft ihre Prüfsumme.
 
 ## Nachweis im Test
+
+`personal_145_test.go` prüft die Fähigkeiten von 1.45 mit einem nachgestellten Modell, einer nachgestellten Suche und Seite und dem echten Kalenderspeicher, Broker, Rechten und Freigaben: Termin aus dem Chat erst nach der Freigabe und dann wirklich im Kalender (nicht durch ein anderes Konto), Rechte bestimmen die angebotenen Werkzeuge, Internet nach privaten Daten nur mit Karte, Wetter aus Suche und Seite, Ändern und Löschen mit Karte und ohne Schreiben bei geändertem Termin, Zustand des NAS und Ordner anlegen über den Katalog, Mail suchen und senden, eine Entscheidung für jedes Werkzeug des Katalogs, die Adresse des eigenen SearXNG.
 
 Die Integrationstests in `backend/internal/api/personal_engine_test.go` und `personal_privacy_test.go` verwenden temporäre Daten, getrennte NAS-Testsitzungen, einen privaten Unix-Socket und ein lokales IMAP-Testpostfach. Sie prüfen unter anderem Wiederaufnahme, geänderte Vorschauen, doppelte Einreichungen, Rechteentzug zwischen zwei Schritten und die Sichtbarkeit von Anhängen und Suchergebnissen.
 
