@@ -55,7 +55,9 @@
 		padding: 0 var(--space-3);
 		gap: var(--space-1-5);
 		background: none;
-		color: var(--muted);
+		/* The text colour itself: muted text on the filled track stayed under
+		   4.5:1 (test-ui-contrast); the chosen tab stands out by its fill. */
+		color: var(--text);
 		font-weight: 500;
 	}
 	.tabs button:hover:not([aria-selected='true']) {
