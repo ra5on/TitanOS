@@ -472,42 +472,52 @@ try {
     );
   } else {
     // PLAN 71: the Systemsteuerung window's side bar lists the areas and
-    // searches them; a hit opens the area at the section found.
+    // searches them; a hit opens the area at the section found. 1.47
+    // (§127): the start page has no side bar – the NAS beside the list, its
+    // own search, every page as a row; the pages below it have the side bar.
     {
       const desk = await context("owner", "graphit", 1440, "desktop");
       const { page } = desk;
       await page.goto(base + "/settings");
       const side = page.locator("section.win nav.side");
       const frame = page.frameLocator("section.win iframe").first();
-      const items = () =>
-        side
-          .locator(".items .item")
-          .evaluateAll((a) => a.map((x) => x.textContent.trim()));
+      // The entries of the column; areas and pages without the badge "neu"
+      // (it comes and goes with the date).
+      const texts = (locator) =>
+        locator.evaluateAll((a) =>
+          a.map((x) => {
+            const copy = x.cloneNode(true);
+            for (const chip of copy.querySelectorAll(".chip")) chip.remove();
+            return copy.textContent.trim();
+          }),
+        );
       const search = side.getByRole("searchbox", {
         name: "Einstellung suchen",
       });
-      await search.waitFor({ timeout: 15000 });
-      await frame.locator(".overview .sgroup").first().waitFor();
+      await frame.locator("#settings-home-nas .facts").waitFor({ timeout: 15000 });
+      assert.equal(await side.count(), 0, "no side bar on the start page");
+      await frame
+        .locator(".home-search")
+        .getByRole("searchbox", { name: "Einstellungen suchen" })
+        .waitFor();
+      // Only links and buttons on the start page, no setting of its own.
       assert.equal(
         await frame.locator("main select, main input[type=checkbox]").count(),
         0,
       );
-      // PLAN 86: the overview and the eight areas of the menu, with the
-      // account and its real role on top; an area opens in the column.
-      assert.deepEqual(await items(), [
-        "Übersicht",
-        "System",
-        "Hardware und Energie",
-        "Netzwerk und Fernzugriff",
-        "Sicherheit und Konten",
-        "Benachrichtigungen",
-        "Daten und Sicherung",
-        "Cluster",
-        "Smart Home und KI",
-      ]);
-      assert.equal(
-        (await side.locator(".side-account small").textContent()).trim(),
-        "Besitzer",
+      assert.deepEqual(
+        await frame
+          .locator('.groups .sgroup[id^="settings-home-group-"] .sgroup-title')
+          .evaluateAll((a) => a.map((x) => x.textContent.trim())),
+        [
+          "System",
+          "Persönlich",
+          "Daten und Speicher",
+          "Netzwerk",
+          "Sicherheit und Zugriff",
+          "Hardware und Energie",
+          "Apps, KI und Smart Home",
+        ],
       );
       const at = (href) =>
         page.waitForFunction(
@@ -520,23 +530,43 @@ try {
           href,
           { timeout: 8000 },
         );
-      // An area opens its pages in the column (the order of the confirmed
-      // draft); a page there opens it, its title is the path "area › page".
-      await side.getByRole("button", { name: "System", exact: true }).click();
-      await side.locator(".pages").waitFor();
-      assert.deepEqual(
-        await side
-          .locator(".pages .item > span:not(.new)")
-          .evaluateAll((a) => a.map((x) => x.textContent.trim())),
-        [
-          "Über TitanOS",
-          "Updates",
-          "Darstellung",
-          "Datum und Uhrzeit",
-          "Dienste",
-          "Fernansicht",
-        ],
+      // A row of the start page opens its page; there the column lists the
+      // overview and the seven areas (1.42), the area of the page open with
+      // its pages in the order of the draft, the account and its real role
+      // on top.
+      await frame
+        .locator('#settings-home-group-system a.srow[href="/settings/about"]')
+        .click();
+      await at("/settings/about");
+      await search.waitFor({ timeout: 15000 });
+      assert.deepEqual(await texts(side.locator(".items > .item")), [
+        "Übersicht",
+        "System",
+        "Persönlich",
+        "Daten und Speicher",
+        "Netzwerk",
+        "Sicherheit und Zugriff",
+        "Hardware und Energie",
+        "Apps, KI und Smart Home",
+      ]);
+      assert.equal(
+        (await side.locator(".side-account small").textContent()).trim(),
+        "Besitzer",
       );
+      assert.equal(
+        await side
+          .getByRole("button", { name: "System", exact: true })
+          .getAttribute("aria-expanded"),
+        "true",
+      );
+      assert.deepEqual(await texts(side.locator(".pages .item")), [
+        "Updates",
+        "Datum und Uhrzeit",
+        "Über TitanOS",
+        "Dienste",
+        "Benachrichtigungen",
+      ]);
+      // A page in the column opens it; its title is the path "area › page".
       await side.getByRole("button", { name: "Datum und Uhrzeit" }).click();
       await at("/settings/timezone");
       await frame

@@ -627,16 +627,62 @@ if (!allOnly && !onlyPaths) {
 }
 
 // PLAN 71 ("Variante C"): Systemsteuerung has one menu – the side bar with
-// its search – and the start page is the overview with cards. The side bar
-// covers the desktop completely.
+// its search – on its pages; the side bar covers the desktop completely.
+// 1.47 (§127): the start page draws its own column (the NAS) and searches in
+// the page itself; the window shows no side bar there.
 if (!allOnly && (!onlyPaths || onlyPaths.includes("/settings"))) {
   const made = await openWindow("settings", "/settings", 1100);
   const { page, frame } = made;
-  await frame.waitForSelector(".overview .sgroup .sgroup-head");
+  await frame.waitForSelector("#settings-home-nas");
   check(
     (await frame.$$(".home-tile")).length === 0,
-    "/settings in a window: the overview, no tiles",
+    "/settings in a window: the start page, no tiles",
   );
+  check(
+    (await page.locator("section.win .side").count()) === 0,
+    "/settings in a window: no side bar on the start page",
+  );
+  const pageSearch = frame.locator('.home-search input[type="search"]');
+  // Ablage › Einstellungen suchen puts the cursor in the page's search.
+  await page.locator('[data-menu="file"]').first().click();
+  await page.getByRole("menuitem", { name: /Einstellungen suchen/ }).click();
+  await page.waitForTimeout(300);
+  check(
+    await pageSearch.evaluate((el) => el === document.activeElement),
+    "Ablage › Einstellungen suchen focuses the page search on the start page",
+  );
+  await pageSearch.fill("ssh");
+  await frame
+    .waitForFunction(
+      () =>
+        document
+          .querySelector(".groups .hit .srow-title")
+          ?.textContent?.trim() === "SSH-Zugang einschalten",
+      null,
+      { timeout: 8000 },
+    )
+    .catch(() => {});
+  const firstHit = await frame
+    .locator(".groups .hit .srow-title")
+    .first()
+    .textContent()
+    .catch(() => "");
+  check(
+    firstHit?.trim() === "SSH-Zugang einschalten",
+    `page search "ssh" finds Zugang › SSH first (${firstHit})`,
+  );
+  await pageSearch.fill("");
+  // A page below the start page: the window's side bar is back.
+  await page.evaluate(() =>
+    document
+      .querySelector("section.win iframe")
+      .contentWindow.postMessage(
+        { type: "titanos-goto", href: "/settings/about" },
+        location.origin,
+      ),
+  );
+  await page.locator("section.win .side").waitFor({ timeout: 10000 });
+  await page.waitForTimeout(600);
   const side = page.locator("section.win .side");
   const bg = await side.evaluate((el) => getComputedStyle(el).backgroundColor);
   const alpha = /rgba?\(([^)]+)\)/
