@@ -11,6 +11,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+	pimstore "github.com/ra5on/TitanOS/backend/internal/pim/store"
 )
 
 // 1.54 (PLAN §142/§143): better answers. The services and the model are
@@ -233,4 +234,64 @@ func personalStatus(t *testing.T, ts *testServer, client *http.Client, method, p
 	t.Helper()
 	resp, _ := ts.do(client, method, personalBase+path, in)
 	return resp.StatusCode
+}
+
+// The routines take whole words: an example, a monitor or an upgrade
+// bring no weather or football (second look 1.54).
+func TestPersonalRoutineWords154(t *testing.T) {
+	for _, q := range []string{"Gib mir zum Beispiel drei Ideen", "Starte die Windows-VM", "Gibt es ein Upgrade?", "Der Monitor flackert", "Ergebnis der Sicherung", "Leg eine Freigabe an", "Erinnere mich heute an Milch"} {
+		for _, r := range personalRoutinesFor(q, nil) {
+			if r.ID == "weather" || r.ID == "football" || r.ID == "research" || r.ID == "calendar" {
+				t.Errorf("%q brought %s", q, r.ID)
+			}
+		}
+	}
+	for q, want := range map[string]string{"Wie wird das Wetter in 56170?": "weather", "Wie viel Grad hat es?": "weather", "Wann spielt Bremen?": "football",
+		"Welches Bundesliga-Spiel läuft heute?": "football", "Was gibt es für Nachrichten?": "research", "Ping 1.1.1.1": "ping", "Was steht im Kalender?": "calendar"} {
+		got := personalRoutinesFor(q, nil)
+		if len(got) == 0 || got[0].ID != want {
+			t.Errorf("%q: %v, want %s", q, got, want)
+		}
+	}
+	if len(personalRoutinesFor("Wetter morgen", map[string]bool{"weather": true})) != 0 {
+		t.Error("a routine switched off came along")
+	}
+}
+
+// A right answer about a calendar is not marked: the time of the result
+// (in the zone of the NAS) and the date of a proposed entry count.
+func TestPersonalProofCalendar154(t *testing.T) {
+	ts, pim, model, _ := personalNetFixture(t)
+	if _, err := pim.Put(pimstore.Calendar, "alex", "privat", "a.ics", pimEvent("Auto"), pimstore.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	local := time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC).In(pim.Zone()).Format("15:04")
+	model.add(personalCallReply("calendar_search", `{"from":"2026-11-10","to":"2026-11-11"}`),
+		personalTextReply("Am 10.11. um "+local+" Uhr steht „Auto“ im Kalender."))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "cal-1", Tool: "chat.ask", Prompt: "Wann ist der Termin Auto?"})
+	workOne(t, ts.server)
+	if got := personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+j.ID, nil); strings.Contains(got.Result.Text, "Nicht belegt") {
+		t.Fatalf("a right time was marked: %s\nresult: %s", got.Result.Text, model.last().toolResult("calendar_search"))
+	}
+	model.add(personalCallReply("calendar_create", `{"title":"Zahnarzt","start":"2026-11-30T10:00","end":"2026-11-30T11:00"}`),
+		personalTextReply("Vorbereitet: Zahnarzt am 30.11. um 10:00 – bitte freigeben."))
+	k := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "cal-2", Tool: "chat.ask", Prompt: "Trag mir morgen einen Zahnarzt ein"})
+	workOne(t, ts.server)
+	if got := personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+k.ID, nil); strings.Contains(got.Result.Text, "Nicht belegt") {
+		t.Fatalf("the proposed entry was marked: %s", got.Result.Text)
+	}
+}
+
+func TestPersonalFactsFreeAfterCalendar154(t *testing.T) {
+	st := &personalTurnState{read: "private", words: "Was steht heute an? Und wie wird das Wetter in 56170?"}
+	if !personalWebFree(st, "weather", json.RawMessage(`{"place":"56170"}`)) {
+		t.Fatal("a postcode the person wrote asks")
+	}
+	if personalWebFree(st, "weather", json.RawMessage(`{"place":"Geheimtermin"}`)) {
+		t.Fatal("a place the model put together runs free after the calendar")
+	}
+	st.profile = &pa.Profile{Team: "Werder Bremen"}
+	if !personalWebFree(st, "football", json.RawMessage(`{"team":"Werder Bremen"}`)) {
+		t.Fatal("the club of the profile asks")
+	}
 }

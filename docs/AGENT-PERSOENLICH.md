@@ -128,6 +128,7 @@ Entscheidungen des Inhabers vom 29.11.2026 (PLAN §142/§143). 1.54 ist der Prü
 - **Wetter (`weather`, Recht `web.weather`) und Fußball (`football`, Recht `web.football`):** beide ab Werk „Auto“ und folgen der Internetregel der Websuche.
   - Das Wetter kommt von Open-Meteo. Eine Postleitzahl (DE fünfstellig, AT/CH vierstellig) wird über Zippopotam aufgelöst, weil die Ortssuche von Open-Meteo keine Postleitzahlen findet (live geprüft am 29.11.2026). Ein Ortsname läuft über die Ortssuche von Open-Meteo. Gewählt wird der größte Ort dieses Namens, die anderen werden genannt; „Ort, Bundesland“ wählt genau.
   - Ohne Ort fragt der Agent nach oder nimmt den Heimatort aus „Was der Agent über dich weiß“. Er nimmt nie einen Ort an.
+  - Nach gelesenen Kontodaten laufen beide ohne Karte, wenn Ort bzw. Verein wörtlich in den Worten der Person oder im Profil stehen (wie ein Host beim Ping).
   - Fußball kommt von OpenLigaDB (1., 2. und 3. Liga, DFB-Pokal). Die Anstoßzeiten rechnet TitanOS aus UTC in die Zone des NAS um; das Modell rechnet nichts.
 - **Abläufe:** je Art der Frage (Wetter, Fußball, Termine, Recherche, NAS prüfen, Ping) ein kurzer Ablauf im Systemprompt. Mitgegeben werden nur die passenden, höchstens zwei.
   - Mit einem Ablauf bekommt das Modell statt des Kerns nur dessen Werkzeuge. Der Rest bleibt über `tools_load` erreichbar.

@@ -90,6 +90,7 @@ type personalTurnState struct {
 	pagesOK  int
 	searched bool
 	facts    bool
+	profile  *pa.Profile
 }
 
 func (st *personalTurnState) note(read string) {
@@ -252,6 +253,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	for _, rt := range routines {
 		planOn = planOn || rt.Plan
 	}
+	st.profile = settings.Profile
 	need := settings.Sources
 	if need == 0 {
 		need = personalSourcesDefault
@@ -366,6 +368,11 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				corpus.WriteString("\n" + m.Content)
 			}
 		}
+		// A change the card shows stands there with its own date and time
+		// ("morgen um 10" became 2026-11-30T10:00).
+		for _, p := range st.proposals {
+			corpus.WriteString("\n" + string(p.Args))
+		}
 		unproven = personalUnproven(answer, corpus.String())
 	}
 	if len(unproven) > 0 {
@@ -454,8 +461,10 @@ var personalAgentWords = map[string]*regexp.Regexp{
 	"system":    regexp.MustCompile(`(?i)zustand|status|cpu|meldung|protokoll|\blogs?\b|usv|ups|hardware`),
 	"help":      regexp.MustCompile(`(?i)handbuch|anleitung|einricht|wie geht|how to|manual`),
 	// 1.54: the services of weather and football come with the question.
-	"weather": regexp.MustCompile(`(?i)wetter|regen|schnee|temperatur|grad|sonne|wind|gewitter|vorhersage|weather|forecast|rain|snow`),
-	"sport":   regexp.MustCompile(`(?i)fußball|fussball|bundesliga|\bliga\b|spieltag|anstoß|anstoss|tabelle|pokal|spiel(t|e|en)?\b|tor(e)?\b|ergebnis|football|soccer|kick-?off|match`),
+	// Whole words at their start: "Beispiel", "Monitor", "Windows" or
+	// "Upgrade" bring nothing.
+	"weather": regexp.MustCompile(`(?i)\b(wetter|regen(et|schauer)?|schnee|schneit|grad\b|wie (warm|kalt)|sonnig|sonne|wind(ig)?\b|sturm|gewitter|vorhersage|weather|forecast|rain|snow)`),
+	"sport":   regexp.MustCompile(`(?i)\b(fußball|fussball|bundesliga|liga\b|spieltag|anstoß|anstoss|pokal|(fußball|bundesliga|länder)?spiel(t|e|en)?\b|football|soccer|kick-?off)`),
 }
 
 // personalAgentAreaWords name the areas for tools_load.
@@ -663,14 +672,28 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 
 // personalWebFree is the internet rule for one call inside an answer.
 func personalWebFree(st *personalTurnState, name string, args json.RawMessage) bool {
+	if name == "weather" || name == "football" {
+		// A place or a team the person wrote (or keeps in the profile) may
+		// be asked also after the chat read the calendar, like a host for a
+		// ping (1.53); after the web it is free like a search.
+		if st.read != "private" {
+			return true
+		}
+		var a struct{ Place, Team string }
+		if json.Unmarshal(args, &a) != nil {
+			return false
+		}
+		said := strings.TrimSpace(a.Place + a.Team)
+		known := st.words
+		if st.profile != nil {
+			known += "\n" + st.profile.Place + "\n" + st.profile.Team
+		}
+		return said != "" && personalHostSaid(known, said)
+	}
 	switch {
 	case st.read == "private":
 		return false
 	case name == "web_search" || st.read == "":
-		return true
-	case name == "weather" || name == "football":
-		// A place or a team (no address a page could have steered): free
-		// after the web like a search.
 		return true
 	}
 	var a struct {
