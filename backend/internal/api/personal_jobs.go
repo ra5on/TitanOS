@@ -43,6 +43,7 @@ func (s *Server) personalStepRequest(j *pa.Job, p *personalPlan, tool string) pa
 	if p != nil && p.Index > 0 && p.Prior != "" {
 		req.PreviousText = p.Prior
 		req.PreviousTool = p.Steps[p.Index-1]
+		req.PreviousOwn = p.Read == "" || p.ReadOwn
 	}
 	return req
 }

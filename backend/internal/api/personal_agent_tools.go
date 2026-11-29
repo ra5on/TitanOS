@@ -114,6 +114,11 @@ var personalAgentCaps = []personalAgentCap{
 	// the chat read data of the account (the switch WebFree of the archived
 	// agent). Ask is the rule of docs/AGENT.md "Internet".
 	{ID: "web.free", Title: "Internet auch nach gelesenen Daten", App: "web", Ceiling: pa.Auto, Preferred: pa.Ask},
+	// Not a tool either (1.51, PLAN 138-3): whether a change still follows
+	// its own level after the chat read foreign content (mail, web, files,
+	// Home Assistant, logs, collections of others). Ask is the rule of
+	// 1.45; own calendars, contacts and reminders never count.
+	{ID: "change.free", Title: "Ändern auch nach fremden Inhalten", App: "agent", Ceiling: pa.Auto, Preferred: pa.Ask},
 	readCap("docs.read", "Handbuch von TitanOS lesen", "help"),
 	readCap("nas.system.read", "Zustand des NAS ansehen", "nas"),
 	readCap("nas.updates.read", "Updates ansehen", "nas"),
@@ -207,7 +212,7 @@ var personalToolDE = map[string]string{
 	"calendar_list":        "Die Kalender der Person (id, Name). Beispiel: {}",
 	"calendar_search":      "Termine zwischen from und to suchen, optional mit Suchwort. Für „Was steht morgen an?“ und bevor ein Termin geändert oder gelöscht wird (liefert die id). Beispiel: {\"from\":\"2026-12-01\",\"to\":\"2026-12-02\"}",
 	"calendar_free":        "Freie Zeiten in den Kalendern finden. Beispiel: {\"from\":\"2026-12-01\",\"to\":\"2026-12-05\",\"minutes\":60}",
-	"calendar_create":      "Einen Termin eintragen. Die Person gibt ihn auf einer Karte frei. Beispiel: {\"title\":\"Zahnarzt\",\"start\":\"2026-12-01T10:00\",\"duration\":60}",
+	"calendar_create":      "Einen Termin eintragen; je nach den Rechten der Person läuft es gleich oder sie gibt es auf einer Karte frei. Beispiel: {\"title\":\"Zahnarzt\",\"start\":\"2026-12-01T10:00\",\"duration\":60}",
 	"calendar_update":      "Einen Termin ändern; nur angegebene Felder ändern sich. id aus calendar_search. Beispiel: {\"id\":\"cal:privat/abc.ics\",\"start\":\"2026-12-01T11:00\"}",
 	"calendar_delete":      "Einen Termin löschen, nur wenn die Person es will. id aus calendar_search. Beispiel: {\"id\":\"cal:privat/abc.ics\"}",
 	"contacts_search":      "Kontakte suchen (Name, Firma, Nummer, E-Mail). Beispiel: {\"query\":\"Müller\"}",
@@ -704,7 +709,8 @@ func (s *Server) personalCapTool(c personalAgentCap) personalTool {
 			} else if mt.Public || mt.Net && !(call.Tool == "ping" && personalPingPrivate(text)) {
 				read = ""
 			}
-			p := pa.Preview{Title: c.Title, Text: personalLimitText(personalDescribe(call)+"\n\n"+text, 12000), Read: read}
+			p := pa.Preview{Title: c.Title, Text: personalLimitText(personalDescribe(call)+"\n\n"+text, 12000), Read: read,
+				ReadOwn: read == "private" && s.personalOwnRead(u, call.Tool)}
 			if m := personalMeasurementOf(text); m != nil {
 				p.Data = jsonPIM(map[string]any{"measurements": []json.RawMessage{m}})
 			}
@@ -832,7 +838,7 @@ func init() {
 	registerPersonalTools(func(s *Server) []personalTool {
 		tools := make([]personalTool, 0, len(personalAgentCaps))
 		for _, c := range personalAgentCaps {
-			if c.ID == "web.free" {
+			if c.ID == "web.free" || c.ID == "change.free" {
 				// A right only, no job: without Prepare nothing can run it.
 				tools = append(tools, personalTool{ID: c.ID, Title: c.Title, App: c.App, Default: c.Ceiling, Preferred: c.Preferred})
 				continue
