@@ -20,7 +20,7 @@ func init() {
 	registerPersonalTools(func(s *Server) []personalTool {
 		return []personalTool{{ID: personalReplyVoiceID, Title: "Eigene Chatantwort lokal vorlesen", App: "agent",
 			Available: func(auth.User) error {
-				if s.opts.Speech == nil || !s.opts.Speech.Settings().Enabled {
+				if s.opts.Speech == nil || !s.opts.Speech.Settings().Active() {
 					return speech.ErrNotRunning
 				}
 				_, err := s.opts.Speech.Address("piper")

@@ -346,7 +346,7 @@ func TestManagerDownloadsAndServices(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	m.tick(ctx)
-	if st := m.Status(); st.Whisper.Phase != "starting" || st.Piper.Phase != "starting" || m.target(whisperService, WhisperPort) != "" {
+	if st := m.Status(); st.Whisper.Phase != "starting" || st.Piper.Phase != "starting" || m.target(RoleSTT) != "" {
 		t.Fatalf("before the services answer: %+v", st)
 	}
 	up = true

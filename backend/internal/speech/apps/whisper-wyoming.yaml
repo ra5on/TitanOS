@@ -1,0 +1,73 @@
+x-titanos:
+  icon: "https://cdn.jsdelivr.net/gh/selfhst/icons/svg/openai.svg"
+  name: Whisper (Wyoming)
+  main: whisper
+  category: ai
+
+  description:
+    de: >-
+      Spracherkennung (Sprache zu Text) mit faster-whisper und dem
+      Wyoming-Protokoll – für den KI-Agenten von TitanOS und für Home
+      Assistant. Läuft ohne Internet: Modelle lädt TitanOS geprüft herunter
+      und legt sie der App hin. Auswahl, Modell und Grafikkarte unter
+      Einstellungen › Sprache.
+    en: >-
+      Speech recognition (speech to text) with faster-whisper and the
+      Wyoming protocol – for the TitanOS KI-Agent and for Home Assistant.
+      Runs without the internet: TitanOS downloads the models with a
+      checksum and hands them to the app. Choice, model and graphics card
+      under Settings › Speech.
+
+  tips:
+    de: >-
+      Nach der Installation unter Einstellungen › Sprache bei „Sprache zu
+      Text“ diese App wählen und ein Modell laden; TitanOS trägt Modell,
+      Sprache und Grafikkarte hier ein und startet die App neu. Bis dahin
+      hat sie kein Modell und startet nicht. Die App hängt nur am Netz
+      „titanos-speech“ ohne Weg ins Internet und veröffentlicht keinen
+      Port: Home Assistant erreicht sie über TitanOS am Port 10300
+      (Integration „Wyoming Protocol“), TitanOS lässt dort nur erlaubte
+      Absender durch. Abbild: LinuxServer.io (GPL-3.0), Version und Digest
+      gibt TitanOS vor.
+    en: >-
+      After installing, choose this app under Settings › Speech for
+      "Speech to text" and download a model; TitanOS enters model,
+      language and graphics card here and restarts the app. Until then it
+      has no model and does not start. The app is attached only to the
+      network "titanos-speech" without a way to the internet and publishes
+      no port: Home Assistant reaches it through TitanOS on port 10300
+      (integration "Wyoming Protocol"), where TitanOS lets only permitted
+      senders through. Image: LinuxServer.io (GPL-3.0); TitanOS sets
+      version and digest.
+
+services:
+  whisper:
+    # Pinned like the speech services of TitanOS (speech/manager.go); the
+    # build with CUDA is set by TitanOS when a graphics card is chosen.
+    image: lscr.io/linuxserver/faster-whisper:v3.8.1-ls13@sha256:619615d262b677b52bdca3ec126096dab096df465bf86f7b6fd8316825e3a6b2
+    restart: unless-stopped
+    environment:
+      LOCAL_ONLY: "1"
+      WHISPER_MODEL: ""
+      WHISPER_LANG: auto
+      WHISPER_BEAM: "1"
+    labels:
+      titanos.speech.role: stt
+      titanos.speech.engine: whisper
+      titanos.speech.wyoming: "10300"
+    networks:
+      - titanos-speech
+    volumes:
+      - ./models:/config
+    security_opt:
+      - no-new-privileges=true
+    logging:
+      driver: json-file
+      options:
+        max-size: 2m
+        max-file: "2"
+
+networks:
+  # Created by TitanOS: a bridge without a way out of the NAS.
+  titanos-speech:
+    external: true

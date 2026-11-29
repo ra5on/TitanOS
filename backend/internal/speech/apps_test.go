@@ -1,0 +1,478 @@
+package speech
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/docker"
+	"github.com/ra5on/TitanOS/backend/internal/hardware"
+	"go.yaml.in/yaml/v3"
+)
+
+// fakeApps is Docker's apps for the manager: CreateApp and SetCompose
+// "run" an app the way its compose file says.
+type fakeApps struct {
+	mu       sync.Mutex
+	composes map[string]string
+	apps     map[string]*docker.SpeechApp
+	failing  map[string]bool
+	sets     int
+	images   map[string]string // image reference → ID
+}
+
+func (f *fakeApps) SpeechApps(context.Context) ([]docker.SpeechApp, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []docker.SpeechApp{}
+	for _, name := range []string{"phonon", PiperApp, WhisperApp, "mine"} {
+		if a := f.apps[name]; a != nil {
+			c := *a
+			c.Networks = map[string]string{}
+			for k, v := range a.Networks {
+				c.Networks[k] = v
+			}
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeApps) Compose(name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	text, ok := f.composes[name]
+	if !ok {
+		return "", docker.ErrNotFound
+	}
+	return text, nil
+}
+
+// run reads the service of a speech app from its compose file, as Docker
+// would create its container.
+func (f *fakeApps) run(name, text string) {
+	var doc struct {
+		Services map[string]struct {
+			Image       string            `yaml:"image"`
+			Labels      map[string]string `yaml:"labels"`
+			Networks    []string          `yaml:"networks"`
+			Ports       []string          `yaml:"ports"`
+			Environment map[string]string `yaml:"environment"`
+			Volumes     []yaml.Node       `yaml:"volumes"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		panic(err)
+	}
+	for service, s := range doc.Services {
+		a := &docker.SpeechApp{App: name, Service: service, Role: s.Labels[docker.SpeechRoleLabel], Engine: s.Labels[docker.SpeechEngineLabel],
+			Wyoming: 10300, Image: s.Image, ImageID: f.images[s.Image], Running: !f.failing[name], Networks: map[string]string{}, Published: len(s.Ports) > 0}
+		if a.Engine == EnginePiper {
+			a.Wyoming = 10200
+		}
+		for _, n := range s.Networks {
+			a.Networks[n] = "172.30.0.9"
+		}
+		for _, v := range s.Volumes {
+			source, target := volumeParts(&v)
+			a.Mounts = append(a.Mounts, docker.SpeechMount{Source: source, Destination: target})
+		}
+		f.apps[name] = a
+	}
+}
+
+func (f *fakeApps) SetCompose(_ context.Context, name, compose string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.composes[name], f.sets = compose, f.sets+1
+	f.run(name, compose)
+	return nil
+}
+
+func (f *fakeApps) CreateApp(_ context.Context, name, compose string, _ map[string]string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.composes[name]; ok {
+		return docker.ErrExists
+	}
+	f.composes[name] = compose
+	f.run(name, compose)
+	return nil
+}
+
+func (f *fakeApps) AppJob(name string) (docker.Job, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failing[name] {
+		return docker.Job{State: "failed", Output: "pull access denied"}, true
+	}
+	if _, ok := f.composes[name]; ok {
+		return docker.Job{State: "done"}, true
+	}
+	return docker.Job{}, false
+}
+
+var pinnedIDs = map[string]string{
+	WhisperRepository + "@" + WhisperDigest:    "sha256:cpu",
+	WhisperRepository + "@" + WhisperGPUDigest: "sha256:gpu",
+	PiperRepository + "@" + PiperDigest:        "sha256:piper",
+}
+
+func newFakeApps() *fakeApps {
+	return &fakeApps{composes: map[string]string{}, apps: map[string]*docker.SpeechApp{}, failing: map[string]bool{}, images: map[string]string{
+		pinnedImage(EngineWhisper, DeviceCPU): "sha256:cpu", pinnedImage(EngineWhisper, "gpu"): "sha256:gpu", pinnedImage(EnginePiper, DeviceCPU): "sha256:piper",
+	}}
+}
+
+// appsManager is a manager with a model and a voice on the volume (as a
+// download left them), Docker and its apps.
+func appsManager(t *testing.T) (*Manager, *fakeEngine, *fakeApps) {
+	t.Helper()
+	m := testManager(t, nil)
+	if err := m.SetSettings(Settings{Volume: "Data"}); err != nil {
+		t.Fatal(err)
+	}
+	root, err := m.root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root.Close()
+	for path, content := range map[string]string{
+		"whisper/tiny/model.bin": "the-model", "piper/de_DE-thorsten-high.onnx": "onnx", "piper/de_DE-thorsten-high.onnx.json": "{}",
+	} {
+		full := m.hostPath(filepath.FromSlash(path))
+		os.MkdirAll(filepath.Dir(full), 0700)
+		if err := os.WriteFile(full, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine := &fakeEngine{images: map[string]string{}, boxes: map[string]docker.SpeechSpec{}, running: map[string]bool{}}
+	for ref, id := range pinnedIDs {
+		engine.images[ref] = id
+	}
+	apps := newFakeApps()
+	m.Engine, m.Apps = engine, apps
+	m.Answers = func(string) bool { return true }
+	t.Cleanup(func() { m.whisper.close(); m.piper.close() })
+	return m, engine, apps
+}
+
+func template(t *testing.T, id string) string {
+	t.Helper()
+	text, err := embeddedTemplate(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+// The templates this version knows name the images of the managed
+// services, the labels and the network without a way out.
+func TestEmbeddedTemplates(t *testing.T) {
+	for id, want := range map[string]string{WhisperApp: pinnedImage(EngineWhisper, DeviceCPU), PiperApp: pinnedImage(EnginePiper, DeviceCPU)} {
+		text := template(t, id)
+		for _, part := range []string{"image: " + want, docker.SpeechRoleLabel, "titanos-speech:\n    external: true"} {
+			if !strings.Contains(text, part) {
+				t.Errorf("%s lacks %q", id, part)
+			}
+		}
+		if strings.Contains(text, "ports:") {
+			t.Errorf("%s publishes a port", id)
+		}
+	}
+}
+
+func TestConfigureCompose(t *testing.T) {
+	data := "/mnt/Data/.titanos/speech/whisper"
+	text := strings.Replace(template(t, WhisperApp), "    networks:\n      - titanos-speech\n", "    ports:\n      - 10300:10300\n    network_mode: bridge\n    privileged: true\n", 1)
+	out, err := configureCompose(text, RoleSTT, appConfig{engine: EngineWhisper, image: pinnedImage(EngineWhisper, "gpu"), data: data,
+		env: [][2]string{{"WHISPER_MODEL", "/config/tiny"}, {"WHISPER_LANG", "de"}}, hardware: []string{"0000:01:00.0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Meta     map[string]any `yaml:"x-titanos"`
+		Services map[string]map[string]any
+		Networks map[string]map[string]any
+	}
+	if err := yaml.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	svc := doc.Services["whisper"]
+	env := svc["environment"].(map[string]any)
+	if svc["image"] != pinnedImage(EngineWhisper, "gpu") || env["WHISPER_MODEL"] != "/config/tiny" || env["WHISPER_LANG"] != "de" || env["LOCAL_ONLY"] != "1" {
+		t.Errorf("service: %v", svc)
+	}
+	for _, key := range []string{"ports", "network_mode", "privileged"} {
+		if _, ok := svc[key]; ok {
+			t.Errorf("%s stayed", key)
+		}
+	}
+	if nets := svc["networks"].([]any); len(nets) != 1 || nets[0] != "titanos-speech" || doc.Networks["titanos-speech"]["external"] != true {
+		t.Errorf("networks: %v %v", svc["networks"], doc.Networks)
+	}
+	vols := svc["volumes"].([]any)
+	mount := vols[0].(map[string]any)
+	if len(vols) != 1 || mount["source"] != data || mount["target"] != "/config" || mount["bind"].(map[string]any)["create_host_path"] != false {
+		t.Errorf("volumes: %v", vols)
+	}
+	if hw := svc["x-titanos-hardware"].([]any); len(hw) != 1 || hw[0] != "0000:01:00.0" {
+		t.Errorf("hardware: %v", svc["x-titanos-hardware"])
+	}
+	if doc.Meta["name"] != "Whisper (Wyoming)" || !strings.Contains(out, "# Created by TitanOS") {
+		t.Error("the description or a comment of the file went")
+	}
+	if svc["labels"].(map[string]any)["titanos.icon"] == nil {
+		t.Error("no symbol of the app")
+	}
+	// Back on the processor: no graphics card.
+	again, err := configureCompose(out, RoleSTT, appConfig{engine: EngineWhisper, image: pinnedImage(EngineWhisper, DeviceCPU), data: data})
+	if err != nil || strings.Contains(again, "x-titanos-hardware") || !strings.Contains(again, WhisperDigest) {
+		t.Errorf("cpu: %v\n%s", err, again)
+	}
+
+	// Refused: a foreign image, no speech service, another folder of .titanos.
+	for name, bad := range map[string]string{
+		"image":   strings.Replace(text, "lscr.io/linuxserver/faster-whisper", "evil.example/whisper", 1),
+		"labels":  strings.Replace(text, "titanos.speech.role: stt", "titanos.speech.role: tts", 1),
+		"titanos": strings.Replace(text, "      - ./models:/config\n", "      - ./models:/config\n      - /mnt/Data/.titanos/docker:/x\n", 1),
+		"broken":  "services: [",
+	} {
+		if _, err := configureCompose(bad, RoleSTT, appConfig{engine: EngineWhisper, image: pinnedImage(EngineWhisper, DeviceCPU), data: data}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := configureCompose(text, RoleSTT, appConfig{engine: EngineWhisper, data: "/mnt/Data/elsewhere"}); err == nil {
+		t.Error("a folder outside .titanos/speech was accepted")
+	}
+
+	// Phonon (installed before the labels): only PHONON_LANG; the token
+	// stays a reference to the app's secret.
+	phonon := "services:\n  phonon:\n    image: ghcr.io/gradium-ai/ptts-openai-server:latest\n    environment:\n      PHONON_LANG: en\n      HF_TOKEN: ${HF_TOKEN}\n    ports:\n      - 10220:10200\n"
+	out, err = configureCompose(phonon, RoleTTS, appConfig{engine: EnginePhonon, env: [][2]string{{"PHONON_LANG", "de"}}})
+	if err != nil || !strings.Contains(out, `PHONON_LANG: "de"`) || !strings.Contains(out, "HF_TOKEN: ${HF_TOKEN}") || !strings.Contains(out, "10220:10200") {
+		t.Errorf("phonon: %v\n%s", err, out)
+	}
+}
+
+// One app per direction serves the agent and Home Assistant; an app
+// changed so that it has the internet, other folders or another image is
+// handed nothing.
+func TestChosenAppsServeBothDirections(t *testing.T) {
+	m, _, apps := appsManager(t)
+	ctx := context.Background()
+	whisper, _ := configureCompose(template(t, WhisperApp), RoleSTT, appConfig{engine: EngineWhisper, image: pinnedImage(EngineWhisper, DeviceCPU), data: m.hostPath(whisperDir)})
+	piper, _ := configureCompose(template(t, PiperApp), RoleTTS, appConfig{engine: EnginePiper, image: pinnedImage(EnginePiper, DeviceCPU), data: m.hostPath(piperDir)})
+	apps.CreateApp(ctx, WhisperApp, whisper, nil)
+	apps.CreateApp(ctx, PiperApp, piper, nil)
+	apps.apps["phonon"] = &docker.SpeechApp{App: "phonon", Role: RoleTTS, Engine: EnginePhonon, Wyoming: 10200, Image: docker.PhononRepository + ":latest",
+		Running: true, Networks: map[string]string{"phonon_default": "172.18.0.3"}, Published: true}
+
+	// Only a speech app of that direction can be chosen.
+	if err := m.CheckChoice(ctx, RoleSTT, "phonon"); !errors.Is(err, ErrNoApp) {
+		t.Fatalf("phonon for speech to text: %v", err)
+	}
+	if err := m.CheckChoice(ctx, RoleTTS, "speaches"); !errors.Is(err, ErrNoApp) {
+		t.Fatalf("an unknown app: %v", err)
+	}
+	s := m.Settings()
+	s.STTApp, s.TTSApp, s.WhisperModel, s.Voice = WhisperApp, PiperApp, "tiny", "de_DE-thorsten-high"
+	if err := m.SetSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ApplyApps(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.tick(ctx)
+	st := m.Status()
+	if st.Whisper.Phase != "running" || st.Whisper.Source != "app" || st.Whisper.App != WhisperApp || st.Piper.Phase != "running" || !st.Whisper.Listening {
+		t.Fatalf("status: %+v", st)
+	}
+	if addr, err := m.Address("whisper"); err != nil || addr != "172.30.0.9:10300" {
+		t.Fatalf("speech to text: %s %v", addr, err)
+	}
+	if addr, _ := m.Address("piper"); addr != "172.30.0.9:10200" {
+		t.Fatalf("text to speech: %s", addr)
+	}
+	if !strings.Contains(apps.composes[WhisperApp], "WHISPER_MODEL: \"/config/tiny\"") || !strings.Contains(apps.composes[PiperApp], "PIPER_VOICE: \"de_DE-thorsten-high\"") {
+		t.Fatalf("not entered:\n%s", apps.composes[WhisperApp])
+	}
+	// Saving again without a change does not touch the apps.
+	sets := apps.sets
+	if err := m.ApplyApps(ctx); err != nil || apps.sets != sets {
+		t.Fatalf("unchanged settings brought the apps up again: %v %d", err, apps.sets-sets)
+	}
+
+	// Phonon for text to speech: its own network with the internet is its
+	// way; it says whether it has a token, never which.
+	s.TTSApp = "phonon"
+	m.SetSettings(s)
+	m.tick(ctx)
+	if addr, _ := m.Address("piper"); addr != "172.18.0.3:10200" {
+		t.Fatalf("phonon: %s", addr)
+	}
+	for _, v := range m.AppViews() {
+		if v.Engine == EnginePhonon && (v.Token == nil || *v.Token || !v.Internet) {
+			t.Fatalf("phonon view: %+v", v)
+		}
+	}
+	s.TTSApp = PiperApp
+	m.SetSettings(s)
+
+	// Changed by hand: each of these is refused.
+	for name, change := range map[string]func(a *docker.SpeechApp){
+		"internet":   func(a *docker.SpeechApp) { a.Networks["bridge"] = "172.17.0.4" },
+		"port":       func(a *docker.SpeechApp) { a.Published = true },
+		"host":       func(a *docker.SpeechApp) { a.HostNetwork = true },
+		"privileged": func(a *docker.SpeechApp) { a.Privileged = true },
+		"folder":     func(a *docker.SpeechApp) { a.Mounts = append(a.Mounts, docker.SpeechMount{Source: m.MountRoot + "/Data/.titanos/docker", Destination: "/x"}) },
+		"image":      func(a *docker.SpeechApp) { a.ImageID = "sha256:other" },
+		"repository": func(a *docker.SpeechApp) { a.Image = "evil.example/faster-whisper:1" },
+	} {
+		apps.run(WhisperApp, apps.composes[WhisperApp])
+		change(apps.apps[WhisperApp])
+		m.tick(ctx)
+		if st := m.Status().Whisper; st.Phase != "refused" || m.Ready("whisper") {
+			t.Errorf("%s: %+v", name, st)
+		}
+	}
+	// Nothing chosen and the managed services off: the ports close.
+	s.STTApp, s.TTSApp = "", ""
+	m.SetSettings(s)
+	m.tick(ctx)
+	if st := m.Status(); st.Whisper.Listening || st.Whisper.Phase == "running" {
+		t.Fatalf("after none: %+v", st)
+	}
+}
+
+// The graphics card: the CUDA build and the device; a card that is not
+// there is said, nothing is entered.
+func TestApplyAppsGraphicsCard(t *testing.T) {
+	m, _, apps := appsManager(t)
+	ctx := context.Background()
+	apps.CreateApp(ctx, WhisperApp, template(t, WhisperApp), nil)
+	m.Devices = func(context.Context) []hardware.ContainerDevice {
+		return []hardware.ContainerDevice{{ID: "0000:01:00.0", Kind: "nvidia", Available: true, Mappings: []string{"nvidia.com/gpu=GPU-1"}}}
+	}
+	s := m.Settings()
+	s.STTApp, s.WhisperModel, s.Device = WhisperApp, "tiny", "0000:01:00.0"
+	m.SetSettings(s)
+	if err := m.ApplyApps(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if text := apps.composes[WhisperApp]; !strings.Contains(text, WhisperGPUDigest) || !strings.Contains(text, "0000:01:00.0") {
+		t.Fatalf("gpu:\n%s", text)
+	}
+	s.Device = "0000:09:00.0"
+	m.SetSettings(s)
+	if err := m.ApplyApps(ctx); !errors.Is(err, ErrDevice) {
+		t.Fatalf("missing card: %v", err)
+	}
+}
+
+// "Zu Apps umziehen": both apps take the model and voice of the managed
+// services from the same folders (nothing downloaded, nothing deleted);
+// once they answer, they are chosen and the managed containers go.
+func TestMigrateKeepsFilesAndSwitches(t *testing.T) {
+	m, engine, apps := appsManager(t)
+	ctx := context.Background()
+	s := m.Settings()
+	s.Enabled, s.WhisperModel, s.Voice, s.Language = true, "tiny", "de_DE-thorsten-high", "de"
+	if err := m.SetSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50 && len(engine.boxes) < 2; i++ {
+		m.tick(ctx)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(engine.boxes) != 2 {
+		t.Fatalf("managed services: %v", engine.boxes)
+	}
+	// The catalog has no template (offline): the one this version knows.
+	m.Template = func(string) (string, error) { return "", errors.New("offline") }
+	if err := m.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(); !errors.Is(err, ErrMigrating) && m.MigrationState().State == "running" {
+		t.Fatalf("second move: %v", err)
+	}
+	for i := 0; i < 500 && m.MigrationState().State == "running"; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := m.MigrationState(); st.State != "done" {
+		t.Fatalf("move: %+v", st)
+	}
+	now := m.Settings()
+	if now.Enabled || now.STTApp != WhisperApp || now.TTSApp != PiperApp || now.WhisperModel != "tiny" || now.Voice != "de_DE-thorsten-high" {
+		t.Fatalf("settings after the move: %+v", now)
+	}
+	m.tick(ctx)
+	if len(engine.boxes) != 0 {
+		t.Fatalf("managed containers stayed: %v", engine.boxes)
+	}
+	if data, err := os.ReadFile(m.hostPath(whisperDir, "tiny", "model.bin")); err != nil || string(data) != "the-model" {
+		t.Fatalf("the model went: %v", err)
+	}
+	if models, voices := m.Installed(); len(models) != 1 || len(voices) != 1 {
+		t.Fatalf("installed after the move: %v %v", models, voices)
+	}
+	w := apps.composes[WhisperApp]
+	if !strings.Contains(w, "source: "+m.hostPath(whisperDir)) || !strings.Contains(w, `WHISPER_LANG: "de"`) || strings.Contains(w, "ports:") {
+		t.Fatalf("whisper app:\n%s", w)
+	}
+	if st := m.Status(); st.Whisper.Phase != "running" || st.Piper.Phase != "running" || st.Piper.App != PiperApp {
+		t.Fatalf("after the move: %+v", st)
+	}
+	// Once moved there is nothing to move.
+	if err := m.Migrate(); !errors.Is(err, ErrNoMigrate) {
+		t.Fatalf("move again: %v", err)
+	}
+}
+
+// A move that fails leaves the managed services running and chooses nothing.
+func TestMigrateFailureKeepsTheManagedServices(t *testing.T) {
+	m, engine, apps := appsManager(t)
+	ctx := context.Background()
+	s := m.Settings()
+	s.Enabled, s.WhisperModel, s.Voice = true, "tiny", "de_DE-thorsten-high"
+	m.SetSettings(s)
+	for i := 0; i < 50 && len(engine.boxes) < 2; i++ {
+		m.tick(ctx)
+		time.Sleep(5 * time.Millisecond)
+	}
+	apps.failing[PiperApp] = true
+	// An app of that name that is something else is never taken over.
+	apps.apps[WhisperApp] = &docker.SpeechApp{App: WhisperApp, Role: RoleTTS, Engine: EnginePiper}
+	if err := m.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 500 && m.MigrationState().State == "running"; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := m.MigrationState(); st.State != "failed" || !strings.Contains(st.Error, WhisperApp) {
+		t.Fatalf("move: %+v", st)
+	}
+	delete(apps.apps, WhisperApp)
+	if err := m.Migrate(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 500 && m.MigrationState().State == "running"; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := m.MigrationState(); st.State != "failed" || !strings.Contains(st.Error, "pull access denied") {
+		t.Fatalf("move with a failing setup: %+v", st)
+	}
+	now := m.Settings()
+	if !now.Enabled || now.STTApp != "" || now.TTSApp != "" {
+		t.Fatalf("settings after a failed move: %+v", now)
+	}
+	m.tick(ctx)
+	if len(engine.boxes) != 2 {
+		t.Fatalf("the managed services went: %v", engine.boxes)
+	}
+}

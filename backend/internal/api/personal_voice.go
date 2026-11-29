@@ -18,7 +18,7 @@ func init() {
 	registerPersonalTools(func(s *Server) []personalTool {
 		return []personalTool{{ID: personalVoiceID, Title: "Sprache lokal in Text umwandeln", App: "agent",
 			Available: func(auth.User) error {
-				if s.opts.Speech == nil || !s.opts.Speech.Settings().Enabled || s.opts.Speech.Status().Whisper.Phase != "running" {
+				if s.opts.Speech == nil || !s.opts.Speech.Settings().Active() || !s.opts.Speech.Ready("whisper") {
 					return speech.ErrNotRunning
 				}
 				return nil

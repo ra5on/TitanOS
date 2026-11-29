@@ -12,6 +12,7 @@ package speech
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -47,6 +48,15 @@ type Settings struct {
 	Reach string  `json:"reach"`
 	// Agent lets the KI-Agent use the services (microphone, reading aloud).
 	Agent bool `json:"agent"`
+	// STTApp and TTSApp name the Docker app chosen for each direction
+	// (1.52, PLAN §138-2): Whisper (Wyoming); Piper (Wyoming) or Phonon. ""
+	// for none, then the managed service of that direction runs while
+	// Enabled is set (until "Move to apps"). Older versions ignore them.
+	STTApp string `json:"sttApp,omitempty"`
+	TTSApp string `json:"ttsApp,omitempty"`
+	// PhononLanguage is what TitanOS enters as PHONON_LANG in Phonon: ""
+	// leaves the app's own value.
+	PhononLanguage string `json:"phononLanguage,omitempty"`
 }
 
 // Defaults are the settings of a NAS that never set any.
@@ -60,7 +70,12 @@ var (
 	voiceRE = regexp.MustCompile(`^[a-z]{2}_[A-Z]{2}-[a-z0-9_]{1,40}-(x_low|low|medium|high)$`)
 	// The ID of a device as the hardware list names it (PCI address).
 	deviceRE = regexp.MustCompile(`^[0-9a-zA-Z:._-]{1,64}$`)
+	// The name of a Docker app (docker.appNameRE).
+	appRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 )
+
+// PhononLanguages are the languages Phonon speaks (PHONON_LANG).
+var PhononLanguages = []string{"de", "en", "fr", "es", "pt"}
 
 // Check refuses values titand would not start a service with.
 func (s *Settings) Check() error {
@@ -91,6 +106,10 @@ func (s *Settings) Check() error {
 		return errors.New("speech: unknown reach")
 	case len(s.Volume) > 64 || strings.ContainsAny(s.Volume, "/\\"):
 		return errors.New("speech: unknown volume")
+	case s.STTApp != "" && !appRE.MatchString(s.STTApp), s.TTSApp != "" && !appRE.MatchString(s.TTSApp):
+		return errors.New("speech: unknown app")
+	case s.PhononLanguage != "" && !slices.Contains(PhononLanguages, s.PhononLanguage):
+		return errors.New("speech: unknown language of Phonon")
 	}
 	return nil
 }

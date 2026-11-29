@@ -13,10 +13,12 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/speech"
 )
 
-// Speech (PLAN 92, package speech, docs/SPEECH.md): speech to text and
-// text to speech on the NAS for Home Assistant and the KI-Agent. The page
-// Settings › Sprache belongs to owners and administrators; the KI-Agent
-// uses the services for every account that may use the agent.
+// Speech (PLAN 92 and §138-2, package speech, docs/SPEECH.md): speech to
+// text and text to speech on the NAS for Home Assistant and the KI-Agent,
+// since 1.52 through the speech app chosen per direction. The page
+// Settings › Sprache belongs to owners and administrators; the choice holds
+// for the whole NAS, the KI-Agent uses it for every account that may use
+// the agent.
 
 func (s *Server) registerSpeech(mux *routeMux) {
 	if s.opts.Speech == nil {
@@ -29,6 +31,8 @@ func (s *Server) registerSpeech(mux *routeMux) {
 	mux.HandleFunc("DELETE /api/v1/speech/{kind}/{id}", s.requireAdmin(s.handleSpeechRemove))
 	mux.HandleFunc("POST /api/v1/speech/say", s.requireAdmin(s.handleSpeechSay))
 	mux.HandleFunc("POST /api/v1/speech/hear", s.requireAdmin(s.handleSpeechHear))
+	// The move from the managed services to the apps (1.52).
+	mux.HandleFunc("POST /api/v1/speech/migrate", s.requireAdmin(s.handleSpeechMigrate))
 	// The KI-Agent: reading aloud and the microphone (agent.go, requireAgent).
 	mux.HandleFunc("GET /api/v1/agent/speech", s.requireAgent(s.handleAgentSpeech))
 	mux.HandleFunc("POST /api/v1/agent/speech/say", s.requireAgent(s.handleAgentSpeechSay))
@@ -148,6 +152,16 @@ func speechError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "speech_not_running", "the speech service is not running")
 	case errors.Is(err, speech.ErrNotThere):
 		writeError(w, http.StatusBadRequest, "speech_not_there", "download it first")
+	case errors.Is(err, speech.ErrNoApp):
+		writeError(w, http.StatusBadRequest, "speech_no_app", "no such speech app is installed")
+	case errors.Is(err, speech.ErrNotSpeech):
+		writeError(w, http.StatusConflict, "speech_not_app", err.Error())
+	case errors.Is(err, speech.ErrDevice):
+		writeError(w, http.StatusConflict, "speech_device", "the chosen graphics card is not available")
+	case errors.Is(err, speech.ErrNoMigrate):
+		writeError(w, http.StatusConflict, "speech_no_migrate", "the speech services are not switched on")
+	case errors.Is(err, speech.ErrMigrating):
+		writeError(w, http.StatusConflict, "speech_migrating", "the move to apps runs already")
 	default:
 		writeError(w, http.StatusBadGateway, "speech_failed", err.Error())
 	}
@@ -159,14 +173,31 @@ func (s *Server) handleSpeechSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m := s.opts.Speech
+	before := m.Settings()
 	models, voices := []string{}, []string{}
-	if req.Volume == m.Settings().Volume {
+	if req.Volume == before.Volume {
 		models, voices = m.Installed()
 	}
 	// Only what is downloaded can be made active.
 	if (req.WhisperModel != "" && !slices.Contains(models, req.WhisperModel)) || (req.Voice != "" && !slices.Contains(voices, req.Voice)) {
 		speechError(w, speech.ErrNotThere)
 		return
+	}
+	// The apps mount the folders of the volume: it stays while one is chosen.
+	if req.Volume != before.Volume && (before.STTApp != "" || before.TTSApp != "" || before.Enabled) {
+		writeError(w, http.StatusConflict, "speech_volume_locked", "the volume of the models changes only while nothing uses it")
+		return
+	}
+	// Only an app found as a speech app of that direction is chosen.
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	for _, choice := range [][3]string{{speech.RoleSTT, req.STTApp, before.STTApp}, {speech.RoleTTS, req.TTSApp, before.TTSApp}} {
+		if choice[1] != choice[2] {
+			if err := m.CheckChoice(ctx, choice[0], choice[1]); err != nil {
+				speechError(w, err)
+				return
+			}
+		}
 	}
 	if err := m.SetSettings(req); err != nil {
 		if errors.Is(err, speech.ErrNoVolume) {
@@ -176,7 +207,21 @@ func (s *Server) handleSpeechSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_speech_settings", err.Error())
 		return
 	}
+	// The settings are kept; what the chosen apps need of them is entered
+	// into their compose files now (a page save, never in the background).
+	if err := m.ApplyApps(ctx); err != nil {
+		speechError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, m.Settings())
+}
+
+func (s *Server) handleSpeechMigrate(w http.ResponseWriter, r *http.Request) {
+	if err := s.opts.Speech.Migrate(); err != nil {
+		speechError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 type speechItem struct {
@@ -275,7 +320,7 @@ func (s *Server) speechForAgent() (say, hear bool) {
 		return false, false
 	}
 	settings := m.Settings()
-	if !settings.Enabled || !settings.Agent {
+	if !settings.Active() || !settings.Agent {
 		return false, false
 	}
 	st := m.Status()

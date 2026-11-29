@@ -89,6 +89,10 @@ type Manager struct {
 	// Answers says whether a service takes connections at its address
 	// (host:port); nil asks the address itself.
 	Answers func(address string) bool
+	// Apps are Docker's apps (apps.go); nil in development mode.
+	Apps AppHost
+	// Template is the compose file of an app of the official catalog.
+	Template func(id string) (string, error)
 
 	store *config.Store
 	hub   *hub
@@ -118,6 +122,14 @@ type Manager struct {
 	kick    chan struct{}
 	whisper *gate
 	piper   *gate
+	// appSvc is the chosen app of each direction (RoleSTT, RoleTTS).
+	appSvc   map[string]*service
+	appViews []AppView
+	appsErr  string
+	// migration is the last move to the apps; holdWhisper keeps the managed
+	// Whisper stopped while it runs on a graphics card.
+	migration   *Migration
+	holdWhisper bool
 }
 
 type job struct {
@@ -146,14 +158,17 @@ type service struct {
 	lastTry time.Time
 	// ready names the start of the container that answered already.
 	ready string
+	// engine of a chosen app.
+	engine string
 }
 
 // New makes a manager; Load reads its settings.
 func New(store *config.Store) *Manager {
 	m := &Manager{store: store, MountRoot: "/mnt", hub: newHub(), settings: Defaults(), jobs: map[string]*job{},
-		services: map[string]*service{whisperService: {phase: "off"}, piperService: {phase: "off"}}, pulls: map[string]*pull{}, kick: make(chan struct{}, 1)}
-	m.whisper = &gate{port: WhisperPort, target: func() string { return m.target(whisperService, WhisperPort) }, allow: m.allowed}
-	m.piper = &gate{port: PiperPort, target: func() string { return m.target(piperService, PiperPort) }, allow: m.allowed}
+		services: map[string]*service{whisperService: {phase: "off"}, piperService: {phase: "off"}}, pulls: map[string]*pull{}, kick: make(chan struct{}, 1),
+		appSvc: map[string]*service{RoleSTT: {phase: "off"}, RoleTTS: {phase: "off"}}}
+	m.whisper = &gate{port: WhisperPort, target: func() string { return m.target(RoleSTT) }, allow: m.allowed}
+	m.piper = &gate{port: PiperPort, target: func() string { return m.target(RoleTTS) }, allow: m.allowed}
 	return m
 }
 
@@ -636,25 +651,49 @@ func (m *Manager) allowed(ip net.IP) bool {
 	return false
 }
 
-func (m *Manager) target(name string, port int) string {
+// target is where a direction is handed to: the chosen app, else the
+// managed service while it is switched on; "" while neither answers.
+func (m *Manager) target(role string) string {
+	s := m.Settings()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if appOf(s, role) != "" {
+		if svc := m.appSvc[role]; svc.phase == "running" && svc.address != "" {
+			return svc.address
+		}
+		return ""
+	}
+	if !s.Enabled {
+		return ""
+	}
+	name, port := whisperService, WhisperPort
+	if role == RoleTTS {
+		name, port = piperService, PiperPort
+	}
 	if svc := m.services[name]; svc.phase == "running" && svc.address != "" {
 		return net.JoinHostPort(svc.address, strconv.Itoa(port))
 	}
 	return ""
 }
 
-// Address is where titand reaches a running service ("whisper", "piper").
+// Address is where titand reaches a running service of a direction
+// ("whisper" = speech to text, "piper" = text to speech; also the app
+// chosen for it).
 func (m *Manager) Address(which string) (string, error) {
-	name, port := whisperService, WhisperPort
+	role := RoleSTT
 	if which == "piper" {
-		name, port = piperService, PiperPort
+		role = RoleTTS
 	}
-	if addr := m.target(name, port); addr != "" {
+	if addr := m.target(role); addr != "" {
 		return addr, nil
 	}
 	return "", ErrNotRunning
+}
+
+// Ready says whether a direction ("whisper", "piper") answers right now.
+func (m *Manager) Ready(which string) bool {
+	_, err := m.Address(which)
+	return err == nil
 }
 
 // ---------- the containers ----------
@@ -694,9 +733,27 @@ func (m *Manager) tick(ctx context.Context) {
 	if m.Engine == nil {
 		return
 	}
-	if !s.Enabled {
+	// The ports are open while a direction is in use (a managed service or
+	// a chosen app); who gets through is decided per connection.
+	if s.Active() {
+		m.whisper.open()
+		m.piper.open()
+	} else {
 		m.whisper.close()
 		m.piper.close()
+	}
+	m.lookApps(ctx, s)
+	m.tickManaged(ctx, s)
+}
+
+// tickManaged looks after the managed services (until the move to the
+// apps): a direction with a chosen app has none.
+func (m *Manager) tickManaged(ctx context.Context, s Settings) {
+	m.mu.Lock()
+	hold := m.holdWhisper
+	m.mu.Unlock()
+	want := map[string]bool{whisperService: s.Enabled && s.STTApp == "" && !hold, piperService: s.Enabled && s.TTSApp == ""}
+	if !want[whisperService] && !want[piperService] {
 		if m.Engine.EngineReady() {
 			for _, name := range []string{whisperService, piperService} {
 				rctx, cancel := context.WithTimeout(ctx, 40*time.Second)
@@ -709,6 +766,11 @@ func (m *Manager) tick(ctx context.Context) {
 		}
 		return
 	}
+	for name, wanted := range want {
+		if !wanted && m.Engine.EngineReady() {
+			m.remove(ctx, name, "off")
+		}
+	}
 	root, err := m.root()
 	if err != nil || !m.Engine.EngineReady() {
 		message := "docker"
@@ -716,6 +778,9 @@ func (m *Manager) tick(ctx context.Context) {
 			message = "volume"
 		}
 		for _, name := range []string{whisperService, piperService} {
+			if !want[name] {
+				continue
+			}
 			if m.Engine.EngineReady() {
 				rctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 				// The models went away with the volume; a container must not keep the folder.
@@ -730,8 +795,6 @@ func (m *Manager) tick(ctx context.Context) {
 	}
 	models, voices := installed(root)
 	root.Close()
-	m.whisper.open()
-	m.piper.open()
 	nctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	err = m.Engine.SpeechNetworkEnsure(nctx)
 	cancel()
@@ -746,12 +809,17 @@ func (m *Manager) tick(ctx context.Context) {
 	owner := [2]string{"PUID=" + strconv.Itoa(os.Geteuid()), "PGID=" + strconv.Itoa(os.Getegid())}
 
 	// Speech to text.
-	if s.WhisperModel == "" || !slices.Contains(models, s.WhisperModel) {
+	switch {
+	case !want[whisperService]:
+	case s.WhisperModel == "" || !slices.Contains(models, s.WhisperModel):
 		m.remove(ctx, whisperService, "model")
-	} else if names, ok := m.cdi(ctx, s.Device); !ok {
-		m.remove(ctx, whisperService, "error")
-		m.set(whisperService, "error", "device", "")
-	} else {
+	default:
+		names, ok := m.cdi(ctx, s.Device)
+		if !ok {
+			m.remove(ctx, whisperService, "error")
+			m.set(whisperService, "error", "device", "")
+			break
+		}
 		digest := WhisperDigest
 		if len(names) > 0 {
 			digest = WhisperGPUDigest
@@ -762,9 +830,11 @@ func (m *Manager) tick(ctx context.Context) {
 
 	// Text to speech (on the processor: the GPU build of Piper is not
 	// checked yet, PLAN 92).
-	if s.Voice == "" || !slices.Contains(voices, s.Voice) {
+	switch {
+	case !want[piperService]:
+	case s.Voice == "" || !slices.Contains(voices, s.Voice):
 		m.remove(ctx, piperService, "model")
-	} else {
+	default:
 		// Piper's length scale is the inverse of the speed.
 		length := strconv.FormatFloat(1/s.Speed, 'f', 2, 64)
 		env := []string{owner[0], owner[1], "LOCAL_ONLY=1", "PIPER_VOICE=" + s.Voice, "PIPER_LENGTH=" + length}
@@ -956,20 +1026,43 @@ type ServiceStatus struct {
 	PortError string `json:"portError,omitempty"`
 	Seen      *Seen  `json:"seen,omitempty"`
 	Version   string `json:"version"`
+	// Source is "app" for a chosen app (App, Engine), "managed" for the
+	// managed service while it is switched on, "" for none.
+	Source string `json:"source,omitempty"`
+	App    string `json:"app,omitempty"`
+	Engine string `json:"engine,omitempty"`
 }
 
-// Status is the state of both services.
+// Status is the state of both directions: Whisper is speech to text, Piper
+// text to speech – also when an app serves them (the names are the ones of
+// 0.84 that the KI-Agent and the page read).
 type Status struct {
 	Whisper ServiceStatus `json:"whisper"`
 	Piper   ServiceStatus `json:"piper"`
 	// Available is false in development mode: nothing can be started.
 	Available bool `json:"available"`
+	// Apps are the speech apps found; AppsError why they could not be read.
+	Apps      []AppView  `json:"apps"`
+	AppsError string     `json:"appsError,omitempty"`
+	Migration *Migration `json:"migration,omitempty"`
 }
 
 // Status reads the state for the page.
 func (m *Manager) Status() Status {
 	s := m.Settings()
 	one := func(name string, g *gate, port int, version, ref string) ServiceStatus {
+		role := RoleSTT
+		if name == piperService {
+			role = RoleTTS
+		}
+		if app := appOf(s, role); app != "" {
+			m.mu.Lock()
+			svc := *m.appSvc[role]
+			m.mu.Unlock()
+			out := ServiceStatus{Phase: svc.phase, Message: svc.message, Port: port, Source: "app", App: app, Engine: svc.engine}
+			out.Listening, out.PortError, out.Seen = g.state()
+			return out
+		}
 		m.mu.Lock()
 		svc := *m.services[name]
 		var p pull
@@ -978,6 +1071,9 @@ func (m *Manager) Status() Status {
 		}
 		m.mu.Unlock()
 		out := ServiceStatus{Phase: svc.phase, Message: svc.message, Port: port, Version: version}
+		if s.Enabled {
+			out.Source = "managed"
+		}
 		if svc.phase == "pulling" {
 			out.PullDone, out.PullTotal = p.done, p.total
 		}
@@ -988,7 +1084,13 @@ func (m *Manager) Status() Status {
 	if s.Device != DeviceCPU {
 		whisperRef = WhisperRepository + "@" + WhisperGPUDigest
 	}
-	return Status{Available: m.Engine != nil,
+	m.mu.Lock()
+	apps, appsErr := slices.Clone(m.appViews), m.appsErr
+	m.mu.Unlock()
+	if apps == nil {
+		apps = []AppView{}
+	}
+	return Status{Available: m.Engine != nil, Apps: apps, AppsError: appsErr, Migration: m.MigrationState(),
 		Whisper: one(whisperService, m.whisper, WhisperPort, WhisperVersion, whisperRef),
 		Piper:   one(piperService, m.piper, PiperPort, PiperVersion, PiperRepository+"@"+PiperDigest)}
 }
@@ -998,6 +1100,14 @@ func (m *Manager) Say(ctx context.Context, text, voice string) (Audio, error) {
 	addr, err := m.Address("piper")
 	if err != nil {
 		return Audio{}, err
+	}
+	chosen := m.Settings().TTSApp != ""
+	m.mu.Lock()
+	phonon := chosen && m.appSvc[RoleTTS].engine == EnginePhonon
+	m.mu.Unlock()
+	if phonon {
+		// Phonon has voices of its own: it speaks with the one it has set.
+		voice = ""
 	}
 	if voice != "" {
 		_, voices := m.Installed()
