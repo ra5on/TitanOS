@@ -53,7 +53,7 @@
 		host={p.host}
 		tailscaleHost={p.tailscaleHost}
 		{inWindow}
-		proxy={!!p.proxy}
+		proxy={!!p.proxy && (p.tailnet?.active === true || (!!app && p.appInTailnet(app)))}
 		savingLayout={p.savingLayout}
 		onclose={() => (p.rowMenu = null)}
 		on={{

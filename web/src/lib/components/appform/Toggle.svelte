@@ -47,34 +47,43 @@
 		opacity: 0.55;
 		cursor: default;
 	}
+	/* 1.46 (§127): the switch of iOS like everywhere else (ios.css,
+	   input.switch) – the knob's place says the state, the word beside it too. */
 	.track {
 		position: relative;
 		flex: none;
-		width: 34px;
-		height: 19px;
-		border-radius: 10px;
-		background: var(--track);
+		width: 51px;
+		height: 31px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--text) 18%, transparent);
+		transition: background 0.15s;
 	}
 	.knob {
 		position: absolute;
 		top: 2px;
 		left: 2px;
-		width: 15px;
-		height: 15px;
+		width: 27px;
+		height: 27px;
 		border-radius: 50%;
-		background: var(--muted);
+		background: #fff;
+		box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
 		transition: left 0.15s;
 	}
 	[aria-checked='true'] .track {
-		background: var(--accent);
+		background: #34c759;
 	}
 	[aria-checked='true'] .knob {
-		left: 17px;
-		background: var(--on-accent);
+		left: 22px;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.track,
+		.knob {
+			transition: none;
+		}
 	}
 	.toggle:focus-visible {
-		outline: 2px solid var(--accent);
+		outline: 2px solid color-mix(in srgb, var(--text) 55%, transparent);
 		outline-offset: 2px;
-		border-radius: var(--radius-small);
+		border-radius: 999px;
 	}
 </style>

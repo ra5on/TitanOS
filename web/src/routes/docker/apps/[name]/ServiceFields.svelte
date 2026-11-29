@@ -173,23 +173,30 @@
 	<FormRow wide label={t('appaccess.whoMay')}>
 		<AppAccess app={ed.name} />
 	</FormRow>
-	{#if ed.proxy}
+	{#if ed.tailnetShown}
+		<!-- 1.46 (§127): a real switch, off by default; switching on opens the
+		     publish dialog, switching off the one that takes the app out. The
+		     switch only shows the state – the dialogs change it. -->
 		<FormRow
-			label={t('appform.tailscale')}
-			hint={ed.published ? t('appform.tailnetOnHint') : t('appform.tailnetOffHint')}
+			label={t('docker146.tailnet')}
+			id="tailnet-switch"
+			hint={t(ed.published ? 'docker146.tailnetOnHint' : 'docker146.tailnetOffHint')}
 			tone={ed.published ? 'ok' : ''}
 		>
-			<div class="line">
-				<span class="state-text">{t(ed.published ? 'appform.on' : 'appform.off')}</span>
-				<button
-					type="button"
-					class="btn"
-					onclick={() => (ed.tailnetDialog = ed.published ? 'remove' : 'publish')}
-					><Icon name="tailnet" size={15} />{t(
-						ed.published ? 'docker.tailnetUnpublish' : 'docker.tailnetPublish',
-					)}</button
-				>
-			</div>
+			<span class="line tailnet-row"
+				><span class="state-text">{t(ed.published ? 'appform.on' : 'appform.off')}</span><input
+					id="tailnet-switch"
+					type="checkbox"
+					class="switch"
+					role="switch"
+					checked={ed.published}
+					aria-checked={ed.published}
+					onclick={(event) => {
+						event.preventDefault();
+						ed.tailnetDialog = ed.published ? 'remove' : 'publish';
+					}}
+				/></span
+			>
 		</FormRow>
 	{/if}
 	<FormRow
@@ -429,6 +436,11 @@
 </div>
 
 <style>
+	.tailnet-row {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-3);
+	}
 	.state-text {
 		min-width: 3rem;
 		font-size: var(--text-md);

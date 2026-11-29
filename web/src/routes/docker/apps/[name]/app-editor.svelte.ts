@@ -193,6 +193,19 @@ export class AppEditor {
 			this.proxy = null;
 		}
 	};
+	// 1.46 (§127, owner 28.11.2026): "Im Tailnet veröffentlichen" is off by
+	// default and offered only with an active Tailscale plugin; an app that
+	// is already in the tailnet keeps its switch, so it can still leave.
+	tailscaleActive = $state(false);
+	loadTailscale = async () => {
+		try {
+			const status = await api.get<{ active?: boolean }>('/plugins/tailscale');
+			this.tailscaleActive = status?.active === true;
+		} catch {
+			this.tailscaleActive = false;
+		}
+	};
+	tailnetShown = $derived(!!this.proxy && (this.tailscaleActive || this.published));
 	restarting = $state(false);
 	actionError = $state('');
 	restartAll = async () => {
@@ -353,6 +366,7 @@ export class AppEditor {
 		$effect(() => {
 			void this.name;
 			void this.loadProxy();
+			void this.loadTailscale();
 		});
 		beforeNavigate((navigation) => {
 			if (!this.changed || this.applying || this.allowNavigation) return;
