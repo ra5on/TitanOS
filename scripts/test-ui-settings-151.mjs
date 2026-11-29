@@ -134,12 +134,26 @@ async function openWindow(width, { role = "owner", theme = "graphit", href = "/s
 
 /** The KI-Agent's settings need its capabilities (the shared fixtures have none). */
 async function agentState(ctx) {
+  const cap = (id, app, sensitive = false) => ({
+    id,
+    title: id,
+    app,
+    sensitive,
+    effective: "ask",
+    ceiling: "auto",
+  });
+  const capabilities = [
+    cap("agent.example", "agent"),
+    cap("calendar.create", "calendar"),
+    cap("calendar.invite", "calendar", true),
+  ];
+  const json = (route, body) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   await ctx.route("**/api/v1/personal-agent/state", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ capabilities: [], chats: [], jobs: [] }),
-    }),
+    json(route, { capabilities, chats: [], jobs: [], settings: {} }),
+  );
+  await ctx.route("**/api/v1/personal-agent/limits/*", (route) =>
+    json(route, { rights: {}, defaults: { "agent.example": "auto" } }),
   );
 }
 
@@ -253,7 +267,24 @@ for (const width of [1100, 520]) {
         await go(page, frame, href);
         const h = await checkPage(page, frame, path, `${href} @${width}`);
         assert.equal(h.back, back, `${href}: back leads to ${back}`);
-        if (shots && ["network", "speech", "backups", "access", "updates", "backups/restore"].includes(path))
+        // The owner's report of 29.11.2026: the KI-Agent's page in rows too –
+        // the account, the web search, the speed test and every right.
+        if (path === "agent") {
+          await frame.locator("#rights-calendar .srow").first().waitFor({ timeout: 8000 });
+          const loose = await frame.evaluate(
+            () =>
+              document.querySelectorAll(
+                "main :is(.pa-settings-card, .pa-field, .pa-rights)",
+              ).length,
+          );
+          assert.equal(loose, 0, "agent: no own cards or loose fields");
+          for (const id of ["users", "web", "speedtest", "rights-agent", "rights-calendar"])
+            assert.ok(
+              (await frame.locator(`#${id} > .srow`).count()) > 0,
+              `agent: #${id} has rows`,
+            );
+        }
+        if (shots && ["network", "speech", "backups", "access", "updates", "backups/restore", "agent"].includes(path))
           await page
             .locator("section.win")
             .screenshot({ path: `${shots}/${width}-${path.replace("/", "-")}.png` });
