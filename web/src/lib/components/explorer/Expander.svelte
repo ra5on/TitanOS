@@ -25,6 +25,18 @@
 		open = $bindable(false),
 		id = 'exp-' + Math.random().toString(36).slice(2, 9),
 	}: Props = $props();
+	// 1.51 (§138-4, iOS look): the symbol lies on a coloured tile like the
+	// rows of the settings (SettingRow); the colour follows the kind.
+	const TILE: Record<string, string> = {
+		users: '#ff9f0a',
+		grid: '#0a84ff',
+		folder: '#0a84ff',
+		key: '#ff9f0a',
+		camera: '#ff9f0a',
+		lock: '#30b0c7',
+		shield: '#8e8e93',
+	};
+	const tile = $derived(icon ? (TILE[icon] ?? '#0a84ff') : '');
 </script>
 
 <section class="expander" class:open>
@@ -36,7 +48,9 @@
 			aria-controls={id}
 			onclick={() => (open = !open)}
 		>
-			{#if icon}<span class="ico" aria-hidden="true"><Icon name={icon} size={19} /></span>{/if}
+			{#if icon}<span class="ico srow-ico" style:--ios-tile={tile} aria-hidden="true"
+					><Icon name={icon} size={18} fill /></span
+				>{/if}
 			<span class="t"
 				><b>{title}</b>{#if summary}<small>{summary}</small>{/if}</span
 			>
@@ -46,7 +60,9 @@
 		{#if open}<div class="body" {id}>{@render children()}</div>{/if}
 	{:else}
 		<div class="row">
-			{#if icon}<span class="ico" aria-hidden="true"><Icon name={icon} size={19} /></span>{/if}
+			{#if icon}<span class="ico srow-ico" style:--ios-tile={tile} aria-hidden="true"
+					><Icon name={icon} size={18} fill /></span
+				>{/if}
 			<span class="t"
 				><b>{title}</b>{#if summary}<small>{summary}</small>{/if}</span
 			>
@@ -56,11 +72,32 @@
 </section>
 
 <style>
+	/* 1.51 (§138-4, iOS look): expanders that follow each other are one
+	   rounded block with indented lines between them, like a group of the
+	   settings. */
 	.expander {
-		margin-bottom: var(--space-1);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-small);
-		background: color-mix(in srgb, var(--surface) 70%, transparent);
+		position: relative;
+		border: 0;
+		border-radius: 0;
+		background: var(--srow-bg, color-mix(in srgb, var(--surface) 70%, transparent));
+	}
+	.expander:not(:global(.expander) + .expander) {
+		border-top-left-radius: var(--srow-radius, var(--radius-small));
+		border-top-right-radius: var(--srow-radius, var(--radius-small));
+	}
+	.expander:not(:has(+ .expander)) {
+		margin-bottom: var(--space-3);
+		border-bottom-left-radius: var(--srow-radius, var(--radius-small));
+		border-bottom-right-radius: var(--srow-radius, var(--radius-small));
+	}
+	:global(.expander) + .expander::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: 0;
+		left: calc(var(--space-4) + 30px + var(--space-3));
+		border-top: 1px solid var(--srow-line, var(--border));
+		pointer-events: none;
 	}
 	.row {
 		display: flex;
@@ -90,7 +127,6 @@
 		place-items: center;
 		width: 30px;
 		flex: none;
-		color: color-mix(in srgb, var(--text) 85%, transparent);
 	}
 	.t {
 		flex: 1;
@@ -121,7 +157,7 @@
 		transform: rotate(180deg);
 	}
 	.body {
-		border-top: 1px solid var(--border);
+		border-top: 1px solid var(--srow-line, var(--border));
 		background: color-mix(in srgb, var(--bg) 35%, transparent);
 	}
 	/* Parts of a group: rows indented under the group's name. */

@@ -759,7 +759,8 @@ try {
     const { page } = made;
     await page.goto(base + "/users");
     await page.locator('[data-account="sam"]').first().click();
-    const sw = page.getByRole("checkbox", {
+    // 1.51: a single setting of the account is a switch.
+    const sw = page.getByRole("switch", {
       name: /^Mail \(E-Mail-Programm\)/,
     });
     await sw.waitFor();
