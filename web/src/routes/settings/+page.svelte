@@ -82,10 +82,47 @@
 			? settingsGroupOf(`/settings${page.url.search}`)
 			: undefined,
 	);
+	// 1.42 (§127): the list also leads to what lives outside the settings –
+	// Mein Konto under "Persönlich", Speicher and Freigaben under "Daten" –
+	// so nobody has to know where a setting is kept.
+	const links: Record<string, SettingsEntry[]> = $derived({
+		appearance: [
+			{
+				id: 'account',
+				group: 'appearance',
+				icon: 'person',
+				href: '/account',
+				label: t('settingshome.link.account'),
+			},
+		],
+		data: admin
+			? [
+					{
+						id: 'storage',
+						group: 'data',
+						icon: 'disk',
+						href: '/storage',
+						label: t('settingshome.link.storage'),
+					},
+					{
+						id: 'shares',
+						group: 'data',
+						icon: 'folder',
+						href: '/shares',
+						label: t('settingshome.link.shares'),
+					},
+				]
+			: [],
+	});
 	const groups = $derived(
 		searching
 			? []
-			: settingsEntries('', admin, t).filter((group) => (drill ? group.group === openGroup : true)),
+			: settingsEntries('', admin, t)
+					.filter((group) => (drill ? group.group === openGroup : true))
+					.map((group) => ({
+						...group,
+						entries: [...(links[group.group] ?? []), ...group.entries],
+					})),
 	);
 	const states = $derived(settingsStates());
 	const active = $derived(

@@ -73,11 +73,11 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 	assert.deepEqual(
 		admin.map((g) => [g.group, g.entries.map((e) => e.id)]),
 		[
-			['system', ['updates', 'timezone', 'about', 'services']],
-			['appearance', ['appearance', 'notifications']],
+			['system', ['updates', 'timezone', 'about', 'services', 'notifications']],
+			['appearance', ['appearance', 'phone']],
 			['data', ['backups', 'files', 'systemdata']],
-			['network', ['network', 'wireguard', 'ddns', 'letsencrypt', 'proxy', 'cluster']],
-			['security', ['users', 'access', 'firewall', 'api']],
+			['network', ['network', 'ddns', 'letsencrypt', 'proxy', 'cluster']],
+			['security', ['users', 'access', 'firewall', 'wireguard', 'api']],
 			['hardware', ['hardware', 'energy', 'temperatures', 'power-button', 'ups', 'memory']],
 			['smarthome', ['homeassistant', 'agent', 'speech', 'mcp', 'viewer']],
 		],
@@ -93,6 +93,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 		'firewall',
 		'letsencrypt',
 		'mcp',
+		'phone',
 		'services',
 		'speech',
 		'systemdata',
@@ -105,7 +106,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 		settingsEntries('', false, label).map((g) => [g.group, g.entries.map((e) => e.id)]),
 		[
 			['system', ['about']],
-			['appearance', ['appearance']],
+			['appearance', ['appearance', 'phone']],
 			['security', ['api']],
 			['hardware', ['temperatures']],
 			['smarthome', ['mcp']],
@@ -176,12 +177,12 @@ test('PLAN 86: the menu of Systemsteuerung – areas open in the column, old are
 		menu.map((e) => label(e.label)),
 		[
 			'System',
-			'Darstellung und Mitteilungen',
-			'Daten und Sicherung',
-			'Netzwerk und Fernzugriff',
-			'Sicherheit und Konten',
+			'Persönlich',
+			'Daten und Speicher',
+			'Netzwerk',
+			'Sicherheit und Zugriff',
 			'Hardware und Energie',
-			'Apps und Integrationen',
+			'Apps, KI und Smart Home',
 		],
 	);
 	for (const entry of menu) assert.ok(en[entry.label], entry.label);
@@ -198,7 +199,7 @@ test('PLAN 86: the menu of Systemsteuerung – areas open in the column, old are
 		user.map((e) => [e.group, e.pages.length, e.href]),
 		[
 			['system', 1, '/settings/about'],
-			['appearance', 1, '/settings/appearance'],
+			['appearance', 2, '/settings/appearance'],
 			['security', 1, '/settings/api'],
 			['hardware', 1, '/settings/temperatures'],
 			['smarthome', 1, '/settings/mcp'],

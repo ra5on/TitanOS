@@ -491,10 +491,10 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2-5);
-		min-height: 36px;
+		min-height: 38px;
 		padding: var(--space-1-5) var(--space-2-5);
 		border: 0;
-		border-radius: calc(9px * var(--radius-scale, 1));
+		border-radius: calc(12px * var(--radius-scale, 1));
 		background: none;
 		color: var(--text);
 		font: inherit;
@@ -514,9 +514,12 @@
 	.item:hover {
 		background: color-mix(in srgb, var(--text) 7%, transparent);
 	}
+	/* 1.42 (§127): the chosen entry like in an iOS side bar – a light
+	   rounded fill, no bar at the edge; bold text and the accent symbol say
+	   it is chosen, not the colour alone. */
 	.item.on {
-		background: color-mix(in srgb, var(--accent) 15%, var(--surface));
-		box-shadow: inset 3px 0 color-mix(in srgb, var(--accent) 70%, var(--text));
+		background: color-mix(in srgb, var(--text) 13%, transparent);
+		box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent);
 		/* Toward the text color: 4.5:1 on the tinted glass in every theme (PLAN 65-5). */
 		color: color-mix(in srgb, var(--accent) 65%, var(--text));
 		font-weight: 600;

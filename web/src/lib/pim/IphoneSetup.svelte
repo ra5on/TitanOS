@@ -15,6 +15,7 @@
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
 	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import type { DeviceSetup, SetupAddress } from '#lib/pim/devices.ts';
+	import { describeAddress } from '#lib/pim/address-text.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import Devices from './Devices.svelte';
 	import ProfileSetup from './ProfileSetup.svelte';
@@ -47,13 +48,6 @@
 		ddns: 'globe',
 		netbird: 'tailnet',
 	};
-	const KIND_TEXT: Record<SetupAddress['kind'], MessageKey> = {
-		domain: 'iphone.server.domain',
-		tailscale: 'iphone.server.tailscale',
-		lan: 'iphone.server.lan',
-		ddns: 'iphone.server.ddns',
-		netbird: 'iphone.server.netbird',
-	};
 	const OR_TITLE: Record<SetupAddress['kind'], MessageKey> = {
 		domain: 'iphone.serverOr.domain',
 		tailscale: 'iphone.serverOr.tailscale',
@@ -61,19 +55,8 @@
 		ddns: 'iphone.serverOr.ddns',
 		netbird: 'iphone.serverOr.netbird',
 	};
-	const HINTS: Record<string, MessageKey> = {
-		tailscaleApp: 'iphone.hint.tailscaleApp',
-		netbirdApp: 'iphone.hint.netbirdApp',
-		homeOnly: 'iphone.hint.homeOnly',
-		selfSignedOnce: 'iphone.hint.selfSignedOnce',
-	};
-
-	function describe(a: SetupAddress): string {
-		const parts = [t(KIND_TEXT[a.kind])];
-		if (a.kind === 'tailscale' && a.certificate === 'valid') parts.push(t('iphone.hint.validCert'));
-		for (const h of a.hints) if (HINTS[h]) parts.push(t(HINTS[h]));
-		return parts.join(' ');
-	}
+	// The kind of an address and its hints (shared with "Handy und Tablet").
+	const describe = describeAddress;
 
 	async function copy(value: string) {
 		try {

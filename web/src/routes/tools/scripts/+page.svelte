@@ -313,8 +313,16 @@
 	.scripts .name span {
 		display: block;
 	}
+	/* 1.42: four buttons on one line squeezed the name to a few letters per
+	   line in a window; the buttons wrap now and the name keeps room for
+	   whole words. */
+	.scripts td.name {
+		min-width: 12rem;
+	}
 	.scripts td.actions {
-		white-space: nowrap;
+		max-width: 16rem;
+		white-space: normal;
+		text-align: right;
 	}
 	.scripts td.actions .btn {
 		margin: 2px 0 2px var(--space-1);

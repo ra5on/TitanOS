@@ -47,11 +47,11 @@ test('menus and windows: broken or out-of-range values are fixed', () => {
 	assert.equal(sanitizeAppearance({ dialogs: { dim: -5 } }).dialogs.dim, 0);
 });
 
-test('menus and windows: following the tiles keeps menus at least 70 % opaque', () => {
+test('menus and windows: following the tiles keeps menus at least 85 % opaque (1.42)', () => {
 	const a = sanitizeAppearance({ style: 'glass', glass: 90 });
 	const dark = resolvePalette(a, false);
 	assert.equal(floatingAlpha(a, a.menus, dark), FLOATING_INHERIT_MIN);
-	assert.equal(cssVariables(a, false)['--menu-alpha'], '0.70');
+	assert.equal(cssVariables(a, false)['--menu-alpha'], '0.85');
 	const solid = sanitizeAppearance({ style: 'glass', glass: 10 });
 	assert.equal(floatingAlpha(solid, solid.menus, dark), 0.9);
 });

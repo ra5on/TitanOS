@@ -33,12 +33,15 @@
 		describe,
 		onfetched,
 		refresh = 0,
+		heading,
 	}: {
 		setup: DeviceSetup | null;
 		describe: (a: SetupAddress) => string;
 		onfetched: () => void;
 		/** Raised when the list of devices changed (a profile was fetched). */
 		refresh?: number;
+		/** The group's title on another page ("Handy und Tablet"). */
+		heading?: string;
 	} = $props();
 
 	const phone = $derived(phoneView());
@@ -232,7 +235,11 @@
 	}
 </script>
 
-<SettingGroup title={t('iphone.profile.title')} desc={t('iphone.profile.desc')} id="profile">
+<SettingGroup
+	title={heading ?? t('iphone.profile.title')}
+	desc={t('iphone.profile.desc')}
+	id="profile"
+>
 	{#if infoError}<p class="notice-error" role="alert">{infoError}</p>{/if}
 	{#if !made}
 		<SettingRow

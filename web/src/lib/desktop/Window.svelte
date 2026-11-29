@@ -750,7 +750,9 @@
 		flex: 1;
 		width: 100%;
 		border: 0;
-		background: var(--bg);
+		/* 1.42 (§127): the page lies on the window's glass (ios.css). */
+		background: transparent;
+		color-scheme: inherit;
 	}
 	.shield {
 		position: absolute;

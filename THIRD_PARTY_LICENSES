@@ -80,6 +80,9 @@ hls.js                    Apache-2.0              https://github.com/video-dev/h
 qrcode-generator          MIT                     https://github.com/kazuhikoarase/qrcode-generator
 markdown-it               MIT                     https://github.com/markdown-it/markdown-it
 IBM Plex fonts            OFL-1.1                 https://github.com/IBM/plex
+Phosphor Icons            MIT                     https://github.com/phosphor-icons/core
+                                                  (only the symbols TitanOS uses, written into
+                                                  web/src/lib/components/phosphor.gen.ts)
 
 Remote view image (titanos-viewer-<version>.tar.zst, a separate release
 asset since 0.61.0, loaded into Docker on the NAS on first use): Debian 13

@@ -21,6 +21,48 @@
 		const offset = new DOMMatrixReadOnly(transform);
 		return new DOMRect(rect.x - offset.m41, rect.y - offset.m42, rect.width, rect.height);
 	}
+	function ripple(target: HTMLElement, root: HTMLElement, animations: Animation[]) {
+		const box = targetRect(target);
+		if (!box) return;
+		const origin = root.getBoundingClientRect();
+		const own = parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0;
+		// A square target gets a soft rounding too, so no corner ever shows.
+		const radius = Math.max(own, Math.min(16, box.height / 2));
+		const host = document.createElement('span');
+		host.className = 'pa-ripple';
+		Object.assign(host.style, {
+			left: box.left - origin.left + 'px',
+			top: box.top - origin.top + 'px',
+			width: box.width + 'px',
+			height: box.height + 'px',
+			borderRadius: radius + 'px',
+		});
+		const drop = document.createElement('i');
+		const size = Math.hypot(box.width, box.height) * 1.1;
+		Object.assign(drop.style, { width: size + 'px', height: size + 'px' });
+		host.append(drop);
+		root.append(host);
+		const spread = drop.animate(
+			[
+				{ transform: 'translate(-50%, -50%) scale(0.05)', opacity: 0.75 },
+				{ transform: 'translate(-50%, -50%) scale(1)', opacity: 0 },
+			],
+			{ duration: 720, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' },
+		);
+		const lift = target.animate(
+			[
+				{ transform: 'none' },
+				{ transform: 'translateY(-1px) scale(1.012)' },
+				{ transform: 'none' },
+			],
+			{ duration: 520, easing: 'ease-out' },
+		);
+		animations.push(spread, lift);
+		spread.finished.then(
+			() => host.remove(),
+			() => host.remove(),
+		);
+	}
 	$effect(() => {
 		const root = guide?.parentElement,
 			el = guide,
@@ -101,16 +143,12 @@
 					const target = [...root.querySelectorAll<HTMLElement>('[data-guide]')].find(
 						(n) => n.dataset.guide === dest && n.getClientRects().length,
 					);
-					if (target)
-						animations.push(
-							target.animate(
-								[
-									{ boxShadow: 'inset 0 0 0 2px var(--pa-trail)' },
-									{ boxShadow: 'inset 0 0 0 0px transparent' },
-								],
-								{ duration: 440 },
-							),
-						);
+					// 1.42 (owner 28.11.2026: "immer ein Rechteck, was dann aufploppt.
+					// Das sieht dann unschön aus"; proposal accepted): no frame. The
+					// dot lands and spreads as a soft round light, like a drop in
+					// water, inside the target's own rounding; the target lifts a
+					// little and the light fades.
+					if (target) ripple(target, root, animations);
 				}
 				if (current.hold) return;
 				const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -167,6 +205,27 @@
 	.trail.second {
 		transform: translate(-145%, 25%);
 		width: 32%;
+	}
+	/* The light of a landing dot (ripple): round, inside the target's rounding. */
+	:global(.pa-ripple) {
+		position: absolute;
+		z-index: 8;
+		overflow: hidden;
+		pointer-events: none;
+	}
+	:global(.pa-ripple > i) {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		border-radius: 50%;
+		background: radial-gradient(
+			circle,
+			color-mix(in srgb, var(--pa-trail) 88%, transparent) 0,
+			color-mix(in srgb, var(--pa-trail) 38%, transparent) 38%,
+			transparent 66%
+		);
+		transform: translate(-50%, -50%) scale(0.05);
+		opacity: 0;
 	}
 	.guide.active {
 		visibility: visible;

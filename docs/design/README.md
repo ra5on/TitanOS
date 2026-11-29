@@ -173,6 +173,10 @@ lokalen Vite-Server. Benötigt eine vorhandene Playwright-Installation (über
 erzeugt Vergleichsbilder für Graphit/Hell bei 1440 und 390 Pixeln.
 Die Testdaten gehören ausschließlich zum Testskript, nicht zum Produkt.
 
+### iOS-Look (1.42, PLAN §126/§127, 28. November 2026)
+
+Entwürfe in `Entwuerfe/127-ios/` (`entwurf.html` mit `bilder.mjs`, nur Beispieldaten): Einstellungen, Speicher mit Ruhezustand, VM und „Neue VM“, Dateien mit Rechtsklick und Auftrags-Pille, Docker – je Desktop und Handy. Der Inhaber hat Aufbau, Struktur und Funktionen bestätigt, dazu Glas und Rundungen wie bei iOS und Phosphor-Symbole. Die Regeln stehen in `docs/rules/WEB-UI.md` („iOS-Look“); die übrigen Seiten folgen dem Stil ohne eigene Entwürfe. Der Windows-11-Abschnitt unten beschreibt den Stand davor; seine Bedienregeln (Pfad einmal, Zeilen „Titel links, Bedienung rechts“) gelten weiter.
+
 ### Systemsteuerung wie Windows 11: Zeilen statt Kacheln (PLAN 78-1/78-2, 10. November 2026)
 
 Entscheidung 78-1 des Projektinhabers („loslegen“ am 10.11.2026). Entwurf:

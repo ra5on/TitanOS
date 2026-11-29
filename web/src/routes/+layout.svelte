@@ -9,6 +9,7 @@
 	import '../nordlicht.css';
 	import '../nordlicht-phone.css';
 	import '../nordlicht-desktop.css';
+	import '../ios.css';
 	import PhoneWallpaper from '#lib/components/PhoneWallpaper.svelte';
 
 	import { onMount } from 'svelte';
