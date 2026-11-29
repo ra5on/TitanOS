@@ -56,6 +56,7 @@ func personalCap(t personalTool, a *personalAccount) pa.Capability {
 	}
 	return c
 }
+
 // personalPreferred is the personal level of a capability while the account
 // chose none.
 func personalPreferred(t personalTool) pa.Level {

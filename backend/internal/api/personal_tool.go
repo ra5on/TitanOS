@@ -25,10 +25,10 @@ type personalTool struct {
 	// MustApprove forces the approval of one concrete preview whatever the
 	// level says (1.45: a whole series, a dangerous call of the catalog).
 	MustApprove func(pa.Preview) bool
-	Available      func(auth.User) error
-	Check          func(context.Context, auth.User, pa.Request) error
-	Prepare        func(context.Context, auth.User, pa.Request) (pa.Preview, error)
-	Apply          func(context.Context, auth.User, pa.Request, pa.Preview) (pa.Result, error)
+	Available   func(auth.User) error
+	Check       func(context.Context, auth.User, pa.Request) error
+	Prepare     func(context.Context, auth.User, pa.Request) (pa.Preview, error)
+	Apply       func(context.Context, auth.User, pa.Request, pa.Preview) (pa.Result, error)
 }
 
 // Registered by package init only. Each factory binds native handlers of one Server.

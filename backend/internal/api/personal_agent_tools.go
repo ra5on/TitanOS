@@ -43,8 +43,8 @@ import (
 type personalModelTool struct {
 	// Area is the group tools_load offers it in (personalAgentAreas).
 	Name, Cap, Area string
-	Description string // German, with an example call
-	Params      map[string]any
+	Description     string // German, with an example call
+	Params          map[string]any
 	// Change proposes a change; it never runs inside the model's answer.
 	Change bool
 	// Web reads the internet; Public reads nothing of the account (the
@@ -717,7 +717,9 @@ func (s *Server) personalCapTool(c personalAgentCap) personalTool {
 	}
 	// A whole series, a dangerous call: approval whatever the level says.
 	t.MustApprove = func(p pa.Preview) bool { return bytes.Contains(p.Data, []byte(`"always":true`)) }
-	t.EffectKey = func(_ auth.User, r pa.Request, p pa.Preview) string { return personalDigest([]any{r.RequestID, p.Data}) }
+	t.EffectKey = func(_ auth.User, r pa.Request, p pa.Preview) string {
+		return personalDigest([]any{r.RequestID, p.Data})
+	}
 	t.Apply = func(ctx context.Context, u auth.User, r pa.Request, approved pa.Preview) (pa.Result, error) {
 		fresh, planned, err := plan(ctx, u, r)
 		if err != nil {
