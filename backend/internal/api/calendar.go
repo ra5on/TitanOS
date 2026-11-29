@@ -190,9 +190,9 @@ func calendarCode(err error, notFound string) (int, string) {
 		errors.Is(err, calweb.ErrNoOccurrence), errors.Is(err, recur.ErrNoSeries):
 		return http.StatusNotFound, notFound
 	case errors.Is(err, pimstore.ErrReadOnly):
-		return http.StatusForbidden, "share_read_only"
+		return http.StatusForbidden, "pimshare_read_only"
 	case errors.Is(err, pimstore.ErrOwnerOnly):
-		return http.StatusForbidden, "share_owner_only"
+		return http.StatusForbidden, "pimshare_owner_only"
 	case errors.Is(err, pimstore.ErrPrecondition):
 		return http.StatusConflict, "calendar_conflict"
 	case errors.Is(err, pimstore.ErrLastCollection):
@@ -225,8 +225,8 @@ var calendarMessages = map[string]string{
 	"calendar_too_large":    "the event or file is too large",
 	"calendar_window":       "from and to must span at most 400 days",
 	"calendar_invalid":      "the event, rule or calendar is not valid",
-	"share_read_only":       shareMessages["share_read_only"],
-	"share_owner_only":      shareMessages["share_owner_only"],
+	"pimshare_read_only":    shareMessages["pimshare_read_only"],
+	"pimshare_owner_only":   shareMessages["pimshare_owner_only"],
 	"internal":              "the calendar could not be read or written",
 }
 

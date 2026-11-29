@@ -118,7 +118,7 @@ func TestShareCalendarWeb(t *testing.T) {
 		{"DELETE", "/api/v1/calendar/events/" + id + "/a.ics?scope=all&etag=" + one.ETag, nil},
 	} {
 		res, body := e.ts.do(e.bea, w.method, w.path, w.body)
-		if res.StatusCode != http.StatusForbidden || errorCode(t, body) != "share_read_only" {
+		if res.StatusCode != http.StatusForbidden || errorCode(t, body) != "pimshare_read_only" {
 			t.Errorf("%s %s: %d %s", w.method, w.path, res.StatusCode, body)
 		}
 	}
@@ -128,10 +128,10 @@ func TestShareCalendarWeb(t *testing.T) {
 		body         any
 		code         string
 	}{
-		{"PUT", "/api/v1/calendar/calendars/" + id, map[string]any{"name": "Meins"}, "share_owner_only"},
-		{"DELETE", "/api/v1/calendar/calendars/" + id, nil, "share_owner_only"},
-		{"PUT", "/api/v1/calendar/calendars/" + id + "/shares", map[string]any{"shares": []any{map[string]any{"account": "carl"}}}, "share_owner_only"},
-		{"GET", "/api/v1/calendar/calendars/" + id + "/shares", nil, "share_owner_only"},
+		{"PUT", "/api/v1/calendar/calendars/" + id, map[string]any{"name": "Meins"}, "pimshare_owner_only"},
+		{"DELETE", "/api/v1/calendar/calendars/" + id, nil, "pimshare_owner_only"},
+		{"PUT", "/api/v1/calendar/calendars/" + id + "/shares", map[string]any{"shares": []any{map[string]any{"account": "carl"}}}, "pimshare_owner_only"},
+		{"GET", "/api/v1/calendar/calendars/" + id + "/shares", nil, "pimshare_owner_only"},
 		{"POST", "/api/v1/calendar/calendars/" + id + "/import", nil, ""},
 	} {
 		res, body := e.ts.do(e.bea, w.method, w.path, w.body)
@@ -192,7 +192,7 @@ func TestShareInvalidAndOwnerEnds(t *testing.T) {
 		map[string]any{"shares": []any{map[string]any{"account": "bea"}, map[string]any{"account": "bea"}}},
 		map[string]any{},
 	} {
-		if res, data := e.ts.do(e.alex, "PUT", "/api/v1/calendar/calendars/privat/shares", body); res.StatusCode != http.StatusBadRequest || errorCode(t, data) != "share_invalid" {
+		if res, data := e.ts.do(e.alex, "PUT", "/api/v1/calendar/calendars/privat/shares", body); res.StatusCode != http.StatusBadRequest || errorCode(t, data) != "pimshare_invalid" {
 			t.Errorf("%v: %d %s", body, res.StatusCode, data)
 		}
 	}
@@ -239,7 +239,7 @@ func TestShareTasksAndContactsWeb(t *testing.T) {
 	if objs, _ := e.pim.Objects(pimstore.Tasks, "alex", pimstore.DefaultTaskList); len(objs) != 1 {
 		t.Fatalf("alex's list has %d", len(objs))
 	}
-	if res, data := e.ts.do(e.bea, "PUT", "/api/v1/calendar/tasklists/"+list, map[string]any{"name": "x"}); res.StatusCode != http.StatusForbidden || errorCode(t, data) != "share_owner_only" {
+	if res, data := e.ts.do(e.bea, "PUT", "/api/v1/calendar/tasklists/"+list, map[string]any{"name": "x"}); res.StatusCode != http.StatusForbidden || errorCode(t, data) != "pimshare_owner_only" {
 		t.Errorf("rename list: %d %s", res.StatusCode, data)
 	}
 	if res, data := e.ts.do(e.bea, "DELETE", "/api/v1/calendar/tasklists/"+list, nil); res.StatusCode != http.StatusForbidden {
@@ -268,7 +268,7 @@ func TestShareTasksAndContactsWeb(t *testing.T) {
 	if c.Book != book {
 		t.Fatalf("contact %+v", c)
 	}
-	if res, data := e.ts.do(e.bea, "PUT", "/api/v1/contacts/"+book+"/c.vcf", map[string]any{"etag": c.ETag, "contact": map[string]any{"first": "X"}}); res.StatusCode != http.StatusForbidden || errorCode(t, data) != "share_read_only" {
+	if res, data := e.ts.do(e.bea, "PUT", "/api/v1/contacts/"+book+"/c.vcf", map[string]any{"etag": c.ETag, "contact": map[string]any{"first": "X"}}); res.StatusCode != http.StatusForbidden || errorCode(t, data) != "pimshare_read_only" {
 		t.Errorf("read-only edit: %d %s", res.StatusCode, data)
 	}
 	if res, data := e.ts.do(e.bea, "POST", "/api/v1/contacts", map[string]any{"book": book, "contact": map[string]any{"first": "X"}}); res.StatusCode != http.StatusForbidden {

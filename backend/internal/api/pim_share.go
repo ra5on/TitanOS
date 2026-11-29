@@ -30,10 +30,10 @@ import (
 // and the same below /calendar/tasklists/{id} and /contacts/books/{id}.
 
 var shareMessages = map[string]string{
-	"share_read_only":  "this collection is shared with you to read only",
-	"share_owner_only": "only the owner of this shared collection may do this",
-	"share_invalid":    "the accounts to share with are not valid",
-	"share_not_found":  "no such collection of yours",
+	"pimshare_read_only":  "this collection is shared with you to read only",
+	"pimshare_owner_only": "only the owner of this shared collection may do this",
+	"pimshare_invalid":    "the accounts to share with are not valid",
+	"pimshare_not_found":  "no such collection of yours",
 }
 
 // registerShares registers the routes of sharing (pimDataArea.register).
@@ -122,11 +122,11 @@ func shareFail(w http.ResponseWriter, r *http.Request, kind pimstore.Kind, id st
 	case errors.Is(err, pimstore.ErrUnavailable), errors.Is(err, volumedata.ErrHeld):
 		writePIMUnavailable(w, unavailableKind(kind))
 	case errors.Is(err, pimstore.ErrNotFound), errors.Is(err, pimstore.ErrInvalidCollection), errors.Is(err, pimstore.ErrNoAccount):
-		writeError(w, http.StatusNotFound, "share_not_found", shareMessages["share_not_found"])
+		writeError(w, http.StatusNotFound, "pimshare_not_found", shareMessages["pimshare_not_found"])
 	case errors.Is(err, pimstore.ErrShareInvalid):
-		writeError(w, http.StatusBadRequest, "share_invalid", shareMessages["share_invalid"])
+		writeError(w, http.StatusBadRequest, "pimshare_invalid", shareMessages["pimshare_invalid"])
 	case errors.Is(err, pimstore.ErrOwnerOnly):
-		writeError(w, http.StatusForbidden, "share_owner_only", shareMessages["share_owner_only"])
+		writeError(w, http.StatusForbidden, "pimshare_owner_only", shareMessages["pimshare_owner_only"])
 	case errors.Is(err, pimstore.ErrTooManyCollections):
 		writeError(w, http.StatusInsufficientStorage, "calendar_full", calendarMessages["calendar_full"])
 	default:
@@ -189,7 +189,7 @@ func (a pimDataArea) handleSetShares(w http.ResponseWriter, r *http.Request, kin
 		return
 	}
 	if q.Shares == nil {
-		writeError(w, http.StatusBadRequest, "share_invalid", "shares is required (an empty list ends sharing)")
+		writeError(w, http.StatusBadRequest, "pimshare_invalid", "shares is required (an empty list ends sharing)")
 		return
 	}
 	id, user := r.PathValue("id"), currentUser(r).Name

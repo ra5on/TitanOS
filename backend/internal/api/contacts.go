@@ -41,9 +41,9 @@ func contactsCode(err error, notFound string) (int, string) {
 	case errors.Is(err, pimstore.ErrNotFound), errors.Is(err, pimstore.ErrInvalidCollection), errors.Is(err, pimstore.ErrInvalidName):
 		return http.StatusNotFound, notFound
 	case errors.Is(err, pimstore.ErrReadOnly):
-		return http.StatusForbidden, "share_read_only"
+		return http.StatusForbidden, "pimshare_read_only"
 	case errors.Is(err, pimstore.ErrOwnerOnly):
-		return http.StatusForbidden, "share_owner_only"
+		return http.StatusForbidden, "pimshare_owner_only"
 	case errors.Is(err, pimstore.ErrPrecondition):
 		return http.StatusConflict, "contacts_conflict"
 	case errors.As(err, &uc):
@@ -73,8 +73,8 @@ var contactsMessages = map[string]string{
 	"contacts_too_large":           "the contact or file is too large",
 	"contacts_invalid":             "the contact is not valid",
 	"contacts_photo_invalid":       "the picture must be JPEG, PNG or WebP and not too large",
-	"share_read_only":              shareMessages["share_read_only"],
-	"share_owner_only":             shareMessages["share_owner_only"],
+	"pimshare_read_only":           shareMessages["pimshare_read_only"],
+	"pimshare_owner_only":          shareMessages["pimshare_owner_only"],
 	"internal":                     "the contacts could not be read or written",
 }
 
