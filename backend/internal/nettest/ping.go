@@ -211,7 +211,7 @@ func icmpPing(ctx context.Context, addr netip.Addr) (Ping, error) {
 	if err != nil {
 		return Ping{}, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // the probe is over; a failed close changes nothing
 	var dst net.Addr = &net.IPAddr{IP: addr.AsSlice()}
 	if strings.HasPrefix(kind, "udp") {
 		dst = &net.UDPAddr{IP: addr.AsSlice()}
