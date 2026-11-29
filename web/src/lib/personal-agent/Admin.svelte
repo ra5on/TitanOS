@@ -43,6 +43,31 @@
 			searxBusy = false;
 		}
 	}
+	// 1.50 (§137 "Beides wählbar"): the own LibreSpeed server of the speed
+	// test and which server a test uses when the request names none.
+	let speed = $state(''),
+		speedDefault = $state<'cloudflare' | 'own'>('cloudflare'),
+		speedBusy = $state(false),
+		speedSaved = $state(false),
+		speedError = $state('');
+	async function saveSpeed() {
+		speedBusy = true;
+		speedError = '';
+		speedSaved = false;
+		try {
+			const v = await saveWebSettings({
+				speedtest: speed.trim(),
+				speedtestDefault: speed.trim() ? speedDefault : 'cloudflare',
+			});
+			speed = v.speedtest ?? '';
+			speedDefault = v.speedtestDefault === 'own' ? 'own' : 'cloudflare';
+			speedSaved = true;
+		} catch (e) {
+			speedError = apiErrorText(e);
+		} finally {
+			speedBusy = false;
+		}
+	}
 	let busy = $state(false),
 		error = $state(''),
 		dirty = $state(false),
@@ -71,6 +96,8 @@
 		void webSettings()
 			.then((v) => {
 				searx = v.searx ?? '';
+				speed = v.speedtest ?? '';
+				speedDefault = v.speedtestDefault === 'own' ? 'own' : 'cloudflare';
 				searxReady = true;
 			})
 			.catch((e) => (searxError = apiErrorText(e)));
@@ -137,6 +164,40 @@
 				>{/if}
 		</div>
 		{#if searxError}<p role="alert" class="pa-warning"><Icon name="info" />{searxError}</p>{/if}
+	</SettingGroup>
+	<SettingGroup id="speedtest" title={t('pa.speedtest.title')} desc={t('pa.speedtest.note')}>
+		<label class="pa-field"
+			>{t('pa.speedtest.address')}<input
+				type="url"
+				inputmode="url"
+				autocomplete="off"
+				placeholder="http://192.168.1.20:8080"
+				bind:value={speed}
+				disabled={!searxReady || speedBusy}
+				oninput={() => (speedSaved = false)}
+			/></label
+		>
+		<div class="pa-filterbar" role="group" aria-label={t('pa.speedtest.default')}>
+			{#each ['cloudflare', 'own'] as const as choice (choice)}<button
+					type="button"
+					aria-pressed={speedDefault === choice}
+					disabled={!searxReady || speedBusy || (choice === 'own' && !speed.trim())}
+					onclick={() => {
+						speedDefault = choice;
+						speedSaved = false;
+					}}
+					>{#if speedDefault === choice}<Icon name="check" size={14} />{/if}{t(
+						choice === 'own' ? 'pa.speedtest.own' : 'pa.speedtest.cloudflare',
+					)}</button
+				>{/each}
+		</div>
+		<div class="pa-actions">
+			<button class="pa-primary" disabled={!searxReady || speedBusy} onclick={saveSpeed}
+				>{msg('save')}</button
+			>{#if speedSaved}<small role="status"><Icon name="check" size={14} />{msg('saved')}</small
+				>{/if}
+		</div>
+		{#if speedError}<p role="alert" class="pa-warning"><Icon name="info" />{speedError}</p>{/if}
 	</SettingGroup>
 	{#if error}<p role="alert" class="pa-warning"><Icon name="info" />{error}</p>{/if}
 	{#if ready}{#each [...new Set(caps.map((c) => c.app))] as group}<div class="pa-settings-card">

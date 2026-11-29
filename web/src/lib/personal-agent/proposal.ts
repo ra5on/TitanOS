@@ -255,6 +255,10 @@ function catalogSentence(tool: string, a: Fields): string | null {
 			return p('webSearch', { query: text(a.query) });
 		case 'web_read':
 			return p('webRead', { url: text(a.url) });
+		case 'ping':
+			return p('ping', { host: text(a.host) });
+		case 'speedtest':
+			return p(text(a.server) === 'own' ? 'speedtestOwn' : 'speedtest');
 	}
 	return null;
 }
@@ -283,6 +287,8 @@ const said: Record<string, string[]> = {
 	mail_delete: ['uids'],
 	web_search: ['query'],
 	web_read: ['url'],
+	ping: ['host'],
+	speedtest: ['server'],
 };
 
 /**

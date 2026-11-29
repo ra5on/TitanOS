@@ -36,6 +36,10 @@ export type Job = {
 	totalSteps?: number;
 	audit?: { time: string; state: string; tool: string }[];
 	receipts?: { step: number; tool: string; title: string; at: string }[];
+	/** The tools of the workflow (1.50, named steps); older servers omit it. */
+	steps?: string[];
+	/** What a running answer does now: a tool, its stage, a detail (1.50). */
+	activity?: { tool: string; stage?: string; detail?: string };
 };
 export type Chat = { id: string; title: string; created: string };
 export type Capability = {
@@ -48,6 +52,8 @@ export type Capability = {
 	/** The personal level while the account chose none (1.45). */
 	preferred?: Level;
 	reason?: string;
+	/** It writes or acts outside the answer: only then the tick (1.50). */
+	change?: boolean;
 };
 export type Settings = {
 	rights: Record<string, Level>;
@@ -110,11 +116,16 @@ export function saveLimits(account: string, rights: Record<string, Level>) {
 		{ rights },
 	);
 }
-export type WebSettings = { searx: string };
+export type WebSettings = {
+	searx: string;
+	/** 1.50: the own LibreSpeed server and the default server of the speed test. */
+	speedtest?: string;
+	speedtestDefault?: '' | 'cloudflare' | 'own';
+};
 export function webSettings() {
 	return api.get<WebSettings>(base + '/web');
 }
-export function saveWebSettings(v: WebSettings) {
+export function saveWebSettings(v: Partial<WebSettings>) {
 	return api.put<WebSettings>(base + '/web', v);
 }
 export function getMemory() {

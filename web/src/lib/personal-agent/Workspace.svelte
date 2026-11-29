@@ -34,6 +34,7 @@
 		mailFields,
 		sourceLocation,
 	} from './sources.ts';
+	import { didAct } from './activity.ts';
 	import SourcePreview from './SourcePreview.svelte';
 	import Attachments from './Attachments.svelte';
 	import { colorStyle } from './appearance.ts';
@@ -403,10 +404,13 @@
 						j,
 					),
 			);
+			// 1.50 (§136): the frame flashes "Fertig" with its tick only for a
+			// job that really did something, not for an answer or a reading.
 			if (
 				j?.status === 'done' &&
 				j.request.chatId === chatId &&
-				previous.jobs.find((v) => v.id === j.id)?.status !== 'done'
+				previous.jobs.find((v) => v.id === j.id)?.status !== 'done' &&
+				didAct(j, next.capabilities)
 			) {
 				doneUntil = Date.now() + 1500;
 				now = Date.now();

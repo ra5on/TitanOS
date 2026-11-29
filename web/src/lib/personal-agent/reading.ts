@@ -19,6 +19,9 @@ const reads = new Set([
 	'docs.read',
 	'web.search',
 	'web.read',
+	// 1.50: measuring from the NAS follows the same choice.
+	'nas.network.ping',
+	'nas.network.speedtest',
 ]);
 
 export function isRead(c: Pick<Capability, 'id'>): boolean {
