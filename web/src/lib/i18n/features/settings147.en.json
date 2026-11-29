@@ -27,5 +27,19 @@
 	"settings147.version": "Version",
 	"settings147.restart": "Restart …",
 	"settings147.shutdown": "Shut down …",
-	"settings147.account": "My account"
+	"settings147.account": "My account",
+	"settings147.back": "Back",
+	"settings147.backTo": "Back to “{place}”",
+	"settings147.searchAll": "Search all settings",
+	"settings147.intro.about": "Version, licences and origin of this TitanOS – and the way back to the setup list.",
+	"settings147.intro.access": "How to reach the NAS besides the web interface: SSH, WebDAV, the certificate, signing in and consoles.",
+	"settings147.intro.backups": "The state of every backup at a glance and the way to data backup, apps, stick and restore.",
+	"settings147.intro.backups.restore": "Bring back a file, the configuration or a whole stick.",
+	"settings147.intro.ddns": "Keeps a name on the internet pointed at your connection's current address, so the NAS stays reachable on the go.",
+	"settings147.intro.letsencrypt": "A certificate every browser trusts – TitanOS fetches and renews it by itself.",
+	"settings147.intro.network": "Name, addresses, bridges and VLANs of the NAS. Changes only apply after you confirm them – otherwise the NAS goes back.",
+	"settings147.intro.timezone": "The time zone of the NAS applies to its clock, schedules and logs.",
+	"settings147.intro.updates": "Find and install new versions of TitanOS and go back to the previous one if needed.",
+	"settings147.intro.firewall": "What may reach the NAS from which network. The firewall is off by default.",
+	"settings147.intro.agent": "What the AI agent may do and can do: models, rights per account, tools and memory."
 }

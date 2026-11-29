@@ -396,9 +396,9 @@ try {
       }
     console.log("Docker comparison screenshots captured.");
   } else {
-    // PLAN 71: the settings search sits in the side bar of the
-    // Systemsteuerung window – since 1.47 (§127) on its pages; the start page
-    // has no side bar and searches in the page itself. Tasks and
+    // PLAN 71: the settings search; since 1.47 (§127) the start page has no
+    // side bar and searches in the page itself, since 1.51 (§138-4) its
+    // pages have none either and lead to that search. Tasks and
     // notifications in the desktop's menu bar; the page of a window shows
     // the connection banner.
     const desk = await context("owner", "graphit", 1440, "desktop");
@@ -407,13 +407,6 @@ try {
       await page.goto(base + "/settings");
       const side = page.locator("section.win nav.side");
       const frame = page.frameLocator("section.win iframe").first();
-      const items = () =>
-        side
-          .locator(".items .item")
-          .evaluateAll((a) => a.map((x) => x.textContent.trim()));
-      const search = side.getByRole("searchbox", {
-        name: "Einstellung suchen",
-      });
       const pageSearch = frame
         .locator(".home-search")
         .getByRole("searchbox", { name: "Einstellungen suchen" });
@@ -468,8 +461,10 @@ try {
         .filter({ hasText: /^\s*Datum und Uhrzeit/ })
         .click();
       await timezone();
-      // The page below the start page has the window's side bar and its search.
-      await search.waitFor({ timeout: 15000 });
+      // 1.51 (§138-4): the page below the start page has no side bar; its
+      // search button leads back to the start page's search.
+      await frame.locator(".sub-head").waitFor({ timeout: 15000 });
+      assert.equal(await side.count(), 0, "no side bar on a page");
       await frame.locator("select").selectOption("UTC");
       await frame.getByText("Gespeichert", { exact: true }).waitFor();
       failZone = true;
@@ -477,14 +472,17 @@ try {
       await frame.locator("[role=alert]").waitFor();
       assert.equal(await frame.locator("select").inputValue(), "UTC");
       failZone = false;
-      await search.fill("unknown-no-match");
-      await side.getByText("Nichts gefunden", { exact: true }).waitFor();
-      assert.deepEqual(await items(), []);
-      await search.fill("Zeitzone");
-      await search.press("Enter");
+      await frame
+        .getByRole("button", { name: "In allen Einstellungen suchen" })
+        .click();
+      await pageSearch.waitFor();
+      await frame.locator(".home-search input[type=search]:focus").waitFor();
+      await pageSearch.fill("Zeitzone");
+      await hits.first().waitFor();
+      await pageSearch.press("Enter");
+      await timezone();
       await frame.locator("select").selectOption("Europe/Berlin");
       await frame.getByText("Gespeichert", { exact: true }).waitFor();
-      await search.press("Escape");
       await page.screenshot({
         path: out + "/settings-desktop.png",
         fullPage: true,

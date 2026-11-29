@@ -441,3 +441,21 @@ export function settingsCrumbs(
 	if (parts.length > 3) crumbs.push({ label: area.label, href: `/settings/${area.id}` });
 	return crumbs;
 }
+
+/**
+ * 1.51 (§138-4): where the round back button of a settings page leads – a
+ * page below another settings page (Sicherungen › Abdeckung) back to that
+ * page, a page to the heading of its area on the start page
+ * (`/settings?area=<area>`, like the phone's arrow), and when the account
+ * sees no such area, the start page itself.
+ */
+export function settingsBackHref(pathname: string, admin: boolean): string {
+	const parts = pathname.replace(/\/$/, '').split('/');
+	if (parts[1] !== 'settings' || !parts[2]) return '/settings';
+	const area = settingsAreas.find((a) => a.id === parts[2]);
+	if (!area) return '/settings';
+	if (parts.length > 3) return `/settings/${area.id}`;
+	return settingsMenu(admin).some((entry) => entry.group === area.group)
+		? settingsGroupHref(area.group)
+		: '/settings';
+}

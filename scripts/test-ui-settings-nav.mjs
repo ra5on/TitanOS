@@ -1,11 +1,11 @@
 // PLAN 86 (owner 13.11.2026, variant A, draft 1) and 1.47 (§127, owner
 // 28.11.2026): the start page of Systemsteuerung – the NAS beside the list,
 // the areas as pills (keyboard too), the page's search and every area as a
-// group; the window shows no side bar there. The pages below it keep the
-// window's column: seven task areas that open their pages in the column, one
-// at a time, the area of the page shown open by itself, an area with one page
-// opening it at once – and the search that finds every single setting and
-// leads to its row (tab chosen, rows opened, the row marked). Also: a normal
+// group; the window shows no side bar there. 1.51 (§138-4): the pages below
+// it have none either – a round back button to their area (a page below a
+// page to that page), the search of all settings, the large title – and the
+// search finds every single setting and leads to its row (tab chosen, rows
+// opened, the row marked). Also: a normal
 // account's start page and column, old "?area=" links, the phone's one list
 // (NAS card, buttons, every area, "?area=" scrolls to its heading, the arrow
 // back) and its search. No sideways scroll, no cut text. Isolated API data
@@ -106,11 +106,11 @@ async function desk(role = "owner", path = "/settings", width = 1280) {
   const side = made.page.locator("section.win nav.side");
   const frame = made.page.frameLocator("section.win iframe").first();
   await frame.locator("main").first().waitFor({ timeout: 20000 });
-  // 1.47: the start page draws its own column, the pages below it have the
-  // window's side bar.
+  // 1.47: the start page draws its own column; 1.51: the pages below it
+  // begin with the back button and the large title (no side bar).
   if (path.split("?")[0] === "/settings")
     await frame.locator("#settings-home-nas").waitFor({ timeout: 20000 });
-  else await side.waitFor({ timeout: 20000 });
+  else await frame.locator(".sub-head").waitFor({ timeout: 20000 });
   await fonts(made.page);
   return { ...made, side, frame };
 }
@@ -129,19 +129,6 @@ async function fonts(page) {
   });
 }
 
-/** An area of the column by its group (an area's name can also be a page's). */
-function sideArea(side, group) {
-  return side.locator(`.item.area[data-group="${group}"]`);
-}
-
-/** Opens an area in the column unless it is open; waits for its pages. */
-async function openArea(page, side, group) {
-  const area = sideArea(side, group);
-  if ((await area.getAttribute("aria-expanded")) !== "true") await area.click();
-  await side.locator(`.pages#${await area.getAttribute("aria-controls")}`).waitFor();
-  await page.waitForTimeout(250);
-}
-
 /** The address of the window's page, once it is `href`. */
 function at(page, href) {
   return page.waitForFunction(
@@ -153,25 +140,6 @@ function at(page, href) {
     href,
     { timeout: 10000 },
   );
-}
-
-/** The entries of the column, as text; areas with their state. The badge
- * "neu" comes and goes with the date (stillNew), so it is left out here. */
-function column(side) {
-  return side
-    .locator(".items > .item, .items > .pages > .item")
-    .evaluateAll((items) =>
-      items.map((item) => {
-        const copy = item.cloneNode(true);
-        for (const chip of copy.querySelectorAll(".chip.new")) chip.remove();
-        const text = copy.textContent.replace(/\s+/g, " ").trim();
-        const open = item.getAttribute("aria-expanded");
-        const page = item.closest(".pages") ? "  " : "";
-        return (
-          page + text + (open === null ? "" : open === "true" ? " ▾" : " ▸")
-        );
-      }),
-    );
 }
 
 /** The pills of the start page, as text. */
@@ -329,30 +297,25 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
   assert.equal(await search.inputValue(), "");
   assert.deepEqual(await groupTitles(frame), ownerGroups);
 
-  // A row opens its page; there the window's column is back, the area of
-  // the page open by itself.
+  // A row opens its page. 1.51 (§138-4, owner "wie am Handy"): the pages
+  // below have no side bar either – a round back button to the area, the
+  // search of all settings at the right, the page's name large.
   await frame
     .locator('#settings-home-group-system a.srow[href="/settings/timezone"]')
     .click();
   await at(page, "/settings/timezone");
-  await side.waitFor();
-  assert.deepEqual(await column(side), [
-    "Übersicht",
-    "System ▾",
-    "  Updates",
-    "  Datum und Uhrzeit",
-    "  Über TitanOS",
-    "  Dienste",
-    "  Benachrichtigungen",
-    ...ownerGroups.slice(1).map((label) => label + " ▸"),
-  ]);
-  await sound(page, "column");
-  await shot(page, "03-spalte-system");
-  // The window's title bar shows the path with the area, the page has no
-  // second path of its own (owner 16 Nov 2026).
+  await frame.locator(".sub-head").waitFor();
+  assert.equal(await side.count(), 0, "no window side bar on a page");
   await frame
-    .getByRole("heading", { name: "Datum und Uhrzeit", exact: true })
+    .getByRole("heading", { name: "Datum und Uhrzeit", exact: true, level: 1 })
     .waitFor();
+  assert.ok(
+    await frame.locator(".sub-head h1.large-title").isVisible(),
+    "the large title is visible",
+  );
+  await sound(page, "page");
+  await shot(page, "03-unterseite-datum");
+  // The window's title bar keeps the path with the area; no second path line.
   await page
     .locator("section.win .titlebar .titles", { hasText: "Datum und Uhrzeit" })
     .waitFor();
@@ -363,148 +326,108 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
     "Einstellungen › System › Datum und Uhrzeit",
   );
   assert.equal(await frame.locator(".set-path").count(), 0);
-  assert.equal(
-    await side.locator('.item[aria-current="page"]').innerText(),
-    "Datum und Uhrzeit",
-  );
-
-  // A click opens an area in the column; one area at a time.
-  const hardwareArea = sideArea(side, "hardware");
-  await hardwareArea.click();
-  assert.equal(await hardwareArea.getAttribute("aria-expanded"), "true");
-  assert.equal(
-    await sideArea(side, "system").getAttribute("aria-expanded"),
-    "false",
-  );
-  assert.deepEqual((await column(side)).slice(6, 13), [
-    "Hardware und Energie ▾",
-    "  Hardware",
-    "  Energie",
-    "  Temperaturen",
-    "  Ein-/Ausschalter",
-    "  USV",
-    "  Schreibcache",
-  ]);
-  // A second click closes it again.
-  await hardwareArea.click();
-  assert.equal(await hardwareArea.getAttribute("aria-expanded"), "false");
-  await openArea(page, side, "network");
-  await side.getByRole("button", { name: "Cluster", exact: true }).click();
+  // Back leads to the area on the start page.
+  await frame.getByRole("link", { name: "Zurück zu „System“" }).click();
+  await at(page, "/settings?area=system");
+  await frame.locator('[data-pill="system"][aria-selected="true"]').waitFor();
+  await settle();
+  // A page of another area, and back to that area.
+  await frame.getByRole("tab", { name: "Netzwerk", exact: true }).click();
+  await at(page, "/settings?area=network");
+  await frame.locator('#settings-home-group-network a.srow[href="/settings/cluster"]').click();
   await at(page, "/settings/cluster");
-  // Let the page finish loading: a second navigation at once would abort
-  // the first (SvelteKit then reports its promise as an error).
   await frame
     .locator("main h1")
     .filter({ hasText: "Cluster" })
     .waitFor({ state: "attached" });
   await page.waitForTimeout(600);
-  assert.equal(
-    await side
-      .getByRole("button", { name: "Cluster", exact: true })
-      .getAttribute("aria-expanded"),
-    null,
-  );
-  // Keyboard: arrows move, right opens, left closes, Enter on a page opens it.
-  const net = sideArea(side, "network");
-  await net.focus();
-  await page.keyboard.press("ArrowLeft");
-  assert.equal(await net.getAttribute("aria-expanded"), "false");
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await net.getAttribute("aria-expanded"), "true");
-  await page.keyboard.press("ArrowRight");
-  assert.equal(
-    await page.evaluate(() => document.activeElement?.textContent?.trim()),
-    "Netzwerk",
-  );
-  await page.keyboard.press("ArrowDown");
-  assert.equal(
-    await page.evaluate(() => document.activeElement?.textContent?.trim()),
-    "Dynamisches DNS",
-  );
-  await page.keyboard.press("Enter");
-  await at(page, "/settings/ddns");
-  await page.keyboard.press("ArrowLeft");
-  assert.equal(await net.getAttribute("aria-expanded"), "false");
-  assert.equal(
-    await page.evaluate(() =>
-      document.activeElement?.textContent?.replace(/\s+/g, " ").trim(),
-    ),
-    "Netzwerk",
-  );
-  await page.keyboard.press("Enter");
-  assert.equal(await net.getAttribute("aria-expanded"), "true");
+  assert.equal(await side.count(), 0, "no side bar on Cluster");
+  await frame.getByRole("link", { name: "Zurück zu „Netzwerk“" }).click();
+  await at(page, "/settings?area=network");
+  await settle();
+  // A page below a page leads back to that page.
+  await goto("/settings/backups/coverage");
+  await at(page, "/settings/backups/coverage");
+  await settle();
+  await frame.getByRole("link", { name: "Zurück zu „Sicherungen“" }).click();
+  await at(page, "/settings/backups");
+  await settle();
 
-  // Darstellung with its area open: the picture of the open column.
-  await openArea(page, side, "appearance");
-  await side.getByRole("button", { name: "Darstellung", exact: true }).click();
+  // Darstellung: the picture of a page with tabs.
+  await goto("/settings/appearance");
   await at(page, "/settings/appearance");
   await frame.getByRole("heading", { name: "Sprache und Schrift" }).waitFor();
   await sound(page, "appearance");
-  await shot(page, "04-bereich-aufgeklappt-darstellung");
+  await shot(page, "04-unterseite-darstellung");
 
-  // Old links: an area of before PLAN 86 chooses its pill on the start page
-  // (no side bar there); an area that became a page opens that page.
-  const goto = (href) =>
-    page.evaluate((href) => {
+  // Old links: an area of before PLAN 86 chooses its pill on the start page;
+  // an area that became a page opens that page.
+  await goto("/settings?area=accounts");
+  await at(page, "/settings?area=accounts");
+  await frame.locator('[data-pill="security"][aria-selected="true"]').waitFor();
+  assert.deepEqual(await groupTitles(frame), ["Sicherheit und Zugriff"]);
+  await settle();
+  await goto("/settings?area=cluster");
+  await at(page, "/settings/cluster");
+  await frame.locator(".sub-head").waitFor();
+  assert.equal(await side.count(), 0);
+  await settle();
+  await ctx.close();
+
+  // Let the window's page finish loading: a second navigation at once would
+  // abort the first (SvelteKit then reports its promise as an error).
+  async function settle() {
+    await frame.locator("main h1").first().waitFor({ state: "attached" });
+    await page.waitForTimeout(600);
+  }
+  function goto(href) {
+    return page.evaluate((href) => {
       const frame = document.querySelector("section.win iframe");
       frame.contentWindow.postMessage(
         { type: "titanos-goto", href },
         location.origin,
       );
     }, href);
-  await goto("/settings?area=accounts");
-  await at(page, "/settings?area=accounts");
-  await frame.locator('[data-pill="security"][aria-selected="true"]').waitFor();
-  assert.deepEqual(await groupTitles(frame), ["Sicherheit und Zugriff"]);
-  await side.waitFor({ state: "detached" });
-  await goto("/settings?area=cluster");
-  await at(page, "/settings/cluster");
-  await side.waitFor();
-  assert.equal(await sideArea(side, "network").getAttribute("aria-expanded"), "true");
-
-  // The folded column: symbols only; an area opens its first page.
-  await side.getByRole("button", { name: "Seitenleiste einklappen" }).click();
-  await side
-    .locator(".side.folded, nav.side.folded")
-    .first()
-    .waitFor()
-    .catch(() => {});
-  await page.waitForTimeout(300);
-  await shot(page, "05-spalte-eingeklappt");
-  await side.locator('.item[title="Hardware und Energie"]').click();
-  await at(page, "/settings/hardware");
-  await side.locator(".item.fold").click();
-  // "Übersicht" leads back to the start page, where the column goes away.
-  await side.getByRole("button", { name: "Übersicht", exact: true }).click();
-  await at(page, "/settings");
-  await frame.locator("#settings-home-nas").waitFor();
-  await side.waitFor({ state: "detached" });
-  await ctx.close();
+  }
 }
 
 // --- 2. The search: every setting, and a hit leads to its row ------------
+// 1.51: the search button of a page leads to the start page's search; the
+// menu bar's "Einstellungen suchen" does the same there.
 {
   const { ctx, page, side, frame } = await desk("owner", "/settings/about");
-  const search = side.getByRole("searchbox", { name: "Einstellung suchen" });
+  assert.equal(await side.count(), 0);
+  const search = frame.locator(".home-search input[type=search]");
+  const toSearch = async () => {
+    await page.waitForTimeout(600);
+    await frame.getByRole("button", { name: "In allen Einstellungen suchen" }).click();
+    await at(page, "/settings");
+    await frame.locator(".home-search input[type=search]:focus").waitFor();
+  };
   const hits = () =>
-    side
-      .locator(".items .item.result")
+    frame
+      .locator(".groups .hit")
       .evaluateAll((items) =>
-        items.map((item) => item.innerText.replace(/\s+/g, " ").trim()),
+        items.map((item) =>
+          [item.querySelector(".srow-title"), item.querySelector(".srow-desc")]
+            .map((el) => el?.textContent.replace(/\s+/g, " ").trim() ?? "")
+            .join(" | "),
+        ),
       );
+  await toSearch();
   for (const [query, top, picture] of [
-    ["Cluster", "Cluster Netzwerk", "06-suche-cluster"],
+    ["Cluster", /^Cluster \|/, "06-suche-cluster"],
     [
       "Sprache",
-      "Sprache Darstellung › Farben und Schrift › Sprache und Schrift",
+      /^Sprache \| Darstellung › Farben und Schrift › Sprache und Schrift$/,
       "07-suche-sprache",
     ],
-    ["Tailscale", "Tailscale Netzwerk › Fernzugriff", "08-suche-tailscale"],
+    ["Tailscale", /^Tailscale \| Netzwerk › Fernzugriff$/, "08-suche-tailscale"],
   ]) {
     await search.fill(query);
-    await side.locator(".items .item.result").first().waitFor();
+    await frame.locator(".groups .hit").first().waitFor();
     const found = await hits();
-    assert.equal(found[0], top, `${query}: ${found.slice(0, 4).join(" | ")}`);
+    assert.match(found[0], top, `${query}: ${found.slice(0, 4).join(" || ")}`);
     await shot(page, picture);
   }
   // What the owner did not find before.
@@ -518,20 +441,23 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
     ["Glocke", /Glocke/],
   ]) {
     await search.fill(query);
-    await side.locator(".items .item.result").first().waitFor();
-    assert.ok(
-      (await hits()).some((h) => expected.test(h)),
-      query,
-    );
+    await frame.locator(".groups .hit").first().waitFor();
+    assert.ok((await hits()).some((h) => expected.test(h)), query);
   }
-  // A hit on another tab of the page shown: tab chosen, row marked, keyboard there.
+  // From another tab of a page: tab chosen, row marked.
   await search.fill("");
-  await openArea(page, side, "appearance");
-  await side.getByRole("button", { name: "Darstellung", exact: true }).click();
+  await frame.locator('#settings-home-group-appearance a.srow[href="/settings/appearance"]').click();
   await at(page, "/settings/appearance");
+  await frame.locator(".sub-head").waitFor();
+  await page.waitForTimeout(600);
   await frame.getByRole("tab", { name: "Feinheiten und Effekte" }).click();
+  // Ablage › Einstellungen suchen on a page leads to the search, too.
+  await page.locator('[data-menu="file"]').first().click();
+  await page.getByRole("menuitem", { name: /Einstellungen suchen/ }).click();
+  await at(page, "/settings");
+  await frame.locator(".home-search input[type=search]:focus").waitFor();
   await search.fill("Sprache");
-  await side.locator(".items .item.result").first().click();
+  await frame.locator(".groups .hit a.srow").first().click();
   await frame.locator(".srow.found").waitFor();
   assert.equal(
     await frame
@@ -543,11 +469,11 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
     (await frame.locator(".srow.found .srow-title").first().innerText()).trim(),
     "Sprache",
   );
-  assert.equal(await search.inputValue(), "");
   await shot(page, "09-treffer-geoeffnet-sprache");
   // A part inside a closed row on another page: the row opens, the part is marked.
+  await toSearch();
   await search.fill("Internet-Ausgang");
-  await side.locator(".items .item.result").first().click();
+  await frame.locator(".groups .hit a.srow").first().click();
   await frame.locator(".srow-sub.found").waitFor({ timeout: 10000 });
   assert.match(
     await frame.locator(".srow-sub.found .srow-title").first().innerText(),
@@ -561,9 +487,10 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
   );
   await shot(page, "10-treffer-geoeffnet-tailscale");
   // A row on a page whose row is closed: "Angemeldet bleiben" opens.
+  await toSearch();
   await search.fill("eingeloggt");
-  await side
-    .locator(".items .item.result")
+  await frame
+    .locator(".groups .hit a.srow")
     .filter({ hasText: "Angemeldet bleiben" })
     .first()
     .click();
@@ -571,12 +498,13 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
   await frame.locator("#access-stay.found").waitFor();
   await sound(page, "search hit");
   // Nothing found says so.
+  await toSearch();
   await search.fill("xyzzy");
-  await side.getByText("Nichts gefunden").waitFor();
+  await frame.getByText("Keine passenden Einstellungen gefunden.").waitFor();
   await search.fill("");
   // The command palette (Strg+K) knows the same settings and leads there too.
-  // The keyboard back on the desktop (a click on the account in the column).
-  await side.locator(".side-account").click();
+  // The keyboard back on the desktop (a click on the window's title bar).
+  await page.locator("section.win .titlebar").first().click({ position: { x: 300, y: 10 } });
   await page.keyboard.press("Control+k");
   const palette = page.locator("#palette-results");
   await page.getByRole("combobox").waitFor();
@@ -602,30 +530,27 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
 {
   const { ctx, page, side, frame } = await desk("user", "/settings/appearance");
   await page.waitForTimeout(400);
-  // Areas with one page for this account open it at once; Persönlich has two.
-  assert.deepEqual(await column(side), [
-    "Übersicht",
-    "System",
-    "Persönlich ▾",
-    "  Darstellung",
-    "  Handy und Tablet",
-    "Sicherheit und Zugriff",
-    "Hardware und Energie",
-    "Apps, KI und Smart Home",
-  ]);
-  const search = side.getByRole("searchbox", { name: "Einstellung suchen" });
+  assert.equal(await side.count(), 0, "no side bar for users either");
+  // The search finds only what the account may open.
+  await frame.getByRole("button", { name: "In allen Einstellungen suchen" }).click();
+  await at(page, "/settings");
+  const search = frame.locator(".home-search input[type=search]");
   await search.fill("ssh");
-  await side.locator(".items .item.result").first().waitFor();
-  const found = await side.locator(".items .item.result").allInnerTexts();
+  await frame.locator(".groups .hit, .search-result").first().waitFor();
+  const found = await frame.locator(".groups .hit").allInnerTexts();
   assert.ok(!found.some((h) => /Zugang/.test(h)), found.join(" | "));
   await search.fill("");
-  await shot(page, "11-spalte-benutzer");
+  // Back from a page leads to its area, which the account sees.
+  await frame.locator('a.srow[href="/settings/appearance"]').first().click();
+  await at(page, "/settings/appearance");
+  await frame.getByRole("link", { name: "Zurück zu „Persönlich“" }).click();
+  await at(page, "/settings?area=appearance");
+  await shot(page, "11-startseite-benutzer-persoenlich");
   // The start page shows the account only what it may open and do.
-  await side.getByRole("button", { name: "Übersicht", exact: true }).click();
+  await frame.getByRole("tab", { name: "Alle", exact: true }).click();
   await at(page, "/settings");
   const nas = frame.locator("#settings-home-nas");
   await nas.locator(".facts").waitFor();
-  await side.waitFor({ state: "detached" });
   assert.deepEqual(await pillTexts(frame), ["Alle", ...userPills]);
   assert.deepEqual(await groupTitles(frame), userGroups);
   assert.deepEqual(
