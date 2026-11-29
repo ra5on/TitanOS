@@ -308,7 +308,12 @@
 	.app-row {
 		position: relative;
 		display: grid;
-		grid-template-columns: 30px minmax(0, 1fr) minmax(8.5rem, 10rem) minmax(9rem, 12rem) auto;
+		/* Every row is a grid of its own: the buttons get the same room in
+		   each, so state and figures line up from row to row. */
+		grid-template-columns: 30px minmax(0, 1fr) minmax(8.5rem, 10rem) minmax(9rem, 12rem) minmax(
+				10rem,
+				auto
+			);
 		grid-template-areas: 'tile main state figs acts';
 		align-items: center;
 		gap: var(--space-1) var(--space-3);

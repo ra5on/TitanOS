@@ -165,7 +165,9 @@
 		background: var(--accent);
 		color: var(--on-accent);
 	}
-	.yaml {
+	/* 1.46: a field of the phone's page has min-height 44px with more weight;
+	   the compose file showed only three lines there. */
+	textarea.field.yaml {
 		min-height: 60vh;
 		height: auto;
 		padding: var(--space-3) var(--space-4);

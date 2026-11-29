@@ -209,7 +209,7 @@
 						<tr>
 							<th scope="col">{t('dres.col.name')}</th>
 							<th scope="col" class="driver">{t('dres.col.driver')}</th>
-							<th scope="col">{t('dnet.subnet')}</th>
+							<th scope="col" class="subnet">{t('dnet.subnet')}</th>
 							<th scope="col" class="used">{t('dres.col.usedBy')}</th>
 							<th scope="col"><span class="sr-only">{t('ui.more')}</span></th>
 						</tr>
@@ -224,6 +224,10 @@
 											><Icon name="lock" size={11} />{reason(n)}</span
 										>{/if}
 									{#if n.internal}<span class="chip">{t('dnet.internal')}</span>{/if}
+									{#if n.subnets.length}<span class="sub narrow mono"
+											>{#each n.subnets as subnet, i (subnet)}{#if i > 0},
+												{/if}<span class="addr">{subnet}</span>{/each}</span
+										>{/if}
 									<span class="sub narrow"
 										>{#if used}<BreakName text={used} />{:else}{t('dres.unused')}{/if}</span
 									>
@@ -494,7 +498,9 @@
 		}
 	}
 	@container docker-resources (max-width: 30rem) {
-		.nets .used {
+		/* 1.46: the phone shows the subnet under the name, whole. */
+		.nets .used,
+		.nets .subnet {
 			display: none;
 		}
 		.narrow {
