@@ -363,6 +363,16 @@ func TestSnapshotFolderRestoreJobLifecycle(t *testing.T) {
 	if m.SnapshotRestoresRunning() {
 		t.Fatal("still running")
 	}
+	// The notification follows the job's last state from the restore's own
+	// goroutine: wait for it a moment (CI saw the state before the call).
+	for until := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		mu.Lock()
+		got := len(finished)
+		mu.Unlock()
+		if got > 0 || time.Now().After(until) {
+			break
+		}
+	}
 	mu.Lock()
 	if len(finished) != 1 || finished[0].ID != job.ID {
 		t.Fatal("no notification", finished)

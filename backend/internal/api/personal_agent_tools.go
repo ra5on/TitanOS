@@ -57,8 +57,7 @@ type personalModelTool struct {
 	do   func(ctx context.Context, u auth.User, planned personalPlanned) (string, error)
 	// into maps a call onto an existing capability with its own arguments
 	// (calendar.create …); nil wraps it as {"tool","args"}.
-	into     func(u auth.User, args json.RawMessage) (json.RawMessage, error)
-	describe func(args json.RawMessage) string
+	into func(u auth.User, args json.RawMessage) (json.RawMessage, error)
 }
 
 type personalPlanned struct {
@@ -631,7 +630,7 @@ func (s *Server) personalCapAvailable(c personalAgentCap) func(auth.User) error 
 			return errors.New("service switched off")
 		case strings.HasPrefix(app, "home."):
 			if hub := s.haArea().hub(); hub == nil || len(hub.Active()) == 0 {
-				return errors.New("Home Assistant not connected")
+				return errors.New("not connected to Home Assistant")
 			}
 		}
 		return nil
