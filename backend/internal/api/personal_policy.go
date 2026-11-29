@@ -36,16 +36,12 @@ func personalCap(t personalTool, a *personalAccount) pa.Capability {
 	if limit, ok := a.Limits[t.ID]; ok {
 		ceiling = limit
 	}
+	preferred := personalPreferred(t)
 	pref, ok := a.Settings.Rights[t.ID]
 	if !ok {
-		pref = pa.Ask
-		// 1.38 (owner 28.11.2026): a question to the local model changes nothing
-		// on the NAS and needs no approval; changes keep theirs.
-		if t.ID == "agent.example" || t.ID == "chat.ask" {
-			pref = pa.Auto
-		}
+		pref = preferred
 	}
-	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Sensitive: t.Sensitive, Ceiling: ceiling, Effective: lowerLevel(ceiling, pref)}
+	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Sensitive: t.Sensitive, Ceiling: ceiling, Preferred: preferred, Effective: lowerLevel(ceiling, pref)}
 	switch {
 	case ceiling == pa.Never:
 		c.Reason = "admin"
@@ -59,6 +55,20 @@ func personalCap(t personalTool, a *personalAccount) pa.Capability {
 		c.Reason = "approval_required"
 	}
 	return c
+}
+
+// personalPreferred is the personal level of a capability while the account
+// chose none.
+func personalPreferred(t personalTool) pa.Level {
+	// 1.38 (owner 28.11.2026): a question to the local model changes nothing
+	// on the NAS and needs no approval; changes keep theirs.
+	if t.ID == "agent.example" || t.ID == "chat.ask" {
+		return pa.Auto
+	}
+	if levelValid(t.Preferred) {
+		return t.Preferred
+	}
+	return pa.Ask
 }
 func (s *Server) personalEffective(u auth.User, id string) (pa.Capability, error) {
 	t, ok := s.personal.tools[id]

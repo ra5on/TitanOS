@@ -39,7 +39,7 @@
 	import { colorStyle } from './appearance.ts';
 	import { motifFor, depart, type Cue } from './guide.ts';
 	import { localReadiness, modelStatus, usesLocalModel, type LocalModel } from './model.ts';
-	import { msg, sourceTitle, iconFor } from './labels.ts';
+	import { msg, sourceTitle, iconFor, capTitle } from './labels.ts';
 	import MotionGuide from './MotionGuide.svelte';
 	import JobDetail from './JobDetail.svelte';
 	import Jobs from './Jobs.svelte';
@@ -886,7 +886,8 @@
 						value={canSubmit ? tool : ''}
 						onchange={(e) => setTool(e.currentTarget.value)}
 						>{#if !canSubmit}<option value="" disabled>{msg('chooseTool')}</option
-							>{/if}{#each tools as c (c.id)}<option value={c.id}>{c.title}</option>{/each}</select
+							>{/if}{#each tools as c (c.id)}<option value={c.id}>{capTitle(c)}</option
+							>{/each}</select
 					></label
 				>{/if}
 			<Attachments

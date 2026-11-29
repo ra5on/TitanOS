@@ -24,6 +24,8 @@
 	"error.personal_agent_local_offline": "Das lokale Modell ist nicht erreichbar.",
 	"error.personal_agent_model_invalid": "Prüfe Anbieter, Modellname und Adresse.",
 	"error.personal_agent_model_unavailable": "Das gewählte Modell ist nicht verfügbar.",
+	"error.personal_agent_web_invalid": "Die Adresse der Suche muss http(s)://Rechner[:Port] sein.",
+	"error.personal_agent_web_unavailable": "Die Einstellung konnte nicht gespeichert werden.",
 	"error.too_many_requests": "Zu viele Anfragen. Versuche es in einem Moment erneut.",
 	"error.invalid_credentials": "Name oder Passwort ist falsch.",
 	"error.invalid_name": "Der Name muss mit einem Kleinbuchstaben beginnen und darf nur a–z, 0–9, - und _ enthalten (höchstens 32 Zeichen).",

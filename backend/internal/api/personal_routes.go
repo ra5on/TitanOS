@@ -32,6 +32,8 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	admin := func(h http.HandlerFunc) http.HandlerFunc { return g.admin(g.clusterLocal(g.browserOnly(h))) }
 	mux.HandleFunc("GET /api/v1/personal-agent/limits/{account}", admin(s.personalLimits))
 	mux.HandleFunc("PUT /api/v1/personal-agent/limits/{account}", admin(s.personalLimits))
+	mux.HandleFunc("GET /api/v1/personal-agent/web", admin(s.personalWebSettings))
+	mux.HandleFunc("PUT /api/v1/personal-agent/web", admin(s.personalWebSettings))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs", p(s.personalCreate))
 	mux.HandleFunc("GET /api/v1/personal-agent/jobs/{id}", p(s.personalGetJob))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs/{id}/{action}", p(s.personalAct))

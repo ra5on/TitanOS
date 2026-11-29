@@ -17,7 +17,7 @@
 		runSkill,
 		requestId,
 	} from './api.ts';
-	import { msg, sourceTitle } from './labels.ts';
+	import { msg, sourceTitle, capTitle } from './labels.ts';
 	let { caps, sources, onjob }: { caps: Capability[]; sources: Source[]; onjob: (j: Job) => void } =
 		$props();
 	let skills = $state<Skill[]>([]),
@@ -238,7 +238,7 @@
 					value={step}
 					onchange={(e) => (steps[index] = e.currentTarget.value)}
 					><option value="" disabled>{msg('tool')}</option>{#each tools as tool (tool.id)}<option
-							value={tool.id}>{tool.title}</option
+							value={tool.id}>{capTitle(tool)}</option
 						>{/each}</select
 				></label
 			>{/each}

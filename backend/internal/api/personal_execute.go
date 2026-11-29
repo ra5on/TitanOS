@@ -295,6 +295,9 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	} else if !readOK && (level == pa.Ask || ask) {
 		state = "permission"
 		preview = pa.Preview{Title: t.Title, Text: req.Prompt, Sources: req.Sources}
+		if t.Describe != nil {
+			preview.Text = t.Describe(req)
+		}
 	} else {
 		preview, checkErr = t.Prepare(ctx, u, req)
 		var failure personalFailure
@@ -307,7 +310,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 		} else if t.Apply != nil {
 			digest := personalDigest(&preview)
 			switch {
-			case (t.Sensitive || level == pa.Ask || ask) && approved != digest:
+			case (t.Sensitive || level == pa.Ask || ask || t.MustApprove != nil && t.MustApprove(preview)) && approved != digest:
 				state = "approval"
 			case !apply:
 				state = "ready"
@@ -349,7 +352,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 				}
 			}
 		} else {
-			result = pa.Result{Silent: preview.Silent, Title: preview.Title, Text: preview.Text, Sources: preview.Sources, Data: preview.Data}
+			result = pa.Result{Silent: preview.Silent, Title: preview.Title, Text: preview.Text, Sources: preview.Sources, Data: preview.Data, Proposals: preview.Proposals, Read: preview.Read}
 		}
 	}
 	// A verified irreversible response remains a completed step even if the right was
@@ -420,7 +423,18 @@ func (s *Server) personalFence(ctx context.Context, u auth.User, id, token strin
 func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa.Preview, result pa.Result) (bool, error) {
 	again := false
 	notice := ""
+	var proposed []string
 	err := s.personalTxn(u, true, func(a *personalAccount) error {
+		// Proposals of the model become jobs of the same chat once the
+		// answer is done (personal_agent_loop.go). Enqueued last: the
+		// jobs slice may grow and j must not be used after that.
+		var follow []pa.Proposal
+		var parent pa.Job
+		defer func() {
+			if len(follow) > 0 {
+				proposed = s.personalEnqueueProposals(u, a, parent, follow)
+			}
+		}()
 		j, err := a.find(id)
 		if err != nil {
 			return err
@@ -488,9 +502,20 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 			j.Receipts = append(j.Receipts, pa.Receipt{Step: p.Index + 1, Tool: p.Steps[p.Index], Title: result.Title, At: j.Updated})
 			j.Result = &result
 			j.Preview = nil
+			if result.Read != "" && p.Read != "private" {
+				p.Read = result.Read
+			}
+			if len(result.Proposals) > 0 && p.Index+1 == len(p.Steps) {
+				follow, parent = result.Proposals, *j
+			}
 			if p.Index+1 < len(p.Steps) {
 				p.Index++
 				p.Prior = personalLimitText(result.Text, 8192)
+				if j.Parent != "" {
+					// 1.45: the person approved the Agent's read; the answer
+					// after it follows its own level.
+					p.Ask = false
+				}
 				p.Approval = ""
 				p.ReadOK = false
 				p.Effect = ""
@@ -556,5 +581,6 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 	if err == nil && notice != "" {
 		s.personalNotice(u, id, notice)
 	}
+	_ = proposed
 	return again, err
 }

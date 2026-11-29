@@ -1,5 +1,5 @@
-import { t, type MessageKey } from '../i18n/index.svelte.ts';
-import type { Capability, Job, Source } from './api.ts';
+import { t, tOr, type MessageKey } from '../i18n/index.svelte.ts';
+import type { Capability, Job, Level, Source } from './api.ts';
 import { jobOutput, sendPreview, stepTool } from './sources.ts';
 import type { IconName } from '../components/Icon.svelte';
 
@@ -36,9 +36,30 @@ export function iconFor(kind: string): IconName {
 			return 'chat';
 		case 'speech':
 			return 'mic';
+		case 'web':
+			return 'globe';
+		case 'docs':
+		case 'help':
+			return 'book';
+		case 'nas':
+			return 'drives';
+		case 'home':
+			return 'home';
 		default:
 			return 'sparkle';
 	}
+}
+/** A capability's name in the language of the page; the server's German title otherwise. */
+export function capTitle(cap: Pick<Capability, 'id' | 'title'>): string {
+	return tOr('pa.cap.' + cap.id, cap.title);
+}
+/** The heading of a group of capabilities. */
+export function appTitle(app: string): string {
+	return tOr('pa.app.' + app, app);
+}
+/** The level of a capability while the account chose none. */
+export function preferredLevel(cap: Pick<Capability, 'id' | 'preferred'>): Level {
+	return cap.preferred ?? (cap.id === 'agent.example' || cap.id === 'chat.ask' ? 'auto' : 'ask');
 }
 export function reason(cap: Capability): string {
 	return cap.reason
@@ -53,7 +74,8 @@ export function reason(cap: Capability): string {
 		: '';
 }
 export function jobTitle(job: Job, caps: Capability[]): string {
-	return jobOutput(job)?.title || caps.find((c) => c.id === stepTool(job))?.title || stepTool(job);
+	const cap = caps.find((c) => c.id === stepTool(job));
+	return jobOutput(job)?.title || (cap ? capTitle(cap) : stepTool(job));
 }
 export function outputKind(job: Job): string {
 	const data = jobOutput(job)?.data;

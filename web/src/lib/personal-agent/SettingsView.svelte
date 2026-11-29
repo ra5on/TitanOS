@@ -13,9 +13,11 @@
 		type Source,
 		type Level,
 	} from './api.ts';
-	import { reason, msg } from './labels.ts';
+	import { reason, msg, capTitle, appTitle, preferredLevel } from './labels.ts';
 	import Appearance from './Appearance.svelte';
 	import Skills from './Skills.svelte';
+	import ReadingRights from './ReadingRights.svelte';
+	import { isRead } from './reading.ts';
 	import ModelSettings from './ModelSettings.svelte';
 	import type { LocalModel } from './model.ts';
 	let {
@@ -55,7 +57,9 @@
 					?.focus(),
 			);
 	});
-	const groups = $derived([...new Set(snapshot.capabilities.map((c) => c.app))]);
+	// 1.45: reading has its own group at the top (ReadingRights).
+	const others = $derived(snapshot.capabilities.filter((c) => !isRead(c)));
+	const groups = $derived([...new Set(others.map((c) => c.app))]);
 	onMount(() => {
 		let alive = true;
 		void getMemory()
@@ -110,19 +114,24 @@
 	>
 		<summary><Icon name="shield" />{msg('permissions')}</summary>
 		<p class="pa-muted">{msg('rightsNote')}</p>
-		{#each groups as group}<h3>{group}</h3>
+		<ReadingRights
+			caps={snapshot.capabilities}
+			rights={snapshot.settings.rights ?? {}}
+			{pending}
+			onrights={(rights) => void onsave({ rights }).catch(() => {})}
+		/>
+		{#each groups as group}<h3>{appTitle(group)}</h3>
 			<div class="pa-rights">
-				{#each snapshot.capabilities.filter((c) => c.app === group) as c (c.id)}
+				{#each others.filter((c) => c.app === group) as c (c.id)}
 					<label
 						><span
-							><b>{c.title}</b><small
+							><b>{capTitle(c)}</b><small
 								>{msg('effective')} · {msg(c.effective)}{reason(c) ? ' · ' + reason(c) : ''}</small
 							></span
 						>
 						<select
-							aria-label={c.title}
-							value={snapshot.settings.rights?.[c.id] ??
-								(c.id === 'agent.example' ? 'auto' : 'ask')}
+							aria-label={capTitle(c)}
+							value={snapshot.settings.rights?.[c.id] ?? preferredLevel(c)}
 							disabled={pending}
 							onchange={(e) => choose(c.id, e.currentTarget.value as Level)}
 						>

@@ -5,7 +5,7 @@
 	import { apiErrorText, i18n } from '#lib/i18n/index.svelte.ts';
 	import { toWav16k } from '#lib/speech-audio.ts';
 	import { openInProgram } from '#lib/agent/open.ts';
-	import { msg, reason } from './labels.ts';
+	import { msg, reason, capTitle } from './labels.ts';
 	import { changeJob, type Job, type Capability, requestId } from './api.ts';
 	import { modelStatus, type LocalModel } from './model.ts';
 	import { VoiceAudio } from './voice-audio.ts';
@@ -281,7 +281,9 @@
 				>{/if}
 		</div>{:else if !enabled}<div class="pa-warning">
 			<p>{needsSetup ? msg('voiceSetup') : msg('voiceDenied')}</p>
-			{#each blocked as c}{#if c}<p>{c.title}{reason(c) ? ' · ' + reason(c) : ''}</p>{/if}{/each}
+			{#each blocked as c}{#if c}<p>
+						{capTitle(c)}{reason(c) ? ' · ' + reason(c) : ''}
+					</p>{/if}{/each}
 			{#if admin && needsSetup}<button
 					class="pa-button"
 					onclick={() => {

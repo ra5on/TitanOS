@@ -388,6 +388,18 @@ main:has(> .pa-shell) {
 	background: var(--pa-userBubble);
 	border: 1px solid var(--pa-line);
 }
+/* 1.45: a job the Agent proposed – no bubble of the person, a quiet line
+   with its capability; it wraps between whole words. */
+.pa-proposed {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin: 0;
+	font-size: 0.86rem;
+	font-weight: 600;
+	color: var(--pa-muted);
+}
 .pa-agent {
 	background: var(--pa-agentBubble);
 	padding: 8px 0;
@@ -550,6 +562,17 @@ main:has(> .pa-shell) {
 .pa-fields dd {
 	margin: 0;
 	white-space: pre-wrap;
+}
+/* 1.45: what a proposal does, in words; long names and addresses wrap
+   between whole words, a long address without spaces breaks rather than
+   running out of the card. */
+.pa-proposal-sentence {
+	margin: 0;
+	font-weight: 650;
+	overflow-wrap: break-word;
+}
+.pa-proposal-rows dd {
+	overflow-wrap: break-word;
 }
 .pa-actions,
 .pa-title-row,
@@ -1187,4 +1210,27 @@ main:has(> .pa-shell) {
 }
 .pa-ui .pa-button.pa-danger {
 	color: var(--danger-text, #ff7b72);
+}
+
+/* 1.45: reading of the Agent at the top of the rights, one choice for all
+   and each area below; the state is also said in words. */
+.pa-reading {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.pa-reading h3 {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+}
+.pa-reading .pa-filterbar button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.pa-reading-state {
+	margin: 0;
+	overflow-wrap: break-word;
 }

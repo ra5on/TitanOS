@@ -11,16 +11,38 @@
 		levels,
 		capabilityLimits,
 		saveLimits,
+		webSettings,
+		saveWebSettings,
 		type Level,
 		type Capability,
 	} from './api.ts';
-	import { msg } from './labels.ts';
+	import { msg, capTitle, appTitle } from './labels.ts';
 	import './personal.css';
 	let users = $state<User[]>([]),
 		caps = $state<Capability[]>([]),
 		account = $state(''),
 		rights = $state<Record<string, Level>>({}),
 		defaults = $state<Record<string, Level>>({});
+	// 1.45: the person's own SearXNG for the Agent's web search; empty
+	// searches with DuckDuckGo.
+	let searx = $state(''),
+		searxReady = $state(false),
+		searxBusy = $state(false),
+		searxSaved = $state(false),
+		searxError = $state('');
+	async function saveSearx() {
+		searxBusy = true;
+		searxError = '';
+		searxSaved = false;
+		try {
+			searx = (await saveWebSettings({ searx: searx.trim() })).searx;
+			searxSaved = true;
+		} catch (e) {
+			searxError = apiErrorText(e);
+		} finally {
+			searxBusy = false;
+		}
+	}
 	let busy = $state(false),
 		error = $state(''),
 		dirty = $state(false),
@@ -46,6 +68,12 @@
 		}
 	}
 	onMount(() => {
+		void webSettings()
+			.then((v) => {
+				searx = v.searx ?? '';
+				searxReady = true;
+			})
+			.catch((e) => (searxError = apiErrorText(e)));
 		void Promise.all([api.get<User[]>('/users'), agentState()])
 			.then(async ([list, state]) => {
 				users = list.filter((u) => u.role !== 'owner' || session.data?.user?.role === 'owner');
@@ -90,19 +118,39 @@
 			></label
 		>
 	</SettingGroup>
+	<SettingGroup id="web" title={t('pa.webSearch')} desc={msg('webSearchNote')}>
+		<label class="pa-field"
+			>{msg('searx')}<input
+				type="url"
+				inputmode="url"
+				autocomplete="off"
+				placeholder="http://192.168.1.10:8580"
+				bind:value={searx}
+				disabled={!searxReady || searxBusy}
+				oninput={() => (searxSaved = false)}
+			/></label
+		>
+		<div class="pa-actions">
+			<button class="pa-primary" disabled={!searxReady || searxBusy} onclick={saveSearx}
+				>{msg('save')}</button
+			>{#if searxSaved}<small role="status"><Icon name="check" size={14} />{msg('saved')}</small
+				>{/if}
+		</div>
+		{#if searxError}<p role="alert" class="pa-warning"><Icon name="info" />{searxError}</p>{/if}
+	</SettingGroup>
 	{#if error}<p role="alert" class="pa-warning"><Icon name="info" />{error}</p>{/if}
 	{#if ready}{#each [...new Set(caps.map((c) => c.app))] as group}<div class="pa-settings-card">
-				<h2>{group}</h2>
+				<h2>{appTitle(group)}</h2>
 				<div class="pa-rights">
 					{#each caps.filter((c) => c.app === group) as c (c.id)}
 						<label
 							><span
-								><b>{c.title}</b>{#if c.sensitive}<small
+								><b>{capTitle(c)}</b>{#if c.sensitive}<small
 										><Icon name="lock" size={14} />{msg('sensitive')}</small
 									>{/if}</span
 							>
 							<select
-								aria-label={c.title}
+								aria-label={capTitle(c)}
 								value={rights[c.id] ?? ''}
 								onchange={(e) => choose(c.id, e.currentTarget.value)}
 								><option value="">{msg('default')} · {msg(defaults[c.id] ?? 'never')}</option
