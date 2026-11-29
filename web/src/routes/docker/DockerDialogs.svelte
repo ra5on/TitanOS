@@ -41,22 +41,25 @@
 {#if p.rowMenu}
 	{@const group = p.rowMenu.group}
 	{@const app = p.groupApp(group)}
+	{@const running = p.isOn(group) || p.stateOf.get(group.id) === 'restarting'}
 	<RowMenu
 		{group}
 		x={p.rowMenu.x}
 		y={p.rowMenu.y}
 		{app}
 		busy={p.groupBusy(group)}
+		{running}
 		update={p.groupUpdate(group)}
 		inTailnet={!!app && p.appInTailnet(app)}
 		primaryServices={p.layout.primaryServices}
 		host={p.host}
 		tailscaleHost={p.tailscaleHost}
 		{inWindow}
-		proxy={!!p.proxy}
+		proxy={!!p.proxy && (p.tailnet?.active === true || (!!app && p.appInTailnet(app)))}
 		savingLayout={p.savingLayout}
 		onclose={() => (p.rowMenu = null)}
 		on={{
+			power: () => p.pick(() => p.groupAction(group, running ? 'stop' : 'start')),
 			restart: () => p.pick(() => p.groupAction(group, 'restart')),
 			openRemote: (a) => p.pick(() => p.openRemote(a)),
 			logs: (c) => p.pick(() => (p.dialog = { kind: 'logs', container: c })),

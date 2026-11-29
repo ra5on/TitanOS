@@ -276,6 +276,8 @@
 		<label class="check"
 			><input
 				type="checkbox"
+				class="switch"
+				role="switch"
 				checked={route.enabled}
 				disabled={!!busyKey}
 				aria-label={t('proxy.toggle', { app: name })}
@@ -387,6 +389,8 @@
 		{#if status && extended}<label class="check head-switch" title={t('proxy.allOnHint')}
 				><input
 					type="checkbox"
+					class="switch"
+					role="switch"
 					checked={!status.off}
 					disabled={offBusy}
 					onchange={(event) => setOff(!event.currentTarget.checked)}
@@ -726,15 +730,10 @@
 	.routes p {
 		margin: 0;
 	}
-	.route > .check input {
-		width: 18px;
-		height: 18px;
-		margin: 0;
-	}
 	.small {
 		font-size: var(--text-base);
 	}
-	/* Outside a tile, so without the tile's look of checkboxes. */
+	/* 1.46: the main switch and each route's switch are iOS switches. */
 	.head-switch {
 		display: flex;
 		align-items: center;
@@ -742,8 +741,6 @@
 		font-size: var(--text-md);
 	}
 	.head-switch input {
-		width: 18px;
-		height: 18px;
 		margin: 0;
 	}
 	.route {

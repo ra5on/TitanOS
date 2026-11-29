@@ -6,6 +6,7 @@
 	// missing (auth key), explains what is not there (plugin, HTTPS in the
 	// tailnet) and follows the device until its address answers.
 	// mode "remove" is the simple confirmation for taking it out again.
+	import { untrack } from 'svelte';
 	import { poll } from '#lib/poll.ts';
 	import { api, ApiError, type AppProxyRoute, type AppProxyStatus } from '#lib/api.ts';
 	import {
@@ -121,9 +122,11 @@
 			slow();
 		};
 	});
-	// Done: the page loads its links again once.
+	// Done: the page loads its links again once. 1.46: untracked – the app
+	// page counts its changes in onchanged (proxyVersion += 1), which read
+	// inside this effect made it run again and again until Svelte stopped it.
 	$effect(() => {
-		if (step === 'ready') onchanged?.();
+		if (step === 'ready') untrack(() => onchanged?.());
 	});
 
 	async function publish() {

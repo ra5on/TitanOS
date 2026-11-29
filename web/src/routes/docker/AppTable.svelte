@@ -1,204 +1,213 @@
 <script lang="ts">
-	// The table of apps – a Compose stack is one row that opens downward – and,
-	// in a wide window, the selected app's details beside it (style W4).
+	// 1.46 (§127, iOS look): the apps as one grouped list of rows – a Compose
+	// stack is one row that opens downward – with tile, name, image, state as
+	// symbol and word, short figures, "Öffnen", Start/Stop and ⋯. In a wide
+	// window the selected app's details stand beside the list (style W4).
+	// The rows stack in a narrow window and on the phone (container queries:
+	// the window's width, not the screen's); nothing scrolls sideways.
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import DetailPane from '#lib/components/explorer/DetailPane.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.ts';
-	import { stackPrimary } from '#lib/docker-layout.ts';
+	import { stackPrimary, type DockerGroup } from '#lib/docker-layout.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
+	import { imageParts } from '#lib/image-parts.ts';
 	import { isRunning, portLabels, webLinks } from './container.ts';
 	import type { DockerPage } from './docker-page.svelte.ts';
 
 	let { p }: { p: DockerPage } = $props();
 	const selected = $derived(p.selected);
+
+	/** The state of a row in one or a few words (capitalised like a label). */
+	const stateWord = (group: DockerGroup) => {
+		const state = p.stateOf.get(group.id) ?? 'stopped';
+		return state === 'partial'
+			? t('docker146.state.partial', {
+					running: p.running(group).length,
+					total: group.members.length,
+				})
+			: t(`docker146.state.${state}`);
+	};
+	/** The image the row names: the main service's, for a stack too. */
+	const imageOf = (group: DockerGroup) =>
+		(stackPrimary(group, p.layout.primaryServices) ?? group.members[0])?.image ?? '';
+	const extras = (group: DockerGroup) =>
+		[
+			group.members.length > 1 ? t('docker.table.containers', { count: group.members.length }) : '',
+			group.members.some((c) => c.hostNetwork) ? t('docker.table.hostNetwork') : '',
+		].filter(Boolean);
 </script>
 
-<div class="explorer" class:with-pane={!!selected && p.wide}>
-	<section class="tile ui-card apps" aria-label={t('docker.table.title')}>
-		<div class="table-wrap">
-			<table class="data-table app-table">
-				<thead>
-					<tr>
-						<th scope="col">{t('docker.table.colName')}</th>
-						<th scope="col">{t('docker.table.colState')}</th>
-						<th scope="col" class="wide">{t('docker.cpu')}</th>
-						<th scope="col" class="wide num">{t('docker.ram')}</th>
-						<th scope="col" class="wide">{t('docker.column.ports')}</th>
-						<th scope="col" class="upd"><span class="sr-only">{t('docker.update')}</span></th>
-						<th scope="col"><span class="sr-only">{t('docker.table.colActions')}</span></th>
-					</tr>
-				</thead>
-				<tbody>
-					{#each p.shownGroups as group (group.id)}
-						{@const state = p.stateOf.get(group.id) ?? 'stopped'}
-						{@const on = p.isOn(group) || state === 'restarting'}
-						{@const app = p.groupApp(group)}
-						{@const icon = group.members.find((c) => c.icon)?.icon ?? ''}
-						{@const cpu = p.groupCpu(group)}
-						{@const ports = p.groupPorts(group)}
-						{@const busy = p.groupBusy(group)}
-						{@const primary = stackPrimary(group, p.layout.primaryServices)}
-						{@const links =
-							primary?.state === 'running' ? webLinks(primary, p.host, p.tailscaleHost) : []}
-						{@const link =
-							links.find((item) => item.icon === 'lock') ??
-							links.find((item) => item.icon === 'external') ??
-							links[0]}
-						<tr
-							class:clickable={!!app || (p.wide && !p.phone)}
-							class:selected={selected?.id === group.id}
-							aria-selected={selected ? selected.id === group.id : undefined}
-							tabindex={p.wide && !p.phone ? 0 : undefined}
-							data-app={group.name}
-							onclick={(event) => p.rowClick(event, group)}
-							ondblclick={(event) => p.rowOpen(event, group)}
-							onkeydown={(event) => p.rowKey(event, group)}
-							oncontextmenu={(event) => {
-								event.preventDefault();
-								p.rowMenu = { group, x: event.clientX, y: event.clientY };
-							}}
-						>
-							<td class="name">
-								<span class="who">
-									{#if group.members.length > 1}<button
-											type="button"
-											class="twisty"
-											class:open={p.expanded.has(group.id)}
-											aria-expanded={p.expanded.has(group.id)}
-											aria-label={t('docker.table.showContainers', { name: group.name })}
-											title={t('docker.table.showContainers', { name: group.name })}
-											onclick={() => p.toggleMembers(group)}
-											><Icon name="chevronRight" size={14} /></button
-										>{:else}<span class="twisty-gap" aria-hidden="true"></span>{/if}
-									<span
-										class="app-icon"
-										style:--hue={p.hue(group.name)}
-										class:letter={!icon}
-										aria-hidden="true"><AppIcon src={icon} name={group.name} /></span
-									>
-									<span class="lines">
-										<span class="title-line"
-											>{#if app}<a class="app-link" href="/docker/apps/{encodeURIComponent(app)}"
-													>{group.name}</a
-												>{:else}<strong>{group.name}</strong>{/if}
+{#snippet image(text: string, more: string[])}
+	<!-- Breaks only after "/" or ":" (each part stays whole), never mid-word. -->
+	<span class="image"
+		>{#each imageParts(text) as part, i (i)}{#if i > 0}<wbr />{/if}<span class="image-part"
+				>{part}</span
+			>{/each}{#each more as extra (extra)}{' '}<span class="extra">·&nbsp;{extra}</span
+			>{/each}</span
+	>
+{/snippet}
 
-											{#if p.groupUpdate(group)}<span class="chip warn narrow-chip"
-													>{t('docker.update')}</span
-												>{/if}</span
-										>
-										<span class="sub">{p.subLine(group)}</span>
-										<!-- Narrow screens: the figures in the sub-line instead of columns. -->
-										<span class="sub narrow"
-											>{on
-												? `${t('docker.cpu')} ${formatPercent(cpu)} · ${t('docker.ram')} ${formatBytes(p.groupRam(group))}`
-												: ''}{on && ports.length ? ' · ' : ''}{ports.join(', ')}</span
-										>
-									</span>
+{#snippet figures(cpu: string, ram: string)}
+	<!-- A figure and its unit stay together ("900 MB" never over two lines). -->
+	<span class="figures"
+		><span class="fig">{t('docker146.cpu', { value: cpu })}</span> ·
+		<span class="fig">{t('docker146.ram', { value: ram })}</span></span
+	>
+{/snippet}
+
+{#snippet stateMark(state: string, word: string, update: boolean)}
+	<span class="state {state}"
+		><span class="mark" aria-hidden="true"></span><span class="state-word">{word}</span></span
+	>{#if update}<span class="update-word"
+			><Icon name="warning" size={14} />{t('docker146.update')}</span
+		>{/if}
+{/snippet}
+
+<div class="explorer" class:with-pane={!!selected && p.wide}>
+	<section class="apps" aria-label={t('docker146.list')}>
+		<!-- .table-wrap/.app-table: the names the width check of 1.41 looks for. -->
+		<div class="table-wrap app-table">
+			<ul class="app-rows">
+				{#each p.shownGroups as group (group.id)}
+					{@const state = p.stateOf.get(group.id) ?? 'stopped'}
+					{@const on = p.isOn(group) || state === 'restarting'}
+					{@const app = p.groupApp(group)}
+					{@const icon = group.members.find((c) => c.icon)?.icon ?? ''}
+					{@const cpu = p.groupCpu(group)}
+					{@const ports = p.groupPorts(group)}
+					{@const busy = p.groupBusy(group)}
+					{@const primary = stackPrimary(group, p.layout.primaryServices)}
+					{@const links =
+						primary?.state === 'running' ? webLinks(primary, p.host, p.tailscaleHost) : []}
+					{@const link =
+						links.find((item) => item.icon === 'lock') ??
+						links.find((item) => item.icon === 'external') ??
+						links[0]}
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+					<li
+						class="app-row"
+						class:clickable={!!app || (p.wide && !p.phone)}
+						class:selected={selected?.id === group.id}
+						aria-current={selected?.id === group.id ? 'true' : undefined}
+						tabindex={p.wide && !p.phone ? 0 : undefined}
+						data-app={group.name}
+						onclick={(event) => p.rowClick(event, group)}
+						ondblclick={(event) => p.rowOpen(event, group)}
+						onkeydown={(event) => p.rowKey(event, group)}
+						oncontextmenu={(event) => {
+							event.preventDefault();
+							p.rowMenu = { group, x: event.clientX, y: event.clientY };
+						}}
+					>
+						<span class="tile" class:own={!!icon} style:--hue={p.hue(group.name)} aria-hidden="true"
+							>{#if icon}<AppIcon src={icon} name={group.name} />{:else}<Icon
+									name="box"
+									size={18}
+									fill
+								/>{/if}</span
+						>
+						<span class="main">
+							<span class="title-line"
+								>{#if p.phone}<a
+										class="name-link"
+										href="/docker?group={encodeURIComponent(group.id)}">{group.name}</a
+									>{:else if app}<a class="name-link" href="/docker/apps/{encodeURIComponent(app)}"
+										>{group.name}</a
+									>{:else}<strong class="name-link">{group.name}</strong
+									>{/if}{#if group.members.length > 1}<button
+										type="button"
+										class="twisty"
+										class:open={p.expanded.has(group.id)}
+										aria-expanded={p.expanded.has(group.id)}
+										aria-label={t('docker.table.showContainers', { name: group.name })}
+										title={t('docker.table.showContainers', { name: group.name })}
+										onclick={() => p.toggleMembers(group)}
+										><Icon name="chevronRight" size={13} /></button
+									>{/if}</span
+							>
+							{@render image(imageOf(group), extras(group))}
+						</span>
+						<span class="meta">
+							<span class="state-cell"
+								>{@render stateMark(state, stateWord(group), p.groupUpdate(group))}</span
+							>
+							<span class="figure-cell"
+								>{#if on}{@render figures(
+										formatPercent(cpu),
+										formatBytes(p.groupRam(group)),
+									)}{/if}{#if ports.length}<span class="ports"
+										>{t('docker146.ports', { ports: ports.join(', ') })}</span
+									>{/if}</span
+							>
+						</span>
+						<span class="acts">
+							{#if link}
+								<a class="btn pill" href={link.href} target="_blank" rel="noreferrer"
+									>{t('docker.table.open')}</a
+								>
+							{/if}
+							<button
+								type="button"
+								class={on ? 'btn round' : 'btn pill'}
+								class:beside-open={on && !!link}
+								disabled={busy || p.globalBusy}
+								aria-label={t(on ? 'docker.table.stopNamed' : 'docker.table.startNamed', {
+									name: group.name,
+								})}
+								title={t(on ? 'docker.stop' : 'docker.start')}
+								onclick={() => p.groupAction(group, on ? 'stop' : 'start')}
+								>{#if on}<Icon name="stop" size={14} />{:else}{t('docker.start')}{/if}</button
+							>
+							<button
+								type="button"
+								class="btn round"
+								aria-label={t('docker.actionsFor', { name: group.name })}
+								title={t('docker.actionsFor', { name: group.name })}
+								aria-haspopup="menu"
+								aria-expanded={p.rowMenu?.group.id === group.id}
+								onpointerdown={() =>
+									(p.rowMenuWasOpen = p.rowMenu?.group.id === group.id ? group.id : '')}
+								onclick={(event) => p.openRowMenu(group, event.currentTarget)}
+								><Icon name="more" size={16} /></button
+							>
+						</span>
+					</li>
+					{#if group.members.length > 1 && p.expanded.has(group.id)}
+						{#each group.members as c (c.id)}
+							{@const cOn = isRunning(c)}
+							{@const cState = p.memberState(c)}
+							<li class="app-row member" data-container={c.name}>
+								<span class="tile member-gap" aria-hidden="true"></span>
+								<span class="main">
+									<span class="title-line"
+										><strong class="name-link">{c.service || c.name}</strong></span
+									>
+									{@render image(c.image, [])}
 								</span>
-							</td>
-							<td class="state {state}">
-								<!-- The mark has a shape of its own per state (dot, ring, triangle). -->
-								<span class="mark" aria-hidden="true"></span>{state === 'partial'
-									? t('docker.stackSummary', {
-											running: p.running(group).length,
-											total: group.members.length,
-										})
-									: t(`docker.table.state.${state}`)}
-							</td>
-							<td class="wide cpu">
-								{#if on}<span class="bar" aria-hidden="true"
-										><span style:width="{Math.min(100, Math.max(2, cpu))}%"></span></span
-									>{formatPercent(cpu)}{:else}<span class="muted">–</span>{/if}
-							</td>
-							<td class="wide num"
-								>{#if on}{formatBytes(p.groupRam(group))}{:else}<span class="muted">–</span
-									>{/if}</td
-							>
-							<td class="wide ports mono">{ports.length ? ports.join(', ') : '–'}</td>
-							<td class="upd"
-								>{#if p.groupUpdate(group)}<span class="chip warn"
-										><Icon name="download" size={12} />{t('docker.update')}</span
-									>{/if}</td
-							>
-							<td class="actions">
-								{#if link}
-									<a class="btn app-action" href={link.href} target="_blank" rel="noreferrer">
-										{t('docker.openApp')}
-									</a>
-								{/if}
-								<button
-									type="button"
-									class={on ? 'btn icon-btn small' : 'btn app-action'}
-									disabled={busy || p.globalBusy}
-									aria-label={t(on ? 'docker.table.stopNamed' : 'docker.table.startNamed', {
-										name: group.name,
-									})}
-									title={t(on ? 'docker.stop' : 'docker.start')}
-									onclick={() => p.groupAction(group, on ? 'stop' : 'start')}
-									>{#if on}<Icon name="stop" size={14} />{:else}{t('docker.start')}{/if}</button
-								>
-								<button
-									type="button"
-									class="btn icon-btn small"
-									aria-label={t('docker.actionsFor', { name: group.name })}
-									title={t('docker.actionsFor', { name: group.name })}
-									aria-haspopup="menu"
-									aria-expanded={p.rowMenu?.group.id === group.id}
-									onpointerdown={() =>
-										(p.rowMenuWasOpen = p.rowMenu?.group.id === group.id ? group.id : '')}
-									onclick={(event) => p.openRowMenu(group, event.currentTarget)}
-									><Icon name="more" size={15} /></button
-								>
-							</td>
-						</tr>
-						{#if group.members.length > 1 && p.expanded.has(group.id)}
-							{#each group.members as c (c.id)}
-								{@const cOn = isRunning(c)}
-								<tr class="member" data-container={c.name}>
-									<td class="name"
-										><span class="member-name"
-											><strong>{c.service || c.name}</strong><span class="sub">{c.image}</span>
-											{#if c.updateAvailable}<span class="chip warn narrow-chip"
-													>{t('docker.update')}</span
-												>{/if}
-											<span class="sub narrow"
-												>{[
-													cOn ? t('docker.cpu') + ' ' + formatPercent(c.cpuPercent) : '',
-													cOn ? t('docker.ram') + ' ' + formatBytes(c.memoryBytes) : '',
-													portLabels(c).join(', '),
-												]
-													.filter(Boolean)
-													.join(' · ')}</span
-											></span
-										></td
+								<span class="meta">
+									<span class="state-cell"
+										>{@render stateMark(
+											cState,
+											t(`docker146.state.${cState}`),
+											c.updateAvailable,
+										)}</span
 									>
-									<td class="state {p.memberState(c)}"
-										><span class="mark" aria-hidden="true"></span>{t(
-											`docker.table.state.${p.memberState(c)}`,
-										)}</td
+									<span class="figure-cell"
+										>{#if cOn}{@render figures(
+												formatPercent(c.cpuPercent),
+												formatBytes(c.memoryBytes),
+											)}{/if}{#if portLabels(c).length}<span class="ports"
+												>{t('docker146.ports', { ports: portLabels(c).join(', ') })}</span
+											>{/if}</span
 									>
-									<td class="wide cpu"
-										>{#if cOn}{formatPercent(c.cpuPercent)}{:else}<span class="muted">–</span
-											>{/if}</td
-									>
-									<td class="wide num"
-										>{#if cOn}{formatBytes(c.memoryBytes)}{:else}<span class="muted">–</span
-											>{/if}</td
-									>
-									<td class="wide ports mono">{portLabels(c).join(', ') || '–'}</td>
-									<td class="upd"
-										>{#if c.updateAvailable}<span class="chip warn"
-												><Icon name="download" size={12} />{t('docker.update')}</span
-											>{/if}</td
-									>
-									<td class="actions"></td>
-								</tr>
-							{/each}
-						{/if}
-					{/each}
-				</tbody>
-			</table>
+								</span>
+								<span class="acts"></span>
+							</li>
+						{/each}
+					{/if}
+				{/each}
+			</ul>
 		</div>
 	</section>
 	{#if selected}
@@ -208,12 +217,7 @@
 		<div class="detail-area" class:overlay={!p.wide}>
 			<DetailPane
 				title={selected.name}
-				sub={p.stateOf.get(selected.id) === 'partial'
-					? t('docker.stackSummary', {
-							running: p.running(selected).length,
-							total: selected.members.length,
-						})
-					: t(`docker.table.state.${p.stateOf.get(selected.id) ?? 'stopped'}`)}
+				sub={stateWord(selected)}
 				facts={[
 					[t('docker.detail.containers'), String(selected.members.length)],
 					[t('docker.cpu'), sOn ? formatPercent(p.groupCpu(selected)) : ''],
@@ -225,10 +229,15 @@
 				onclose={() => (p.selectedId = null)}
 			>
 				{#snippet icon()}<span
-						class="app-icon big-icon"
+						class="tile big-tile"
+						class:own={!!sIcon}
 						style:--hue={p.hue(selected.name)}
-						class:letter={!sIcon}
-						aria-hidden="true"><AppIcon src={sIcon} name={selected.name} /></span
+						aria-hidden="true"
+						>{#if sIcon}<AppIcon src={sIcon} name={selected.name} />{:else}<Icon
+								name="box"
+								size={28}
+								fill
+							/>{/if}</span
 					>{/snippet}
 				{#snippet actions()}
 					{#if sApp}<a class="btn btn-primary" href="/docker/apps/{encodeURIComponent(sApp)}"
@@ -257,11 +266,15 @@
 </div>
 
 <style>
-	.icon-btn {
-		width: var(--control-height);
-		padding: 0;
+	.explorer {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		align-items: start;
+		gap: var(--space-4);
 	}
-	/* PLAN 75-19, style W4: the list and the selected app's details beside it. */
+	.explorer.with-pane {
+		grid-template-columns: minmax(0, 1fr) 300px;
+	}
 	.apps {
 		container: docker-list / inline-size;
 		min-width: 0;
@@ -282,42 +295,133 @@
 		border-radius: var(--radius-tile);
 		box-shadow: 0 6px 28px #0003;
 	}
-	.member-name,
-	.member-name strong,
-	.member-name .sub {
-		white-space: normal;
-		overflow-wrap: anywhere;
+	.icon-btn {
+		width: var(--control-height);
+		padding: 0;
 	}
-	.explorer {
+	/* One rounded block, rows with inset separators (like SettingGroup). */
+	.app-rows {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		background: var(--ios-row, var(--panel-bg));
+		border-radius: var(--ios-radius, var(--radius-tile));
+		overflow: clip;
+	}
+	.app-row {
+		position: relative;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		align-items: start;
+		/* Every row is a grid of its own: the buttons get the same room in
+		   each, so state and figures line up from row to row. */
+		grid-template-columns: 30px minmax(0, 1fr) minmax(8.5rem, 10rem) minmax(9rem, 12rem) minmax(
+				10rem,
+				auto
+			);
+		grid-template-areas: 'tile main state figs acts';
+		align-items: center;
+		gap: var(--space-1) var(--space-3);
+		min-height: 62px;
+		padding: var(--space-2-5) var(--space-4);
+		transition: background 0.12s ease;
 	}
-	.explorer.with-pane {
-		grid-template-columns: minmax(0, 1fr) 300px;
+	.app-row + .app-row::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: 0;
+		left: calc(var(--space-4) + 30px + var(--space-3));
+		border-top: 1px solid var(--ios-sep, var(--border));
+		pointer-events: none;
 	}
-	.app-table tbody tr.selected,
-	.app-table tbody tr.selected:hover {
+	.app-row.clickable {
+		cursor: pointer;
+	}
+	.app-row:hover {
+		background: color-mix(in srgb, var(--text) 4%, transparent);
+	}
+	.app-row.selected,
+	.app-row.selected:hover {
 		background: color-mix(in srgb, var(--accent) 16%, transparent);
 	}
-	.app-table tbody tr:focus-visible {
-		outline: 2px solid var(--accent);
+	.app-row:focus-visible {
+		outline: 2px solid color-mix(in srgb, var(--text) 55%, transparent);
 		outline-offset: -2px;
 	}
-	.twisty,
-	.twisty-gap {
-		flex: none;
-		width: 20px;
-		height: 20px;
+	.app-row.member {
+		min-height: 52px;
+		background: color-mix(in srgb, var(--bg) 22%, transparent);
+	}
+	/* The symbol on a coloured tile; an app's own icon on no tile at all. */
+	.tile {
+		grid-area: tile;
+		align-self: start;
+		display: grid;
+		place-items: center;
+		width: 30px;
+		height: 30px;
+		overflow: hidden;
+		border-radius: 8.5px;
+		color: #fff;
+		background-color: hsl(var(--hue) 55% 42%);
+		background-image: linear-gradient(
+			180deg,
+			rgb(255 255 255 / 0.28),
+			rgb(255 255 255 / 0) 60%,
+			rgb(0 0 0 / 0.12)
+		);
+		box-shadow:
+			inset 0 1px 0 rgb(255 255 255 / 0.3),
+			0 1px 2px rgb(0 0 0 / 0.25);
+		font-size: var(--text-sm);
+		font-weight: 700;
+	}
+	.tile.own,
+	.tile.member-gap {
+		background: none;
+		box-shadow: none;
+		color: var(--text);
+	}
+	.big-tile {
+		width: 52px;
+		height: 52px;
+		border-radius: 14px;
+	}
+	.main {
+		grid-area: main;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.title-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 2px var(--space-1-5);
+		min-width: 0;
+	}
+	.name-link {
+		color: var(--text);
+		font-weight: 600;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+	a.name-link:hover,
+	a.name-link:focus-visible {
+		text-decoration: underline;
+	}
+	.member .name-link {
+		font-weight: 500;
 	}
 	.twisty {
 		display: grid;
 		place-items: center;
-		margin-right: calc(-1 * var(--space-1-5));
+		width: 24px;
+		height: 24px;
 		padding: 0;
 		border: 0;
-		border-radius: var(--radius-bar);
-		background: none;
+		border-radius: 999px;
+		background: var(--ios-fill, var(--chip));
 		color: var(--muted);
 		cursor: pointer;
 		transition: transform 0.15s;
@@ -328,103 +432,68 @@
 	.twisty:hover {
 		color: var(--text);
 	}
-	.twisty-gap {
-		margin-right: calc(-1 * var(--space-1-5));
-	}
-	.app-table tr.member td {
-		background: color-mix(in srgb, var(--bg) 30%, transparent);
-		font-size: var(--text-base);
-	}
-	.member-name {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		padding-left: calc(20px + 30px + var(--space-3));
-	}
-	.member-name strong {
-		font-weight: 500;
-	}
-	.big-icon {
-		width: 52px;
-		height: 52px;
-		border-radius: 14px;
-		font-size: var(--text-lg);
-	}
-	/* The table of apps. */
-	.app-table tbody tr {
-		transition: background 0.12s ease;
-	}
-	.app-table tbody tr:hover {
-		background: color-mix(in srgb, var(--text) 4%, transparent);
-	}
-	.app-table tr.clickable {
-		cursor: pointer;
-	}
-	.who {
-		display: flex;
-		align-items: center;
-		gap: var(--space-3);
-		min-width: 0;
-	}
-	.app-icon {
-		flex: none;
-		display: grid;
-		place-items: center;
-		width: 30px;
-		height: 30px;
-		overflow: hidden;
-		border-radius: 8px;
-		background: var(--chip);
+	.image {
+		color: var(--muted);
 		font-size: var(--text-sm);
-		font-weight: 700;
-		text-transform: uppercase;
+		line-height: 1.4;
 	}
-	.app-icon.letter {
-		background: hsl(var(--hue) 50% 36%);
-		color: #fff;
-	}
-	.lines {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-	.lines strong,
-	.app-link {
-		color: var(--text);
-		font-weight: 600;
-		text-decoration: none;
+	/* A part breaks inside only when it alone is longer than the line. */
+	.image-part {
+		display: inline-block;
+		max-width: 100%;
 		overflow-wrap: anywhere;
 	}
-	.app-link:hover,
-	.app-link:focus-visible {
-		text-decoration: underline;
+	.fig {
+		white-space: nowrap;
 	}
-	.title-line {
+	.extra {
+		white-space: nowrap;
+	}
+	/* Wide rows: state and figures in columns of their own. */
+	.meta {
+		display: contents;
+	}
+	.state-cell {
+		grid-area: state;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 2px var(--space-2);
+		gap: 2px var(--space-2-5);
 		min-width: 0;
 	}
-	.lines .sub {
-		max-width: 22rem;
-		overflow-wrap: anywhere;
+	.figure-cell {
+		grid-area: figs;
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		min-width: 0;
+		color: var(--muted);
+		font-size: var(--text-sm);
+		font-variant-numeric: tabular-nums;
 	}
-	.narrow,
-	.narrow-chip {
-		display: none !important;
+	.figures,
+	.ports {
+		overflow-wrap: break-word;
 	}
-	.state {
+	.state,
+	.update-word {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		font-size: var(--text-base);
 		white-space: nowrap;
 	}
+	.update-word {
+		gap: 5px;
+		color: var(--warn-text);
+	}
+	/* The mark has a shape of its own per state (dot, ring, triangle). */
 	.state .mark {
-		display: inline-block;
+		flex: none;
 		width: 8px;
 		height: 8px;
-		margin-right: 7px;
 		border-radius: 50%;
 		background: currentColor;
-		vertical-align: 1px;
 	}
 	.state.stopped .mark {
 		background: none;
@@ -437,11 +506,10 @@
 		border-radius: 0;
 		clip-path: polygon(50% 0, 100% 100%, 0 100%);
 	}
-	.state.running,
-	.state.partial {
+	.state.running {
 		color: var(--ok-text);
 	}
-	.state.partial .mark,
+	.state.partial,
 	.state.restarting {
 		color: var(--warn-text);
 	}
@@ -451,169 +519,98 @@
 	.state.stopped {
 		color: var(--muted);
 	}
-	.cpu {
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
+	.acts {
+		grid-area: acts;
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--space-2);
 	}
-	.bar {
-		display: inline-block;
-		width: 56px;
-		height: 4px;
-		margin-right: var(--space-2);
-		vertical-align: middle;
-		border-radius: 2px;
-		background: var(--track);
-		overflow: hidden;
-	}
-	.bar > span {
-		display: block;
-		height: 100%;
-		background: var(--accent);
-	}
-	.num {
-		font-variant-numeric: tabular-nums;
-	}
-	.ports {
-		max-width: 10rem;
-		color: var(--muted);
-		overflow-wrap: anywhere;
-	}
-	.upd {
-		width: 1%;
+	.acts .btn {
+		flex: none;
 		white-space: nowrap;
 	}
-	.chip :global(svg) {
-		vertical-align: -1px;
-		margin-right: 3px;
+	.pill {
+		min-height: 32px;
+		height: 32px;
+		padding: 0 15px;
 	}
-	.actions {
-		width: 1%;
-		white-space: nowrap;
-		text-align: right;
-	}
-	.actions .btn + .btn {
-		margin-left: var(--space-1-5);
-	}
-	.small {
-		min-height: 30px;
-		height: 30px;
-		width: 30px;
-	}
-	.app-action {
-		min-height: 30px;
-		white-space: normal;
-	}
-	/* 1.41 (§127-4, owner: "dann ist das immer zum Scrollen, egal wie breit
-	   ich das Fenster mache"): the actions column is as narrow as its content
-	   (width: 1%). A button that may wrap made the table count "App öffnen"
-	   on two lines while the button drew it on one, 12 px wider than the
-	   column at every window width. In the table it stays on one line. */
-	.actions .app-action {
-		white-space: nowrap;
+	.round {
+		width: 32px;
+		min-width: 32px;
+		height: 32px;
+		min-height: 32px;
+		padding: 0;
+		border-radius: 999px;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.app-table tbody tr {
+		.app-row,
+		.twisty {
 			transition: none;
 		}
 	}
-	/* Fewer columns as the window narrows; the figures move into the sub-line. */
-	@container docker-list (max-width: 55rem) {
-		.app-table .ports {
-			max-width: 6rem;
-		}
-		.lines .sub {
-			max-width: 13rem;
-		}
-		.app-table td.upd,
-		.app-table th.upd {
-			display: none;
-		}
-		.lines .narrow-chip,
-		.member-name .narrow-chip {
-			display: inline-flex !important;
-			font-size: var(--text-xs);
-		}
-		.bar {
-			width: 36px;
-		}
-	}
-	@container docker-list (max-width: 43rem) {
-		.app-table .wide {
-			display: none;
-		}
-		.lines .narrow,
-		.member-name .narrow {
-			display: block !important;
-		}
-	}
-	/* Phones: each app a stacked row – name with its figures, state, actions. */
-	@container docker-list (max-width: 39rem) {
-		.app-table thead {
-			display: none;
-		}
-		.app-table,
-		.app-table tbody {
-			display: block;
-		}
-		.app-table tr {
-			display: grid;
-			grid-template-columns: minmax(0, 1fr) auto;
+	/* A narrow window: state and figures under the image, the buttons at the right. */
+	@container docker-list (max-width: 46rem) {
+		.app-row {
+			grid-template-columns: 30px minmax(0, 1fr) auto;
 			grid-template-areas:
-				'name actions'
-				'state actions';
-			align-items: center;
-			column-gap: var(--space-2);
-			padding: var(--space-2-5) var(--space-4);
-			border-bottom: 1px solid var(--border);
+				'tile main acts'
+				'tile meta acts';
+			align-items: start;
 		}
-		.app-table tr:last-child {
-			border-bottom: 0;
-		}
-		.app-table td {
-			display: block;
-			padding: 0 !important;
-			border: 0 !important;
-		}
-		.app-table td.name {
-			grid-area: name;
-		}
-		.app-table td.state {
-			grid-area: state;
-			padding-left: 42px !important;
-			white-space: normal;
-		}
-		.app-table td.wide,
-		.app-table td.upd {
-			display: none;
-		}
-		.app-table td.actions {
-			grid-area: actions;
-			width: auto;
-		}
-		.lines .sub {
-			max-width: none;
-			white-space: normal;
-		}
-		.actions .small {
-			width: 2.75rem;
-			height: 2.75rem;
-		}
-	}
-	@container docker-list (max-width: 24rem) {
-		.app-table tr {
-			grid-template-columns: minmax(0, 1fr);
-			grid-template-areas: 'name' 'state' 'actions';
-			row-gap: 4px;
-		}
-		.app-table td.actions {
+		.meta {
+			grid-area: meta;
 			display: flex;
 			flex-wrap: wrap;
-			gap: 5px;
-			margin-inline-start: 40px;
-			white-space: normal;
+			align-items: center;
+			gap: 2px var(--space-3);
+			min-width: 0;
 		}
-		.actions .btn + .btn {
-			margin-left: 0;
+		.state-cell,
+		.figure-cell {
+			grid-area: auto;
+		}
+		.figure-cell {
+			flex-direction: row;
+			flex-wrap: wrap;
+			gap: 2px var(--space-3);
+		}
+		.state,
+		.update-word {
+			font-size: var(--text-sm);
+		}
+	}
+	/* The phone: state and figures over the row's width under the image;
+	   beside "Öffnen" only ⋯ (Stop is in its menu), as in the draft. */
+	@container docker-list (max-width: 30rem) {
+		.app-row {
+			grid-template-areas:
+				'tile main acts'
+				'tile meta meta';
+		}
+		.acts .beside-open {
+			display: none;
+		}
+		.meta {
+			flex-direction: column;
+			align-items: flex-start;
+		}
+		.app-row {
+			padding-inline: var(--space-3) var(--space-3);
+		}
+		.app-row + .app-row::before {
+			left: calc(var(--space-3) + 30px + var(--space-3));
+		}
+	}
+	/* Very narrow: the buttons under the text instead of beside it. */
+	@container docker-list (max-width: 20rem) {
+		.app-row {
+			grid-template-columns: 30px minmax(0, 1fr);
+			grid-template-areas: 'tile main' 'tile meta' 'tile acts';
+		}
+		.acts {
+			justify-content: flex-start;
+			flex-wrap: wrap;
 		}
 	}
 </style>

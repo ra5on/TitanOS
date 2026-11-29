@@ -342,6 +342,8 @@
 		gap: var(--space-2);
 	}
 	.link {
+		/* 1.46: a wrapped link starts at the left like its symbol. */
+		text-align: left;
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1-5);

@@ -1,4 +1,4 @@
-// Docker › Container as one table (PLAN 67, owner's decision of 7 Nov 2026):
+// Docker › Apps (PLAN 67, owner's decision of 7 Nov 2026; since 1.46 grouped rows):
 // one row per app (a Compose stack is one row), state as text with a mark
 // (never colour alone), CPU bar, RAM, ports, update badge, Start/Stop and a
 // ⋯ menu per row; filters with counts, four figures, a click on a row opens
@@ -107,8 +107,8 @@ async function open(width, { desktop = false, height = 900 } = {}) {
   await made.page.goto(base + "/docker");
   return made;
 }
-const table = (scope) => scope.locator("table.app-table");
-const row = (scope, name) => scope.locator(`tr[data-app="${name}"]`);
+const table = (scope) => scope.locator(".app-rows");
+const row = (scope, name) => scope.locator(`.app-row[data-app="${name}"]`);
 
 try {
   // 1. In a window of the desktop at 1600 and 1280 px.
@@ -122,20 +122,20 @@ try {
     await table(frame).waitFor({ timeout: 20000 });
     await page.waitForTimeout(600);
     // One row per app; the stack is one row.
-    assert.equal(await table(frame).locator("tbody tr").count(), 4);
+    assert.equal(await table(frame).locator(".app-row[data-app]").count(), 4);
     assert.match(await row(frame, "immich").innerText(), /3 Container/);
     assert.match(await row(frame, "frigate").innerText(), /Host-Netz/);
     assert.doesNotMatch(await row(frame, "jellyfin").innerText(), /Host-Netz/);
     // State as text with a mark, never colour alone.
     const states = await table(frame)
-      .locator("td.state")
+      .locator(".app-row[data-app] .state-word")
       .evaluateAll((cells) => cells.map((c) => c.textContent.trim()));
-    assert.ok(states.includes("läuft"), "running as text");
-    assert.ok(states.includes("gestoppt"), "stopped as text");
-    assert.ok(states.includes("startet neu"), "restarting as text");
+    assert.ok(states.includes("Läuft"), "running as text");
+    assert.ok(states.includes("Gestoppt"), "stopped as text");
+    assert.ok(states.includes("Startet neu"), "restarting as text");
     // Besides the text a mark of its own shape: ring for stopped, triangle for restarting.
     const marks = await table(frame)
-      .locator("td.state .mark")
+      .locator(".app-row[data-app] .state .mark")
       .evaluateAll((els) =>
         els.map((e) => {
           const c = getComputedStyle(e);
@@ -158,25 +158,20 @@ try {
     assert.match(await segments.innerText(), /Laufen\s*2/);
     assert.match(await segments.innerText(), /Gestoppt\s*1/);
     assert.match(await segments.innerText(), /Updates\s*1/);
-    // PLAN 75-19 (style W4): the figures in the status bar, no tiles.
+    // 1.46: the figures in one line below the list, no tiles.
     assert.equal(await frame.locator(".stats").count(), 0, "no figure tiles");
-    const bar = frame.locator("footer.statusbar");
-    assert.match(await bar.innerText(), /Laufen\s*2 von 4/);
-    assert.match(await bar.innerText(), /Updates\s*1 verfügbar/);
-    const pinned = await bar.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      return Math.abs(r.bottom - innerHeight) <= 1;
-    });
-    assert.ok(pinned, `status bar at the window's lower edge at ${width}`);
+    const bar = frame.locator(".summary");
+    assert.match(await bar.innerText(), /2 von 4 laufen/);
+    assert.match(await bar.innerText(), /1 Update/);
     // A stack opens downward to its containers (style E3).
     await row(frame, "immich")
       .getByRole("button", { name: "Container von immich zeigen" })
       .click();
-    assert.equal(await table(frame).locator("tbody tr.member").count(), 3);
+    assert.equal(await table(frame).locator(".app-row.member").count(), 3);
     await row(frame, "immich")
       .getByRole("button", { name: "Container von immich zeigen" })
       .click();
-    assert.equal(await table(frame).locator("tbody tr.member").count(), 0);
+    assert.equal(await table(frame).locator(".app-row.member").count(), 0);
     // No view switch any more.
     assert.equal(
       await frame.getByRole("button", { name: "Karten" }).count(),
@@ -186,7 +181,7 @@ try {
     // The row's buttons are inside the card (no hidden column at the right).
     const inside = await row(frame, "vaultwarden").evaluate((tr) => {
       const card = tr.closest("section").getBoundingClientRect();
-      const buttons = tr.querySelector("td.actions").getBoundingClientRect();
+      const buttons = tr.querySelector(".acts").getBoundingClientRect();
       const wrap = tr.closest(".table-wrap");
       return (
         buttons.right <= card.right + 1 &&
@@ -203,7 +198,7 @@ try {
     if (width === 1600) {
       // Filter "Gestoppt" shows only vaultwarden.
       await segments.getByRole("button", { name: /Gestoppt/ }).click();
-      assert.equal(await table(frame).locator("tbody tr").count(), 1);
+      assert.equal(await table(frame).locator(".app-row[data-app]").count(), 1);
       await segments.getByRole("button", { name: /Alle/ }).click();
       // Row ⋯: every action reachable.
       await row(frame, "immich")
@@ -247,7 +242,7 @@ try {
         .getByRole("button", { name: "Maximieren" })
         .click();
       await page.waitForTimeout(600);
-      await row(frame, "jellyfin").locator("td.state").click();
+      await row(frame, "jellyfin").locator(".state").click();
       const pane = frame.locator("aside.detail-pane");
       await pane.waitFor();
       assert.match(await pane.innerText(), /jellyfin/);
@@ -260,7 +255,7 @@ try {
       );
       await page.screenshot({ path: `${out}/02b-details.png` });
       // A double click opens the app's own page.
-      await row(frame, "jellyfin").locator("td.state").dblclick();
+      await row(frame, "jellyfin").locator(".state").dblclick();
       await frame
         .locator("main")
         .getByText("jellyfin", { exact: false })
@@ -295,18 +290,14 @@ try {
     const { ctx, page } = await open(390, { desktop: true, height: 844 });
     await table(page).waitFor({ timeout: 20000 });
     await page.waitForTimeout(600);
-    assert.equal(
-      await page.locator("table.app-table thead").isVisible(),
-      false,
-      "no table head on the phone",
-    );
+    assert.equal(await page.locator("table.app-table").count(), 0, "no table on the phone");
     const r = row(page, "jellyfin");
     assert.match(await r.innerText(), /CPU 7 %/);
     const boxes = await r.evaluate((tr) => {
       const box = (s) => tr.querySelector(s)?.getBoundingClientRect();
-      const n = box("td.name"),
-        s = box("td.state"),
-        a = box("td.actions");
+      const n = box(".main"),
+        s = box(".state"),
+        a = box(".acts");
       return { n, s, a, w: innerWidth };
     });
     assert.ok(boxes.n.right <= boxes.a.left + 1, "name beside the actions");

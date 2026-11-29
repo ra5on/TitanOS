@@ -98,7 +98,7 @@ try {
           (f) => [f.clientWidth, f.scrollWidth],
         ),
         buttons: [
-          ...el.querySelectorAll("tbody tr:first-child .actions button"),
+          ...el.querySelectorAll(".app-row:first-child .acts button"),
         ].filter((b) => b.getBoundingClientRect().width > 0).length,
       }));
     console.log(engine, scene, JSON.stringify(values));
@@ -123,9 +123,9 @@ try {
   await size(1360);
   await measure("wide");
   await table
-    .locator("tbody tr")
+    .locator(".app-row")
     .first()
-    .locator("td.state")
+    .locator(".state")
     .click({ position: { x: 2, y: 2 } });
   await page.waitForTimeout(170);
   await measure("detail");

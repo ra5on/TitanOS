@@ -140,8 +140,12 @@
 	.guide {
 		margin: var(--space-3) 0;
 	}
+	/* 1.46: the services of a stack wrap as whole names; on the phone
+	   "immich-machine-learning" broke over three lines and was cut. */
 	.segments {
 		display: inline-flex;
+		flex-wrap: wrap;
+		max-width: 100%;
 		align-self: flex-start;
 		gap: var(--space-1);
 		padding: 3px;
@@ -150,6 +154,7 @@
 		border-radius: var(--radius-ctl);
 	}
 	.segments button {
+		white-space: nowrap;
 		height: 2.25rem;
 		padding: 0 14px;
 		background: transparent;
@@ -165,7 +170,9 @@
 		background: var(--accent);
 		color: var(--on-accent);
 	}
-	.yaml {
+	/* 1.46: a field of the phone's page has min-height 44px with more weight;
+	   the compose file showed only three lines there. */
+	textarea.field.yaml {
 		min-height: 60vh;
 		height: auto;
 		padding: var(--space-3) var(--space-4);
@@ -228,7 +235,9 @@
 	/* Always in reach at the bottom of the window while editing. */
 	.apply {
 		position: sticky;
-		bottom: 0;
+		/* 1.46: above the bar at the bottom of the phone, when there is one
+		   (it covered "Fertig" and "Als Compose-Datei bearbeiten"). */
+		bottom: calc(var(--phone-dock-height, -10px) + 10px);
 		z-index: 5;
 		display: flex;
 		flex-wrap: wrap;

@@ -80,7 +80,7 @@
 				ed.restarting ? 'editor.restarting' : 'docker.restart',
 			)}</button
 		>
-		{#if ed.proxy}<button
+		{#if ed.tailnetShown}<button
 				type="button"
 				class="btn small"
 				onclick={() => (ed.tailnetDialog = ed.published ? 'remove' : 'publish')}

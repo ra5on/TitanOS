@@ -2,6 +2,7 @@
 	// PLAN 67-1: Docker › Images. Which images are on the NAS, how big, which
 	// app uses them; unused ones can go one by one or all at once. Images in
 	// use are never offered for deletion (the NAS refuses them too).
+	import BreakName from '#lib/components/BreakName.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
@@ -197,7 +198,7 @@
 								{@const free = !used && !image.protected}
 								<tr class:unused={free}>
 									<td class="name">
-										{#if n.repo}<strong>{n.repo}</strong>
+										{#if n.repo}<strong><BreakName text={n.repo} image /></strong>
 											{#if n.tag}<span class="tag">{n.tag}</span>{/if}
 										{:else}<strong>{t('dres.noName')}</strong>
 											<span class="tag mono">{n.tag}</span>{/if}
@@ -206,12 +207,15 @@
 												title={t(protectedKey(image.protected))}
 												><Icon name="lock" size={11} />{t('dres.protectedChip')}</span
 											>{/if}
-										<span class="sub narrow">{used || t('dres.unused')}</span>
+										<span class="sub narrow"
+											>{#if used}<BreakName text={used} />{:else}{t('dres.unused')}{/if}</span
+										>
 									</td>
 									<td class="num">{formatBytes(image.size)}</td>
 									<td class="used" class:muted={!used}
-										>{used ||
-											(image.protected ? t(protectedKey(image.protected)) : t('dres.unused'))}</td
+										>{#if used}<BreakName text={used} />{:else}{image.protected
+												? t(protectedKey(image.protected))
+												: t('dres.unused')}{/if}</td
 									>
 									<td class="created">{relativeDate(createdDate(image.created), i18n.locale)}</td>
 									<td class="actions">
