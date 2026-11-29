@@ -243,11 +243,19 @@ func (m *Manager) startJob(ctx context.Context, volume, name string, job *Job, p
 			m.mu.Unlock()
 		}
 		var err error
-		if pull {
+		// A speech app of the catalog names the network of the speech
+		// services as external: TitanOS makes it (internal, no way out).
+		if text, e := m.Compose(name); e == nil && usesSpeechNetwork(text) {
+			err = m.SpeechNetworkEnsure(ctx)
+		}
+		switch {
+		case err != nil:
+			// "up" would only say that the network is missing.
+		case pull:
 			_, err = withLimit(ctx, composePullLimit, "pull", func(ctx context.Context) (string, error) {
 				return run.CombinedLines(ctx, m.runner, progress, "docker", m.compose(volume, name, "pull", "--quiet")...)
 			})
-		} else {
+		default:
 			args := m.compose(volume, name, "pull", "--policy", "missing", "--ignore-buildable", "--ignore-pull-failures")
 			args = slices.Insert(args, 1, "--progress", "plain")
 			// Best effort: "up" pulls what is left and says why it cannot.

@@ -91,11 +91,20 @@ test('what the owner looked for is found, best hit first (German)', () => {
 	assert.equal(first('Cluster').href, '/settings/cluster');
 	assert.ok(hrefs('Knoten').includes('/settings/cluster'));
 	assert.equal(first('mehrere NAS').href, '/settings/cluster');
-	assert.equal(
-		first('Sprache').href,
-		'/settings/appearance?tab=colors#find=Sprache%20und%20Schrift|Sprache',
+	// 1.52: the page of speech to text and text to speech is named „Sprache“
+	// (owner 29.11.2026); the language of the interface is found right after.
+	assert.equal(first('Sprache').href, '/settings/speech');
+	assert.ok(
+		hrefs('Sprache')
+			.slice(0, 4)
+			.includes('/settings/appearance?tab=colors#find=Sprache%20und%20Schrift|Sprache'),
 	);
-	assert.equal(first('Sprache').where, 'Darstellung › Farben und Schrift › Sprache und Schrift');
+	assert.equal(
+		findSettings('Sprache', true, tDe, settingsIndex).find((h) =>
+			h.href.startsWith('/settings/appearance'),
+		)?.where,
+		'Darstellung › Farben und Schrift › Sprache und Schrift',
+	);
 	assert.equal(
 		first('Schriftgröße').href,
 		'/settings/appearance?tab=colors#find=Sprache%20und%20Schrift|Schriftgr%C3%B6%C3%9Fe',

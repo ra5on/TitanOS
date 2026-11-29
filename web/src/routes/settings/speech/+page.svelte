@@ -1,13 +1,15 @@
 <script lang="ts">
-	// Settings › Sprache (PLAN 92, draft Entwuerfe/92-sprache): speech to
-	// text (faster-whisper) and text to speech (Piper) on this NAS, for Home
-	// Assistant (Wyoming protocol) and the KI-Agent. The switch, the GPU or
-	// the processor, the volume of the models, the models and voices to
-	// download, make active and remove, a sample of a voice, trying the
-	// microphone, the addresses for Home Assistant and who may reach them.
+	// Settings › Sprache. Since 1.52 (PLAN §138-2, decisions of the owner of
+	// 29.11.2026) speech to text and text to speech come from Docker apps of
+	// the catalog: one app per direction for the whole NAS (KI-Agent,
+	// personal agent, Home Assistant) – Whisper (Wyoming); Piper (Wyoming) or
+	// Phonon. TitanOS downloads models and voices with a checksum, enters
+	// them into the chosen app and restarts it; the graphics card, the volume
+	// of the models, Home Assistant's ports and who may reach them stay here.
+	// Until "Zu Apps umziehen" the managed services of 0.84 run on unchanged.
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import Icon, { type IconName } from '#lib/components/Icon.svelte';
 	import Segments from '#lib/components/Segments.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
@@ -17,6 +19,8 @@
 	import { apiErrorText, i18n, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import { record, toWav16k } from '#lib/speech-audio.ts';
 
+	type Role = 'stt' | 'tts';
+	type Engine = 'whisper' | 'piper' | 'phonon';
 	type Settings = {
 		enabled: boolean;
 		volume: string;
@@ -27,9 +31,12 @@
 		speed: number;
 		reach: 'ha' | 'lan';
 		agent: boolean;
+		sttApp?: string;
+		ttsApp?: string;
+		phononLanguage?: string;
 	};
 	type Service = {
-		phase: 'off' | 'model' | 'pulling' | 'starting' | 'running' | 'error';
+		phase: string;
 		message?: string;
 		pullDone?: number;
 		pullTotal?: number;
@@ -38,11 +45,31 @@
 		portError?: string;
 		seen?: { at: string; from: string; ok: boolean };
 		version: string;
+		source?: 'app' | 'managed';
+		app?: string;
+		engine?: Engine;
+	};
+	type App = {
+		name: string;
+		role: Role;
+		engine: Engine;
+		running: boolean;
+		busy?: boolean;
+		problem?: string;
+		token?: boolean;
+		internet?: boolean;
 	};
 	type Job = { done: number; total: number; error?: string };
 	type Page = {
 		settings: Settings;
-		status: { whisper: Service; piper: Service; available: boolean };
+		status: {
+			whisper: Service;
+			piper: Service;
+			available: boolean;
+			apps?: App[];
+			appsError?: string;
+			migration?: { state: 'running' | 'done' | 'failed'; step?: string; error?: string };
+		};
 		jobs: Record<string, Job>;
 		devices: {
 			id: string;
@@ -75,6 +102,15 @@
 		hosts: { kind: string; host: string }[];
 	};
 
+	// The apps of the catalog each direction offers, in this order.
+	const ENGINES: Record<Role, Engine[]> = { stt: ['whisper'], tts: ['piper', 'phonon'] };
+	const CATALOG: Record<Engine, string> = {
+		whisper: 'whisper-wyoming',
+		piper: 'piper-wyoming',
+		phonon: 'phonon',
+	};
+	const PHONON_LANGUAGES = ['de', 'en', 'fr', 'es', 'pt'];
+
 	let data = $state<Page | null>(null);
 	let error = $state('');
 	// The error of the last look at the NAS; it goes with the next good answer
@@ -105,10 +141,12 @@
 					: apiErrorText(e);
 		}
 	}
-	// While something moves (a download, an image, a start) the page follows.
+	// While something moves (a download, an image, a start, the move) the page follows.
 	const moving = $derived(
 		!!data &&
 			(Object.values(data.jobs).some((j) => !j.error) ||
+				data.status.migration?.state === 'running' ||
+				(data.status.apps ?? []).some((a) => a.busy) ||
 				['pulling', 'starting'].includes(data.status.whisper.phase) ||
 				['pulling', 'starting'].includes(data.status.piper.phase)),
 	);
@@ -149,6 +187,7 @@
 			});
 			if (!res.ok) throw await responseError(res);
 		});
+	const migrate = () => act(() => api.post('/speech/migrate', {}));
 
 	// ----- a voice's sample, trying the microphone -----
 	async function sample(voice: string) {
@@ -161,7 +200,7 @@
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					text: t(voice.startsWith('de') ? 'speech.sampleDe' : 'speech.sampleEn'),
+					text: t(voice.startsWith('de') || voice === '' ? 'speech.sampleDe' : 'speech.sampleEn'),
 					voice,
 				}),
 			});
@@ -225,6 +264,7 @@
 	}
 
 	// ----- what the rows say -----
+	type Shown = { icon: IconName; text: string; tone: 'ok' | 'warn' | 'error' | 'info' | '' };
 	const phaseText = (s: Service) =>
 		s.phase === 'error'
 			? ['volume', 'docker', 'device'].includes(s.message ?? '')
@@ -235,9 +275,61 @@
 						done: formatBytes(s.pullDone ?? 0),
 						total: formatBytes(s.pullTotal),
 					})
-				: t(`speech.phase.${s.phase}` as MessageKey);
-	const phaseTone = (s: Service) =>
-		s.phase === 'running' ? 'ok' : s.phase === 'error' ? 'error' : s.phase === 'off' ? '' : 'info';
+				: ['missing', 'stopped', 'refused'].includes(s.phase)
+					? t(`speech152.phase.${s.phase}` as MessageKey)
+					: s.phase === 'model' && s.source === 'app'
+						? t('speech152.phase.model')
+						: t(`speech.phase.${s.phase}` as MessageKey);
+	// The state of a direction: a word and a symbol, never only a colour.
+	const upper = (text: string) => text.charAt(0).toLocaleUpperCase(i18n.locale) + text.slice(1);
+	const phaseShown = (s: Service): Shown => ({
+		text: upper(phaseText(s)),
+		icon:
+			s.phase === 'running'
+				? 'play'
+				: ['error', 'refused', 'missing'].includes(s.phase)
+					? 'warning'
+					: s.phase === 'off' || s.phase === 'stopped'
+						? 'pause'
+						: 'refresh',
+		tone:
+			s.phase === 'running'
+				? 'ok'
+				: ['error', 'refused', 'missing'].includes(s.phase)
+					? 'error'
+					: s.phase === 'off'
+						? ''
+						: 'info',
+	});
+	const appShown = (a: App): Shown =>
+		a.busy
+			? { icon: 'refresh', text: t('speech152.state.busy'), tone: 'info' }
+			: a.problem === 'setup'
+				? { icon: 'gear', text: t('speech152.state.setup'), tone: 'info' }
+				: a.problem
+					? { icon: 'warning', text: t('speech152.state.refused'), tone: 'error' }
+					: a.running
+						? { icon: 'play', text: t('speech152.state.running'), tone: 'ok' }
+						: { icon: 'pause', text: t('speech152.state.stopped'), tone: '' };
+	const engineName = (e: Engine) => t(`speech152.engine.${e}` as MessageKey);
+	const appsOf = (role: Role) => (data?.status.apps ?? []).filter((a) => a.role === role);
+	const missingOf = (role: Role) =>
+		ENGINES[role].filter((e) => !appsOf(role).some((a) => a.engine === e));
+	const chosenOf = (role: Role) =>
+		(role === 'stt' ? data?.settings.sttApp : data?.settings.ttsApp) ?? '';
+	const chosenEngine = (role: Role) => appsOf(role).find((a) => a.name === chosenOf(role))?.engine;
+	function choose(role: Role, name: string) {
+		void save(role === 'stt' ? { sttApp: name } : { ttsApp: name });
+	}
+	const appDesc = (a: App) => {
+		const parts: string[] = [];
+		if (a.name !== CATALOG[a.engine]) parts.push(t('speech152.appName', { name: a.name }));
+		if (a.problem === 'setup') parts.push(t('speech152.state.setupDesc'));
+		else if (a.problem) parts.push(t(`speech152.problem.${a.problem}` as MessageKey));
+		parts.push(a.internet ? t('speech152.internet') : t('speech152.offline'));
+		if (a.engine === 'phonon') parts.push(t('speech152.phononPorts'));
+		return parts.join(' ');
+	};
 	const languages = $derived(
 		[
 			...new Map(
@@ -277,7 +369,14 @@
 						from: s.seen.from,
 					});
 	const qualityText = (q: string) => t(`speech.quality.${q}` as MessageKey);
+	const volumeLocked = $derived(
+		!!data && (data.settings.enabled || !!data.settings.sttApp || !!data.settings.ttsApp),
+	);
 </script>
+
+{#snippet state(shown: Shown)}
+	<span class="state {shown.tone}"><Icon name={shown.icon} size={14} />{shown.text}</span>
+{/snippet}
 
 {#snippet item(
 	kind: 'model' | 'voice',
@@ -296,7 +395,7 @@
 		<span class="pct">{job.total ? Math.floor((100 * job.done) / job.total) : 0} %</span>
 		<button type="button" class="btn" onclick={() => cancel(kind, id)}>{t('common.cancel')}</button>
 	{:else if active}
-		<span class="chip ok">{t('speech.active')}</span>
+		<span class="state ok"><Icon name="check" size={14} />{t('speech.active')}</span>
 	{:else if installed}
 		<button
 			type="button"
@@ -313,7 +412,8 @@
 			onclick={() => (removing = { kind, id, title })}><Icon name="trash" size={16} /></button
 		>
 	{:else}
-		{#if job?.error}<span class="chip error" title={job.error}>{t('speech.downloadFailed')}</span
+		{#if job?.error}<span class="state error" title={job.error}
+				><Icon name="warning" size={14} />{t('speech.downloadFailed')}</span
 			>{/if}
 		<button
 			type="button"
@@ -327,129 +427,223 @@
 	{/if}
 {/snippet}
 
+{#snippet choices(role: Role)}
+	{@const s = data!.settings}
+	{@const chosen = chosenOf(role)}
+	{@const managed = s.enabled && !chosen}
+	<div
+		class="srow-pass picks"
+		role="radiogroup"
+		aria-label={t(role === 'stt' ? 'speech152.choiceSTT' : 'speech152.choiceTTS')}
+	>
+		<label class="srow pick" class:on={!chosen}>
+			<input
+				class="sr-only"
+				type="radio"
+				name="speech-{role}"
+				checked={!chosen}
+				disabled={busy}
+				onchange={() => choose(role, '')}
+			/>
+			<span class="srow-head">
+				<span class="srow-ico" style:--ios-tile="#8e8e93" aria-hidden="true"
+					><Icon name={managed ? 'box' : 'minus'} size={19} fill /></span
+				>
+				<span class="srow-text">
+					<span class="srow-title">{managed ? t('speech152.managed') : t('speech152.none')}</span>
+					<span class="srow-desc"
+						>{managed ? t('speech152.managedDesc') : t('speech152.noneDesc')}</span
+					>
+				</span>
+				<span class="srow-ctl">
+					{#if managed}{@render state(
+							phaseShown(role === 'stt' ? data!.status.whisper : data!.status.piper),
+						)}{/if}
+					<span class="tick" aria-hidden="true"
+						>{#if !chosen}<Icon name="check" size={18} />{/if}</span
+					>
+				</span>
+			</span>
+		</label>
+		{#each appsOf(role) as a (a.name)}
+			<label class="srow pick" class:on={chosen === a.name}>
+				<input
+					class="sr-only"
+					type="radio"
+					name="speech-{role}"
+					checked={chosen === a.name}
+					disabled={busy}
+					onchange={() => choose(role, a.name)}
+				/>
+				<span class="srow-head">
+					<span
+						class="srow-ico"
+						style:--ios-tile={role === 'stt' ? '#ff9f0a' : '#0a84ff'}
+						aria-hidden="true"
+						><Icon name={role === 'stt' ? 'mic' : 'volume'} size={19} fill /></span
+					>
+					<span class="srow-text">
+						<span class="srow-title">{engineName(a.engine)}</span>
+						<span class="srow-desc">{appDesc(a)}</span>
+					</span>
+					<span class="srow-ctl">
+						{@render state(
+							chosen === a.name
+								? phaseShown(role === 'stt' ? data!.status.whisper : data!.status.piper)
+								: appShown(a),
+						)}
+						<span class="tick" aria-hidden="true"
+							>{#if chosen === a.name}<Icon name="check" size={18} />{/if}</span
+						>
+					</span>
+				</span>
+			</label>
+			{#if a.engine === 'phonon'}
+				<div class="srow">
+					<div class="srow-head">
+						<span class="srow-ico" style:--ios-tile="#ff9f0a" aria-hidden="true"
+							><Icon name="key" size={19} fill /></span
+						>
+						<div class="srow-text">
+							<span class="srow-title"
+								>{a.token ? t('speech152.tokenOk') : t('speech152.token')}</span
+							>
+							{#if !a.token}<p class="srow-desc">{t('speech152.tokenDesc')}</p>{/if}
+						</div>
+						<span class="srow-ctl">
+							<a class="btn" href="/docker/apps/{encodeURIComponent(a.name)}"
+								><Icon name="external" size={15} />{t('speech152.openApp')}</a
+							>
+						</span>
+					</div>
+				</div>
+			{/if}
+		{/each}
+		{#each missingOf(role) as e (e)}
+			<div class="srow">
+				<div class="srow-head">
+					<span class="srow-ico" style:--ios-tile="#8e8e93" aria-hidden="true"
+						><Icon name="download" size={19} fill /></span
+					>
+					<div class="srow-text">
+						<span class="srow-title">{t('speech152.notInstalled', { name: engineName(e) })}</span>
+						<p class="srow-desc">
+							{t('speech152.notInstalledDesc')}
+							{e === 'phonon' ? t('speech152.internet') : t('speech152.offline')}
+						</p>
+					</div>
+					<span class="srow-ctl">
+						<a class="btn" href="/apps/install/titanos/{CATALOG[e]}"
+							><Icon name="plus" size={15} />{t('speech152.install')}</a
+						>
+					</span>
+				</div>
+			</div>
+		{/each}
+	</div>
+{/snippet}
+
 <PageHead title={t('speech.title')}>
-	<p class="muted">{t('speech.intro')}</p>
+	<p class="muted">{t('speech152.intro')}</p>
 </PageHead>
 
 {#if error || loadError}<div class="notice-error" role="alert">{error || loadError}</div>{/if}
 
 {#if data}
 	{@const s = data.settings}
+	{@const mig = data.status.migration}
 	{#if !data.status.available}
 		<p class="notice-warn">{t('speech.unavailable')}</p>
 	{/if}
+	{#if data.status.appsError}
+		<p class="notice-warn">{t('speech152.appsError')}</p>
+	{/if}
 
-	<SettingGroup title={t('speech.service')}>
-		<SettingRow
-			icon="mic"
-			title={t('speech.enable')}
-			desc={s.volume ? t('speech.enableDesc') : t('speech.enableNoVolume')}
-			for="speech-on"
-		>
-			{#snippet control()}
-				{#if s.enabled}
-					<span class="chip {phaseTone(data!.status.whisper)}"
-						>{t('speech.stt')}: {phaseText(data!.status.whisper)}</span
-					>
-					<span class="chip {phaseTone(data!.status.piper)}"
-						>{t('speech.tts')}: {phaseText(data!.status.piper)}</span
-					>
-				{/if}
-				<input
-					id="speech-on"
-					type="checkbox"
-					class="switch"
-					role="switch"
-					checked={s.enabled}
-					disabled={busy || (!s.enabled && !s.volume)}
-					onchange={(e) => save({ enabled: e.currentTarget.checked })}
-				/>
-			{/snippet}
-		</SettingRow>
-		{#each [data.status.whisper, data.status.piper] as svc, n (n)}
-			{#if s.enabled && svc.phase === 'error' && !['volume', 'docker', 'device'].includes(svc.message ?? '')}
+	{#if s.enabled || mig}
+		<SettingGroup title={t('speech152.migrate')}>
+			{#if s.enabled}
+				<SettingRow
+					icon="box"
+					title={t('speech152.migrateTitle')}
+					desc={t('speech152.migrateDesc')}
+				>
+					{#snippet control()}
+						<button
+							type="button"
+							class="btn btn-primary"
+							disabled={busy || mig?.state === 'running' || !data!.status.available}
+							onclick={migrate}>{t('speech152.migrateButton')}</button
+						>
+					{/snippet}
+				</SettingRow>
+			{/if}
+			{#if mig}
 				<div class="srow">
 					<div class="srow-head">
-						<span class="srow-ico"><Icon name="info" size={19} /></span>
+						<span
+							class="srow-ico"
+							style:--ios-tile={mig.state === 'failed' ? '#ff3b30' : '#34c759'}
+							aria-hidden="true"
+							><Icon
+								name={mig.state === 'running'
+									? 'refresh'
+									: mig.state === 'done'
+										? 'check'
+										: 'warning'}
+								size={19}
+								fill
+							/></span
+						>
 						<div class="srow-text">
-							<span class="srow-title"
-								>{t('speech.errorOf', {
-									service: n === 0 ? t('speech.stt') : t('speech.tts'),
-								})}</span
+							<span class="srow-title" role="status"
+								>{mig.state === 'running'
+									? t(mig.step === 'wait' ? 'speech152.migrate.wait' : 'speech152.migrate.install')
+									: mig.state === 'done'
+										? t('speech152.migrate.done')
+										: t('speech152.migrate.failed', { error: mig.error ?? '' })}</span
 							>
+						</div>
+					</div>
+				</div>
+			{/if}
+			{#if s.enabled}
+				<SettingRow
+					icon="power"
+					title={t('speech152.managedSwitch')}
+					desc={t('speech152.managedSwitchDesc')}
+					for="speech-on"
+				>
+					{#snippet control()}
+						<input
+							id="speech-on"
+							type="checkbox"
+							class="switch"
+							role="switch"
+							checked={s.enabled}
+							disabled={busy}
+							onchange={(e) => save({ enabled: e.currentTarget.checked })}
+						/>
+					{/snippet}
+				</SettingRow>
+			{/if}
+		</SettingGroup>
+	{/if}
+
+	<SettingGroup title={t('speech.stt')} desc={t('speech152.sttGroupDesc')}>
+		{@render choices('stt')}
+		{#each [data.status.whisper] as svc (svc.port)}
+			{#if svc.phase === 'error' && !['volume', 'docker', 'device'].includes(svc.message ?? '')}
+				<div class="srow">
+					<div class="srow-head">
+						<span class="srow-ico" aria-hidden="true"><Icon name="info" size={19} /></span>
+						<div class="srow-text">
+							<span class="srow-title">{t('speech.errorOf', { service: t('speech.stt') })}</span>
 							<pre class="log">{svc.message}</pre>
 						</div>
 					</div>
 				</div>
 			{/if}
 		{/each}
-		<SettingRow
-			id="device"
-			icon="chip"
-			title={t('speech.device')}
-			desc={t('speech.deviceDesc')}
-			open
-		>
-			<div class="srow-block">
-				<div class="choices" role="radiogroup" aria-label={t('speech.device')}>
-					{#each data.devices as d (d.id)}
-						<label class="choice" class:off={!d.available}>
-							<input
-								type="radio"
-								name="speech-device"
-								value={d.id}
-								checked={s.device === d.id}
-								disabled={busy || !d.available}
-								onchange={() => save({ device: d.id })}
-							/>
-							<span class="adr"><strong>{d.title}</strong><small>{deviceText(d)}</small></span>
-						</label>
-					{/each}
-					<label class="choice">
-						<input
-							type="radio"
-							name="speech-device"
-							value="cpu"
-							checked={s.device === 'cpu'}
-							disabled={busy}
-							onchange={() => save({ device: 'cpu' })}
-						/>
-						<span class="adr"
-							><strong>{t('speech.cpu')}</strong><small
-								>{data.devices.length ? t('speech.cpuDesc') : t('speech.cpuOnly')}</small
-							></span
-						>
-					</label>
-				</div>
-				<p class="muted note">{t('speech.deviceNote')}</p>
-			</div>
-		</SettingRow>
-		<SettingRow
-			icon="disk"
-			title={t('speech.volume')}
-			desc={t('speech.volumeDesc')}
-			for="speech-volume"
-		>
-			{#snippet control()}
-				<select
-					id="speech-volume"
-					class="field"
-					value={s.volume}
-					disabled={busy || s.enabled}
-					title={s.enabled ? t('speech.volumeLocked') : undefined}
-					onchange={(e) => save({ volume: e.currentTarget.value, whisperModel: '', voice: '' })}
-				>
-					{#if !s.volume}<option value="">{t('speech.volumeChoose')}</option>{/if}
-					{#each data!.volumes as v (v)}<option value={v}>{v}</option>{/each}
-					{#if s.volume && !data!.volumes.includes(s.volume)}<option value={s.volume}
-							>{s.volume}</option
-						>{/if}
-				</select>
-			{/snippet}
-		</SettingRow>
-	</SettingGroup>
-
-	<SettingGroup title={t('speech.sttTitle')} desc={t('speech.sttDesc')}>
 		{#each data.models as m (m.id)}
 			<SettingRow
 				icon={s.whisperModel === m.id ? 'check' : 'box'}
@@ -508,65 +702,167 @@
 		</SettingRow>
 	</SettingGroup>
 
-	<SettingGroup title={t('speech.ttsTitle')} desc={t('speech.ttsDesc')}>
+	<SettingGroup title={t('speech.tts')} desc={t('speech152.ttsGroupDesc')}>
 		{#snippet tools()}
-			{#if languages.length}
+			{#if languages.length && chosenEngine('tts') !== 'phonon'}
 				<select class="field" bind:value={voiceLanguage} aria-label={t('speech.voiceLanguage')}>
 					{#each languages as [code, name] (code)}<option value={code}>{name}</option>{/each}
 				</select>
 			{/if}
 		{/snippet}
-		{#if data.voicesError}
-			<p class="notice-warn">{t('speech.voicesError')}</p>
-		{/if}
-		{#each shownVoices as v (v.id)}
+		{@render choices('tts')}
+		{#if chosenEngine('tts') === 'phonon'}
 			<SettingRow
-				icon={s.voice === v.id ? 'check' : 'volume'}
-				title={v.quality ? `${v.name} (${qualityText(v.quality)})` : v.id}
-				desc={v.languageName
-					? `${v.languageName}${v.country ? ` (${v.country})` : ''}${v.speakers > 1 ? ' · ' + t('speech.speakers', { count: v.speakers }) : ''} · ${formatBytes(v.bytes)}`
-					: v.id}
+				icon="globe"
+				title={t('speech152.phononLanguage')}
+				desc={t('speech152.phononLanguageDesc')}
+				for="speech-phonon-lang"
 			>
 				{#snippet control()}
-					{#if v.installed}
-						<button
-							type="button"
-							class="btn icon"
-							aria-pressed={sampling === v.id}
-							aria-label={t('speech.sample', { name: v.name })}
-							title={data!.status.piper.phase !== 'running'
-								? t('speech.needsRunning')
-								: t('speech.sample', { name: v.name })}
-							disabled={data!.status.piper.phase !== 'running'}
-							onclick={() => sample(v.id)}
-							><Icon name={sampling === v.id ? 'stop' : 'play'} size={16} /></button
-						>
-					{/if}
-					{@render item('voice', v.id, v.name, v.installed, s.voice === v.id)}
+					<select
+						id="speech-phonon-lang"
+						class="field"
+						value={s.phononLanguage ?? ''}
+						disabled={busy}
+						onchange={(e) => save({ phononLanguage: e.currentTarget.value })}
+					>
+						<option value="">{t('speech152.phononAsApp')}</option>
+						{#each PHONON_LANGUAGES as code (code)}<option value={code}>{languageName(code)}</option
+							>{/each}
+					</select>
+				{/snippet}
+			</SettingRow>
+			<SettingRow icon="play" title={t('speech.try')} desc={t('speech152.phononVoices')}>
+				{#snippet control()}
+					<button
+						type="button"
+						class="btn icon"
+						aria-pressed={sampling === ''}
+						aria-label={t('speech.sample', { name: engineName('phonon') })}
+						disabled={data!.status.piper.phase !== 'running'}
+						onclick={() => sample('')}><Icon name="play" size={16} /></button
+					>
 				{/snippet}
 			</SettingRow>
 		{:else}
-			<p class="muted">{t('speech.noVoices')}</p>
-		{/each}
+			{#if data.voicesError}
+				<p class="notice-warn">{t('speech.voicesError')}</p>
+			{/if}
+			{#each shownVoices as v (v.id)}
+				<SettingRow
+					icon={s.voice === v.id ? 'check' : 'volume'}
+					title={v.quality ? `${v.name} (${qualityText(v.quality)})` : v.id}
+					desc={v.languageName
+						? `${v.languageName}${v.country ? ` (${v.country})` : ''}${v.speakers > 1 ? ' · ' + t('speech.speakers', { count: v.speakers }) : ''} · ${formatBytes(v.bytes)}`
+						: v.id}
+				>
+					{#snippet control()}
+						{#if v.installed}
+							<button
+								type="button"
+								class="btn icon"
+								aria-pressed={sampling === v.id}
+								aria-label={t('speech.sample', { name: v.name })}
+								title={data!.status.piper.phase !== 'running'
+									? t('speech.needsRunning')
+									: t('speech.sample', { name: v.name })}
+								disabled={data!.status.piper.phase !== 'running'}
+								onclick={() => sample(v.id)}
+								><Icon name={sampling === v.id ? 'stop' : 'play'} size={16} /></button
+							>
+						{/if}
+						{@render item('voice', v.id, v.name, v.installed, s.voice === v.id)}
+					{/snippet}
+				</SettingRow>
+			{:else}
+				<p class="muted">{t('speech.noVoices')}</p>
+			{/each}
+			<SettingRow
+				icon="activity"
+				title={t('speech.speed')}
+				desc={t('speech.speedDesc')}
+				for="speech-speed"
+			>
+				{#snippet control()}
+					<input
+						id="speech-speed"
+						type="range"
+						min="0.5"
+						max="2"
+						step="0.1"
+						value={s.speed}
+						disabled={busy}
+						aria-valuetext={`${formatDecimal(s.speed, 1)}×`}
+						onchange={(e) => save({ speed: Number(e.currentTarget.value) })}
+					/>
+					<span class="pct">{formatDecimal(s.speed, 1)}×</span>
+				{/snippet}
+			</SettingRow>
+		{/if}
+	</SettingGroup>
+
+	<SettingGroup title={t('speech152.compute')}>
 		<SettingRow
-			icon="activity"
-			title={t('speech.speed')}
-			desc={t('speech.speedDesc')}
-			for="speech-speed"
+			id="device"
+			icon="chip"
+			title={t('speech.device')}
+			desc={t('speech.deviceDesc')}
+			open
+		>
+			<div class="srow-block">
+				<div class="choices" role="radiogroup" aria-label={t('speech.device')}>
+					{#each data.devices as d (d.id)}
+						<label class="choice" class:off={!d.available}>
+							<input
+								type="radio"
+								name="speech-device"
+								value={d.id}
+								checked={s.device === d.id}
+								disabled={busy || !d.available}
+								onchange={() => save({ device: d.id })}
+							/>
+							<span class="adr"><strong>{d.title}</strong><small>{deviceText(d)}</small></span>
+						</label>
+					{/each}
+					<label class="choice">
+						<input
+							type="radio"
+							name="speech-device"
+							value="cpu"
+							checked={s.device === 'cpu'}
+							disabled={busy}
+							onchange={() => save({ device: 'cpu' })}
+						/>
+						<span class="adr"
+							><strong>{t('speech.cpu')}</strong><small
+								>{data.devices.length ? t('speech.cpuDesc') : t('speech.cpuOnly')}</small
+							></span
+						>
+					</label>
+				</div>
+				<p class="muted note">{t('speech152.deviceNote')}</p>
+			</div>
+		</SettingRow>
+		<SettingRow
+			icon="disk"
+			title={t('speech.volume')}
+			desc={volumeLocked ? t('speech152.volumeLocked') : t('speech.volumeDesc')}
+			for="speech-volume"
 		>
 			{#snippet control()}
-				<input
-					id="speech-speed"
-					type="range"
-					min="0.5"
-					max="2"
-					step="0.1"
-					value={s.speed}
-					disabled={busy}
-					aria-valuetext={`${formatDecimal(s.speed, 1)}×`}
-					onchange={(e) => save({ speed: Number(e.currentTarget.value) })}
-				/>
-				<span class="pct">{formatDecimal(s.speed, 1)}×</span>
+				<select
+					id="speech-volume"
+					class="field"
+					value={s.volume}
+					disabled={busy || volumeLocked}
+					onchange={(e) => save({ volume: e.currentTarget.value, whisperModel: '', voice: '' })}
+				>
+					{#if !s.volume}<option value="">{t('speech.volumeChoose')}</option>{/if}
+					{#each data!.volumes as v (v)}<option value={v}>{v}</option>{/each}
+					{#if s.volume && !data!.volumes.includes(s.volume)}<option value={s.volume}
+							>{s.volume}</option
+						>{/if}
+				</select>
 			{/snippet}
 		</SettingRow>
 	</SettingGroup>
@@ -584,6 +880,11 @@
 								><code>{step.svc.port}</code></span
 							>
 						{/each}
+						{#if step.svc.source === 'app' && step.svc.engine}<small
+								>{t('speech152.haPort', { port: step.svc.port })}: {engineName(
+									step.svc.engine,
+								)}</small
+							>{/if}
 						<small>{seenText(step.svc)}</small>
 					</span>
 					{#each data.hosts.filter((h) => h.kind === 'lan') as h (h.host)}
@@ -686,6 +987,53 @@
 	.pct {
 		min-width: 3.2rem;
 		text-align: right;
+	}
+	/* The state of an app or a direction: symbol and word, wrapping between words. */
+	.state {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		color: var(--muted);
+		font-size: var(--text-sm);
+		font-weight: 500;
+		overflow-wrap: break-word;
+		hyphens: manual;
+	}
+	.state :global(svg) {
+		flex: none;
+	}
+	.state.ok {
+		color: var(--ok-text);
+	}
+	.state.error {
+		color: var(--error-text);
+	}
+	.state.info {
+		color: var(--text);
+	}
+	/* The choice of a direction: rows of the group with a tick (iOS). */
+	.pick {
+		cursor: pointer;
+	}
+	.pick:hover {
+		background: var(--srow-hover);
+	}
+	.pick:has(input:focus-visible) {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+	.pick:has(input:disabled) {
+		cursor: default;
+	}
+	.pick .srow-desc {
+		display: block;
+	}
+	.tick {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		flex: none;
+		color: var(--accent-text, var(--accent));
 	}
 	code {
 		font-family: var(--font-mono, ui-monospace, monospace);

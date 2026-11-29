@@ -6,12 +6,14 @@ import (
 	"net"
 	"net/url"
 
+	"github.com/ra5on/TitanOS/backend/internal/catalog"
 	"github.com/ra5on/TitanOS/backend/internal/speech"
 )
 
-// wireSpeech wires speech to text and text to speech (PLAN 92,
-// docs/SPEECH.md): faster-whisper and Piper in two containers of their own
-// that speech manages through Docker, off by default. The models live on
+// wireSpeech wires speech to text and text to speech (PLAN 92, §138-2,
+// docs/SPEECH.md): the speech apps of the catalog chosen on the page, and
+// until the move to them faster-whisper and Piper in two containers of
+// their own that speech manages through Docker, off by default. The models live on
 // a data volume (.titanos/speech); a volume that goes away takes the
 // containers with it at the next look. In development mode there is no
 // Docker: the settings and the downloads work, nothing is started.
@@ -22,6 +24,16 @@ func (w *titand) wireSpeech() error {
 	if !w.opts.dev {
 		w.voices.Engine = w.containers
 		w.voices.Devices = w.devices.ContainerDevices
+		// Since 1.52 the speech apps of the catalog (Whisper (Wyoming),
+		// Piper (Wyoming), Phonon) serve the directions chosen on the page.
+		w.voices.Apps = w.containers
+	}
+	// The templates of the official catalog for the move to the apps.
+	w.voices.Template = func(id string) (string, error) {
+		if w.appCatalog == nil {
+			return "", catalog.ErrNotFound
+		}
+		return w.appCatalog.Compose(catalog.BuiltinID, id)
 	}
 	// Who may use the Wyoming ports with "only Home Assistant": the
 	// addresses of the connections set up under Settings › Home Assistant.

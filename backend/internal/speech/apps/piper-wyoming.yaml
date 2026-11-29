@@ -1,0 +1,68 @@
+x-titanos:
+  icon: "https://cdn.jsdelivr.net/gh/selfhst/icons/svg/rhasspy.svg"
+  name: Piper (Wyoming)
+  main: piper
+  category: ai
+
+  description:
+    de: >-
+      Sprachausgabe (Text zu Sprache) mit Piper und dem Wyoming-Protokoll –
+      für den KI-Agenten von TitanOS und für Home Assistant. Läuft ohne
+      Internet: Stimmen lädt TitanOS geprüft herunter und legt sie der App
+      hin. Auswahl, Stimme und Tempo unter Einstellungen › Sprache.
+    en: >-
+      Text to speech with Piper and the Wyoming protocol – for the TitanOS
+      KI-Agent and for Home Assistant. Runs without the internet: TitanOS
+      downloads the voices with a checksum and hands them to the app.
+      Choice, voice and speed under Settings › Speech.
+
+  tips:
+    de: >-
+      Braucht TitanOS 1.52 oder neuer. Nach der Installation unter Einstellungen › Sprache bei „Text zu
+      Sprache“ diese App wählen und eine Stimme laden; TitanOS trägt Stimme
+      und Tempo hier ein und startet die App neu. Bis dahin hat sie keine
+      Stimme und startet nicht. Jede Stimme hat ihre eigene Lizenz
+      (Modellkarte der Stimme). Die App hängt nur am Netz „titanos-speech“
+      ohne Weg ins Internet und veröffentlicht keinen Port: Home Assistant
+      erreicht sie über TitanOS am Port 10200 (Integration „Wyoming
+      Protocol“). Abbild: LinuxServer.io (GPL-3.0), Version und Digest gibt
+      TitanOS vor.
+    en: >-
+      Needs TitanOS 1.52 or newer. After installing, choose this app under Settings › Speech for "Text
+      to speech" and download a voice; TitanOS enters voice and speed here
+      and restarts the app. Until then it has no voice and does not start.
+      Every voice has its own license (the voice's model card). The app is
+      attached only to the network "titanos-speech" without a way to the
+      internet and publishes no port: Home Assistant reaches it through
+      TitanOS on port 10200 (integration "Wyoming Protocol"). Image:
+      LinuxServer.io (GPL-3.0); TitanOS sets version and digest.
+
+services:
+  piper:
+    # Pinned like the speech services of TitanOS (speech/manager.go).
+    image: lscr.io/linuxserver/piper:2.5.3-ls138@sha256:f0d63b705b6f345866a4db9adf1b2f3b7cefeed6d681694df643a28dab2f4fed
+    restart: unless-stopped
+    environment:
+      LOCAL_ONLY: "1"
+      PIPER_VOICE: ""
+      PIPER_LENGTH: "1.00"
+    labels:
+      titanos.speech.role: tts
+      titanos.speech.engine: piper
+      titanos.speech.wyoming: "10200"
+    networks:
+      - titanos-speech
+    volumes:
+      - ./voices:/config
+    security_opt:
+      - no-new-privileges=true
+    logging:
+      driver: json-file
+      options:
+        max-size: 2m
+        max-file: "2"
+
+networks:
+  # Created by TitanOS: a bridge without a way out of the NAS.
+  titanos-speech:
+    external: true

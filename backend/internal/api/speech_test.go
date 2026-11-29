@@ -77,6 +77,20 @@ func TestSpeechAPI(t *testing.T) {
 	if res, _ := ts.request("DELETE", "/api/v1/speech/model/riesig", nil); res.StatusCode != http.StatusNotFound {
 		t.Fatalf("remove of an unknown model: %d", res.StatusCode)
 	}
+	// 1.52: only a speech app found for that direction can be chosen; the
+	// move needs Docker's apps and the managed services switched on.
+	if got := set(speech.Settings{Volume: "Data", Reach: speech.ReachLAN, Speed: 1.5, STTApp: "speaches"}); got != http.StatusBadRequest {
+		t.Fatalf("an app that is no speech app: %d", got)
+	}
+	if got := set(speech.Settings{Volume: "Data", Reach: speech.ReachLAN, Speed: 1.5, TTSApp: "../x"}); got != http.StatusBadRequest {
+		t.Fatalf("a name that is no app: %d", got)
+	}
+	if res, _ := ts.request("POST", "/api/v1/speech/migrate", nil); res.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("move without Docker: %d", res.StatusCode)
+	}
+	if got := m.Settings(); got.STTApp != "" || got.TTSApp != "" {
+		t.Fatalf("an app was chosen: %+v", got)
+	}
 	// Nothing runs: speaking and hearing say so.
 	if res, _ := ts.request("POST", "/api/v1/speech/say", map[string]string{"text": "Hallo"}); res.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("say without a service: %d", res.StatusCode)
@@ -89,7 +103,7 @@ func TestSpeechAPI(t *testing.T) {
 	ts.users.Create("gast", testPassword, auth.RoleUser)
 	guest := ts.newClient()
 	ts.do(guest, "POST", "/api/v1/login", credentials{Name: "gast", Password: testPassword})
-	for _, c := range [][2]string{{"GET", "/api/v1/speech"}, {"PUT", "/api/v1/speech/settings"}, {"POST", "/api/v1/speech/download"}, {"POST", "/api/v1/speech/say"}, {"DELETE", "/api/v1/speech/model/tiny"}} {
+	for _, c := range [][2]string{{"GET", "/api/v1/speech"}, {"PUT", "/api/v1/speech/settings"}, {"POST", "/api/v1/speech/download"}, {"POST", "/api/v1/speech/say"}, {"DELETE", "/api/v1/speech/model/tiny"}, {"POST", "/api/v1/speech/migrate"}} {
 		if res, _ := ts.do(guest, c[0], c[1], map[string]string{}); res.StatusCode != http.StatusForbidden {
 			t.Fatalf("%s %s for a plain account: %d", c[0], c[1], res.StatusCode)
 		}

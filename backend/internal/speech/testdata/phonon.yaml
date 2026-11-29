@@ -1,0 +1,150 @@
+x-titanos:
+  icon: "https://github.com/gradium-ai.png"
+  name: Phonon (Sprachausgabe)
+  main: phonon
+  category: ai
+
+  description:
+    de: >-
+      Sprachausgabe (Text zu Sprache) von Gradium, die nur den Prozessor
+      braucht – keine Grafikkarte. Spricht die OpenAI-Schnittstelle
+      (/v1/audio/speech) für Open WebUI, SillyTavern und andere Programme und
+      das Wyoming-Protokoll für Home Assistant. Deutsch, Englisch,
+      Französisch, Spanisch und Portugiesisch.
+    en: >-
+      Text to speech by Gradium that needs only the processor – no graphics
+      card. Speaks the OpenAI interface (/v1/audio/speech) for Open WebUI,
+      SillyTavern and other programs and the Wyoming protocol for Home
+      Assistant. German, English, French, Spanish and Portuguese.
+
+  tips:
+    de: >-
+      Deutsch: Das deutsche Modell (gradium/phonon-40m-de) ist bei Hugging
+      Face zugangsbeschränkt und nur für nicht-kommerzielle Nutzung frei
+      (CC BY-NC 4.0). Auf huggingface.co anmelden, auf der Seite des Modells
+      den Bedingungen zustimmen, unter Settings › Access Tokens einen
+      Lese-Schlüssel anlegen und ihn hier bei „Hugging-Face-Schlüssel“
+      eintragen. Ohne Schlüssel startet Phonon mit dem englischen Modell
+      (Apache 2.0). Sprache „en“ wählt Englisch auch mit Schlüssel. Beim
+      ersten Start lädt Phonon Modell und Stimmen (etwa 70 MB) in den
+      Ordner „Modelle und Stimmen“, danach geht es ohne Netz. Braucht etwa
+      300 MB Arbeitsspeicher. Adresse für andere Programme:
+      http://<NAS>:8880/v1 (Stimmen unter /v1/audio/voices). Home Assistant:
+      Integration „Wyoming Protocol“ mit dem NAS und dem Wyoming-Port.
+      Die Schnittstelle hat keine Anmeldung – nur im Heimnetz oder über
+      Tailscale nutzen, keine Portfreigabe am Router. Für den KI-Agenten
+      von TitanOS und Home Assistant über TitanOS (Port 10200) unter
+      Einstellungen › Sprache bei „Text zu Sprache“ wählen.
+    en: >-
+      German: the German model (gradium/phonon-40m-de) is gated on Hugging
+      Face and free for non-commercial use only (CC BY-NC 4.0). Sign in on
+      huggingface.co, accept the terms on the model's page, create a read
+      token under Settings › Access Tokens and enter it here as "Hugging
+      Face token". Without a token Phonon starts with the English model
+      (Apache 2.0). Language "en" chooses English even with a token. On the
+      first start Phonon downloads model and voices (about 70 MB) into the
+      folder "Models and voices"; afterwards it works offline. Needs about
+      300 MB of memory. Address for other programs: http://<NAS>:8880/v1
+      (voices at /v1/audio/voices). Home Assistant: integration "Wyoming
+      Protocol" with the NAS and the Wyoming port. The interface has no
+      sign-in – use it only in the home network or over Tailscale, no
+      router port forward. For the TitanOS KI-Agent and Home Assistant
+      through TitanOS (port 10200) choose it under Settings › Speech for
+      "Text to speech".
+
+  variables:
+    PHONON_LANG:
+      label:
+        de: Sprache (de/en/fr/es/pt)
+        en: Language (de/en/fr/es/pt)
+    HF_TOKEN:
+      label:
+        de: Hugging-Face-Schlüssel (für Deutsch und die anderen Sprachen)
+        en: Hugging Face token (for German and the other languages)
+      secret: true
+    PTTS_MAX_CONCURRENT_REQUESTS:
+      label:
+        de: Gleichzeitige Anfragen
+        en: Concurrent requests
+
+  paths:
+    /home/phonon/.cache/huggingface:
+      label:
+        de: Modelle und Stimmen
+        en: Models and voices
+
+  ports:
+    "8880":
+      label: OpenAI API
+      webui: false
+    "10200":
+      label: Wyoming (Home Assistant)
+      webui: false
+
+services:
+  # The image runs as "phonon" (1000); Docker creates ./models as root, so
+  # the model could not be downloaded. A fresh empty folder gets its owner.
+  init:
+    image: ghcr.io/gradium-ai/ptts-openai-server:latest
+    user: "0:0"
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -ec
+    command:
+      - >-
+        if [ "$$(stat -c %u /models)" = 0 ] && [ -z "$$(ls -A /models)" ];
+        then chown 1000:1000 /models; fi
+    volumes:
+      - ./models:/models
+    security_opt:
+      - no-new-privileges=true
+
+  phonon:
+    image: ghcr.io/gradium-ai/ptts-openai-server:latest
+    restart: unless-stopped
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      PHONON_LANG: de
+      HF_TOKEN: ""
+      PTTS_QUANT: q8
+      PTTS_MAX_CONCURRENT_REQUESTS: "1"
+      PTTS_WYOMING_ADDR: 0.0.0.0:10200
+    # TitanOS (Settings › Speech) offers this app for text to speech and
+    # hands Home Assistant's port 10200 through to its Wyoming port.
+    labels:
+      titanos.speech.role: tts
+      titanos.speech.engine: phonon
+      titanos.speech.wyoming: "10200"
+    # German and the other languages of the 40m models need a gated model
+    # and a token; without one the English model (Apache 2.0) starts.
+    entrypoint:
+      - /bin/sh
+      - -ec
+    command:
+      - |
+        lang="$${PHONON_LANG:-de}"
+        if [ "$$lang" = en ]; then
+          export PTTS_LANG=en
+        elif [ -n "$$HF_TOKEN" ]; then
+          if [ "$$lang" = de ]; then model=hf://gradium/phonon-40m-de; else model=hf://gradium/phonon-40m-multilingual; fi
+          export PTTS_LANG="$$lang" PTTS_MODEL="$$model"
+        else
+          echo "Phonon: $$lang braucht einen Hugging-Face-Schlüssel (HF_TOKEN) – startet Englisch." >&2
+          export PTTS_LANG=en
+        fi
+        exec ptts-openai-server
+    ports:
+      - 8880:8880
+      - 10220:10200
+    volumes:
+      - ./models:/home/phonon/.cache/huggingface
+    security_opt:
+      - no-new-privileges=true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
