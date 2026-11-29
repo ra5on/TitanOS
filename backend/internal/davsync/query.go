@@ -264,7 +264,7 @@ func (rq *request) calendarQuery(body *node) {
 		return
 	}
 	pr := parsePropRequest(body)
-	objs, err := st.Objects(t.kind, t.account, t.collection)
+	objs, err := st.Objects(rq.ref.Kind, rq.ref.Owner, rq.ref.Col)
 	if err != nil {
 		rq.fail(err)
 		return
@@ -273,7 +273,7 @@ func (rq *request) calendarQuery(body *node) {
 	var allowed []map[string]bool
 	if !none {
 		for _, r := range f.ranges {
-			names, err := st.Overlapping(t.account, t.collection, r[0], r[1])
+			names, err := st.Overlapping(rq.ref.Owner, rq.ref.Col, r[0], r[1])
 			if err != nil {
 				rq.fail(err)
 				return
@@ -449,7 +449,6 @@ func (rq *request) addressbookQuery(body *node) {
 	if !ok {
 		return
 	}
-	t := rq.t
 	f, fe := parseCardFilter(body.child(cardName("filter")))
 	if fe != nil {
 		rq.refuseFilter(fe)
@@ -460,7 +459,7 @@ func (rq *request) addressbookQuery(body *node) {
 		return
 	}
 	pr := parsePropRequest(body)
-	objs, err := st.Objects(t.kind, t.account, t.collection)
+	objs, err := st.Objects(rq.ref.Kind, rq.ref.Owner, rq.ref.Col)
 	if err != nil {
 		rq.fail(err)
 		return

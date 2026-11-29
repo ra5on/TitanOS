@@ -42,6 +42,11 @@ test('levels: side bar, list, contact, form; one level up each', () => {
 		'/contacts?g=Oma+Hilde%2B1.vcf&id=x+y.vcf&edit=1',
 	);
 	assert.equal(contactsHref({ isNew: true, g: 'f.vcf' }), '/contacts?g=f.vcf&new=1');
+	// 1.49: a book shared with the account, kept one level up, never with a group.
+	assert.equal(contactPlaceOf(url('/contacts?b=x-1&id=a.vcf')).b, 'x-1');
+	assert.equal(contactPlaceOf(url('/contacts?b=x-1&g=f.vcf')).b, '');
+	assert.equal(contactsUp(url('/contacts?b=x-1&id=a.vcf')), '/contacts?b=x-1');
+	assert.equal(contactsHref({ b: 'x-1', g: 'f.vcf' }), '/contacts?g=f.vcf');
 });
 
 test('the overview and duplicates are checked', () => {
@@ -52,7 +57,9 @@ test('the overview and duplicates are checked', () => {
 		duplicates: 1.7,
 	});
 	assert.deepEqual(o, {
-		books: [{ id: 'kontakte', name: 'Kontakte', count: 3 }],
+		books: [
+			{ id: 'kontakte', name: 'Kontakte', count: 3, sharedBy: '', readOnly: false, sharedWith: 0 },
+		],
 		groups: [
 			{ id: 'g.vcf', book: 'kontakte', etag: '', name: 'Familie', members: ['a.vcf'], other: 2 },
 		],

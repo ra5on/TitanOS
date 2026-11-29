@@ -186,7 +186,13 @@ func (rq *request) propstats(res *resource, pr propRequest, extra map[xml.Name]e
 // The rights of the device on each level, one element per right (iOS
 // shows a calendar read-only without write).
 var (
-	collectionRights   = []string{"read", "write", "write-properties", "write-content", "bind", "unbind", "read-current-user-privilege-set"}
+	collectionRights = []string{"read", "write", "write-properties", "write-content", "bind", "unbind", "read-current-user-privilege-set"}
+	// 1.49: a collection shared with the account. Read-only: nothing but
+	// reading, so iOS shows it read-only. Read and write: the entries
+	// (DAV:write as most clients look for it, write-content, bind, unbind),
+	// never write-properties: name, colour and order are the owner's.
+	sharedReadRights   = []string{"read", "read-current-user-privilege-set"}
+	sharedWriteRights  = []string{"read", "write", "write-content", "bind", "unbind", "read-current-user-privilege-set"}
 	calendarHomeRights = []string{"read", "bind", "unbind", "read-current-user-privilege-set"}
 	// One address book per account (TECHNIK 1.4: MKCOL 403 for CardDAV).
 	contactsHomeRights = []string{"read", "read-current-user-privilege-set"}
@@ -277,6 +283,11 @@ func readProps() []propDef {
 				}
 				return textElem(name, "Kalender"), true
 			}
+			if res.col.SharedBy != "" {
+				// 1.49: a shared one says whose it is (iOS shows two
+				// "Privat" otherwise).
+				return textElem(name, res.col.Name+" ("+res.col.SharedBy+")"), true
+			}
 			return textElem(name, res.col.Name), true
 		}},
 		{name: davName("current-user-principal"), levels: on(levelRoot, levelPrincipal, levelHome, levelCollection), get: principalOf(davName("current-user-principal"))},
@@ -297,6 +308,10 @@ func readProps() []propDef {
 		}},
 		{name: davName("current-user-privilege-set"), levels: on(levelHome, levelCollection), hidden: true, get: func(rq *request, res *resource) (Elem, bool) {
 			switch {
+			case res.t.level == levelCollection && res.col != nil && res.col.SharedBy != "" && res.col.ReadOnly:
+				return privilegeSet(sharedReadRights), true
+			case res.t.level == levelCollection && res.col != nil && res.col.SharedBy != "":
+				return privilegeSet(sharedWriteRights), true
 			case res.t.level == levelCollection:
 				return privilegeSet(collectionRights), true
 			case res.t.kind == store.Contacts:
@@ -304,7 +319,12 @@ func readProps() []propDef {
 			}
 			return privilegeSet(calendarHomeRights), true
 		}},
-		{name: davName("owner"), levels: on(levelCollection), get: principalOf(davName("owner"))},
+		{name: davName("owner"), levels: on(levelCollection), get: func(rq *request, res *resource) (Elem, bool) {
+			if res.col != nil && res.col.SharedBy != "" {
+				return Elem{}, false // 1.49: not the principal of the account signed in, and no other is served to it
+			}
+			return elem(davName("owner"), hrefElem(principalHref(res.t.kind, res.t.account))), true
+		}},
 		{name: xml.Name{Space: nsCS, Local: "getctag"}, levels: on(levelHome, levelCollection), get: func(rq *request, res *resource) (Elem, bool) {
 			name := xml.Name{Space: nsCS, Local: "getctag"}
 			if res.t.level == levelHome {

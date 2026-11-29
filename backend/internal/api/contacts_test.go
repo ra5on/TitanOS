@@ -157,7 +157,7 @@ func TestContactRouteRights(t *testing.T) {
 	e := newConEnv(t)
 	ts := e.ts
 	routes := contactRoutes(ts)
-	if len(routes) != 20 {
+	if len(routes) != 23 { // 1.49: 3 of sharing
 		t.Fatalf("routes: %v", routes)
 	}
 	for _, r := range publicRoutes {

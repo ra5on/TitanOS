@@ -58,7 +58,6 @@ func (rq *request) syncCollection(body *node) {
 	if !ok {
 		return
 	}
-	t := rq.t
 	tok := body.child(davName("sync-token"))
 	if tok == nil {
 		http.Error(rq.w, "sync-collection needs a sync-token element", http.StatusBadRequest)
@@ -77,7 +76,7 @@ func (rq *request) syncCollection(body *node) {
 		return
 	}
 	pr := parsePropRequest(body)
-	cs, err := st.ChangesLimit(t.kind, t.account, t.collection, strings.TrimSpace(tok.Text), limit)
+	cs, err := st.ChangesLimit(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, strings.TrimSpace(tok.Text), limit)
 	if errors.Is(err, store.ErrInvalidSyncToken) {
 		writeXMLError(rq.w, http.StatusForbidden, davName("valid-sync-token"))
 		return
@@ -90,7 +89,7 @@ func (rq *request) syncCollection(body *node) {
 	for _, c := range cs.Changes {
 		m := member{href: rq.memberHref(c.Name), name: c.Name, status: http.StatusNotFound}
 		if !c.Deleted {
-			info, err := st.Stat(t.kind, t.account, t.collection, c.Name)
+			info, err := st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, c.Name)
 			switch {
 			case err == nil:
 				m.info, m.status = info, 0

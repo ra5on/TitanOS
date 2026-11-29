@@ -10,6 +10,12 @@
 	// 1.13: the same for a list of reminders (`tasks`): name and color,
 	// deleting it with its reminders (the last list stays, tasklist_last); no
 	// import or export (the .ics files carry only events).
+	// 1.49 (PLAN 133): an own calendar or list has "Teilen …" (ShareSheet:
+	// accounts with "Ansehen" / "Ansehen und bearbeiten", the state in
+	// words). One another account shared with this one shows whose it is,
+	// what this account may do, the export (calendars) and "Aus meiner
+	// Ansicht entfernen …" (a plain confirm; nothing of the owner's goes);
+	// name, colour and deleting stay the owner's.
 	import Dialog from '#lib/components/Dialog.svelte';
 	import DangerZone from '#lib/components/DangerZone.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -26,6 +32,8 @@
 		type ImportResult,
 	} from '../calendar-api.ts';
 	import { createTaskList, removeTaskList, updateTaskList, type TaskList } from './tasks.ts';
+	import ShareSheet from '../ShareSheet.svelte';
+	import { endShares } from '../share.ts';
 
 	type Props = {
 		/** The calendar to change; none = a new one. */
@@ -52,6 +60,35 @@
 	let importError = $state('');
 
 	const colorName = (c: SquareName) => t(`calendar.color.${c}` as MessageKey);
+
+	// 1.49: sharing.
+	const sharedBy = $derived(calendar?.sharedBy ?? '');
+	// svelte-ignore state_referenced_locally
+	let sharedWith = $state(calendar?.sharedWith ?? 0);
+	let sharing = $state(false);
+	let confirmLeave = $state(false);
+	const shareStatus = $derived(
+		sharedWith === 0
+			? t('pimshare.status.none')
+			: sharedWith === 1
+				? t('pimshare.with.one')
+				: t('pimshare.with.other', { n: sharedWith }),
+	);
+	async function leave() {
+		if (!calendar) return;
+		busy = true;
+		error = '';
+		try {
+			await endShares(tasks ? 'tasks' : 'calendar', calendar.id);
+			onchanged();
+			onclose();
+		} catch (err) {
+			error = apiErrorText(err);
+			confirmLeave = false;
+		} finally {
+			busy = false;
+		}
+	}
 
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
@@ -121,7 +158,73 @@
 	}
 </script>
 
-{#if confirmDelete && calendar}
+{#if sharing && calendar}
+	<ShareSheet
+		kind={tasks ? 'tasks' : 'calendar'}
+		id={calendar.id}
+		name={calendar.name}
+		onclose={() => (sharing = false)}
+		onchanged={(n) => {
+			sharedWith = n;
+			onchanged();
+		}}
+	/>
+{:else if confirmLeave && calendar}
+	<Dialog
+		title={t('pimshare.leaveTitle', { name: calendar.name })}
+		locked={busy}
+		onclose={() => (confirmLeave = false)}
+	>
+		<p class="lead">{t('pimshare.leaveText', { name: calendar.name, owner: sharedBy })}</p>
+		{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+		<div class="dialog-actions">
+			<button type="button" class="btn" disabled={busy} onclick={() => (confirmLeave = false)}
+				>{t('common.cancel')}</button
+			>
+			<button
+				type="button"
+				class="btn btn-danger"
+				disabled={busy}
+				onclick={leave}
+				data-leave-confirm>{t('pimshare.leaveConfirm')}</button
+			>
+		</div>
+	</Dialog>
+{:else if calendar && sharedBy}
+	<Dialog title={calendar.name} locked={busy} {onclose}>
+		<div class="shared-info" data-shared-dialog>
+			<p class="who">
+				<Icon name="users" size={16} /><span>{t('pimshare.shared.head', { name: sharedBy })}</span>
+			</p>
+			<p>{calendar.readOnly ? t('pimshare.shared.canRead') : t('pimshare.shared.canWrite')}</p>
+			<p class="note">{t('pimshare.shared.ownerOnly', { name: sharedBy })}</p>
+			<p class="note">{t('pimshare.shared.iphone', { name: calendar.name, owner: sharedBy })}</p>
+		</div>
+		{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+		{#if !tasks}
+			<section class="part" aria-labelledby="cal-export-head">
+				<h3 id="cal-export-head">{t('calendar.cal.exportHead')}</h3>
+				<button type="button" class="btn" onclick={runExport}
+					><Icon name="download" size={15} />{t('calendar.cal.export')}</button
+				>
+			</section>
+		{/if}
+		<section class="part">
+			<button
+				type="button"
+				class="btn btn-danger"
+				disabled={busy}
+				onclick={() => (confirmLeave = true)}
+				data-leave>{t('pimshare.leave')}</button
+			>
+		</section>
+		<div class="dialog-actions">
+			<button type="button" class="btn" disabled={busy} onclick={onclose}
+				>{t('pimshare.close')}</button
+			>
+		</div>
+	</Dialog>
+{:else if confirmDelete && calendar}
 	<Dialog
 		title={t(tasks ? 'calendar.list.delTitle' : 'calendar.cal.delTitle', { name: calendar.name })}
 		locked={busy}
@@ -191,6 +294,21 @@
 			</div>
 		</form>
 
+		{#if calendar}
+			<section class="part" aria-labelledby="cal-share-head" data-calendar-share>
+				<h3 id="cal-share-head">{t('pimshare.heading')}</h3>
+				<p class="share-state" data-share-status>
+					<Icon name="users" size={15} /><span>{shareStatus}</span>
+				</p>
+				<button
+					type="button"
+					class="btn"
+					disabled={busy}
+					onclick={() => (sharing = true)}
+					data-share-open><Icon name="users" size={15} />{t('pimshare.action')}</button
+				>
+			</section>
+		{/if}
 		{#if calendar && !tasks}
 			<section class="part" aria-labelledby="cal-import-head" data-calendar-import>
 				<h3 id="cal-import-head">{t('calendar.cal.import')}</h3>
@@ -354,5 +472,27 @@
 	.lead {
 		margin: 0 0 var(--space-3);
 		overflow-wrap: break-word;
+	}
+	.shared-info {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.shared-info .note {
+		font-size: var(--text-sm);
+	}
+	.shared-info p,
+	.share-state {
+		margin: 0;
+		overflow-wrap: break-word;
+	}
+	.who,
+	.share-state {
+		display: flex;
+		align-items: center;
+		gap: var(--space-1-5);
+	}
+	.who {
+		font-weight: 600;
 	}
 </style>

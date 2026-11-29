@@ -226,7 +226,9 @@
 					<label class="row">
 						<span class="lbl">{t('calendar.tasks.list')}</span>
 						<select class="field" bind:value={form.list}>
-							{#each lists as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+							{#each lists as l (l.id)}<option value={l.id}
+									>{l.sharedBy ? `${l.name} (${l.sharedBy})` : l.name}</option
+								>{/each}
 						</select>
 					</label>
 				{/if}

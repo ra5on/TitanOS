@@ -30,6 +30,11 @@ type Collection struct {
 	Count   int
 	Virtual bool
 	Created time.Time
+	// SharedBy is the owner of a collection shared with the viewer (1.49,
+	// set by Ref views only; "" for an own one); ReadOnly then says that
+	// the viewer may only read it.
+	SharedBy string
+	ReadOnly bool
 }
 
 func info(kind Kind, c *collection) Collection {
@@ -164,6 +169,12 @@ func (s *Store) CreateCollection(kind Kind, account, id string, m Meta) (Collect
 	// one or the other (tasks.go).
 	if err := s.idFree(kind, account, id); err != nil {
 		return Collection{}, err
+	}
+	// 1.49: the id of a collection shared with the account stays its.
+	if used, err := s.grantIDUsed(kind, account, id); err != nil {
+		return Collection{}, err
+	} else if used {
+		return Collection{}, ErrExists
 	}
 	acc, done, err := s.beginWrite(kind, account)
 	if err != nil {
@@ -379,6 +390,7 @@ func (s *Store) DeleteCollection(kind Kind, account, id, ifMatch string) error {
 	defer func() {
 		if gone {
 			s.changed(kind, account, id, nil)
+			s.dropShares(kind, account, id) // shares.json went with the folder
 		}
 	}()
 	defer done()
@@ -611,6 +623,12 @@ func stamp(or *os.Root, file string, e *Entry) error {
 // DeleteObject deletes one entry – never a collection (DeleteCollection
 // is that). ifMatch, if set, must be its ETag.
 func (s *Store) DeleteObject(kind Kind, account, col, name, ifMatch string) error {
+	return s.DeleteObjectGuarded(kind, account, col, name, ifMatch, nil)
+}
+
+// DeleteObjectGuarded is DeleteObject with a check under the lock of the
+// collection right before the file goes (Guard of a shared Ref, 1.49).
+func (s *Store) DeleteObjectGuarded(kind Kind, account, col, name, ifMatch string, guard func() error) error {
 	if !ValidCollection(col) {
 		return ErrInvalidCollection
 	}
@@ -640,6 +658,11 @@ func (s *Store) DeleteObject(kind Kind, account, col, name, ifMatch string) erro
 	}
 	if ifMatch != "" && unquote(ifMatch) != "*" && unquote(ifMatch) != cur.ETag {
 		return ErrPrecondition
+	}
+	if guard != nil {
+		if err := guard(); err != nil {
+			return err
+		}
 	}
 	ar, release, err := s.openWrite(acc)
 	if err != nil {

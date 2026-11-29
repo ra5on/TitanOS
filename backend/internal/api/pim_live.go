@@ -147,6 +147,15 @@ func (a pimLiveArea) generations(user string) map[string]string {
 		for _, c := range cols {
 			out[string(kind)+"/"+c.ID] = c.CTag
 		}
+		// 1.49: those shared with the account, under its ids (the store
+		// tells their changes to the account as well).
+		shared, err := a.store.SharedCollections(kind, user)
+		if err != nil {
+			continue
+		}
+		for _, c := range shared {
+			out[string(kind)+"/"+c.ID] = c.CTag
+		}
 	}
 	return out
 }

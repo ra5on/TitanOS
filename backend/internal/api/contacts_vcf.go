@@ -229,18 +229,23 @@ func (a pimDataArea) handleExportContacts(w http.ResponseWriter, r *http.Request
 	}
 	book := r.PathValue("id")
 	user := currentUser(r).Name
-	if _, err := store.GetCollection(pimstore.Contacts, user, book); err != nil {
+	// 1.49: a book shared with the account exports with read rights.
+	ref, err := a.ref(store, pimstore.Contacts, user, book)
+	if err == nil {
+		_, err = store.GetCollection(pimstore.Contacts, ref.Owner, ref.Col)
+	}
+	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
 	}
-	objects, err := store.Objects(pimstore.Contacts, user, book)
+	objects, err := store.Objects(pimstore.Contacts, ref.Owner, ref.Col)
 	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
 	}
 	// One open of the folder for all entries (1.13), each read without
 	// the collection's lock.
-	rd, err := store.Reader(pimstore.Contacts, user, book)
+	rd, err := store.Reader(pimstore.Contacts, ref.Owner, ref.Col)
 	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
@@ -256,6 +261,9 @@ func (a pimDataArea) handleExportContacts(w http.ResponseWriter, r *http.Request
 	}
 	started := false
 	for _, o := range objects {
+		if !stillShared(store, ref) {
+			return // the share ended meanwhile: the download is cut
+		}
 		obj, err := rd.Get(o.Name)
 		if errors.Is(err, pimstore.ErrNotFound) {
 			continue // deleted meanwhile

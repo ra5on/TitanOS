@@ -21,6 +21,8 @@ export type ContactPlace = {
 	side: boolean;
 	/** The open set of duplicates (its first contact). */
 	set: string;
+	/** 1.49: an address book another account shared (its id); '' for the own. */
+	b: string;
 };
 export type ContactLevel = 'side' | 'list' | 'content';
 
@@ -36,6 +38,7 @@ export function contactPlaceOf(url: Address): ContactPlace {
 		isNew: q.get('new') === '1',
 		side: q.get('side') === '1',
 		set: view === 'duplicates' ? (q.get('set') ?? '') : '',
+		b: view === 'contacts' && !q.get('g') ? (q.get('b') ?? '') : '',
 	};
 }
 
@@ -44,6 +47,7 @@ export function contactsHref(p: Partial<ContactPlace>): string {
 	if (p.side) q.set('side', '1');
 	if (p.view && p.view !== 'contacts') q.set('view', p.view);
 	if (p.g && (!p.view || p.view === 'contacts')) q.set('g', p.g);
+	if (p.b && !p.g && (!p.view || p.view === 'contacts')) q.set('b', p.b);
 	if (p.set && p.view === 'duplicates') q.set('set', p.set);
 	if (p.isNew) q.set('new', '1');
 	if (p.id) q.set('id', p.id);
@@ -63,9 +67,9 @@ export function contactsUp(url: Address): string {
 	const path = url.pathname.replace(/\/$/, '');
 	if (path !== '/contacts') return '/contacts';
 	const p = contactPlaceOf(url);
-	if (p.id && p.edit) return contactsHref({ view: p.view, g: p.g, id: p.id });
+	if (p.id && p.edit) return contactsHref({ view: p.view, g: p.g, b: p.b, id: p.id });
 	const level = contactLevelOf(p);
-	if (level === 'content') return contactsHref({ view: p.view, g: p.g });
-	if (level === 'list') return contactsHref({ side: true, view: p.view, g: p.g });
+	if (level === 'content') return contactsHref({ view: p.view, g: p.g, b: p.b });
+	if (level === 'list') return contactsHref({ side: true, view: p.view, g: p.g, b: p.b });
 	return '/';
 }

@@ -105,8 +105,13 @@
 		startContactList,
 		updateContact,
 		updateGroup,
+		useBook,
+		BOOK,
 		type Saved,
 	} from '#lib/pim/contacts-api.ts';
+	import ShareSheet from '#lib/pim/ShareSheet.svelte';
+	import SharedDialog from '#lib/pim/SharedDialog.svelte';
+	import type { Book } from '#lib/pim/contacts.ts';
 	import { dupText } from '#lib/pim/contacts-text.ts';
 	import { watchPim } from '#lib/pim/live.ts';
 	import ContactDetail from '#lib/pim/con/ContactDetail.svelte';
@@ -131,8 +136,6 @@
 	const wide = $derived(!compact);
 	/** Mail's release (session.services.mail): "E-Mail schreiben" opens its compose. */
 	const mail = $derived(session.services.mail === true);
-	const bookName = $derived(t('contacts.side.contacts'));
-
 	// ---- What is open (the address) ----
 	const place = $derived(contactPlaceOf(page.url));
 	const level = $derived(contactLevelOf(place));
@@ -150,7 +153,7 @@
 		void goto(contactsHref(p), { replace: !push });
 	}
 	/** The list's place now (the book, a group, suggestions or duplicates). */
-	const listPlace = $derived<Partial<ContactPlace>>({ view: place.view, g: place.g });
+	const listPlace = $derived<Partial<ContactPlace>>({ view: place.view, g: place.g, b: place.b });
 
 	// ---- Data ----
 	let shown = $state<ShellState>({ kind: 'loading' });
@@ -177,6 +180,9 @@
 	async function start() {
 		// 115-7: the list's ETag of an earlier visit (the module stays) would make this a 304.
 		startContactList();
+		// 1.49: the book of the address (the module may still hold another).
+		bookShown = place.b || BOOK;
+		useBook(bookShown);
 		try {
 			const [list, over] = await Promise.all([loadContacts(), loadOverview()]);
 			all = list ?? all;
@@ -788,10 +794,12 @@
 		openEventWindow(eventHref({ date: now.date, time, title: name, back: here }));
 	}
 	function newContact() {
+		if (!canWrite) return;
 		go({ ...listPlace, isNew: true }, !wide);
 	}
 	function pick(to: SidePlace) {
 		if (to.kind === 'book') go({}, false);
+		else if (to.kind === 'shared') go({ b: to.id }, false);
 		else if (to.kind === 'group') go({ g: to.id }, false);
 		else go({ view: to.kind }, false);
 	}
@@ -802,7 +810,9 @@
 				? { kind: 'duplicates' }
 				: place.g
 					? { kind: 'group', id: place.g }
-					: { kind: 'book' },
+					: place.b
+						? { kind: 'shared', id: place.b }
+						: { kind: 'book' },
 	);
 	/** The narrow window's "‹ Zurück" (the phone has the arrow of its bar). */
 	function up() {
@@ -830,6 +840,22 @@
 		},
 	});
 
+	const frameLevel = $derived<FrameLevel>(level);
+	const books = $derived(
+		(overview?.books ?? []).map((b) =>
+			b.id === BOOK && !place.b ? { ...b, count: all.length } : b,
+		),
+	);
+	// 1.49 (PLAN 133): a book another account shared (place.b): its rows are
+	// the list; read-only there means no "+", no "Bearbeiten".
+	const sharedBook = $derived(place.b ? books.find((b) => b.id === place.b) : undefined);
+	const canWrite = $derived(!sharedBook?.readOnly);
+	const ownCount = $derived(books.find((b) => b.id === BOOK)?.count ?? all.length);
+	const bookName = $derived(
+		sharedBook
+			? `${sharedBook.name || t('contacts.side.contacts')} (${sharedBook.sharedBy})`
+			: t('contacts.side.contacts'),
+	);
 	const listHeading = $derived(
 		view === 'suggestions'
 			? t('contacts.suggestions')
@@ -849,12 +875,19 @@
 					? t('desktop.app.contacts')
 					: listHeading,
 	);
-	const frameLevel = $derived<FrameLevel>(level);
-	const books = $derived(
-		(overview?.books ?? []).map((b) =>
-			overview && overview.books.length === 1 ? { ...b, count: all.length } : b,
-		),
-	);
+	let shareBook = $state<Book | null>(null);
+	let infoBook = $state<Book | null>(null);
+	let bookShown = BOOK;
+	$effect(() => {
+		const want = place.b || BOOK;
+		if (want === bookShown) return;
+		bookShown = want;
+		untrack(() => {
+			useBook(want);
+			all = [];
+			void refresh();
+		});
+	});
 	const duplicates = $derived(dups === null ? (overview?.duplicates ?? 0) : dupShown.length);
 	const sheet = $derived(compact && editing);
 
@@ -924,7 +957,7 @@
 		{books}
 		{groups}
 		place={sidePlace}
-		total={all.length}
+		total={place.b ? ownCount : all.length}
 		{mail}
 		{duplicates}
 		{wide}
@@ -937,6 +970,8 @@
 		}}
 		ondropgroup={dropOnGroup}
 		ontransfer={() => (transfer = true)}
+		onshare={(b) => (shareBook = b)}
+		onsharedinfo={(b) => (infoBook = b)}
 	/>
 {/snippet}
 
@@ -1186,9 +1221,10 @@
 			tools={group || ownMenu ? listTools : undefined}
 			onback={compact ? up : undefined}
 			onnew={newContact}
+			canAdd={canWrite}
 			ready={shown.kind === 'ready'}
 			{me}
-			empty={!all.length && !group ? emptyBook : undefined}
+			empty={!all.length && !group && !place.b ? emptyBook : undefined}
 			drag={wide}
 			{sort}
 			onsort={setSort}
@@ -1317,9 +1353,10 @@
 					isMe={meId === c.id}
 					inGroup={group && group.members.includes(c.id) ? listHeading : ''}
 					onedit={() => go({ ...listPlace, id: selId, edit: true }, !wide)}
+					canEdit={canWrite}
 					onmail={writeMail}
 					onevent={() => void newEvent()}
-					onme={(on) => setMe(on ? c.id : '')}
+					onme={place.b ? undefined : (on) => setMe(on ? c.id : '')}
 					onleavegroup={() => group && void removeFromGroup(group, c.id)}
 				/>
 			{:else}
@@ -1357,6 +1394,29 @@
 	</AgentSheet>
 {/if}
 
+{#if shareBook}
+	<ShareSheet
+		kind="contacts"
+		id={shareBook.id}
+		name={t('contacts.side.contacts')}
+		onclose={() => (shareBook = null)}
+		onchanged={() => void refreshOverview()}
+	/>
+{/if}
+{#if infoBook}
+	<SharedDialog
+		kind="contacts"
+		id={infoBook.id}
+		name={infoBook.name || t('contacts.side.contacts')}
+		owner={infoBook.sharedBy}
+		readOnly={infoBook.readOnly}
+		onclose={() => (infoBook = null)}
+		onleft={() => {
+			if (place.b === infoBook?.id) go({}, false);
+			void refreshOverview();
+		}}
+	/>
+{/if}
 {#if transfer}
 	<Dialog title={t('contacts.side.transfer')} onclose={() => (transfer = false)}>
 		<p class="lead">{t('contacts.transfer.text')}</p>

@@ -199,6 +199,8 @@ func (rq *request) failWrite(err error) {
 	switch {
 	case unavailable(err):
 		rq.unavailable()
+	case errors.Is(err, store.ErrReadOnly):
+		rq.needPrivilege("write-content")
 	case errors.As(err, &uc):
 		// RFC 4791 5.3.2.1: the href of the entry that holds the UID.
 		other := rq.t.at(levelEntry)
@@ -268,17 +270,25 @@ func (rq *request) put() {
 		writeXMLError(rq.w, http.StatusForbidden, supportedData(t.kind))
 		return
 	}
-	if _, err := st.GetCollection(t.kind, t.account, t.collection); err != nil {
+	if _, err := st.GetCollection(rq.ref.Kind, rq.ref.Owner, rq.ref.Col); err != nil {
 		rq.putFailed(err)
 		return
 	}
 	current := func() string {
-		if info, err := st.Stat(t.kind, t.account, t.collection, t.name); err == nil {
+		if info, err := st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name); err == nil {
 			return info.ETag
 		}
 		return ""
 	}
-	opt := store.PutOptions{IfMatch: pickTag(rq.r.Header.Get("If-Match"), current)}
+	if !rq.ref.CanWrite() {
+		privilege := "write-content"
+		if current() == "" {
+			privilege = "bind"
+		}
+		rq.needPrivilege(privilege)
+		return
+	}
+	opt := store.PutOptions{IfMatch: pickTag(rq.r.Header.Get("If-Match"), current), BeforeCommit: st.Guard(rq.ref, nil)}
 	if inm := rq.r.Header.Get("If-None-Match"); inm != "" {
 		opt.IfNoneMatch = containsTag(tags(inm), "*")
 		if !opt.IfNoneMatch && noneMatches(inm, current()) {
@@ -296,7 +306,7 @@ func (rq *request) put() {
 	if t.kind == store.Contacts {
 		data, shrunk = shrinkPhoto(data)
 	}
-	res, err := st.Put(t.kind, t.account, t.collection, t.name, data, opt)
+	res, err := st.Put(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name, data, opt)
 	if err != nil {
 		rq.putFailed(err)
 		return
@@ -350,7 +360,7 @@ func (rq *request) delete() {
 	var err error
 	if t.level == levelEntry {
 		current := func() string {
-			if info, err := st.Stat(t.kind, t.account, t.collection, t.name); err == nil {
+			if info, err := st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name); err == nil {
 				return info.ETag
 			}
 			return ""
@@ -359,14 +369,26 @@ func (rq *request) delete() {
 			http.Error(rq.w, "the entity tag matches", http.StatusPreconditionFailed)
 			return
 		}
-		err = st.DeleteObject(t.kind, t.account, t.collection, t.name, pickTag(ifMatch, current))
+		if !rq.ref.CanWrite() {
+			if _, err := st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name); err != nil {
+				rq.failWrite(err)
+				return
+			}
+			rq.needPrivilege("unbind")
+			return
+		}
+		err = st.DeleteObjectGuarded(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name, pickTag(ifMatch, current), st.Guard(rq.ref, nil))
+	} else if rq.ref.Shared() {
+		// 1.49: a recipient's "delete" takes the shared collection out of
+		// its own view; nothing of the owner's is deleted.
+		err = st.Leave(rq.ref.Kind, rq.ref.Viewer, rq.ref.ID)
 	} else {
 		if t.kind == store.Contacts {
 			http.Error(rq.w, "the address book cannot be deleted", http.StatusForbidden)
 			return
 		}
 		current := func() string {
-			if c, err := st.GetCollection(t.kind, t.account, t.collection); err == nil {
+			if c, err := st.GetCollection(rq.ref.Kind, rq.ref.Owner, rq.ref.Col); err == nil {
 				return c.CTag
 			}
 			return ""
@@ -375,7 +397,7 @@ func (rq *request) delete() {
 			http.Error(rq.w, "the entity tag matches", http.StatusPreconditionFailed)
 			return
 		}
-		err = st.DeleteCollection(t.kind, t.account, t.collection, pickTag(ifMatch, current))
+		err = st.DeleteCollection(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, pickTag(ifMatch, current))
 	}
 	if err != nil {
 		rq.failWrite(err)

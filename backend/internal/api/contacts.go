@@ -40,6 +40,10 @@ func contactsCode(err error, notFound string) (int, string) {
 		return http.StatusServiceUnavailable, "contacts_unavailable"
 	case errors.Is(err, pimstore.ErrNotFound), errors.Is(err, pimstore.ErrInvalidCollection), errors.Is(err, pimstore.ErrInvalidName):
 		return http.StatusNotFound, notFound
+	case errors.Is(err, pimstore.ErrReadOnly):
+		return http.StatusForbidden, "pimshare_read_only"
+	case errors.Is(err, pimstore.ErrOwnerOnly):
+		return http.StatusForbidden, "pimshare_owner_only"
 	case errors.Is(err, pimstore.ErrPrecondition):
 		return http.StatusConflict, "contacts_conflict"
 	case errors.As(err, &uc):
@@ -69,6 +73,8 @@ var contactsMessages = map[string]string{
 	"contacts_too_large":           "the contact or file is too large",
 	"contacts_invalid":             "the contact is not valid",
 	"contacts_photo_invalid":       "the picture must be JPEG, PNG or WebP and not too large",
+	"pimshare_read_only":           shareMessages["pimshare_read_only"],
+	"pimshare_owner_only":          shareMessages["pimshare_owner_only"],
 	"internal":                     "the contacts could not be read or written",
 }
 
@@ -91,17 +97,21 @@ var errNoContact = pimstore.ErrNotFound
 
 // openContact reads a contact (never a group) with its etag.
 func (a pimDataArea) openContact(store *pimstore.Store, user, book, name string) (cardweb.Contact, pimstore.Object, error) {
-	if _, err := store.GetCollection(pimstore.Contacts, user, book); err != nil {
+	ref, err := a.ref(store, pimstore.Contacts, user, book)
+	if err != nil {
 		return cardweb.Contact{}, pimstore.Object{}, err
 	}
-	info, err := store.Stat(pimstore.Contacts, user, book, name)
+	if _, err := store.GetCollection(pimstore.Contacts, ref.Owner, ref.Col); err != nil {
+		return cardweb.Contact{}, pimstore.Object{}, err
+	}
+	info, err := store.Stat(pimstore.Contacts, ref.Owner, ref.Col, name)
 	if err != nil {
 		return cardweb.Contact{}, pimstore.Object{}, err
 	}
 	if info.Group {
 		return cardweb.Contact{}, pimstore.Object{}, errNoContact
 	}
-	obj, err := store.Get(pimstore.Contacts, user, book, name)
+	obj, err := store.Get(pimstore.Contacts, ref.Owner, ref.Col, name)
 	if err != nil {
 		return cardweb.Contact{}, pimstore.Object{}, err
 	}
@@ -129,21 +139,24 @@ func (a pimDataArea) handleContacts(w http.ResponseWriter, r *http.Request) {
 	}
 	user := currentUser(r).Name
 	q, book := r.URL.Query().Get("q"), r.URL.Query().Get("book")
-	var books []string
+	var books []pimstore.Ref
 	if book != "" {
-		if _, err := store.GetCollection(pimstore.Contacts, user, book); err != nil {
+		// 1.49: a book shared with the account is listed when asked for;
+		// without book the list is the account's own (as before).
+		ref, err := a.ref(store, pimstore.Contacts, user, book)
+		if err == nil {
+			_, err = store.GetCollection(pimstore.Contacts, ref.Owner, ref.Col)
+		}
+		if err != nil {
 			contactsFail(w, r, book, err, "contact_not_found")
 			return
 		}
-		books = []string{book}
+		books = []pimstore.Ref{ref}
 	} else {
-		cols, err := store.Collections(pimstore.Contacts, user)
-		if err != nil {
+		var err error
+		if books, err = ownBooks(store, user); err != nil {
 			contactsFail(w, r, "", err, "contact_not_found")
 			return
-		}
-		for _, c := range cols {
-			books = append(books, c.ID)
 		}
 	}
 	local, now := store.Zone(), a.now()
@@ -168,20 +181,33 @@ func (a pimDataArea) handleContacts(w http.ResponseWriter, r *http.Request) {
 // contactsListTag is the ETag of the list of the books searched with q
 // (their ctags, q, the week of birthdaySoon, the zone) and the prepared
 // books.
-func (a pimDataArea) contactsListTag(store *pimstore.Store, user, q string, books []string) (string, []*cardweb.ListIndex, error) {
+func (a pimDataArea) contactsListTag(store *pimstore.Store, user, q string, books []pimstore.Ref) (string, []*cardweb.ListIndex, error) {
 	local, now := store.Zone(), a.now()
 	monday, _ := cardweb.WeekOf(now, local)
 	parts := []string{"contacts", user, volumeOf(store), q, monday.Format("2006-01-02"), local.String()}
 	indexes := make([]*cardweb.ListIndex, 0, len(books))
 	for _, b := range books {
-		ix, ctag, err := a.cache.book(store, user, b)
+		ix, ctag, err := a.cache.bookRef(store, b)
 		if err != nil {
 			return "", nil, err
 		}
 		indexes = append(indexes, ix)
-		parts = append(parts, b, ctag)
+		parts = append(parts, b.ID, b.Owner, ctag)
 	}
 	return pimETag(parts...), indexes, nil
+}
+
+// ownBooks are the Refs of the account's own address books (one).
+func ownBooks(store *pimstore.Store, user string) ([]pimstore.Ref, error) {
+	cols, err := store.Collections(pimstore.Contacts, user)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]pimstore.Ref, 0, len(cols))
+	for _, c := range cols {
+		out = append(out, pimstore.Ref{Kind: pimstore.Contacts, Viewer: user, Owner: user, Col: c.ID, ID: c.ID, Rights: pimstore.RightOwner})
+	}
+	return out, nil
 }
 
 // listTagNow is the ETag GET /contacts (all books, no search) answers
@@ -189,13 +215,9 @@ func (a pimDataArea) contactsListTag(store *pimstore.Store, user, q string, book
 // the page puts the written row in place and keeps the tag, so the live
 // event of its own write reads the list as 304.
 func (a pimDataArea) listTagNow(store *pimstore.Store, user string) string {
-	cols, err := store.Collections(pimstore.Contacts, user)
+	books, err := ownBooks(store, user)
 	if err != nil {
 		return ""
-	}
-	books := make([]string, 0, len(cols))
-	for _, c := range cols {
-		books = append(books, c.ID)
 	}
 	etag, _, err := a.contactsListTag(store, user, "", books)
 	if err != nil {
@@ -206,7 +228,11 @@ func (a pimDataArea) listTagNow(store *pimstore.Store, user string) string {
 
 // ctagOf is the ctag of a book now ("" when it cannot be read).
 func (a pimDataArea) ctagOf(store *pimstore.Store, user, book string) string {
-	c, err := store.GetCollection(pimstore.Contacts, user, book)
+	ref, err := a.ref(store, pimstore.Contacts, user, book)
+	if err != nil {
+		return ""
+	}
+	c, err := store.GetCollection(pimstore.Contacts, ref.Owner, ref.Col)
 	if err != nil {
 		return ""
 	}
@@ -275,7 +301,11 @@ func (a pimDataArea) handleCreateContact(w http.ResponseWriter, r *http.Request)
 }
 
 func (a pimDataArea) createContact(store *pimstore.Store, user, book string, in cardweb.Input) (contactWritten, error) {
-	if _, err := store.GetCollection(pimstore.Contacts, user, book); err != nil {
+	ref, err := a.writeRef(store, pimstore.Contacts, user, book)
+	if err != nil {
+		return contactWritten{}, err
+	}
+	if _, err := store.GetCollection(pimstore.Contacts, ref.Owner, ref.Col); err != nil {
 		return contactWritten{}, err
 	}
 	uid := calweb.NewUID()
@@ -284,7 +314,7 @@ func (a pimDataArea) createContact(store *pimstore.Store, user, book string, in 
 		return contactWritten{}, err
 	}
 	name := uid + ".vcf"
-	res, err := store.Put(pimstore.Contacts, user, book, name, data, pimstore.PutOptions{IfNoneMatch: true})
+	res, err := store.Put(pimstore.Contacts, ref.Owner, ref.Col, name, data, pimstore.PutOptions{IfNoneMatch: true, BeforeCommit: store.Guard(ref, nil)})
 	if err != nil {
 		return contactWritten{}, err
 	}
@@ -320,6 +350,11 @@ func (a pimDataArea) handleUpdateContact(w http.ResponseWriter, r *http.Request)
 	if !readJSONBody(w, r, &q) {
 		return
 	}
+	ref, err := a.writeRef(store, pimstore.Contacts, user, book)
+	if err != nil {
+		contactsFail(w, r, book, err, "contact_not_found")
+		return
+	}
 	_, obj, err := a.openContact(store, user, book, name)
 	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
@@ -342,7 +377,7 @@ func (a pimDataArea) handleUpdateContact(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusOK, contactWritten{ID: name, Book: book, ETag: obj.ETag, Item: a.contactRow(store, user, book, name), ListETag: a.listTagNow(store, user), CTag: a.ctagOf(store, user, book)})
 		return
 	}
-	res, err := store.Put(pimstore.Contacts, user, book, name, data, pimstore.PutOptions{IfMatch: obj.ETag})
+	res, err := store.Put(pimstore.Contacts, ref.Owner, ref.Col, name, data, pimstore.PutOptions{IfMatch: obj.ETag, BeforeCommit: store.Guard(ref, nil)})
 	if errors.Is(err, pimstore.ErrPrecondition) {
 		a.contactConflict(w, store, user, book, name)
 		return
@@ -363,11 +398,15 @@ func (a pimDataArea) handleDeleteContact(w http.ResponseWriter, r *http.Request)
 	book, name := r.PathValue("book"), r.PathValue("id")
 	user := currentUser(r).Name
 	etag := r.URL.Query().Get("etag")
-	if _, err := store.GetCollection(pimstore.Contacts, user, book); err != nil {
+	ref, err := a.writeRef(store, pimstore.Contacts, user, book)
+	if err == nil {
+		_, err = store.GetCollection(pimstore.Contacts, ref.Owner, ref.Col)
+	}
+	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
 	}
-	info, err := store.Stat(pimstore.Contacts, user, book, name)
+	info, err := store.Stat(pimstore.Contacts, ref.Owner, ref.Col, name)
 	if err == nil && info.Group {
 		err = errNoContact
 	}
@@ -383,7 +422,7 @@ func (a pimDataArea) handleDeleteContact(w http.ResponseWriter, r *http.Request)
 		a.contactConflict(w, store, user, book, name)
 		return
 	}
-	err = store.DeleteObject(pimstore.Contacts, user, book, name, info.ETag)
+	err = store.DeleteObjectGuarded(pimstore.Contacts, ref.Owner, ref.Col, name, info.ETag, store.Guard(ref, nil))
 	if errors.Is(err, pimstore.ErrPrecondition) {
 		a.contactConflict(w, store, user, book, name)
 		return

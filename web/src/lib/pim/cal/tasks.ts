@@ -15,6 +15,11 @@ export type TaskList = {
 	count: number;
 	open: number;
 	virtual: boolean;
+	/** 1.49: the owner of a list shared with the account; `readOnly` to view only. */
+	sharedBy: string;
+	readOnly: boolean;
+	/** 1.49: with how many accounts an own list is shared. */
+	sharedWith: number;
 };
 
 /** An item of a list (GET /calendar/tasks, /calendar/tasks/due). */
@@ -73,6 +78,9 @@ export function sanitizeTaskLists(raw: unknown): TaskList[] | null {
 			count: Math.max(0, Math.floor(num(l.count))),
 			open: Math.max(0, Math.floor(num(l.open))),
 			virtual: l.virtual === true,
+			sharedBy: str(l.sharedBy),
+			readOnly: l.readOnly === true,
+			sharedWith: Math.max(0, Math.floor(num(l.sharedWith))),
 		}))
 		.filter((l) => l.id !== '');
 }

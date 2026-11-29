@@ -1,0 +1,43 @@
+# 1.49: a reminder list shared with bea is a VTODO collection of her
+# CalDAV home; a VEVENT is refused there as in her own lists. bea's
+# account deleted: alex's list is shared with nobody any more.
+@seed tasks erinnerungen--titanos todo.ics todo.ics
+@share tasks erinnerungen--titanos bea write list
+
+> PROPFIND /caldav/bea/calendars/{saved:list}/
+> Auth: bea
+> Depth: 1
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propfind xmlns:A="DAV:" xmlns:B="urn:ietf:params:xml:ns:caldav"><A:prop><A:displayname/><B:supported-calendar-component-set/><A:getetag/></A:prop></A:propfind>
+< status 207
+< responses 2
+< value /caldav/bea/calendars/{saved:list}/ d:displayname Erinnerungen (alex)
+< value /caldav/bea/calendars/{saved:list}/ cal:supported-calendar-component-set <cal:comp name="VTODO"/>
+< value /caldav/bea/calendars/{saved:list}/todo.ics d:getetag {etag:todo.ics}
+
+> PUT /caldav/bea/calendars/{saved:list}/new.ics
+> Auth: bea
+> Content-Type: text/calendar; charset=utf-8
+> If-None-Match: *
+> Body: reminder-new.ics
+< status 201
+
+> PUT /caldav/bea/calendars/{saved:list}/event.ics
+> Auth: bea
+> Content-Type: text/calendar; charset=utf-8
+> If-None-Match: *
+> Body: dentist.ics
+< status 403
+< error cal:supported-calendar-component
+
+> GET /caldav/alex/calendars/erinnerungen--titanos/new.ics
+> Auth: alex
+< status 200
+< body reminder-new.ics
+
+@forget bea
+
+> GET /caldav/alex/calendars/erinnerungen--titanos/new.ics
+> Auth: alex
+< status 200
