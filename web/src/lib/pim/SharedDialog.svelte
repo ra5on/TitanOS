@@ -73,15 +73,15 @@
 		</div>
 		{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 		<div class="dialog-actions">
+			<button type="button" class="btn" disabled={busy} onclick={onclose}
+				>{t('pimshare.close')}</button
+			>
 			<button
 				type="button"
 				class="btn btn-danger leave"
 				disabled={busy}
 				onclick={() => (confirm = true)}
 				data-leave>{t('pimshare.leave')}</button
-			>
-			<button type="button" class="btn" disabled={busy} onclick={onclose}
-				>{t('pimshare.close')}</button
 			>
 		</div>
 	</Dialog>

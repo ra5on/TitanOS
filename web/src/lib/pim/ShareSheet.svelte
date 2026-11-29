@@ -179,6 +179,9 @@
 			{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 			{#if saved}<p class="saved" role="status">{t('pimshare.saved')}</p>{/if}
 			<div class="dialog-actions">
+				<button type="button" class="btn" disabled={busy} onclick={onclose}
+					>{t('pimshare.close')}</button
+				>
 				{#if stored > 0}
 					<button
 						type="button"
@@ -188,9 +191,6 @@
 						data-share-end>{t('pimshare.end')}</button
 					>
 				{/if}
-				<button type="button" class="btn" disabled={busy} onclick={onclose}
-					>{t('pimshare.close')}</button
-				>
 				<button
 					type="submit"
 					class="btn btn-primary"
