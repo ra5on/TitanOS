@@ -33,6 +33,8 @@ import {
 	type FileOpener,
 } from '#lib/docker-opens.ts';
 import { openInWebApp } from '#lib/webapps/open.ts';
+import { NEW_VM, newVmHref } from '#lib/iso-browser.ts';
+import { goto } from '$app/navigation';
 import { FilesState, join } from './files-state.svelte.ts';
 import type UndoPanel from './UndoPanel.svelte';
 import { FileJobs } from './file-jobs.svelte.ts';
@@ -204,6 +206,14 @@ export class FilesPage extends FilesState {
 	/** "Öffnen mit": an app chosen for this file, and with "always" as its standard app. */
 	openWith = async (entry: FileEntry, app: string, always: boolean) => {
 		if (this.macCompanion(entry)) return;
+		// 1.44: a new VM with this image or ISO, in the window of the VMs.
+		if (app === NEW_VM) {
+			const href = newVmHref(this.rootId.replace(/^volume\//, ''), this.dir, entry.name);
+			if (inWindow)
+				window.parent.postMessage({ type: 'titanos-open-window', href }, location.origin);
+			else void goto(href);
+			return;
+		}
 		if (app.startsWith('docker:')) return this.openDocker(entry, app.slice(7), always);
 		if (always) {
 			try {

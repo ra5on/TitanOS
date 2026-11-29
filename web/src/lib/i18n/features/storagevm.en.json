@@ -168,5 +168,6 @@
 	"vmpage.snapshotCount": "{count} snapshots",
 	"vmpage.editAll": "Edit all settings",
 	"vmpage.editAllDesc": "Name, description, cores, devices, folders, schedule and drive",
-	"vmpage.cdEmpty": "empty"
+	"vmpage.cdEmpty": "empty",
+	"vmnew.openWith": "New VM with it"
 }

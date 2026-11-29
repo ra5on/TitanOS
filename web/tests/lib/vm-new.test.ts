@@ -58,3 +58,16 @@ describe('new VM: how an image may be used', () => {
 		expect(imageUse('', undefined, null).direct).toBe(false);
 	});
 });
+
+describe('new VM: handed over from the file manager', () => {
+	it('opens the page with the image or the ISO of a volume', async () => {
+		const { newVmHref, newVmKind } = await import('../../src/lib/iso-browser.ts');
+		expect(newVmKind('haos_ova-18.4.qcow2')).toBe('image');
+		expect(newVmKind('debian.ISO')).toBe('iso');
+		expect(newVmKind('notes.txt')).toBe('');
+		expect(newVmHref('Daten', 'vms/ha', 'haos.qcow2')).toBe(
+			'/vms/new?image=%2Fmnt%2FDaten%2Fvms%2Fha%2Fhaos.qcow2',
+		);
+		expect(newVmHref('Daten', '', 'debian.iso')).toBe('/vms/new?iso=%2Fmnt%2FDaten%2Fdebian.iso');
+	});
+});

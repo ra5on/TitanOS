@@ -9,6 +9,18 @@ export const isISO = (name: string) => /\.iso$/i.test(name);
 /** 1.44: the disk images a VM can use or copy (as the NAS's image search knows them). */
 export const isImage = (name: string) => /\.(qcow2|img|raw|vmdk|vhdx|vdi)$/i.test(name);
 
+/** 1.44: "Öffnen mit › Neue VM" in the file manager. */
+export const NEW_VM = 'vm:new';
+/** What a file gives a new VM: its system image or its installation medium. */
+export const newVmKind = (name: string): 'image' | 'iso' | '' =>
+	isImage(name) ? 'image' : isISO(name) ? 'iso' : '';
+/** The page of a new VM with a file of a volume handed over (`/vms/new?image=…`). */
+export function newVmHref(volume: string, path: string, name: string): string {
+	const kind = newVmKind(name);
+	if (!kind) return '/vms/new';
+	return `/vms/new?${new URLSearchParams({ [kind]: isoPath(volume, path, name) })}`;
+}
+
 /** Path QEMU gets for a file in a folder of a volume. */
 export function isoPath(volume: string, dir: string, name: string): string {
 	return [MOUNT_ROOT, volume, ...dir.split('/').filter(Boolean), name].join('/');

@@ -168,5 +168,6 @@
 	"vmpage.snapshotCount": "{count} Snapshots",
 	"vmpage.editAll": "Alle Einstellungen bearbeiten",
 	"vmpage.editAllDesc": "Name, Beschreibung, Kerne, Geräte, Ordner, Zeitplan und Laufwerk",
-	"vmpage.cdEmpty": "leer"
+	"vmpage.cdEmpty": "leer",
+	"vmnew.openWith": "Neue VM damit"
 }
