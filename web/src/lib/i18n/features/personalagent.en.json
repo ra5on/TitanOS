@@ -509,5 +509,12 @@
 	"pa.prop.arg.replacements": "Replacements",
 	"pa.prop.arg.value": "Value",
 	"pa.prop.arg.type": "Kind",
-	"pa.prop.finished": "Done: {what}"
+	"pa.prop.finished": "Done: {what}",
+	"pa.read.title": "Reading",
+	"pa.read.note": "Mail, files, calendar, contacts, reminders, the state of the NAS with logs and container output, the manual and the internet. Changing, sending and deleting always ask. Each area can be set on its own below.",
+	"pa.read.auto": "Read without asking",
+	"pa.read.ask": "Ask before reading",
+	"pa.read.isAuto": "The Agent reads without asking.",
+	"pa.read.isAsk": "The Agent asks before every read.",
+	"pa.read.mixed": "Mixed: {auto} without asking, {ask} with asking, {never} never."
 }

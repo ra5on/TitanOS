@@ -1211,3 +1211,26 @@ main:has(> .pa-shell) {
 .pa-ui .pa-button.pa-danger {
 	color: var(--danger-text, #ff7b72);
 }
+
+/* 1.45: reading of the Agent at the top of the rights, one choice for all
+   and each area below; the state is also said in words. */
+.pa-reading {
+	display: grid;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+.pa-reading h3 {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+}
+.pa-reading .pa-filterbar button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.pa-reading-state {
+	margin: 0;
+	overflow-wrap: break-word;
+}

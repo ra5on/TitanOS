@@ -509,5 +509,12 @@
 	"pa.prop.arg.replacements": "Ersetzungen",
 	"pa.prop.arg.value": "Wert",
 	"pa.prop.arg.type": "Art",
-	"pa.prop.finished": "Erledigt: {what}"
+	"pa.prop.finished": "Erledigt: {what}",
+	"pa.read.title": "Lesen",
+	"pa.read.note": "Mails, Dateien, Kalender, Kontakte, Erinnerungen, der Zustand des NAS mit Protokollen und Container-Ausgaben, das Handbuch und das Internet. Ändern, Senden und Löschen fragen immer. Darunter lässt sich jeder Bereich einzeln einstellen.",
+	"pa.read.auto": "Lesen ohne Nachfrage",
+	"pa.read.ask": "Lesen mit Nachfrage",
+	"pa.read.isAuto": "Der Agent liest ohne Nachfrage.",
+	"pa.read.isAsk": "Der Agent fragt vor jedem Lesen.",
+	"pa.read.mixed": "Gemischt: {auto} ohne Nachfrage, {ask} mit Nachfrage, {never} nie."
 }
