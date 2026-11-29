@@ -267,6 +267,7 @@ var personalAgentWords = map[string]*regexp.Regexp{
 	"calendar":  regexp.MustCompile(`(?i)termin|kalender|frei|calendar|meeting`),
 	"reminders": regexp.MustCompile(`(?i)erinner|aufgabe|todo|reminder|task`),
 	"contacts":  regexp.MustCompile(`(?i)kontakt|adresse|telefon|nummer|contact|phone`),
+	"mail":      regexp.MustCompile(`(?i)mail|nachricht|posteingang|postfach|inbox|antwort`),
 	"files":     regexp.MustCompile(`(?i)datei|ordner|dokument|pdf|word|excel|file|folder`),
 	"docker":    regexp.MustCompile(`(?i)docker|container|\bapps?\b`),
 	"vms":       regexp.MustCompile(`(?i)\bvms?\b|virtuell|lxc|maschine`),
@@ -284,7 +285,7 @@ var personalAgentWords = map[string]*regexp.Regexp{
 
 // personalAgentAreaWords name the areas for tools_load.
 var personalAgentAreaWords = map[string]string{
-	"calendar": "Kalender", "reminders": "Erinnerungen", "contacts": "Kontakte", "files": "Dateien", "docker": "Apps und Container",
+	"calendar": "Kalender", "reminders": "Erinnerungen", "contacts": "Kontakte", "mail": "E-Mail", "files": "Dateien", "docker": "Apps und Container",
 	"vms": "VMs und Systemcontainer", "storage": "Speicher und Platten", "shares": "Freigaben", "backups": "Sicherungen",
 	"updates": "Updates, Neustart, Ausschalten", "network": "Netzwerk und Firewall", "home": "Home Assistant", "accounts": "Konten",
 	"plugins": "Plugins", "system": "Zustand, Meldungen, Protokolle, USV", "help": "Handbuch", "web": "Internet",
@@ -535,7 +536,7 @@ func (s *Server) personalAgentPrompt(u auth.User, caps map[string]pa.Capability,
 		return b.String()
 	}
 	b.WriteString(`Du hast Werkzeuge. Benutze sie, statt zu sagen, dass du etwas nicht kannst, keinen Zugriff oder keine aktuellen Daten hast:
-- Kalender (calendar_*), Erinnerungen (tasks_*), Kontakte (contacts_*): lesen, anlegen, ändern, löschen. Zum Ändern oder Löschen erst suchen und die id aus dem Ergebnis nehmen, nie eine erfinden. Zeiten als 2026-12-01T10:00 in der Zone oben.
+- Kalender (calendar_*), Erinnerungen (tasks_*), Kontakte (contacts_*), E-Mail (mail_*): lesen, anlegen, ändern, löschen, senden. Zum Ändern oder Löschen erst suchen und die id aus dem Ergebnis nehmen, nie eine erfinden. Zeiten als 2026-12-01T10:00 in der Zone oben.
 - Internet (web_search, danach web_read einer Trefferadresse) für Wetter, Nachrichten und alles Aktuelle. Schreib nie Namen, Inhalte oder Pfade vom NAS in eine Suche.
 - NAS: Zustand, Speicher, Freigaben, Dateien, Apps/Container, VMs, Sicherungen, Updates, Home Assistant – soweit Werkzeuge dafür da sind.
 - Handbuch (docs_search) für „Wie richte ich … ein?“.

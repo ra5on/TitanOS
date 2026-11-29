@@ -581,3 +581,43 @@ func TestPersonalAgentWebSettings(t *testing.T) {
 		t.Fatal("setting changed by a user")
 	}
 }
+
+// Mail through the archived agent's tools: reading runs in the answer,
+// sending waits for the card and then goes out exactly once.
+func TestPersonalAgentMailSearchAndSend(t *testing.T) {
+	ts, provider, _ := newMailServer(t)
+	ts.server.opts.PersonalDataDir = t.TempDir()
+	ts.server.initPersonalTools()
+	ts.grantMail("alex")
+	ts.addMailbox(ts.client, provider)
+	provider.Deliver("INBOX", fixtureDelivery)
+	model := personalModelServer(t, ts)
+	model.add(personalCallReply("mail_search", `{"query":"Liefertermin"}`),
+		personalCallReply("mail_send", `{"to":["vendor@example.test"],"subject":"Re: Liefertermin","text":"Der 30. November passt."}`),
+		personalTextReply("Die Antwort ist vorbereitet – bitte freigeben."))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "mail-1", Tool: "chat.ask", Prompt: "Such die Mail zum Liefertermin und antworte, dass es passt"})
+	workOne(t, ts.server)
+	if res := model.last().toolResult("mail_search"); !strings.Contains(res, "Liefertermin") {
+		t.Fatalf("mail not searched: %s", res)
+	}
+	child := personalChild(t, ts, j.ID)
+	if child.Request.Tool != "mail.new" {
+		t.Fatalf("proposal: %+v", child.Request)
+	}
+	workOne(t, ts.server)
+	child = personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+child.ID, nil)
+	if child.Phase != "approval" || len(provider.Sent()) != 0 || !strings.Contains(child.Preview.Text, "vendor@example.test") {
+		t.Fatalf("sent without approval: %+v %d", child, len(provider.Sent()))
+	}
+	personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs/"+child.ID+"/approve", map[string]string{"token": child.Token})
+	workOne(t, ts.server)
+	child = personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+child.ID, nil)
+	if child.Status != "done" || len(provider.Sent()) != 1 {
+		t.Fatalf("approved mail not sent once: %+v %d", child, len(provider.Sent()))
+	}
+	// Without the release of Mail the account has no mail tools.
+	bea, _ := ts.users.Create("bea", testPassword, auth.RoleUser)
+	if _, ok := ts.server.personalModelTool(bea, "mail_search"); ok {
+		t.Fatal("an account without Mail got mail tools")
+	}
+}

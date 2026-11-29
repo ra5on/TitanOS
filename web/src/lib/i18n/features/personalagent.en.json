@@ -358,5 +358,9 @@
 	"pa.proposed": "Proposed by the Agent",
 	"pa.webSearch": "The Agent's web search",
 	"pa.webSearchNote": "With the address of your own SearXNG (such as the SearXNG app of the app catalog, port 8580) the Agent searches there; empty searches with DuckDuckGo. When your own search does not answer, it uses DuckDuckGo and says so.",
-	"pa.searx": "Address of your own search (SearXNG)"
+	"pa.searx": "Address of your own search (SearXNG)",
+	"pa.cap.mail.search": "Search and read e-mails",
+	"pa.cap.mail.draft": "Save an e-mail draft",
+	"pa.cap.mail.new": "Send a new e-mail",
+	"pa.cap.mail.organize": "Move or delete e-mails"
 }
