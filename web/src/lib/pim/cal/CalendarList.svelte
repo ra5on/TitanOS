@@ -13,6 +13,11 @@
 	// a tick shows one (the word "ausgeblendet" when not), the arrow opens
 	// its settings (name, color, import, export, delete); below "Neuer
 	// Kalender", "Alle ausblenden"/"Alle einblenden" and the iPhone page.
+	// 1.49 (PLAN 133): calendars other accounts shared with this one say
+	// "geteilt von <Konto>" (and "nur ansehen") under their name, with the
+	// people symbol; on the phone they have their own group "Mit mir
+	// geteilt". Their arrow/⋯ opens what the recipient may do there. An own
+	// calendar shared with others says "geteilt".
 	import Icon from '#lib/components/Icon.svelte';
 	import SortGrip, { sortKey } from '#lib/components/SortGrip.svelte';
 	import { t } from '#lib/i18n/index.svelte.ts';
@@ -53,9 +58,14 @@
 				list: calendars.filter((c) => c.kind === 'own'),
 			},
 			{
+				key: 'shared',
+				label: t('pimshare.group'),
+				list: calendars.filter((c) => c.kind === 'shared'),
+			},
+			{
 				key: 'more',
 				label: t('calendar.group.more'),
-				list: calendars.filter((c) => c.kind !== 'own'),
+				list: calendars.filter((c) => c.kind === 'birthdays'),
 			},
 		].filter((g) => g.list.length),
 	);
@@ -68,6 +78,18 @@
 	{/if}
 	{#if c.unavailable}
 		<small>{t('calendar.birthdaysUnreadable')}</small>
+	{/if}
+	{#if c.kind === 'shared'}
+		<small class="share-note" data-shared-by={c.sharedBy}
+			><Icon name="users" size={13} /><span
+				>{t('pimshare.sharedBy', { name: c.sharedBy })}{#if c.readOnly}{' · ' +
+						t('pimshare.viewOnly')}{/if}</span
+			></small
+		>
+	{:else if c.sharedWith > 0}
+		<small class="share-note" data-shared-with={c.sharedWith}
+			><Icon name="users" size={13} /><span>{t('pimshare.sharedMark')}</span></small
+		>
 	{/if}
 	{#if c.hidden}<small class="hidden-word">{t('calendar.hidden')}</small>{/if}
 {/snippet}
@@ -92,7 +114,7 @@
 							<span class="dot" aria-hidden="true"></span>
 							<span class="cn"><span class="name">{calName(c)}</span>{@render sub(c)}</span>
 						</label>
-						{#if !c.readOnly && c.kind !== 'birthdays'}
+						{#if c.kind !== 'birthdays'}
 							<button
 								type="button"
 								class="ib quiet"
@@ -143,7 +165,7 @@
 							{@render sub(c)}
 						</span>
 					</label>
-					{#if !c.readOnly && c.kind !== 'birthdays'}
+					{#if c.kind !== 'birthdays'}
 						<button
 							type="button"
 							class="ib quiet"
@@ -233,6 +255,15 @@
 		padding: 3px 0;
 		overflow-wrap: break-word;
 		hyphens: auto;
+	}
+	.share-note {
+		hyphens: manual;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.share-note :global(svg) {
+		flex: none;
 	}
 	.cn small,
 	.off .name {

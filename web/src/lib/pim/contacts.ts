@@ -97,7 +97,16 @@ export function sanitizeItem(raw: unknown): Item | null {
 
 // ---- 1.13: address books, groups, duplicates (GET /contacts/overview) ----
 
-export type Book = { id: string; name: string; count: number };
+export type Book = {
+	id: string;
+	name: string;
+	count: number;
+	/** 1.49: the owner of a book shared with the account; `readOnly` to view only. */
+	sharedBy: string;
+	readOnly: boolean;
+	/** 1.49: with how many accounts the own book is shared. */
+	sharedWith: number;
+};
 /** A group (iOS's group vCard): its members as contact ids; `other` members TitanOS cannot show. */
 export type Group = {
 	id: string;
@@ -136,7 +145,14 @@ export function sanitizeOverview(raw: unknown): Overview | null {
 		books: o.books
 			.map(rec)
 			.filter((b) => str(b.id) !== '')
-			.map((b) => ({ id: str(b.id), name: str(b.name), count: count(b.count) })),
+			.map((b) => ({
+				id: str(b.id),
+				name: str(b.name),
+				count: count(b.count),
+				sharedBy: str(b.sharedBy),
+				readOnly: b.readOnly === true,
+				sharedWith: count(b.sharedWith),
+			})),
 		groups: o.groups.map(sanitizeGroup).filter((g): g is Group => g !== null),
 		duplicates: count(o.duplicates),
 	};

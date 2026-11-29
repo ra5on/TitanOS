@@ -13,6 +13,10 @@
 	// and "Am iPhone einrichten". Compact (the phone, under 620 px) with the
 	// big title "Listen" and grouped rows of 48 px; in the columns of the
 	// desktop the same entries flat in the side bar.
+	// 1.49 (PLAN 133): the own book has "Teilen …" (the people symbol
+	// beside it); books other accounts shared with this one stand under
+	// "Mit mir geteilt" with "geteilt von <Konto>" (and "nur ansehen") in
+	// words, their ⋯ says what this account may do there.
 
 	/** The contact being dragged from the list (its id), for the groups as drop targets. */
 	export const contactDrag = $state({ id: '' });
@@ -20,6 +24,7 @@
 	/** What the side bar points at. */
 	export type SidePlace =
 		| { kind: 'book' }
+		| { kind: 'shared'; id: string }
 		| { kind: 'group'; id: string }
 		| { kind: 'suggestions' }
 		| { kind: 'duplicates' };
@@ -53,6 +58,10 @@
 		ondropgroup: (group: Group, contact: string) => void;
 		/** "Import und Export". */
 		ontransfer: () => void;
+		/** 1.49: "Teilen …" of the own book. */
+		onshare?: (b: Book) => void;
+		/** 1.49: what this account may do in a book shared with it. */
+		onsharedinfo?: (b: Book) => void;
 	};
 	let {
 		books,
@@ -68,9 +77,18 @@
 		onnewgroup,
 		ondropgroup,
 		ontransfer,
+		onshare,
+		onsharedinfo,
 	}: Props = $props();
 
-	const shownBooks = $derived(applyOrder(books, orderOf('contacts'), (b) => b.id));
+	const shownBooks = $derived(
+		applyOrder(
+			books.filter((b) => !b.sharedBy),
+			orderOf('contacts'),
+			(b) => b.id,
+		),
+	);
+	const sharedBooks = $derived(books.filter((b) => !!b.sharedBy));
 	const keys = $derived(shownBooks.map((b) => b.id));
 	const bookName = (b: Book) =>
 		b.id === 'kontakte' ? t('contacts.side.contacts') : b.name || b.id;
@@ -90,6 +108,9 @@
 		ondropgroup(g, contactDrag.id);
 	}
 	const allHere = $derived(place.kind === 'book');
+	const sharedNote = (b: Book) =>
+		t('pimshare.sharedBy', { name: b.sharedBy }) +
+		(b.readOnly ? ' · ' + t('pimshare.viewOnly') : '');
 </script>
 
 {#snippet inner(icon: IconName, name: string, n: number | null, label: string)}
@@ -144,6 +165,16 @@
 							sortKey(e, keys, b.id, bookName(b), (next) => setOrder('contacts', next))}
 						>{@render inner('book', bookName(b), b.count, countText(b.count))}</button
 					>
+					{#if onshare}
+						<button
+							type="button"
+							class="side-btn share"
+							aria-label={t('pimshare.title', { name: bookName(b) })}
+							title={t('pimshare.title', { name: bookName(b) })}
+							data-share-book={b.id}
+							onclick={() => onshare(b)}><Icon name="users" size={15} /></button
+						>
+					{/if}
 					{#if wide && keys.length > 1}
 						<SortGrip
 							group="books"
@@ -154,12 +185,59 @@
 						/>
 					{/if}
 				</li>
+				{#if b.sharedWith > 0}
+					<li class="note small" data-shared-with={b.sharedWith}>
+						<Icon name="users" size={13} /><span>{t('pimshare.sharedMark')}</span>
+					</li>
+				{/if}
 			{/each}
 			{#if loading && !books.length}
 				<li class="muted small wait" role="status">{t('common.loading')}</li>
 			{/if}
 		</ul>
 	</section>
+
+	{#if sharedBooks.length}
+		<section class="part" aria-labelledby="con-shared">
+			<h3 id="con-shared" class="head">{t('pimshare.group')}</h3>
+			<ul class="box">
+				{#each sharedBooks as b (b.id)}
+					{@const current = place.kind === 'shared' && place.id === b.id}
+					<li class="line shared">
+						<button
+							type="button"
+							class="entry"
+							class:current
+							aria-current={current ? 'page' : undefined}
+							data-shared-book={b.id}
+							onclick={() => onpick({ kind: 'shared', id: b.id })}
+							><span class="ic"><Icon name="book" size={compact ? 22 : 17} /></span><span
+								class="name"
+								>{b.name || b.id}<small class="by" data-shared-by={b.sharedBy}
+									>{sharedNote(b)}</small
+								></span
+							><span class="count"
+								><span aria-hidden="true">{b.count}</span><span class="sr-only"
+									>{countText(b.count)}</span
+								></span
+							>{#if compact}<span class="chev"><Icon name="chevronRight" size={16} /></span
+								>{/if}</button
+						>
+						{#if onsharedinfo}
+							<button
+								type="button"
+								class="side-btn"
+								aria-label={t('calendar.settingsOf', { name: b.name || b.id })}
+								title={t('calendar.settingsOf', { name: b.name || b.id })}
+								data-shared-info={b.id}
+								onclick={() => onsharedinfo(b)}><Icon name="more" size={15} /></button
+							>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
 
 	<section class="part" aria-labelledby="con-groups">
 		<div class="headrow">
@@ -347,6 +425,19 @@
 		font-size: var(--text-sm);
 		font-weight: 400;
 	}
+	.by {
+		display: block;
+		color: var(--muted);
+		font-size: var(--text-sm);
+		font-weight: 400;
+	}
+	.note {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 0 var(--space-2-5) var(--space-1);
+		color: var(--muted);
+	}
 	.chev {
 		flex: none;
 		display: inline-flex;
@@ -428,6 +519,10 @@
 	}
 	.compact > .box {
 		margin-top: var(--space-3);
+	}
+	.compact .side-btn {
+		width: 44px;
+		height: 44px;
 	}
 	.compact .entry {
 		gap: var(--space-3);

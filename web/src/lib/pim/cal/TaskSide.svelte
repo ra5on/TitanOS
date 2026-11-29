@@ -84,7 +84,14 @@
 						onkeydown={(e) => sortKey(e, keys, l.id, l.name, (next) => void data.sort(next))}
 						><span class="sw" aria-hidden="true"></span><span class="ln">{l.name}</span><span
 							class="cnt">{t('calendar.tasks.open', { n: l.open })}</span
-						></button
+						>{#if l.sharedBy}<span class="share-note" data-shared-by={l.sharedBy}
+								><Icon name="users" size={13} /><span
+									>{t('pimshare.sharedBy', { name: l.sharedBy })}{#if l.readOnly}{' · ' +
+											t('pimshare.viewOnly')}{/if}</span
+								></span
+							>{:else if l.sharedWith > 0}<span class="share-note" data-shared-with={l.sharedWith}
+								><Icon name="users" size={13} /><span>{t('pimshare.sharedMark')}</span></span
+							>{/if}</button
 					>
 					<button
 						type="button"
@@ -105,7 +112,7 @@
 				</div>
 			{/each}
 		</div>
-		{#if chosen}
+		{#if chosen && !chosen.readOnly}
 			<form class="add" onsubmit={add}>
 				<input
 					class="field"
@@ -125,6 +132,10 @@
 				>
 			</form>
 			{#if addError}<p class="notice-error small" role="alert">{addError}</p>{/if}
+		{:else if chosen}
+			<p class="muted small" data-list-view-only>{t('pimshare.shared.canRead')}</p>
+		{/if}
+		{#if chosen}
 			<ul class="items" aria-label={chosen.name}>
 				{#each data.items as task (task.list + '/' + task.id)}
 					<li>
@@ -169,6 +180,19 @@
 		margin: 0;
 		font-size: var(--text-base);
 		font-weight: 600;
+	}
+	.share-note {
+		flex-basis: 100%;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		color: var(--muted);
+		font-size: var(--text-sm);
+		text-align: start;
+		overflow-wrap: break-word;
+	}
+	.share-note :global(svg) {
+		flex: none;
 	}
 	.small {
 		margin: 0;

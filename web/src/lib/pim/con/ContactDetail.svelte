@@ -57,6 +57,8 @@
 		/** The open group the contact is in ("Aus „…“ entfernen"). */
 		inGroup?: string;
 		onedit: () => void;
+		/** 1.49: false in a book shared to view only (no "Bearbeiten"). */
+		canEdit?: boolean;
 		onmail: (addr: string) => void;
 		onevent: () => void;
 		onme?: (on: boolean) => void;
@@ -75,6 +77,7 @@
 		isMe = false,
 		inGroup = '',
 		onedit,
+		canEdit = true,
 		onmail,
 		onevent,
 		onme,
@@ -173,9 +176,9 @@
 
 <article class="detail" class:compact data-contact-detail={contact.id}>
 	{#snippet edit()}
-		<button type="button" class="link" onclick={onedit} data-contact-edit
-			>{t('contacts.edit')}</button
-		>
+		{#if canEdit}<button type="button" class="link" onclick={onedit} data-contact-edit
+				>{t('contacts.edit')}</button
+			>{/if}
 	{/snippet}
 	{#if compact}
 		<div class="nav">

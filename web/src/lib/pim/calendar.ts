@@ -20,11 +20,20 @@ export type Calendar = {
 	color: string;
 	order: number;
 	readOnly: boolean;
-	kind: 'own' | 'birthdays';
+	/** 1.49: `shared` – another account shared it with this one (`sharedBy`). */
+	kind: 'own' | 'shared' | 'birthdays';
 	count: number;
 	hidden: boolean;
 	unavailable: boolean;
+	/** 1.49: the owner of a shared calendar. */
+	sharedBy: string;
+	/** 1.49: with how many accounts an own calendar is shared. */
+	sharedWith: number;
 };
+
+/** 1.49: events can be written into it (an own one, or one shared to edit). */
+export const writableCalendar = (c: Pick<Calendar, 'kind' | 'readOnly'>) =>
+	(c.kind === 'own' || c.kind === 'shared') && !c.readOnly;
 
 export type Rule = {
 	freq: 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -82,10 +91,14 @@ export function sanitizeCalendars(raw: unknown): Calendar[] | null {
 			readOnly: c.readOnly === true,
 			kind: (c.kind === 'birthdays' || c.id === BIRTHDAYS
 				? 'birthdays'
-				: 'own') as Calendar['kind'],
+				: c.kind === 'shared' && str(c.sharedBy)
+					? 'shared'
+					: 'own') as Calendar['kind'],
 			count: Math.max(0, Math.floor(num(c.count))),
 			hidden: c.hidden === true,
 			unavailable: c.unavailable === true,
+			sharedBy: c.kind === 'shared' ? str(c.sharedBy) : '',
+			sharedWith: Math.max(0, Math.floor(num(c.sharedWith))),
 		}))
 		.filter((c) => c.id !== '');
 }

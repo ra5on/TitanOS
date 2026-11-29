@@ -55,6 +55,7 @@
 		intervalUnit,
 		repeatKinds,
 		toSimple,
+		writableCalendar,
 		type CalEvent,
 		type Calendar,
 		type Repeat,
@@ -228,7 +229,7 @@
 	let askDiscard = $state(false);
 	let done = $state(false);
 
-	const own = $derived(calendars.filter((c) => c.kind === 'own' && !c.readOnly));
+	const own = $derived(calendars.filter((c) => writableCalendar(c)));
 	// New events in the NAS zone (/calendar/access), the browser's without one.
 	let nasZone = $state(viewZone());
 	const zone = $derived(editing ? (event?.timezone ?? '') : draftZone || nasZone);
@@ -257,15 +258,15 @@
 				form = formOf(event);
 			} else {
 				const first =
-					calendars.find((c) => c.id === startCalendar && c.kind === 'own' && !c.readOnly) ??
-					calendars.find((c) => c.kind === 'own' && !c.readOnly && !c.hidden) ??
-					calendars.find((c) => c.kind === 'own' && !c.readOnly);
+					calendars.find((c) => c.id === startCalendar && writableCalendar(c)) ??
+					calendars.find((c) => writableCalendar(c) && !c.hidden) ??
+					calendars.find((c) => writableCalendar(c));
 				form = { ...blank(nasZone), calendar: first?.id ?? '' };
 			}
 			// What was there before the draft: the change is what differs from it.
 			initial = JSON.stringify(form);
 			if (draft) {
-				const ids = calendars.filter((c) => c.kind === 'own' && !c.readOnly).map((c) => c.id);
+				const ids = calendars.filter((c) => writableCalendar(c)).map((c) => c.id);
 				const put = eventDraftForm(form, f, ids);
 				form = put.form;
 				draftRule = put.rule;
