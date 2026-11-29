@@ -268,7 +268,7 @@ func agentStartProblem(err error) string {
 	case strings.Contains(err.Error(), "switched off"):
 		return "Der KI-Agent ist ausgeschaltet."
 	case strings.Contains(err.Error(), "no model"):
-		return "Es ist kein Modell gewählt (Systemsteuerung › KI-Agent)."
+		return "Es ist kein Modell gewählt (Einstellungen › KI-Agent)."
 	}
 	return "Der Agent war nicht bereit. Einzelheiten stehen im Protokoll."
 }

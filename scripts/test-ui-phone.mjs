@@ -377,10 +377,12 @@ for (const [width, height] of [
   await ctx.close();
 }
 
-// PLAN 69/78, since 0.87 in levels: the control panel on a phone lists the
-// areas as rows in one column (no overview cards there), an area opens one
-// level down to its pages, and the arrow of the bar goes one level back.
-// Long names like "Benachrichtigungen" stay whole, nothing leaves the screen.
+// PLAN 69/78, 1.47 (§127): the control panel on a phone is one list – the
+// card of the NAS, its buttons, every area with its pages in one column (no
+// overview cards, no NAS column, no "?area=" level), the shortcuts. "?area="
+// scrolls to the area's heading; the arrow of the bar goes from a page back
+// to that heading, from the list home. Long names like "Benachrichtigungen"
+// stay whole, nothing leaves the screen.
 {
   const { ctx, page } = await phone(390, 844, { cluster: false });
   await page.goto(base + "/settings");
@@ -404,17 +406,22 @@ for (const [width, height] of [
       assert.ok(b.r <= 391, `${what}: rows inside the screen (${b.r})`);
     return boxes.length;
   };
-  // The phone has no side bar: it keeps the search, then the areas.
+  const groups = '#settings-home-results .sgroup[id^="settings-home-group-"]';
+  // The phone has no side bar: it keeps the search, then the NAS, the areas.
   await page.getByRole("searchbox", { name: "Einstellungen suchen" }).waitFor();
+  await page.locator('#settings-home-nas a.card[href="/settings/about"]').waitFor();
   const shortcuts = await page.locator("#settings-tasks a.srow").evaluateAll((links) =>
     links.map((link) => link.getBoundingClientRect().toJSON()),
   );
   assert.equal(new Set(shortcuts.map((box) => Math.round(box.left))).size, 2, "quick tasks in two columns");
   assert.ok(shortcuts.every((box) => box.left >= 0 && box.right <= 391), "all quick tasks fit");
-  assert.ok((await column("areas", "#settings-home-areas")) >= 5, "the areas as rows");
-  // The overview cards only where there is room: not on the phone.
+  assert.ok((await page.locator(groups).count()) >= 5, "the areas as groups");
+  assert.ok((await column("pages of the areas", groups)) >= 5, "the pages as rows");
+  // The overview cards and the NAS's bars only where there is room: not on the phone.
   await page.waitForTimeout(400);
   assert.equal(await page.locator(".overview").count(), 0, "no overview cards");
+  assert.equal(await page.locator("#settings-home-nas .nas-bars").count(), 0, "no bars");
+  assert.equal(await page.locator('a.srow[href*="?area="]').count(), 0, "no area level");
   const name = tile.locator(".srow-title");
   const lines = await name.evaluate((el) =>
     Math.round(
@@ -425,28 +432,39 @@ for (const [width, height] of [
   assert.ok(lines <= 1, `name on one line (${lines})`);
   await noSideways(page, 390, "settings areas");
   await page.screenshot({ path: `${out}/settings-one-column.png` });
-  // One level down: the pages of an area, under its name.
-  await page
-    .locator("a.srow", { hasText: "Netzwerk und Fernzugriff" })
-    .first()
-    .tap();
-  await page.waitForURL(/[?&]area=network/);
-  await page.locator("a.srow", { hasText: "WireGuard" }).first().waitFor();
-  assert.ok((await column("pages of an area", "#settings-home-group-network")) >= 3, "the area's pages");
-  assert.equal(
-    await page.locator("a.srow", { hasText: "Benachrichtigungen" }).count(),
-    0,
-    "only the area's pages",
-  );
-  await noSideways(page, 390, "settings area");
-  await page.screenshot({ path: `${out}/settings-area.png` });
-  // The arrow of the bar goes one level back, to the areas.
+  // An area of the list: its pages under its name, in one column.
+  const network = "#settings-home-group-network";
+  assert.ok((await column("pages of an area", network)) >= 3, "the area's pages");
+  // A page of it, and the arrow of the bar back to the area's heading.
+  await page.locator(`${network} a.srow[href="/settings/network"]`).tap();
+  await page.waitForURL(/\/settings\/network$/);
   await page
     .locator("header.phone-bar")
     .getByRole("button", { name: "Eine Ebene zurück" })
     .tap();
-  await tile.waitFor();
-  assert.ok(!/[?&]area=/.test(page.url()), "back at the areas");
+  await page.waitForURL(/\/settings\?area=network$/);
+  await page.waitForFunction(
+    (sel) => {
+      const bar = document.querySelector("header.phone-bar");
+      const h = document.querySelector(`${sel} h2`);
+      if (!bar || !h) return false;
+      const top = h.getBoundingClientRect().top;
+      const under = bar.getBoundingClientRect().bottom;
+      return top >= under - 1 && top < under + 80;
+    },
+    network,
+    { timeout: 8000 },
+  );
+  // Still the whole list (it is the top level), scrolled there.
+  await tile.waitFor({ state: "attached" });
+  await noSideways(page, 390, "settings area");
+  await page.screenshot({ path: `${out}/settings-area.png` });
+  // From the list the arrow leads home.
+  await page
+    .locator("header.phone-bar")
+    .getByRole("button", { name: "Zum Startbildschirm", exact: true })
+    .tap();
+  await page.waitForURL((url) => url.pathname === "/");
   await ctx.close();
 }
 

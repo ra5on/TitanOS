@@ -5,7 +5,7 @@
 	// apps always show their remote view (PLAN 63: the app runs in a browser
 	// on the NAS, its picture comes over the TitanOS address).
 	import Icon from '../components/Icon.svelte';
-	import { t } from '../i18n/index.svelte.ts';
+	import { i18n, t } from '../i18n/index.svelte.ts';
 	import DesktopIcon from './DesktopIcon.svelte';
 	import { pageDrawsSide, sideActive, SYSTEM_APPS, type SideItem } from './apps.ts';
 	import { frameMessage, ownPath, type FrameMessage } from './frame.ts';
@@ -206,6 +206,14 @@
 	const trail = $derived(
 		external ? [] : pageCrumbs.filter((c) => plainName(c.label) !== plainName(win.title)),
 	);
+	// 1.47: a window of a program of TitanOS is named by the program (also one
+	// restored from before a rename or a change of language).
+	$effect(() => {
+		const app = SYSTEM_APPS.find((a) => `app:${a.id}` === win.app);
+		if (!app || !i18n.ready) return;
+		const name = t(app.label);
+		if (name && untrack(() => win.title) !== name) win.title = name;
+	});
 	const homeHref = $derived(
 		win.app.startsWith('app:')
 			? (SYSTEM_APPS.find((app) => `app:${app.id}` === win.app)?.href ?? '')
@@ -237,7 +245,9 @@
 		// title (a page below an entry, e.g. one app), else the entry above it.
 		const own = pageName.trim();
 		// PLAN 78: the menu of Systemsteuerung names areas; the page names itself.
-		if (win.app === 'app:settings') return own && own !== win.title ? own : label(true);
+		// 1.47: the start page is called like the program – then no second name.
+		if (win.app === 'app:settings')
+			return own && plainName(own) !== plainName(win.title) ? own : own ? '' : label(true);
 		return label(true) || (own && own !== win.title ? own : '') || label(false);
 	});
 
@@ -337,7 +347,17 @@
 		remote: () => remote,
 		restartApp,
 		openTab,
-		focusSearch: () => sideBar?.focusSearch(),
+		// 1.47: the start page of the settings has no side bar; its own search answers.
+		focusSearch: () => {
+			if (sideBar) return sideBar.focusSearch();
+			try {
+				frame?.contentWindow?.document
+					.querySelector<HTMLInputElement>('.home-search input[type="search"]')
+					?.focus();
+			} catch {
+				/* a page of another origin: never ours */
+			}
+		},
 	});
 </script>
 

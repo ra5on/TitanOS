@@ -225,7 +225,7 @@ const focusedLabel = (page) =>
           id: "w1",
           app: "app:settings",
           href: "/settings/about",
-          title: "Systemsteuerung",
+          title: "Einstellungen",
           x: 120,
           y: 60,
           w: 1000,

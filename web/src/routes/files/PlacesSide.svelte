@@ -222,7 +222,9 @@
 			position: sticky;
 			z-index: 25;
 			top: 0;
-			height: 100dvh;
+			/* 1.47 (owner 29.11.2026): it ends above the window's status bar –
+			   "Seitenleiste einklappen" lay on "8 Einträge". */
+			height: calc(100dvh - var(--statusbar-height, 0px));
 			width: auto;
 			max-height: none;
 			gap: 0;

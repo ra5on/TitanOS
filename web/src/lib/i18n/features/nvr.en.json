@@ -710,7 +710,7 @@
 	"nvr.ha.customAdd": "Add",
 	"nvr.ha.add": "Add condition",
 	"nvr.ha.remove": "Remove condition {n}",
-	"nvr.ha.none": "Home Assistant is not connected. Set up the connection under Control panel › Home Assistant.",
+	"nvr.ha.none": "Home Assistant is not connected. Set up the connection under Settings › Home Assistant.",
 	"nvr.ha.loadFailed": "The entities of Home Assistant could not be loaded: {error}",
 	"nvr.ha.noMatch": "No entity matches the search.",
 	"nvr.ha.lastState": "At least one state stays chosen.",

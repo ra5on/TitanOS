@@ -208,7 +208,7 @@
 	"vmhw.privateHint": "Hat Internet, ist für Geräte in deinem Netzwerk aber nicht erreichbar.",
 	"vmhw.home": "Dein Netzwerk",
 	"vmhw.homeHint": "Verbindet sich wie jedes andere Gerät mit deinem Netzwerk. Passend für Home Assistant und Apps, die Geräte im Haus finden müssen.",
-	"vmhw.noBridge": "Braucht die Netzwerkbrücke unter Systemsteuerung › Netzwerk.",
+	"vmhw.noBridge": "Braucht die Netzwerkbrücke unter Einstellungen › Netzwerk.",
 	"vmhw.own": "Eigenes Netz",
 	"vmhw.runningHint": "Prozessor, Arbeitsspeicher, Festplatte und Netzwerk lassen sich ändern, wenn die VM aus ist. Autostart geht jederzeit.",
 	"vmhw.saving": "Wird gespeichert …",

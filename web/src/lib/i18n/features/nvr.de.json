@@ -710,7 +710,7 @@
 	"nvr.ha.customAdd": "Hinzufügen",
 	"nvr.ha.add": "Bedingung hinzufügen",
 	"nvr.ha.remove": "Bedingung {n} entfernen",
-	"nvr.ha.none": "Home Assistant ist nicht verbunden. Richte die Verbindung unter Systemsteuerung › Home Assistant ein.",
+	"nvr.ha.none": "Home Assistant ist nicht verbunden. Richte die Verbindung unter Einstellungen › Home Assistant ein.",
 	"nvr.ha.loadFailed": "Die Entitäten von Home Assistant ließen sich nicht laden: {error}",
 	"nvr.ha.noMatch": "Keine Entität passt zur Suche.",
 	"nvr.ha.lastState": "Mindestens ein Zustand bleibt gewählt.",

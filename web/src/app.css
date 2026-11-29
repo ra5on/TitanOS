@@ -1286,6 +1286,32 @@ a.srow:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: -2px;
 }
+/* 1.47: a link row with a button beside the link (SettingRow `action`). */
+.srow.split:has(.srow-link:hover) {
+	background: var(--srow-hover);
+}
+/* Without room for both, the button goes below the text – the words of the
+   row never break inside (scripts/test-ui-word-breaks.mjs, 390 px). */
+.srow.split > .srow-head {
+	flex-wrap: wrap;
+}
+.srow-link {
+	display: flex;
+	/* Narrow, the row's value goes below its text as in every other row. */
+	flex-wrap: wrap;
+	align-items: center;
+	gap: inherit;
+	flex: 1 1 15rem;
+	align-self: stretch;
+	min-width: 0;
+	color: inherit;
+	text-decoration: none;
+	border-radius: inherit;
+}
+.srow-link:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
 .srow-ico {
 	display: grid;
 	place-items: center;

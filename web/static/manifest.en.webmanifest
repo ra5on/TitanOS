@@ -18,7 +18,7 @@
 	"shortcuts": [
 		{ "name": "Files", "url": "/files", "icons": [{ "src": "/icons/app-192.png", "sizes": "192x192" }] },
 		{ "name": "Docker", "url": "/docker", "icons": [{ "src": "/icons/app-192.png", "sizes": "192x192" }] },
-		{ "name": "Control panel", "url": "/settings", "icons": [{ "src": "/icons/app-192.png", "sizes": "192x192" }] }
+		{ "name": "Settings", "url": "/settings", "icons": [{ "src": "/icons/app-192.png", "sizes": "192x192" }] }
 	],
 	"share_target": {
 		"action": "/share-target",

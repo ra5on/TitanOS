@@ -143,6 +143,26 @@ main.in-window,
 :root:root .btn-primary:hover:not(:disabled) {
 	background: color-mix(in srgb, var(--accent) 88%, var(--text));
 }
+/* 1.47 (owner 29.11.2026, "Schließen ohne Speichern" was grey): the round
+   fill above must not take the colour of a destroying or warning button. */
+:root:root .btn-danger {
+	background: var(--status-error);
+	color: var(--on-warn);
+	font-weight: 600;
+}
+:root:root .btn-danger:hover:not(:disabled) {
+	background: var(--status-error);
+	filter: brightness(1.08);
+}
+:root:root .btn-warn {
+	background: var(--status-warn);
+	color: var(--on-warn);
+	font-weight: 600;
+}
+:root:root .btn-warn:hover:not(:disabled) {
+	background: var(--status-warn);
+	filter: brightness(1.08);
+}
 :root:root .btn-danger-outline {
 	background: color-mix(in srgb, var(--error-text, #f6b8a4) 12%, transparent);
 }
@@ -187,7 +207,9 @@ main.in-window,
 	border-radius: 999px;
 	padding: 2px var(--space-2-5);
 }
-:root:root .chip:not(.ok, .warn, .error, .info) {
+/* A chosen chip (the launcher's filter "Alle") keeps its accent fill: the
+   grey fill under its white text gave 1.4:1 (1.47, test-ui-contrast). */
+:root:root .chip:not(.ok, .warn, .error, .info, .on, [aria-pressed='true']) {
 	background: var(--ios-fill);
 }
 /* A table reads as a rounded list: one block, rows with inset lines. */

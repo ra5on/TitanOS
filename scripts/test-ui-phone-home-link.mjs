@@ -120,7 +120,10 @@ try {
         }),
       );
       const start = page.locator("[data-nord-home]");
-      const settings = page.locator("#settings-home-areas");
+      // 1.47 (§127): the phone's settings are one list of every area.
+      const settings = page.locator(
+        '#settings-home-results .sgroup[id^="settings-home-group-"]',
+      ).first();
       const openSettings = () =>
         start.locator('[data-home-key="app:settings"]').tap();
       const bell = page.locator("[data-phone-bell]");
@@ -145,9 +148,17 @@ try {
       await settings.waitFor();
       await checkHeader(page);
       await capture("Einstellungen");
-      await settings.locator("a[href*='?area=']").first().tap();
+      // A page of the list: the arrow goes up to the list, at the heading of
+      // the page's area; from the list it leads home.
+      await page
+        .locator('#settings-home-group-system a.srow[href="/settings/about"]')
+        .tap();
+      await page.waitForURL("**/settings/about");
+      await checkHeader(page);
       await up.tap();
+      await page.waitForURL("**/settings?area=system");
       await settings.waitFor();
+      assert.equal(await up.count(), 0, "the list is the top level");
       await goHome();
 
       // Opening the bell from Settings records that return destination.

@@ -1,6 +1,7 @@
-// Settings overview "Alle Einstellungen" (PLAN 61, drafts 34/35): search,
-// one canonical row for each settings page in its task group, "Zuletzt geändert", role filter, embedded mode
-// (inside a same-origin frame: no sidebar, no way back, full width),
+// The start page of the settings (PLAN 61, drafts 34/35; 1.47 §127): the
+// NAS column, search, one canonical row for each settings page in its task
+// group, role filter, embedded mode (inside a same-origin frame: no
+// sidebar, no way back, full width, the NAS above the list),
 // and every settings page at 1440, 800 and 390 px without horizontal scroll,
 // overlapping text/controls or cut text. Isolated API data only.
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5233 node scripts/test-ui-settings-home.mjs
@@ -161,87 +162,67 @@ const pages = [
 ];
 const report = [];
 
+// 1.42 (§127): the areas and their names (settingshome.group.*).
+const ownerGroups = [
+  "System",
+  "Persönlich",
+  "Daten und Speicher",
+  "Netzwerk",
+  "Sicherheit und Zugriff",
+  "Hardware und Energie",
+  "Apps, KI und Smart Home",
+];
+const userGroups = [
+  "System",
+  "Persönlich",
+  "Sicherheit und Zugriff",
+  "Hardware und Energie",
+  "Apps, KI und Smart Home",
+];
+// 1.42: the list also leads to what lives outside the settings (Mein Konto
+// under Persönlich; Speicher and Freigaben under Daten, admins only).
+const ownerLinks = ["/account", "/storage", "/shares"];
+const userLinks = ["/account"];
+// The rows of the areas' groups: a link row, or a row with a link and a
+// button beside it (Updates: "Nach Updates suchen", 1.47).
+const ROWS = '.groups .sgroup[id^="settings-home-group-"] > .srow';
+const groupTitles = (scope) =>
+  scope
+    .locator('.groups .sgroup[id^="settings-home-group-"] > .sgroup-head .sgroup-title')
+    .evaluateAll((h) => h.map((x) => x.textContent.trim()));
+const rowHrefs = (scope) =>
+  scope
+    .locator(`${ROWS}:is(a), ${ROWS} > .srow-head > a.srow-link`)
+    .evaluateAll((a) => a.map((x) => x.getAttribute("href")));
+
 try {
-  // Overview, desktop: search on top, the pages as rows under their task groups.
+  // The start page, desktop (1.47, §127): the NAS at the left (facts,
+  // buttons, live values, "Zu erledigen"), at the right the pills, the search
+  // and every page as one row under the heading of its area.
   {
     const { ctx, page, data } = await create("owner");
-    data.activity = {
-      settings: { enabled: true, volume: "", days: 90, maxMiB: 64 },
-      entries: [
-        {
-          at: "2026-11-06T08:01:00Z",
-          user: "alex",
-          via: "web",
-          action: "PUT /api/v1/system/timezone",
-          status: 200,
-          ok: true,
-        },
-        {
-          at: "2026-11-05T18:00:00Z",
-          user: "alex",
-          via: "web",
-          action: "PUT /api/v1/firewall",
-          status: 200,
-          ok: true,
-        },
-        {
-          at: "2026-11-05T17:00:00Z",
-          user: "sam",
-          via: "web",
-          action: "POST /api/v1/files/delete",
-          target: "x",
-          status: 200,
-          ok: true,
-        },
-        {
-          at: "2026-11-02T09:00:00Z",
-          user: "alex",
-          via: "web",
-          action: "PUT /api/v1/update/settings",
-          status: 200,
-          ok: true,
-        },
-      ],
-      queries: [],
-    };
     await page.goto(base + "/settings");
     const main = page.locator(".settings-shell");
-    await main.locator("a.srow").first().waitFor();
-    assert.deepEqual(
-      // PLAN 78-1: the overview below has group headings of its own.
-      (
-        await main.locator(".sgroup-title:not(.overview *)").allTextContents()
-      ).map((s) => s.trim()),
-      // PLAN 86: the areas of the confirmed draft.
-      [
-        "System",
-        "Darstellung und Mitteilungen",
-        "Daten und Sicherung",
-        "Netzwerk und Fernzugriff",
-        "Sicherheit und Konten",
-        "Hardware und Energie",
-        "Apps und Integrationen",
-      ],
-    );
-    assert.equal(
-      // PLAN 78-1: the overview below has link rows of its own.
-      await main.locator("a.srow:not(.overview a)").count(),
-      ids.length,
-      "one tile per area",
-    );
-    const hrefs = await main
-      .locator("a.srow")
-      .evaluateAll((a) => a.map((x) => x.getAttribute("href")));
-    for (const id of ids) assert.ok(hrefs.includes(`/settings/${id}`), id);
-    // PLAN 65: the window lists the settings pages; the page has no sidebar of its own.
+    await main.locator(`${ROWS}`).first().waitFor();
+    assert.deepEqual(await groupTitles(main), ownerGroups);
+    const hrefs = await rowHrefs(main);
+    assert.equal(hrefs.length, ids.length + ownerLinks.length, "one row per page");
+    for (const id of ids)
+      assert.equal(
+        hrefs.filter((h) => h === `/settings/${id}`).length,
+        1,
+        `one row for ${id}`,
+      );
+    for (const link of ownerLinks) assert.ok(hrefs.includes(link), link);
+    // The page has no side bar of its own (and the window none on this page).
     assert.equal(
       await page.locator(".settings-aside, .settings-sidebar").count(),
       0,
       "no sidebar",
     );
     // PLAN 78: every page is a flat row under the plain heading of its area –
-    // one column, all rows as wide as the page.
-    const sizes = await main.locator(".groups a.srow").evaluateAll((a) =>
+    // one column, all rows as wide as the list.
+    const sizes = await main.locator(ROWS).evaluateAll((a) =>
       a.map((x) => {
         const r = x.getBoundingClientRect();
         return [Math.round(r.width), Math.round(r.left)];
@@ -249,15 +230,29 @@ try {
     );
     assert.equal(new Set(sizes.map((s) => s[0])).size, 1, `equal widths`);
     assert.equal(new Set(sizes.map((s) => s[1])).size, 1, "one column");
-    // Zuletzt geändert: only settings changes, the file deletion is left out.
-    const recent = main.locator(".recent li");
-    await recent.first().waitFor();
-    assert.equal(await recent.count(), 3);
-    assert.equal(
-      await recent.first().locator("a").getAttribute("href"),
-      "/settings/timezone",
+    // The NAS beside the list: its facts, buttons, values and what is to do.
+    const nas = main.locator("#settings-home-nas");
+    await nas.locator(".facts").waitFor();
+    assert.deepEqual(
+      (await nas.locator(".facts dt").allInnerTexts()).map((s) => s.trim()),
+      ["Version", "Gerät", "Adresse", "Läuft seit"],
     );
-    assert.ok(!(await main.locator(".recent").textContent()).includes("sam"));
+    assert.deepEqual(
+      (await nas.locator(".actions button").allInnerTexts()).map((s) => s.trim()),
+      ["Sperren", "Abmelden", "Neu starten …", "Herunterfahren …"],
+    );
+    await nas.locator('[role="meter"][aria-label="Speicher"]').waitFor();
+    await main.locator("#settings-home-nas-todo .sgroup-title", { hasText: "Zu erledigen" }).waitFor();
+    const nasBox = await nas.boundingBox();
+    const listBox = await main.locator(".sh-list").boundingBox();
+    assert.ok(nasBox.x + nasBox.width <= listBox.x + 1, "the NAS left of the list");
+    // The list reads only what the NAS already gave: no activity log
+    // ("Zuletzt geändert" left the page with the plain overview, 23d898de).
+    assert.equal(await main.locator(".recent").count(), 0, "no recent list");
+    assert.ok(
+      !data.requests.some(([, path]) => path === "/activity"),
+      "the start page does not read the activity log",
+    );
     // Search in the page finds single settings and jumps to them (PLAN 86).
     const search = main.getByRole("searchbox", {
       name: "Einstellungen suchen",
@@ -266,28 +261,32 @@ try {
     await page.waitForFunction(
       () =>
         document
-          .querySelector(".settings-shell a.srow")
+          .querySelector(".settings-shell .groups .hit a.srow")
           ?.getAttribute("href") === "/settings/access#access-ssh",
       null,
       { timeout: 8000 },
     );
     assert.equal(
-      await main.locator(".recent").count(),
+      await main.locator('.sgroup[id^="settings-home-group-"]').count(),
       0,
-      "no recent list while searching",
+      "only hits while searching",
+    );
+    assert.equal(
+      await main.locator('[role="tab"][aria-selected="true"]').count(),
+      0,
+      "no pill chosen while searching",
     );
     await search.press("Enter");
     await page.waitForURL("**/settings/access#access-ssh");
     await fonts(page);
     await page.goto(base + "/settings");
-    await main.locator(".recent li").first().waitFor();
+    await main.locator(ROWS).first().waitFor();
     await fonts(page);
     await page.screenshot({ path: `${out}/overview-1440.png`, fullPage: true });
-    // Light theme: tile texts readable.
     await ctx.close();
   }
 
-  // Overview at 800 and 390 px, light theme too.
+  // The start page at 800 and 390 px, light theme too.
   for (const [width, theme] of [
     [800, "graphit"],
     [390, "graphit"],
@@ -295,17 +294,19 @@ try {
   ]) {
     const { ctx, page } = await create("owner", theme, width);
     await page.goto(base + "/settings");
-    await page.locator("a.srow").first().waitFor();
+    await page.locator(ROWS).first().waitFor();
+    await page.locator("#settings-home-nas .actions").waitFor();
     const lefts = await page
-      .locator(".settings-shell .groups a.srow")
+      .locator(`.settings-shell ${ROWS}`)
       .evaluateAll(
         (a) =>
           new Set(a.map((x) => Math.round(x.getBoundingClientRect().left)))
             .size,
       );
     assert.equal(lefts, 1, `rows in one column at ${width} px`);
-    assert.deepEqual(await problems(page), [], `overview at ${width}`);
+    await page.waitForTimeout(400);
     await fonts(page);
+    assert.deepEqual(await problems(page), [], `overview at ${width}`);
     await page.screenshot({
       path: `${out}/overview-${width}-${theme}.png`,
       fullPage: true,
@@ -313,23 +314,33 @@ try {
     await ctx.close();
   }
 
-  // Accounts with the role "user": only their tiles, no activity log read.
+  // Accounts with the role "user": only their rows, no activity log read.
   {
     const { ctx, page, data } = await create("user");
     await page.goto(base + "/settings");
-    await page.locator("a.srow").first().waitFor();
-    assert.equal(
-      await page.locator(".settings-shell a.srow:not(.overview a)").count(),
-      userIds.length,
+    await page.locator(ROWS).first().waitFor();
+    const main = page.locator(".settings-shell");
+    assert.deepEqual(await groupTitles(main), userGroups);
+    const hrefs = await rowHrefs(main);
+    assert.deepEqual(
+      [...hrefs].sort(),
+      [...userIds.map((id) => `/settings/${id}`), ...userLinks].sort(),
     );
     assert.equal(await page.locator(".recent").count(), 0);
     assert.equal(data.activity, undefined, "the log is not read for users");
-    // PLAN 71: the overview below shows users only what they may read.
-    await page.locator(".overview .health").waitFor();
+    // PLAN 71 / 1.47: the NAS column shows users only what they may read and do.
+    const nas = main.locator("#settings-home-nas");
+    await nas.locator(".facts").waitFor();
+    await nas.locator('[role="meter"]').first().waitFor();
     assert.equal(
-      await page.locator(".overview .services").count(),
+      await nas.locator('[role="meter"][aria-label="Speicher"]').count(),
       0,
-      "no services for users",
+      "no volumes for users",
+    );
+    assert.deepEqual(
+      (await nas.locator(".actions button").allInnerTexts()).map((s) => s.trim()),
+      ["Sperren", "Abmelden"],
+      "no restart or shutdown for users",
     );
     await ctx.close();
   }
@@ -370,24 +381,32 @@ try {
         .evaluate((el) => el.getBoundingClientRect().width / innerWidth);
       assert.ok(width > 0.85, `content uses the window width (${width})`);
       if (name === "overview") {
-        // PLAN 71: in a window the side bar lists the areas; the page is the
-        // "Übersicht" with its cards (no tiles, no second search).
-        await frame.locator(".overview .sgroup .sgroup-head").first().waitFor();
+        // 1.47 (§127): in a window the start page has no side bar of the
+        // window; it brings its own column (the NAS), the pills, the one
+        // search and every page as a row.
+        await frame.locator("#settings-home-nas .facts").waitFor();
+        await frame
+          .locator("#settings-home-nas-todo h2.sgroup-title", { hasText: "Zu erledigen" })
+          .waitFor();
         assert.equal(
-          // PLAN 78-1: the overview has link rows of its own (Benutzer, SSH …).
-          await frame.locator("a.srow:not(.overview a)").count(),
-          0,
-          "no tiles in a window",
+          (await rowHrefs(frame)).length,
+          ids.length + ownerLinks.length,
+          "every page as a row in a window",
         );
         assert.equal(
           await frame.getByRole("searchbox").count(),
-          0,
-          "no second search",
+          1,
+          "one search, the page's",
         );
-        for (const title of ["Zustand", "Zu erledigen", "Dienste"])
-          await frame
-            .locator(".overview h2.sgroup-title", { hasText: title })
-            .waitFor();
+        assert.equal(
+          await frame.locator('[role="tablist"] [role="tab"]').count(),
+          ownerGroups.length + 1,
+          "the pills: Alle and one per area",
+        );
+        // Narrow window (800 px): the NAS stands above the list.
+        const nasBox = await frame.locator("#settings-home-nas").boundingBox();
+        const listBox = await frame.locator(".sh-list").boundingBox();
+        assert.ok(nasBox.y + nasBox.height <= listBox.y + 1, "the NAS above the list");
       }
       await page.waitForTimeout(300);
       await page

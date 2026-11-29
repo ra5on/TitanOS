@@ -30,7 +30,7 @@
 	"viewer.err.viewer_no_webui": "Die App hat keine Weboberfläche.",
 	"viewer.err.viewer_not_running": "Die App läuft nicht. Starte sie unter Docker und verbinde dann neu.",
 	"viewer.err.viewer_unavailable": "Die Fernansicht ist auf diesem NAS nicht verfügbar.",
-	"viewer.err.viewer_volume": "Für die Fernansicht fehlt ein Volume (Systemsteuerung › Fernansicht › Profile der Apps).",
+	"viewer.err.viewer_volume": "Für die Fernansicht fehlt ein Volume (Einstellungen › Fernansicht › Profile der Apps).",
 	"viewer.files": "Dateien",
 	"viewer.fps": "Bildrate",
 	"viewer.fpsValue": "{fps} fps",

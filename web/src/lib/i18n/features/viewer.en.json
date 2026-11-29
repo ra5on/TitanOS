@@ -30,7 +30,7 @@
 	"viewer.err.viewer_no_webui": "The app has no web interface.",
 	"viewer.err.viewer_not_running": "The app is not running. Start it under Docker, then reconnect.",
 	"viewer.err.viewer_unavailable": "The remote view is not available on this NAS.",
-	"viewer.err.viewer_volume": "The remote view has no volume (Control panel › Remote view › App profiles).",
+	"viewer.err.viewer_volume": "The remote view has no volume (Settings › Remote view › App profiles).",
 	"viewer.files": "Files",
 	"viewer.fps": "Frame rate",
 	"viewer.fpsValue": "{fps} fps",

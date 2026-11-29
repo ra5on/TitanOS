@@ -397,8 +397,10 @@ try {
     console.log("Docker comparison screenshots captured.");
   } else {
     // PLAN 71: the settings search sits in the side bar of the
-    // Systemsteuerung window; tasks and notifications in the desktop's menu
-    // bar; the page of a window shows the connection banner.
+    // Systemsteuerung window – since 1.47 (§127) on its pages; the start page
+    // has no side bar and searches in the page itself. Tasks and
+    // notifications in the desktop's menu bar; the page of a window shows
+    // the connection banner.
     const desk = await context("owner", "graphit", 1440, "desktop");
     {
       const { page } = desk;
@@ -412,6 +414,14 @@ try {
       const search = side.getByRole("searchbox", {
         name: "Einstellung suchen",
       });
+      const pageSearch = frame
+        .locator(".home-search")
+        .getByRole("searchbox", { name: "Einstellungen suchen" });
+      const hits = frame.locator(".groups .hit");
+      const hitLabels = () =>
+        hits
+          .locator(".srow-title")
+          .evaluateAll((a) => a.map((x) => x.textContent.trim()));
       // The window's page has loaded the timezone page (a new document).
       const timezone = async () => {
         await page.waitForFunction(
@@ -422,37 +432,44 @@ try {
         await frame.locator("main").waitFor();
         await page.waitForTimeout(500);
       };
-      await search.waitFor({ timeout: 15000 });
+      await pageSearch.waitFor({ timeout: 15000 });
+      assert.equal(await side.count(), 0, "no side bar on the start page");
       // PLAN 86: the search lists single settings with their place, best first.
-      const label = () =>
-        side
-          .locator(".items .item.result .two > span")
-          .evaluateAll((a) => a.map((x) => x.textContent.trim()));
-      await search.fill("SSH");
-      await side.locator(".items .item.result").first().waitFor();
-      // The rows come with the index, loaded on the first search; until it is
-      // there the pages alone are listed ("Zugang" by its keywords).
-      await side
-        .locator(".items .item.result .two > span")
+      await pageSearch.fill("SSH");
+      await hits.first().waitFor();
+      // The rows come with the index; until it is there the pages alone are
+      // listed ("Zugang" by its keywords).
+      await hits
+        .locator(".srow-title")
         .first()
         .filter({ hasText: /^SSH-Zugang einschalten$/ })
         .waitFor({ timeout: 10000 });
-      assert.equal((await label())[0], "SSH-Zugang einschalten");
-      await search.fill("DNS");
+      assert.equal((await hitLabels())[0], "SSH-Zugang einschalten");
+      await pageSearch.fill("DNS");
+      await hits.first().waitFor();
       assert.ok(
-        (await items()).some((name) => name.startsWith("Netzwerk")),
+        (await hitLabels()).some((name) => name.startsWith("Netzwerk")),
         "DNS finds Netzwerk",
       );
-      await search.fill("Zeitzone");
-      assert.deepEqual((await label()).slice(0, 2), [
+      await pageSearch.fill("unknown-no-match");
+      await frame
+        .getByRole("status")
+        .filter({ hasText: "Keine passenden Einstellungen gefunden." })
+        .waitFor();
+      assert.equal(await hits.count(), 0);
+      await pageSearch.fill("Zeitzone");
+      await hits.first().waitFor();
+      assert.deepEqual((await hitLabels()).slice(0, 2), [
         "Zeitzone",
         "Datum und Uhrzeit",
       ]);
-      await side
-        .locator(".items .item.result")
+      await hits
+        .locator("a.srow")
         .filter({ hasText: /^\s*Datum und Uhrzeit/ })
         .click();
       await timezone();
+      // The page below the start page has the window's side bar and its search.
+      await search.waitFor({ timeout: 15000 });
       await frame.locator("select").selectOption("UTC");
       await frame.getByText("Gespeichert", { exact: true }).waitFor();
       failZone = true;
@@ -557,8 +574,16 @@ try {
       const { ctx, page } = await context("owner", theme, 390, "desktop");
       await page.goto(base + "/settings");
       await page.locator(".phone-bar").waitFor();
-      // Since 0.87 one row per area (the levels of the control panel).
-      await page.locator('a.srow[href^="/settings?area="]').first().waitFor();
+      // 1.47 (§127): one list – the NAS card, then every area with its pages.
+      await page.locator('#settings-home-nas a.card[href="/settings/about"]').waitFor();
+      await page
+        .locator('#settings-home-group-system a.srow[href="/settings/about"]')
+        .waitFor();
+      assert.equal(
+        await page.locator('a.srow[href^="/settings?area="]').count(),
+        0,
+        "no area levels on the phone",
+      );
       assert.ok(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
@@ -587,23 +612,33 @@ try {
     }
     const user = await context("user", "graphit", 1440, "desktop");
     await user.page.goto(base + "/settings");
-    const userSide = user.page.locator("section.win nav.side");
-    const userSearch = userSide.getByRole("searchbox", {
-      name: "Einstellung suchen",
-    });
+    // 1.47: the start page of the window searches in the page itself.
+    const userFrame = user.page.frameLocator("section.win iframe").first();
+    const userSearch = userFrame
+      .locator(".home-search")
+      .getByRole("searchbox", { name: "Einstellungen suchen" });
     await userSearch.waitFor({ timeout: 15000 });
+    assert.equal(await user.page.locator("section.win nav.side").count(), 0);
     // PLAN 86: a user finds the SSH keys of Mein Konto, never Zugang.
+    const userHits = userFrame.locator(".groups .hit");
     await userSearch.fill("SSH");
-    await userSide.locator(".items .item.result").first().waitFor();
+    await userHits
+      .locator(".srow-desc")
+      .first()
+      .filter({ hasText: "Mein Konto › Anmeldung" })
+      .waitFor({ timeout: 10000 });
     assert.deepEqual(
-      await userSide
-        .locator(".items .item.result small")
+      await userHits
+        .locator(".srow-desc")
         .evaluateAll((a) => a.map((x) => x.textContent.trim())),
       ["Mein Konto › Anmeldung"],
     );
     await userSearch.fill("xyzzy");
-    await userSide.getByText("Nichts gefunden", { exact: true }).waitFor();
-    assert.equal(await userSide.locator(".items .item").count(), 0);
+    await userFrame
+      .getByRole("status")
+      .filter({ hasText: "Keine passenden Einstellungen gefunden." })
+      .waitFor();
+    assert.equal(await userHits.count(), 0);
     await user.page.getByRole("button", { name: /Laufende Aufgaben/ }).click();
     const userTasks = user.page.getByRole("dialog", {
       name: "Laufende Aufgaben",
@@ -639,7 +674,8 @@ try {
       await page.waitForFunction(() =>
         [...document.querySelectorAll("section.win iframe")].some(
           (f) =>
-            f.contentWindow?.location.pathname === "/storage" &&
+            // 1.44: the volumes are a page of their own (noticeLink).
+            f.contentWindow?.location.pathname === "/storage/volumes" &&
             f.contentWindow.location.hash === "#volume-data",
         ),
       );
