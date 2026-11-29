@@ -332,9 +332,9 @@ try {
     await page.getByRole("dialog").waitFor();
     await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
     await page.goto(`${base}/vms?vm=running&tab=overview`);
-    // PLAN 67: restarting is a button of the page's tool bar now.
+    // 1.44: restarting is a pill in the head of the VM.
     await page
-      .locator(".win-toolbar")
+      .locator(".vm-head .pills")
       .getByRole("button", { name: "Neu starten", exact: true })
       .click();
     await page.waitForTimeout(150);

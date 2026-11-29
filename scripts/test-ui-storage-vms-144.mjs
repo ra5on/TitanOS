@@ -660,6 +660,100 @@ test("storage: narrow windows and the phone", async () => {
   }
 });
 
+test("VM page: head with pills, power, start, network, advanced", async () => {
+  for (const theme of ["graphit", "hell"]) {
+    const { ctx, page } = await open(1440, theme);
+    try {
+      await page.goto(`${base}/vms?vm=home-assistant`);
+      const f = await frameOf(page);
+      await f
+        .getByRole("link", { name: "Bildschirm", exact: true })
+        .waitFor({ timeout: 30000 });
+      await maximize(page);
+      for (const name of ["Konsole", "Neu starten", "Stoppen"])
+        await f.getByRole("button", { name, exact: true }).waitFor();
+      await f
+        .getByRole("button", { name: "Weitere Aktionen", exact: true })
+        .first()
+        .waitFor();
+      await f.getByText(/^Läuft seit/).waitFor();
+            await f.getByText(/192\.168\.1\.10/).first().waitFor();
+      await f.getByRole("heading", { name: "Leistung" }).waitFor();
+      await f.getByRole("group", { name: "Prozessor" }).waitFor();
+      await f.getByRole("radio", { name: /^Dein Netzwerk/ }).waitFor();
+      assert.equal(
+        await f
+          .getByRole("radio", { name: /^Dein Netzwerk/ })
+          .getAttribute("aria-checked"),
+        "true",
+      );
+      await f.getByLabel("Mit dem NAS starten").waitFor();
+      await f.getByRole("heading", { name: "Erweitert" }).waitFor();
+      for (const row of [
+        "Auslastung",
+        "Anschluss der Festplatte",
+        "Grafikkarte, PCI- und USB-Geräte",
+        "Snapshots",
+        "Zeitplan",
+        "Alle Einstellungen bearbeiten",
+      ])
+        await f.getByText(row, { exact: true }).first().waitFor();
+      await checkLayout(page, false, `vm page ${theme}`);
+      await shotFull(page, `vm-desktop-${theme}`);
+      // The screen is the first pill; back to the settings from there.
+      if (theme === "graphit") {
+        await f.getByRole("link", { name: "Bildschirm", exact: true }).click();
+        await f
+          .getByRole("link", { name: "Einstellungen", exact: true })
+          .waitFor();
+        await f
+          .getByRole("link", { name: "Einstellungen", exact: true })
+          .click();
+        await f.getByRole("heading", { name: "Leistung" }).waitFor();
+        // A stopped VM starts from its head.
+        await page.goto(`${base}/vms?vm=windows-11`);
+        await f
+          .getByRole("button", { name: "Starten", exact: true })
+          .waitFor({ timeout: 30000 });
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
+  for (const width of [1100, 800]) {
+    const { ctx, page } = await openWindow(
+      "app:vms",
+      "/vms?vm=home-assistant",
+      width,
+    );
+    try {
+      const f = await frameOf(page);
+      await f
+        .getByRole("heading", { name: "Leistung" })
+        .waitFor({ timeout: 30000 });
+      await page.waitForTimeout(500);
+      await checkLayout(page, false, `vm page @${width}`);
+      await shot(page, `vm-${width}-graphit`);
+    } finally {
+      await ctx.close();
+    }
+  }
+  for (const theme of ["graphit", "hell"]) {
+    const { ctx, page } = await open(390, theme, true);
+    try {
+      await page.goto(`${base}/vms?vm=home-assistant`);
+      await page
+        .getByRole("heading", { name: "Leistung" })
+        .waitFor({ timeout: 30000 });
+      await page.waitForTimeout(500);
+      await checkLayout(page, true, `phone vm ${theme}`);
+      await shot(page, `vm-phone-${theme}`);
+    } finally {
+      await ctx.close();
+    }
+  }
+});
+
 test("new VM from an image: one disk, used directly", async () => {
   for (const theme of ["graphit", "hell"]) {
     const { ctx, page, state } = await open(1440, theme);

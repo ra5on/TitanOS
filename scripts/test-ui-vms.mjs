@@ -337,6 +337,22 @@ async function context(theme = "graphit", width = 1440, locale = "de") {
   return { ctx, page };
 }
 
+// A setting with parts is a row that opens by its chevron button (PLAN 78-5).
+async function openRow(page, title) {
+  const close = page.getByRole("button", { name: `${title}: Zuklappen` });
+  for (let i = 0; i < 3 && !(await close.count()); i++) {
+    await page
+      .getByRole("button", { name: `${title}: Aufklappen` })
+      .click()
+      .catch(() => {});
+    await page.waitForTimeout(300);
+  }
+  await close.waitFor({ timeout: 5000 }).catch(async (err) => {
+    await page.screenshot({ path: `${out}/failed-row.png`, fullPage: true });
+    throw err;
+  });
+}
+
 async function shot(page, name) {
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: `${out}/${name}.png`, fullPage: true });
@@ -347,15 +363,15 @@ try {
     const { ctx, page } = await context();
     await page.goto(`${base}/vms`);
     await page.locator("#vm-title").waitFor();
-    // The first VM runs: its screen is the first tab shown.
+    // 1.44 (§127): a VM opens on its settings; the screen is the first
+    // pill of its head.
     assert.equal(
       await page.locator("#vm-title").textContent(),
       "Home Assistant",
     );
-    assert.equal(
-      await page.locator('.tabs a[aria-current="page"]').textContent(),
-      "Bildschirm",
-    );
+    await page.getByRole("heading", { name: "Leistung" }).waitFor();
+    await page.getByRole("link", { name: "Bildschirm", exact: true }).click();
+    await page.waitForURL("**/vms?vm=home-assistant&tab=screen");
     await page.getByRole("button", { name: "Senden" }).click();
     assert.ok(
       await page.getByRole("menuitem", { name: "Strg+Alt+Entf" }).isVisible(),
@@ -371,7 +387,8 @@ try {
 
     // Windows: overview by link, notices folded, address from the agent.
     await page.goto(`${base}/vms?vm=windows-11&tab=overview`);
-    await page.getByText("192.168.1.42").waitFor();
+    await page.getByText("192.168.1.42").first().waitFor();
+    await openRow(page, "Adresse und Netzwerk");
     assert.ok(await page.getByText("laut Gastagent").isVisible());
     assert.ok(await page.locator(".agent-ok").isVisible(), "agent connected");
     // Without the agent (23 Nov 2026): why it matters and how to install it.
@@ -387,21 +404,26 @@ try {
     );
     await shot(page, "agent-missing-1440");
     await page.goto(`${base}/vms?vm=windows-11&tab=overview`);
-    await page.getByText("192.168.1.42").waitFor();
+    await page.getByText("192.168.1.42").first().waitFor();
+    // 1.44: the devices, disks and CD drive are rows under "Erweitert";
+    // the old address of the hardware tab shows the same page.
+    await page.goto(`${base}/vms?vm=windows-11&tab=hardware`);
+    await openRow(page, "Grafikkarte, PCI- und USB-Geräte");
     assert.ok(
       await page.getByText("NVIDIA", { exact: false }).first().isVisible(),
     );
-    // PLAN 67: the details of the hardware are a tab of their own.
-    await page.goto(`${base}/vms?vm=windows-11&tab=hardware`);
     await page
       .getByText("Mit durchgereichter Grafikkarte", { exact: false })
       .waitFor();
+    await openRow(page, "Platten");
     assert.ok(
       await page
         .getByText("Wenig Platz auf tank", { exact: false })
         .isVisible(),
     );
-    assert.ok(await page.getByText("virtio-win.iso").isVisible());
+    assert.ok(
+      await page.getByText("virtio-win.iso", { exact: true }).isVisible(),
+    );
     await shot(page, "overview-graphit-1440");
 
     // Eject, then insert another medium.
@@ -460,7 +482,7 @@ try {
       ),
       { path: "/mnt/tank/isos/debian-13.iso" },
     );
-    await page.getByText("debian-13.iso").waitFor();
+    await page.getByText("debian-13.iso", { exact: true }).waitFor();
 
     // The row menu of a VM in the list.
     await page
@@ -473,7 +495,10 @@ try {
     await page.keyboard.press("Escape");
 
     // Menu of the tool bar: removing is only offered while the VM is off.
-    await page.locator(".win-toolbar .dropdown button").click();
+    await page
+      .locator(".pills")
+      .getByRole("button", { name: "Weitere Aktionen" })
+      .click();
     assert.equal(
       await page.getByRole("menuitem", { name: /Entfernen/ }).count(),
       0,
@@ -490,26 +515,26 @@ try {
     );
     await shot(page, "snapshots-graphit-1440");
 
-    // A VM that is off opens on its overview.
+    // A VM that is off opens on its settings and starts from its head.
     await page.goto(`${base}/vms?vm=debian`);
-    assert.equal(
-      await page.locator('.tabs a[aria-current="page"]').textContent(),
-      "Übersicht",
-    );
-    await page.getByText("Die VM ist ausgeschaltet.").waitFor();
+    await page.getByRole("heading", { name: "Leistung" }).waitFor();
+    await page
+      .locator(".pills")
+      .getByRole("button", { name: "Starten", exact: true })
+      .waitFor();
     await ctx.close();
   }
   {
     const { ctx, page } = await context("hell");
     await page.goto(`${base}/vms?vm=windows-11&tab=overview`);
-    await page.getByText("192.168.1.42").waitFor();
+    await page.getByText("192.168.1.42").first().waitFor();
     await shot(page, "overview-hell-1440");
     await ctx.close();
   }
   {
     const { ctx, page } = await context("graphit", 390);
     await page.goto(`${base}/vms?vm=windows-11&tab=overview`);
-    await page.getByText("192.168.1.42").waitFor();
+    await page.getByText("192.168.1.42").first().waitFor();
     // The list is folded behind the name of the VM.
     assert.equal(await page.locator(".vm").first().isVisible(), false);
     await shot(page, "overview-graphit-390");
@@ -527,6 +552,9 @@ try {
   {
     const { ctx, page } = await context("graphit", 1440, "en");
     await page.goto(`${base}/vms?vm=windows-11&tab=overview`);
+    await page
+      .getByRole("button", { name: "Address and network: Open" })
+      .click();
     await page.getByText("reported by the guest agent").waitFor();
     await ctx.close();
   }
@@ -550,7 +578,7 @@ try {
     ]) {
       const { ctx, page } = await context(theme, width);
       await page.goto(`${base}/vms?vm=windows-11&tab=overview`);
-      await page.getByText("192.168.1.42").waitFor();
+      await page.getByText("192.168.1.42").first().waitFor();
       await fonts(page);
       await page.screenshot({ path: `${folder}/${file}`, fullPage: true });
       await ctx.close();
