@@ -281,11 +281,12 @@
 						? t('speech152.phase.model')
 						: t(`speech.phase.${s.phase}` as MessageKey);
 	// The state of a direction: a word and a symbol, never only a colour.
+	const upper = (text: string) => text.charAt(0).toLocaleUpperCase(i18n.locale) + text.slice(1);
 	const phaseShown = (s: Service): Shown => ({
-		text: phaseText(s),
+		text: upper(phaseText(s)),
 		icon:
 			s.phase === 'running'
-				? 'check'
+				? 'play'
 				: ['error', 'refused', 'missing'].includes(s.phase)
 					? 'warning'
 					: s.phase === 'off' || s.phase === 'stopped'
@@ -308,7 +309,7 @@
 				: a.problem
 					? { icon: 'warning', text: t('speech152.state.refused'), tone: 'error' }
 					: a.running
-						? { icon: 'check', text: t('speech152.state.running'), tone: 'ok' }
+						? { icon: 'play', text: t('speech152.state.running'), tone: 'ok' }
 						: { icon: 'pause', text: t('speech152.state.stopped'), tone: '' };
 	const engineName = (e: Engine) => t(`speech152.engine.${e}` as MessageKey);
 	const appsOf = (role: Role) => (data?.status.apps ?? []).filter((a) => a.role === role);
@@ -430,7 +431,7 @@
 	{@const chosen = chosenOf(role)}
 	{@const managed = s.enabled && !chosen}
 	<div
-		class="picks"
+		class="srow-pass picks"
 		role="radiogroup"
 		aria-label={t(role === 'stt' ? 'speech152.choiceSTT' : 'speech152.choiceTTS')}
 	>
@@ -497,7 +498,7 @@
 				</span>
 			</label>
 			{#if a.engine === 'phonon'}
-				<div class="srow srow-pass">
+				<div class="srow">
 					<div class="srow-head">
 						<span class="srow-ico" style:--ios-tile="#ff9f0a" aria-hidden="true"
 							><Icon name="key" size={19} fill /></span
@@ -518,7 +519,7 @@
 			{/if}
 		{/each}
 		{#each missingOf(role) as e (e)}
-			<div class="srow srow-pass">
+			<div class="srow">
 				<div class="srow-head">
 					<span class="srow-ico" style:--ios-tile="#8e8e93" aria-hidden="true"
 						><Icon name="download" size={19} fill /></span
@@ -576,7 +577,7 @@
 				</SettingRow>
 			{/if}
 			{#if mig}
-				<div class="srow srow-pass">
+				<div class="srow">
 					<div class="srow-head">
 						<span
 							class="srow-ico"
@@ -631,7 +632,7 @@
 		{@render choices('stt')}
 		{#each [data.status.whisper] as svc (svc.port)}
 			{#if svc.phase === 'error' && !['volume', 'docker', 'device'].includes(svc.message ?? '')}
-				<div class="srow srow-pass">
+				<div class="srow">
 					<div class="srow-head">
 						<span class="srow-ico" aria-hidden="true"><Icon name="info" size={19} /></span>
 						<div class="srow-text">
@@ -1010,9 +1011,6 @@
 		color: var(--text);
 	}
 	/* The choice of a direction: rows of the group with a tick (iOS). */
-	.picks {
-		display: contents;
-	}
 	.pick {
 		cursor: pointer;
 	}

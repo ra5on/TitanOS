@@ -163,7 +163,7 @@ async function agentState(ctx) {
   );
 }
 
-// Sprachdienste with example data (as test-ui-speech.mjs), so the page shows
+// Sprache with example data (as test-ui-sprache-152.mjs), so the page shows
 // its rows and not only an error.
 const GB = 1e9;
 const MB = 1e6;

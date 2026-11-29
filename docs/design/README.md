@@ -117,7 +117,7 @@ den KI-Agenten. Abweichungen: Die Seite heißt „Sprachdienste“ statt „Spra
 Stimmen des Katalogs nach Sprache statt einer festen Auswahl; die Grafikkarte
 gilt nur für Sprache zu Text; kein eigener „Verbunden“-Hinweis, die letzte
 Verbindung steht je Dienst. Prüfung `scripts/test-ui-agent.mjs`,
-`scripts/test-ui-speech.mjs`. Beschreibung `docs/AGENT.md`, `docs/SPEECH.md`.
+`scripts/test-ui-sprache-152.mjs` (seit 1.52). Beschreibung `docs/AGENT.md`, `docs/SPEECH.md`.
 
 ### Cluster: Wege, Versionen, Alle aktualisieren (0.44.0)
 

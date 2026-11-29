@@ -238,14 +238,18 @@ func TestConfigureCompose(t *testing.T) {
 
 	// Refused: a foreign image, no speech service, another folder of .titanos.
 	for name, bad := range map[string]string{
-		"image":   strings.Replace(text, "lscr.io/linuxserver/faster-whisper", "evil.example/whisper", 1),
-		"labels":  strings.Replace(text, "titanos.speech.role: stt", "titanos.speech.role: tts", 1),
-		"titanos": strings.Replace(text, "      - ./models:/config\n", "      - ./models:/config\n      - /mnt/Data/.titanos/docker:/x\n", 1),
-		"broken":  "services: [",
+		"image":  strings.Replace(text, "lscr.io/linuxserver/faster-whisper", "evil.example/whisper", 1),
+		"labels": strings.Replace(text, "titanos.speech.role: stt", "titanos.speech.role: tts", 1),
+		"broken": "services: [",
 	} {
 		if _, err := configureCompose(bad, RoleSTT, appConfig{engine: EngineWhisper, image: pinnedImage(EngineWhisper, DeviceCPU), data: data}); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+	// Another folder (of .titanos or anywhere) is dropped: the own one only.
+	extra := strings.Replace(text, "      - ./models:/config\n", "      - ./models:/config\n      - /mnt/Data/.titanos/docker:/x\n      - /mnt:/all\n", 1)
+	if out, err := configureCompose(extra, RoleSTT, appConfig{engine: EngineWhisper, data: data}); err != nil || strings.Contains(out, "/x") || strings.Contains(out, "/all") {
+		t.Errorf("other folders stayed: %v\n%s", err, out)
 	}
 	if _, err := configureCompose(text, RoleSTT, appConfig{engine: EngineWhisper, data: "/mnt/Data/elsewhere"}); err == nil {
 		t.Error("a folder outside .titanos/speech was accepted")
@@ -320,6 +324,12 @@ func TestChosenAppsServeBothDirections(t *testing.T) {
 		if v.Engine == EnginePhonon && (v.Token == nil || *v.Token || !v.Internet) {
 			t.Fatalf("phonon view: %+v", v)
 		}
+	}
+	// Phonon may have the internet, never the folders of TitanOS or above them.
+	apps.apps["phonon"].Mounts = []docker.SpeechMount{{Source: m.MountRoot + "/Data", Destination: "/data"}}
+	m.tick(ctx)
+	if st := m.Status().Piper; st.Phase != "refused" || st.Message != "mounts" {
+		t.Fatalf("phonon with the volume: %+v", st)
 	}
 	s.TTSApp = PiperApp
 	m.SetSettings(s)

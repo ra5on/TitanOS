@@ -1,58 +1,72 @@
-# Sprachdienste: Sprache zu Text und Text zu Sprache
+# Sprache: Sprache zu Text und Text zu Sprache
 
-PLAN 92, Entscheidungen des Projektinhabers vom 14.11.2026 (Entwurf `Entwuerfe/92-sprache/`). Ab Werk aus. Seite: Einstellungen › Smart Home und KI › Sprachdienste (`/settings/speech`), nur Besitzer und Administratoren.
+Seite: Einstellungen › Apps, KI und Smart Home › **Sprache** (`/settings/speech`, bis 1.51 „Sprachdienste“), nur Besitzer und Administratoren. Seit **1.52** (PLAN §138-2, Entscheidungen des Inhabers vom 29.11.2026) kommen beide Richtungen aus **Docker-Apps des Katalogs**; die von TitanOS verwalteten Container aus 0.84 (PLAN 92) laufen nur noch bis zum Umzug. Ab Werk ist nichts gewählt.
 
 ## Was es ist
 
-- **Sprache zu Text:** [faster-whisper](https://github.com/SYSTRAN/faster-whisper) mit Wyoming-Anschluss, Port 10300.
-- **Text zu Sprache:** [Piper](https://github.com/rhasspy/piper) mit Wyoming-Anschluss, Port 10200.
-- Beide laufen in je einem Container, den TitanOS selbst verwaltet (`titanos-speech-whisper`, `titanos-speech-piper`). Sie erscheinen nicht als Apps.
-- Nutzer: **Home Assistant** über die Integration „Wyoming Protocol“ und der **KI-Agent** (Mikrofon im Eingabefeld, „Vorlesen“).
+- **Je Richtung genau eine App**, gewählt aus den erkannten installierten Apps:
+  - Sprache zu Text: **Whisper (Wyoming)** (Katalog-App `whisper-wyoming`, [faster-whisper](https://github.com/SYSTRAN/faster-whisper), LinuxServer.io-Abbild).
+  - Text zu Sprache: **Piper (Wyoming)** (`piper-wyoming`, [Piper](https://github.com/rhasspy/piper)) oder **Phonon** (`phonon`, Gradium).
+  - Die Katalog-App „Whisper“ (Speaches) wird **nicht** angeboten (kein Wyoming; sie bleibt im Katalog für Programme mit OpenAI-Schnittstelle).
+- Die Wahl gilt **für das ganze NAS**: KI-Agent (Mikrofon, „Vorlesen“, Sprechmodus), persönlicher Agent (`speech.transcribe`, `speech.speak`), Home Assistant und alle Konten. „Im KI-Agenten“ schaltet die Nutzung durch den Agenten ab, die Wahl bleibt.
+- Alles über **Wyoming**: titand spricht das Protokoll selbst (`speech/wyoming.go`), für den Agenten wie für die Durchreichung zu Home Assistant.
 
 ## Aufbau
 
-- **Paket `backend/internal/speech`:** Einstellungen und Modellliste (`model.go`), Abruf von Hugging Face (`fetch.go`), Verwaltung der Container, Modelle und Downloads (`manager.go`), Durchreichung der Anschlüsse (`proxy.go`), kleiner Wyoming-Client (`wyoming.go`). Docker-Schicht `backend/internal/docker/speech.go`, API `backend/internal/api/speech.go`, Verdrahtung `cmd/titand/wiring_speech.go`.
-- **Einstellungen** in `/config/system/speech.json`: `enabled`, `volume`, `device` (`cpu` oder die Kennung einer NVIDIA-Karte), `whisperModel`, `language` (`auto` oder zwei Buchstaben), `voice`, `speed` (0,5–2), `reach` (`ha` oder `lan`), `agent`.
-- **Modelle und Stimmen** liegen auf dem gewählten Volume unter `.titanos/speech/` (`whisper/<modell>/`, `piper/<stimme>.onnx` und `.onnx.json`, dazu die Kopie des Stimmenkatalogs `voices.json`). Der Ordner ist privat wie alle Betriebsdaten; verschwindet das Volume, entfernt titand die Container beim nächsten Blick. Das Volume lässt sich nur bei ausgeschalteter Sprache wechseln; Modelle ziehen dabei nicht mit um.
-- **Abbilder:** eine geprüfte Version je TitanOS-Release, über den Digest festgenagelt (`speech.WhisperDigest`, `WhisperGPUDigest`, `PiperDigest` in `speech/manager.go` – Version und Digest zusammen ändern): `lscr.io/linuxserver/faster-whisper` v3.8.1-ls13 (Prozessor, etwa 0,23 GB zu laden) bzw. dessen CUDA-Bau (etwa 1,7 GB) und `lscr.io/linuxserver/piper` 2.5.3-ls138 (etwa 0,17 GB). TitanOS lädt sie beim Einschalten, sie gehören nicht zum Release. Lizenz der Abbilder: GPL-3.0-only (LinuxServer.io).
-- **Kein Internet für die Container:** Sie sitzen in einem eigenen Docker-Netz ohne Weg nach draußen (`titanos-speech`, `internal`), veröffentlichen keinen Port und laufen mit `LOCAL_ONLY`. Modelle und Stimmen lädt **titand** herunter.
-- **Anschlüsse:** titand hört selbst auf 10300 und 10200 und reicht eine Verbindung nur durch, wenn der Absender sie nutzen darf (die Wyoming-Anschlüsse haben kein Passwort): „Nur Home Assistant“ (ab Werk) = die Adressen der unter Einstellungen › Home Assistant eingetragenen Verbindungen, jede Adresse, die Assist mit dem Schlüssel von TitanOS genutzt hat (die letzten acht, gemerkt in `/config/system/speech-peers.json` – Assist mit Schlüssel braucht keine eingetragene Verbindung), Apps auf diesem NAS (Docker-Netze) und das NAS selbst (auch unter seiner eigenen Adresse im Heimnetz); „Heimnetz“ = jede private Adresse (auch Tailscale). Ist ein Port schon belegt (eine eigene Wyoming-App), sagt die Seite das. Je Dienst merkt sich titand im RAM die letzte Verbindung (Zeit, Absender, angenommen oder abgelehnt).
+- **Paket `backend/internal/speech`:** Einstellungen und Modellliste (`model.go`), Abruf von Hugging Face (`fetch.go`), Downloads und – bis zum Umzug – die verwalteten Container (`manager.go`), Sprach-Apps: Erkennung, Prüfung, Eintragen, Umzug (`apps.go`), Umschreiben der Compose-Datei einer App (`compose.go`), eingebettete Vorlagen der beiden Apps für den Umzug ohne Katalog (`apps/*.yaml`), Durchreichung der Anschlüsse (`proxy.go`), Wyoming-Client (`wyoming.go`). Docker-Schicht `docker/speech.go` (verwaltete Container, Netz) und `docker/speechapps.go` (Apps finden, `AppJob`), API `api/speech.go`, Verdrahtung `cmd/titand/wiring_speech.go`.
+- **Einstellungen** in `/config/system/speech.json`: wie bisher `enabled` (verwaltete Dienste an), `volume`, `device`, `whisperModel`, `language`, `voice`, `speed`, `reach`, `agent`; neu (alle mit `omitempty`, ältere Versionen lesen die Datei weiter und übergehen sie) `sttApp`, `ttsApp` (Name der gewählten App, leer = keine) und `phononLanguage` (`de`, `en`, `fr`, `es`, `pt` oder leer = wie in der App).
+- **Modelle und Stimmen** liegen weiter auf dem gewählten Volume unter `.titanos/speech/` (`whisper/<modell>/`, `piper/<stimme>.onnx` und `.onnx.json`, `voices.json`). Whisper (Wyoming) und Piper (Wyoming) binden genau `whisper/` bzw. `piper/` als `/config` ein. Das Volume lässt sich nur wechseln, solange weder die verwalteten Dienste an sind noch eine App gewählt ist.
 
-## Modelle und Stimmen
+## Erkennung
 
-- **Whisper:** `large-v3-turbo` (empfohlen, 1,6 GB), `large-v3` (3,1 GB), `medium` (1,5 GB), `small` (0,5 GB), `base`, `tiny`. Quelle: die Repositories von faster-whisper bei Hugging Face (`Systran/faster-whisper-…`, `large-v3-turbo` unter `dropbox-dash/faster-whisper-large-v3-turbo`), laut Modellkarten MIT (nachgesehen 14.11.2026). titand liest die Dateiliste mit Größe und SHA-256 (`/api/models/<repo>?blobs=true`) und nimmt nur `config.json`, `model.bin`, `tokenizer.json`, `vocabulary.*`, `preprocessor_config.json`; das Modell selbst nie ohne Prüfsumme.
-- **Piper:** der Katalog `voices.json` von `rhasspy/piper-voices` (am 14.11.2026: 182 Stimmen in 58 Sprachen, elf deutsche, u. a. Thorsten in drei Qualitäten, Kerstin, Karlsson). titand liest ihn höchstens einmal am Tag und hält eine Kopie auf dem Volume für Zeiten ohne Internet. Größe und MD5 jeder Datei stehen im Katalog. **Jede Stimme hat ihre eigene Lizenz** (Modellkarte der Stimme); TitanOS liefert keine Stimme mit.
-- **Download:** im Hintergrund, mit Fortschritt; jede Datei entsteht neben ihrem Platz und wird erst nach Größen- und Prüfsummenprüfung dorthin verschoben, ein Modell erst als ganzer Ordner. Abbrechen und ein Fehlschlag hinterlassen nichts.
-- **Aktiv** ist je ein Modell und eine Stimme; nur Heruntergeladenes lässt sich aktivieren, das Aktive nicht löschen. Wechseln ersetzt den Container des Dienstes (einige Sekunden), den anderen nicht.
-- Piper meldet Home Assistant den ganzen Katalog, nicht nur die heruntergeladenen Stimmen (Verhalten des Dienstes): eine dort gewählte, hier nicht geladene Stimme spricht nicht.
+- titand liest die Container der **bekannten Apps** (`/config/apps/<name>`) über die Docker-API, im Takt von 15 s – nie den Stick. Eine Sprach-App trägt am Dienst die Labels `titanos.speech.role` (`stt`/`tts`), `titanos.speech.engine` (`whisper`/`piper`/`phonon`) und `titanos.speech.wyoming` (Wyoming-Port im Container). Phonon wird auch ohne Labels an seinem Abbild `ghcr.io/gradium-ai/ptts-openai-server` erkannt (installiert vor den Labels; eine Katalogänderung schreibt installierte Dateien nicht um).
+- Die Labels haben eigene Schlüssel: ein Container mit `titanos.speech` ist ein verwalteter Dienst und erscheint nicht als App.
+- **Weitergereicht wird nur an einen Container, der so läuft wie vorgesehen** – geprüft am laufenden Container (Inspect), nicht an der Datei: Abbild-Repository passt zur Engine; Whisper/Piper zusätzlich nur am Netz `titanos-speech`, kein veröffentlichter Port, kein Host-Netz, nicht privilegiert, Abbild-ID gleich der eines festgenagelten Digests (`speech.WhisperDigest`, `WhisperGPUDigest`, `PiperDigest`), `/config` ist der eigene Ordner und kein anderer Ordner unter `.titanos` ist eingebunden. Phonon: nicht privilegiert, kein Ordner unter `.titanos`. Sonst zeigt die Seite „Von Hand verändert“ mit Grund (`image`, `network`, `privileged`, `mounts`); Auswählen und Speichern richtet die App wieder ein.
+
+## Eintragen
+
+- TitanOS trägt **beim Speichern der Seite und beim Umzug** – nie im Hintergrund – die Einstellungen in die gespeicherte Compose-Datei der gewählten App ein und bringt sie mit `compose up` neu hoch (nur wenn sich die Datei ändert): bei Whisper das Abbild (CPU- oder CUDA-Digest je nach „Rechnen auf“), `x-titanos-hardware` mit der Grafikkarte, `PUID`/`PGID` (titand), `LOCAL_ONLY=1`, `WHISPER_MODEL=/config/<modell>`, `WHISPER_LANG`, `WHISPER_BEAM`; bei Piper `PIPER_VOICE`, `PIPER_LENGTH` (Kehrwert des Tempos); dazu der Ordner als Bind ohne `create_host_path` (fehlt das Volume, startet die App nicht, statt in den RAM zu schreiben), nur das Netz `titanos-speech`, keine Ports, kein `network_mode`, `privileged`, `cap_add`. Bei Phonon nur `PHONON_LANG`. Alles andere der Datei bleibt (Kommentare, Beschreibung, andere Dienste, `${HF_TOKEN}`).
+- Fehlt das Modell bzw. die Stimme, wird nichts eingetragen; die Richtung zeigt „Modell oder Stimme fehlt“.
+- Das Netz `titanos-speech` (Bridge, `internal`, Label `titanos.speech`) legt titand vor jedem `compose up` einer App an, die es nennt – auch beim Installieren aus dem App-Center.
+
+## Internet
+
+- **Whisper (Wyoming) und Piper (Wyoming) haben kein Internet:** nur am internen Netz, keine Ports; Modelle und Stimmen lädt titand mit Größen- und Prüfsummenprüfung wie bisher.
+- **Ausnahme Phonon:** lädt sein Modell selbst von Hugging Face und hat dafür sein eigenes Netz mit Weg nach draußen; die Zeile sagt das. Die deutsche Stimme braucht einen Hugging-Face-Schlüssel (`HF_TOKEN`, Einstellung der Katalog-App). Fehlt er, sagt die Seite „Deutsche Stimme braucht einen Hugging-Face-Schlüssel“ mit Link zur App; Englisch geht ohne. **Der Schlüssel bleibt in der App** (ihre `.env`): titand liest am laufenden Container nur, ob einer gesetzt ist, legt ihn nie ab, schreibt ihn nie in Einstellungen, API-Antworten oder Logs.
+- Phonons eigene Ports (8880, 10220) sind Sache der App und ohne Anmeldung (Hinweis im Katalog).
+
+## Umzug („Zu Apps umziehen“)
+
+- Nur angeboten, solange die verwalteten Dienste an sind. Ein Klick: titand installiert Whisper (Wyoming) und Piper (Wyoming) aus der Vorlage des offiziellen Katalogs (ohne Katalog die eingebettete, gleiche Vorlage) mit Modell, Sprache, Stimme, Tempo und Grafikkarte von heute. **Die Dateien bleiben, wo sie sind** – die Apps binden dieselben Ordner ein; nichts wird neu geladen, kopiert oder gelöscht. Die Abbilder sind dieselben, also ist meist nichts herunterzuladen.
+- Eine schon installierte App des Namens wird übernommen, wenn sie die richtige Sprach-App ist, sonst bricht der Umzug ab.
+- Erst wenn beide Apps antworten (höchstens 30 Minuten), wählt titand sie und schaltet die verwalteten Dienste ab; deren Container gehen beim nächsten Blick. Die Anschlüsse 10300 und 10200 bleiben (titand hört weiter selbst darauf).
+- Scheitert etwas, laufen die verwalteten Dienste unverändert weiter und nichts ist gewählt; schon installierte Apps bleiben und werden bei einem neuen Versuch übernommen. Mit Grafikkarte wird der verwaltete Whisper während des Umzugs angehalten (zwei große Modelle passen nicht), bei einem Fehlschlag startet er wieder.
+- Beim Update auf 1.52 passiert nichts von selbst.
 
 ## Grafikkarte
 
-- „Rechnen auf“ listet jede NVIDIA-Karte, die TitanOS Containern anbietet (Treiber-Plugin, wie beim NVR über CDI `nvidia.com/gpu=<UUID>`), mit belegtem und freiem Speicher, und den Prozessor. Eine an eine VM durchgereichte oder ohne Treiber ist sichtbar, aber nicht wählbar.
-- Die Grafikkarte nutzt **nur Sprache zu Text** (CUDA-Abbild, `--device cuda`). Piper läuft auf dem Prozessor: Für sein GPU-Abbild fanden sich nur Berichte ohne spürbaren Gewinn, geprüft ist es nicht.
-- Ist die gewählte Karte nicht (mehr) da, meldet der Dienst „Grafikkarte nicht verfügbar“ und startet nicht – er weicht nicht still auf den Prozessor aus.
-- Grafikspeicher laut fremden Messungen (nicht selbst gemessen): `large-v3-turbo` etwa 2 bis 2,7 GB, `large-v3` etwa 3,3 bis 4,4 GB. Reicht der Speicher neben Ollama und NVR nicht, endet der Dienst; die Seite zeigt dann seine letzten Zeilen.
+- „Rechnen auf“ listet jede NVIDIA-Karte, die TitanOS Containern anbietet, mit belegtem und freiem Speicher, und den Prozessor; eine an eine VM durchgereichte oder ohne Treiber ist sichtbar, aber nicht wählbar.
+- Nur **Sprache zu Text** nutzt die Karte (CUDA-Abbild über `x-titanos-hardware`, CDI wie bei allen Apps). Piper und Phonon laufen auf dem Prozessor.
+- Ist die Karte nicht da, sagt das Speichern „Die gewählte Grafikkarte ist nicht verfügbar“ und trägt nichts ein – kein stilles Ausweichen.
+
+## Anschlüsse und Home Assistant
+
+- titand hört auf **10300** (Sprache zu Text) und **10200** (Text zu Sprache), solange eine Richtung genutzt wird, und reicht eine Verbindung an die gewählte App (bei Phonon an deren Wyoming-Port 10200 im Container) bzw. den verwalteten Dienst durch – nur wenn der Absender darf: „Nur Home Assistant“ (ab Werk) oder „Heimnetz“, Regeln unverändert (`proxy.go`, eingetragene Verbindungen, Assist mit Schlüssel `speech-peers.json`, Apps dieses NAS, das NAS selbst).
+- In Home Assistant: Integration „Wyoming Protocol“ mit Host = NAS und Port 10300, dann noch einmal mit 10200; unter Sprachassistenten die Dienste und als Gesprächsagent den KI-Agenten von TitanOS (`docs/AGENT.md`, Assist).
 
 ## Zustände
 
-`off` (aus), `model` (nichts aktiv oder nicht heruntergeladen), `pulling` (Abbild wird geladen, mit Fortschritt), `starting` (auch: der Container läuft, lädt aber sein Modell noch und nimmt keine Verbindung an), `running` (der Dienst nimmt Verbindungen an), `error` mit `volume`, `docker`, `device` oder den Worten des Dienstes bzw. von Docker. Ein Container, der dreimal hintereinander endet, wird nicht weiter gestartet; eine geänderte Einstellung versucht es neu.
+Je Richtung (`status.whisper` = Sprache zu Text, `status.piper` = Text zu Sprache, Namen von 0.84 für Agent und Seite) mit `source` (`app`, `managed`), `app`, `engine`: `off`, `missing` (App nicht gefunden), `model`, `stopped`, `starting` (läuft, antwortet noch nicht), `running` (antwortet), `refused` (von Hand verändert, Grund in `message`), `error` (`volume`, `docker`, `device` oder die Worte von Docker). Für die verwalteten Dienste wie bisher zusätzlich `pulling`. Dazu `status.apps` (erkannte Apps mit `running`, `busy`, `problem`, bei Phonon `token`, `internet`) und `status.migration`.
 
 ## API
 
-Besitzer und Administratoren: `GET /api/v1/speech` (Einstellungen, Zustand, Modelle, Stimmen, Downloads, Grafikkarten, Volumes, Adressen), `PUT /api/v1/speech/settings`, `POST`/`DELETE /api/v1/speech/download` (`{kind: "model"|"voice", id}`), `DELETE /api/v1/speech/{kind}/{id}`, `POST /api/v1/speech/say` (`{text, voice}` → WAV), `POST /api/v1/speech/hear` (WAV, 16 Bit PCM → `{text}`).
-Jedes Konto, das den Agenten nutzen darf, bei eingeschaltetem „Im KI-Agenten“: `GET /api/v1/agent/speech` (`{say, hear}`), `POST /api/v1/agent/speech/say`, `POST /api/v1/agent/speech/hear`. Der Browser wandelt die Aufnahme vorher in WAV (16 kHz, mono), auf dem NAS läuft kein Umwandler. Über API-Tokens und MCP sind die Sprachdienste nicht erreichbar.
+Besitzer und Administratoren: `GET /api/v1/speech`, `PUT /api/v1/speech/settings` (prüft eine neu gewählte App gegen die erkannten Apps dieser Richtung und trägt danach ein), `POST /api/v1/speech/migrate`, `POST`/`DELETE /api/v1/speech/download`, `DELETE /api/v1/speech/{kind}/{id}`, `POST /api/v1/speech/say` (`{text, voice}` → WAV; bei Phonon ohne Stimme), `POST /api/v1/speech/hear` (WAV 16 Bit → `{text}`).
+Jedes Konto, das den Agenten nutzen darf, bei „Im KI-Agenten“: `GET /api/v1/agent/speech`, `POST /api/v1/agent/speech/say`, `POST /api/v1/agent/speech/hear`. Über API-Tokens und MCP nicht erreichbar.
 
-## Home Assistant
+## Rückweg
 
-1. Einstellungen › Geräte & Dienste › Integration hinzufügen › „Wyoming Protocol“: Host = Adresse des NAS, Port 10300.
-2. Dieselbe Integration noch einmal mit Port 10200.
-3. Einstellungen › Sprachassistenten: „faster-whisper“ für Sprache-zu-Text, „piper“ und die Stimme für Text-zu-Sprache; als Gesprächsagent der KI-Agent von TitanOS (`docs/AGENT.md`, Assist).
+Ein Rückfall auf 1.51 liest `speech.json` weiter (die neuen Felder werden übergangen). Nach dem Umzug steht dort `enabled: false`: 1.51 reicht nichts an die Apps durch; wieder einschalten heißt dort die Sprachdienste einschalten. Modelle und Stimmen liegen unverändert auf dem Volume, die Apps bleiben installiert.
 
-Home Assistant als App auf diesem NAS nimmt dieselbe Adresse; über Tailscale den Namen des NAS im Tailnet (dann „Heimnetz“ wählen oder Home Assistant mit seiner Tailnet-Adresse eintragen).
+## Prüfstand
 
-## Prüfstand (14.11.2026)
-
-- Go: `internal/speech` (Einstellungen, Katalog, Download mit falscher Prüfsumme, Wyoming hin und zurück, WAV, Absenderregeln, Verwaltung mit nachgebautem Docker einschließlich Grafikkarte über CDI und fehlender Karte), `TestSpeechAPI`.
-- **Echter Lauf** `TITANOS_SPEECH_REAL=<ordner> go test ./internal/speech -run TestRealSpeech` auf dem Entwicklungsrechner: echtes Docker, die echten Abbilder (Prozessor), Hugging Face; Modell `tiny` und Stimme `de_DE-thorsten-low` geladen, beide Container ohne Internet gestartet, ein deutscher Satz gesprochen und wieder mitgeschrieben, Anschluss 10200 durchgereicht, geändertes Tempo ersetzt nur den Piper-Container, am Ende alles entfernt.
-- Oberfläche: `scripts/test-ui-speech.mjs` mit nachgebauten Daten (Arbeitsplatz, Handy, aus, Fehlerzustände, kein Überlauf).
-- **Nicht geprüft:** eine NVIDIA-Karte und das CUDA-Abbild (auch nicht der Start über CDI auf einem NAS), die größeren Modelle, echtes Home Assistant über Wyoming, Mikrofon und Vorlesen im Agenten auf echten Geräten (Safari braucht HTTPS fürs Mikrofon), die Absenderregel mit echtem Home Assistant als Docker-App, Verhalten bei vollem Grafikspeicher. Zu prüfen auf dem NAS: `PRUEFEN.txt`.
+Stand 1.52 (29.11.2026) in `docs/releases/v1.52.0.md`. Prüfstand 0.84 der verwalteten Dienste (echter Lauf `TITANOS_SPEECH_REAL=<ordner> go test ./internal/speech -run TestRealSpeech`, Grenzen: keine NVIDIA-Karte, kein echtes Home Assistant) gilt für diese weiter.

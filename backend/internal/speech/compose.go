@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/docker"
@@ -30,8 +29,8 @@ var errCompose = errors.New("speech: the compose file of the app cannot be read"
 // with cfg.engine, keeping everything else of the file (comments, the other
 // services, the description). For Whisper and Piper it also makes sure the
 // app stays without the internet: only the network titanos-speech, no
-// published port, no host network, not privileged, and no other folder of
-// .titanos mounted.
+// published port, no host network, not privileged, and only its own
+// folder of .titanos/speech mounted.
 func configureCompose(text, role string, cfg appConfig) (string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
@@ -112,9 +111,10 @@ func configureCompose(text, role string, cfg appConfig) (string, error) {
 	return buf.String(), nil
 }
 
-// ownFolder mounts data at /config (a bind that never creates its source:
-// a volume that is not there leaves the app stopped instead of writing into
-// the RAM of the NAS) and refuses any other folder of .titanos.
+// ownFolder makes data at /config the only folder of the service (a bind
+// that never creates its source: a volume that is not there leaves the app
+// stopped instead of writing into the RAM of the NAS). Whisper and Piper
+// need nothing else; another folder – of .titanos or above it – is dropped.
 func ownFolder(service *yaml.Node, data string) error {
 	if data == "" || !strings.Contains(data, "/.titanos/"+feature+"/") {
 		return errors.New("speech: no folder for the models")
@@ -123,23 +123,7 @@ func ownFolder(service *yaml.Node, data string) error {
 		str("type"), str("bind"), str("source"), str(data), str("target"), str("/config"),
 		str("bind"), {Kind: yaml.MappingNode, Content: []*yaml.Node{str("create_host_path"), {Kind: yaml.ScalarNode, Tag: "!!bool", Value: "false"}}},
 	}}
-	volumes := mapGet(service, "volumes")
-	if volumes == nil || volumes.Kind != yaml.SequenceNode {
-		mapSet(service, "volumes", &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{mount}})
-		return nil
-	}
-	kept := []*yaml.Node{}
-	for _, entry := range volumes.Content {
-		source, target := volumeParts(entry)
-		if target == "/config" {
-			continue
-		}
-		if strings.Contains(filepath.Clean(source)+"/", "/.titanos/") {
-			return fmt.Errorf("%w: it mounts a folder of .titanos", errAppRefused)
-		}
-		kept = append(kept, entry)
-	}
-	volumes.Content = append([]*yaml.Node{mount}, kept...)
+	mapSet(service, "volumes", &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{mount}})
 	return nil
 }
 

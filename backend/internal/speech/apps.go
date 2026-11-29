@@ -183,7 +183,7 @@ func (m *Manager) problem(a docker.SpeechApp, s Settings, images map[string]bool
 		// Phonon loads its model from Hugging Face: it has a network with a
 		// way out by design. It must not see the private folders of TitanOS.
 		for _, mount := range a.Mounts {
-			if strings.Contains(filepath.Clean(mount.Source)+"/", "/.titanos/") {
+			if m.seesTitanOS(mount.Source) {
 				return "mounts"
 			}
 		}
@@ -196,21 +196,49 @@ func (m *Manager) problem(a docker.SpeechApp, s Settings, images map[string]bool
 	if !images[a.ImageID] {
 		return "image"
 	}
+	// Their only folder is their own of .titanos/speech at /config.
 	own := m.hostPath(engineDir(a.Engine))
-	configured := false
+	configured, other := false, false
 	for _, mount := range a.Mounts {
 		source := filepath.Clean(mount.Source)
-		if strings.Contains(source+"/", "/.titanos/") && (s.Volume == "" || source != own) {
-			return "mounts"
-		}
-		if mount.Destination == "/config" && s.Volume != "" && source == own {
+		switch {
+		case s.Volume != "" && source == own && mount.Destination == "/config":
 			configured = true
+		case m.seesTitanOS(source):
+			return "mounts"
+		default:
+			other = true
 		}
 	}
 	if !configured {
 		return "setup"
 	}
+	if other {
+		return "mounts"
+	}
 	return ""
+}
+
+// seesTitanOS says whether a folder of the NAS is or holds private data of
+// TitanOS: a folder of .titanos, one above it (a volume, /mnt, /).
+func (m *Manager) seesTitanOS(source string) bool {
+	source = filepath.Clean(source)
+	if source == "/" || strings.Contains(source+"/", "/.titanos/") {
+		return true
+	}
+	var volumes []string
+	if m.Mounted != nil {
+		volumes = m.Mounted()
+	}
+	for _, v := range append(volumes, m.Settings().Volume) {
+		if v == "" {
+			continue
+		}
+		if strings.HasPrefix(filepath.Join(m.MountRoot, v, ".titanos")+"/", source+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // pinnedIDs are the IDs of the pinned images on this NAS.
