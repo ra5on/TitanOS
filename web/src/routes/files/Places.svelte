@@ -8,6 +8,7 @@
 	import FolderTree from './FolderTree.svelte';
 	import { backupFolder, type USBBackup } from './usb-backup.ts';
 	import { notesLine } from '#lib/backup-notes.ts';
+	import { placesInOrder, SECTION_KIND, sectionShown, sectionsInOrder } from '#lib/file-side.ts';
 
 	type Props = {
 		roots: FileRoot[];
@@ -34,6 +35,9 @@
 		windowed?: boolean;
 		/** 1.43: the folders opened before, newest first (from the history of this page). */
 		recent?: { root: string; path: string; label: string }[];
+		/** 1.51 (PLAN 141): the account's order of sections and places, and what it hides. */
+		sectionOrder?: string[];
+		hidden?: string[];
 	};
 	let {
 		roots,
@@ -57,6 +61,8 @@
 		onremovefavorite,
 		windowed = false,
 		recent = [],
+		sectionOrder = [],
+		hidden = [],
 	}: Props = $props();
 	// 1.43 (draft files-desktop): "Zuletzt" and "Favoriten" are rows with a
 	// coloured tile that unfold their folders; favorites start unfolded.
@@ -84,70 +90,75 @@
 		favorite.root;
 </script>
 
-<div class="head-row">
-	<button
-		type="button"
-		class="place tiled"
-		aria-expanded={recentOpen}
-		onclick={() => (recentOpen = !recentOpen)}
-		><span class="tile blue" aria-hidden="true"><Icon name="clock" size={17} fill /></span><span
-			class="place-name">{t('files.side.recent')}</span
-		><Icon name={recentOpen ? 'chevronDown' : 'chevronRight'} size={13} /></button
-	>
-</div>
-{#if recentOpen}
-	<div class="sub">
-		{#each recent as item (`${item.root}\n${item.path}`)}
-			<button type="button" class="place" onclick={() => onopen(item.root, item.path)}
-				><Icon name="folder" size={16} /><span class="place-name">{item.label}</span></button
-			>
-		{:else}<span class="note">{t('files.side.recentEmpty')}</span>{/each}
-	</div>
-{/if}
-<div class="head-row">
-	<button
-		type="button"
-		class="place tiled"
-		aria-expanded={favoritesOpen}
-		onclick={() => (favoritesToggled = !favoritesOpen)}
-		><span class="tile yellow" aria-hidden="true"><Icon name="star" size={17} fill /></span><span
-			class="place-name">{t('files.favorites')}</span
-		><Icon name={favoritesOpen ? 'chevronDown' : 'chevronRight'} size={13} /></button
-	>
-	{#if favorites.length}<button
+{#snippet recentBlock()}
+	<div class="head-row">
+		<button
 			type="button"
-			class="icon"
-			aria-label={t('files.manageFavorites')}
-			title={t('files.manageFavorites')}
-			onclick={onmanagefavorites}><Icon name="edit" size={14} /></button
-		>{/if}
-</div>
-{#if favoritesOpen}
-	<div class="sub">
-		{#each favorites as favorite (`${favorite.root}/${favorite.path}`)}
-			<div class="favorite-row">
-				<button
-					type="button"
-					class="place"
-					class:current={current === favorite.root && dir === favorite.path}
-					title={`${roots.find((r) => r.id === favorite.root)?.name}/${favorite.path}`}
-					onclick={() => onopen(favorite.root, favorite.path)}
-				>
-					<Icon name="star" size={16} /><span class="place-name">{favoriteName(favorite)}</span>
-				</button>
-				<button
-					type="button"
-					class="icon remove"
-					aria-label={t('files.removeFavorite', { name: favorite.path || favorite.root })}
-					onclick={() => onremovefavorite(favorite)}><Icon name="close" size={14} /></button
-				>
-			</div>
-		{:else}<span class="note">{t('files.side.favoritesEmpty')}</span>{/each}
+			class="place tiled"
+			aria-expanded={recentOpen}
+			onclick={() => (recentOpen = !recentOpen)}
+			><span class="tile blue" aria-hidden="true"><Icon name="clock" size={17} fill /></span><span
+				class="place-name">{t('files.side.recent')}</span
+			><Icon name={recentOpen ? 'chevronDown' : 'chevronRight'} size={13} /></button
+		>
 	</div>
-{/if}
-
-{#each kinds as kind (kind)}
-	{@const list = roots.filter((candidate) => candidate.kind === kind)}
+	{#if recentOpen}
+		<div class="sub">
+			{#each recent as item (`${item.root}\n${item.path}`)}
+				<button type="button" class="place" onclick={() => onopen(item.root, item.path)}
+					><Icon name="folder" size={16} /><span class="place-name">{item.label}</span></button
+				>
+			{:else}<span class="note">{t('files.side.recentEmpty')}</span>{/each}
+		</div>
+	{/if}
+{/snippet}
+{#snippet favoritesBlock()}
+	<div class="head-row">
+		<button
+			type="button"
+			class="place tiled"
+			aria-expanded={favoritesOpen}
+			onclick={() => (favoritesToggled = !favoritesOpen)}
+			><span class="tile yellow" aria-hidden="true"><Icon name="star" size={17} fill /></span><span
+				class="place-name">{t('files.favorites')}</span
+			><Icon name={favoritesOpen ? 'chevronDown' : 'chevronRight'} size={13} /></button
+		>
+		{#if favorites.length}<button
+				type="button"
+				class="icon"
+				aria-label={t('files.manageFavorites')}
+				title={t('files.manageFavorites')}
+				onclick={onmanagefavorites}><Icon name="edit" size={14} /></button
+			>{/if}
+	</div>
+	{#if favoritesOpen}
+		<div class="sub">
+			{#each favorites as favorite (`${favorite.root}/${favorite.path}`)}
+				<div class="favorite-row">
+					<button
+						type="button"
+						class="place"
+						class:current={current === favorite.root && dir === favorite.path}
+						title={`${roots.find((r) => r.id === favorite.root)?.name}/${favorite.path}`}
+						onclick={() => onopen(favorite.root, favorite.path)}
+					>
+						<Icon name="star" size={16} /><span class="place-name">{favoriteName(favorite)}</span>
+					</button>
+					<button
+						type="button"
+						class="icon remove"
+						aria-label={t('files.removeFavorite', { name: favorite.path || favorite.root })}
+						onclick={() => onremovefavorite(favorite)}><Icon name="close" size={14} /></button
+					>
+				</div>
+			{:else}<span class="note">{t('files.side.favoritesEmpty')}</span>{/each}
+		</div>
+	{/if}
+{/snippet}
+{#snippet kindBlock(kind: (typeof kinds)[number])}
+	{@const list = placesInOrder(roots, sectionOrder, hidden).filter(
+		(candidate) => candidate.kind === kind,
+	)}
 	{#if list.length > 0}
 		{#snippet placesList()}
 			{#each list as place (place.id)}
@@ -214,118 +225,135 @@
 			{@render placesList()}
 		{/if}
 	{/if}
-{/each}
-
-{#if admin && unmounted.length > 0}
-	<span class="group">{t('files.usbPlugged')}</span>
-	{#each unmounted as device (device.id)}
-		<div class="usb">
-			<Icon name="disk" size={16} />
-			<span class="drive-description"
-				><span class="place-name" title={device.name}>{device.name}</span><span
-					class="drive-details mono"
-					>{device.fsType}{#if device.transport}
-						· {device.transport.toUpperCase()}{/if}{#if device.size > 0}
-						· {formatDiskBytes(device.size)}{/if}</span
-				></span
-			>
-			{#if device.busy}<span class="chip">{t('files.driveBusy')}</span>
-			{:else if device.supported}
-				<button
-					type="button"
-					class="chip-btn"
-					disabled={usbBusy === device.id}
-					onclick={() => onusb(device, 'mount')}>{t('files.mount')}</button
+{/snippet}
+{#snippet usbExtras()}
+	{#if admin && unmounted.length > 0}
+		<span class="group">{t('files.usbPlugged')}</span>
+		{#each unmounted as device (device.id)}
+			<div class="usb">
+				<Icon name="disk" size={16} />
+				<span class="drive-description"
+					><span class="place-name" title={device.name}>{device.name}</span><span
+						class="drive-details mono"
+						>{device.fsType}{#if device.transport}
+							· {device.transport.toUpperCase()}{/if}{#if device.size > 0}
+							· {formatDiskBytes(device.size)}{/if}</span
+					></span
 				>
-			{:else}
-				<span class="chip">{t('files.usbUnsupported')}</span>
-			{/if}
-		</div>
-	{/each}
-{/if}
+				{#if device.busy}<span class="chip">{t('files.driveBusy')}</span>
+				{:else if device.supported}
+					<button
+						type="button"
+						class="chip-btn"
+						disabled={usbBusy === device.id}
+						onclick={() => onusb(device, 'mount')}>{t('files.mount')}</button
+					>
+				{:else}
+					<span class="chip">{t('files.usbUnsupported')}</span>
+				{/if}
+			</div>
+		{/each}
+	{/if}
 
-<!-- USB backups only take room when there are some; setting them up happens under Settings. -->
-{#if admin && (backups.length > 0 || backupLoadError)}
-	<div class="group-head">
-		<span class="group">{t('files.usbBackups')}</span>
-		<button
-			type="button"
-			class="icon"
-			aria-label={t('files.usbBackupRefresh')}
-			title={t('files.usbBackupRefresh')}
-			onclick={onrefreshbackups}><Icon name="refresh" size={14} /></button
-		>
-	</div>
-	{#each backups as backup (backup.job.id)}
-		{@const drive = usbDevices.find((device) => device.id === backup.job.destination.deviceId)}
-		<div class="backup">
+	<!-- USB backups only take room when there are some; setting them up happens under Settings. -->
+	{#if admin && (backups.length > 0 || backupLoadError)}
+		<div class="group-head">
+			<span class="group">{t('files.usbBackups')}</span>
 			<button
 				type="button"
-				class="place"
-				class:current={drive?.root === current && dir === backupFolder(backup)}
-				disabled={!drive?.supported || openingBackup !== ''}
-				onclick={() => onbackup(backup, false)}
+				class="icon"
+				aria-label={t('files.usbBackupRefresh')}
+				title={t('files.usbBackupRefresh')}
+				onclick={onrefreshbackups}><Icon name="refresh" size={14} /></button
 			>
-				<Icon name="disk" size={16} /><span class="place-name">{backup.job.id}</span>
-			</button>
-			<div class="backup-details">
-				<span class="mono backup-path">/{backupFolder(backup)}</span>
-				<span>
-					{drive
-						? drive.supported
-							? drive.mounted
-								? drive.name
-								: t('files.usbBackupMount', { name: drive.name })
-							: t('files.usbUnsupported')
-						: t(
-								usbLoadError ? 'files.usbDeviceLoadFailed' : 'files.usbBackupOffline',
-							)}{#if drive?.mounted && Number.isFinite(drive.freeBytes)}
-						· <span>{t('files.backupFree', { size: formatDiskBytes(drive.freeBytes) })}</span>{/if}
-				</span>
-				{#if backupProgressError}<span>{t('files.backupProgressStale')}</span>
-				{:else if backup.state?.running}
-					<span role="status">{t('files.backupRunning')}</span>
-					<progress
-						max="100"
-						value={backup.state.bytesTotal > 0
-							? Math.min(100, Math.max(0, backup.state.percent))
-							: undefined}
-						aria-label={t('files.backupRunning')}
-					></progress>
-					<span class="mono"
-						>{backup.state.bytesTotal > 0
-							? t('files.backupBytes', {
-									done: formatBytes(backup.state.bytesDone),
-									total: formatBytes(backup.state.bytesTotal),
-								})
-							: t('files.backupCounting')}</span
-					>
-				{:else if backup.state?.lastError}<span class="backup-error"
-						>{t('files.backupFailed')}<BackendDetail text={backup.state.lastError} /></span
-					>
-				{:else}<span
-						>{t('files.backupLastOK', {
-							time: backup.state?.lastOK
-								? formatDateTime(new Date(backup.state.lastOK))
-								: t('files.backupNever'),
-						})}</span
-					>{/if}
-				{#if backup.state && notesLine(backup.state)}<span>{notesLine(backup.state)}</span>{/if}
-				{#if !backup.state?.running && backup.state?.skipped && !backup.state.problems?.length}<span
-						>{t('backup.skipped', { n: backup.state.skipped })}</span
-					>{/if}
+		</div>
+		{#each backups as backup (backup.job.id)}
+			{@const drive = usbDevices.find((device) => device.id === backup.job.destination.deviceId)}
+			<div class="backup">
 				<button
 					type="button"
-					class="chip-btn"
-					disabled={!drive?.supported || openingBackup !== '' || backup.state?.running}
-					onclick={() => onbackup(backup, true)}>{t('files.restoreBackup')}</button
+					class="place"
+					class:current={drive?.root === current && dir === backupFolder(backup)}
+					disabled={!drive?.supported || openingBackup !== ''}
+					onclick={() => onbackup(backup, false)}
 				>
+					<Icon name="disk" size={16} /><span class="place-name">{backup.job.id}</span>
+				</button>
+				<div class="backup-details">
+					<span class="mono backup-path">/{backupFolder(backup)}</span>
+					<span>
+						{drive
+							? drive.supported
+								? drive.mounted
+									? drive.name
+									: t('files.usbBackupMount', { name: drive.name })
+								: t('files.usbUnsupported')
+							: t(
+									usbLoadError ? 'files.usbDeviceLoadFailed' : 'files.usbBackupOffline',
+								)}{#if drive?.mounted && Number.isFinite(drive.freeBytes)}
+							· <span>{t('files.backupFree', { size: formatDiskBytes(drive.freeBytes) })}</span
+							>{/if}
+					</span>
+					{#if backupProgressError}<span>{t('files.backupProgressStale')}</span>
+					{:else if backup.state?.running}
+						<span role="status">{t('files.backupRunning')}</span>
+						<progress
+							max="100"
+							value={backup.state.bytesTotal > 0
+								? Math.min(100, Math.max(0, backup.state.percent))
+								: undefined}
+							aria-label={t('files.backupRunning')}
+						></progress>
+						<span class="mono"
+							>{backup.state.bytesTotal > 0
+								? t('files.backupBytes', {
+										done: formatBytes(backup.state.bytesDone),
+										total: formatBytes(backup.state.bytesTotal),
+									})
+								: t('files.backupCounting')}</span
+						>
+					{:else if backup.state?.lastError}<span class="backup-error"
+							>{t('files.backupFailed')}<BackendDetail text={backup.state.lastError} /></span
+						>
+					{:else}<span
+							>{t('files.backupLastOK', {
+								time: backup.state?.lastOK
+									? formatDateTime(new Date(backup.state.lastOK))
+									: t('files.backupNever'),
+							})}</span
+						>{/if}
+					{#if backup.state && notesLine(backup.state)}<span>{notesLine(backup.state)}</span>{/if}
+					{#if !backup.state?.running && backup.state?.skipped && !backup.state.problems?.length}<span
+							>{t('backup.skipped', { n: backup.state.skipped })}</span
+						>{/if}
+					<button
+						type="button"
+						class="chip-btn"
+						disabled={!drive?.supported || openingBackup !== '' || backup.state?.running}
+						onclick={() => onbackup(backup, true)}>{t('files.restoreBackup')}</button
+					>
+				</div>
 			</div>
-		</div>
-	{/each}
-	{#if backupLoadError}<span class="note" role="alert">{t('files.usbBackupLoadFailed')}</span>{/if}
-	<a class="note link" href="/settings/backups/data">{t('files.usbBackupSettings')}</a>
-{/if}
+		{/each}
+		{#if backupLoadError}<span class="note" role="alert">{t('files.usbBackupLoadFailed')}</span
+			>{/if}
+		<a class="note link" href="/settings/backups/data">{t('files.usbBackupSettings')}</a>
+	{/if}
+{/snippet}
+
+<!-- 1.51 (PLAN 141): the sections in the account's order; each one, and each
+     share and volume, can be switched off under Einstellungen › Dateien. -->
+{#each sectionsInOrder(sectionOrder) as section (section)}
+	{#if sectionShown(section, hidden)}
+		{#if section === 'recent'}{@render recentBlock()}
+		{:else if section === 'favorites'}{@render favoritesBlock()}
+		{:else if section === 'usb'}{@render kindBlock('usb')}{@render usbExtras()}
+		{:else if SECTION_KIND[section]}{@render kindBlock(
+				SECTION_KIND[section] as (typeof kinds)[number],
+			)}
+		{/if}
+	{/if}
+{/each}
 
 <style>
 	.group {

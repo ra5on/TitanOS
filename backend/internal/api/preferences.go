@@ -220,7 +220,7 @@ func (a prefsArea) handlePutPreferences(w http.ResponseWriter, r *http.Request) 
 	}
 	if kind == "order" {
 		if !validOrderPrefs(value) {
-			writeError(w, http.StatusBadRequest, "bad_request", `order holds mail (mailbox id to folder paths), contacts and calendar (lists of ids)`)
+			writeError(w, http.StatusBadRequest, "bad_request", `order holds mail (mailbox id to folder paths), contacts and calendar (lists of ids), files and filesHidden (side bar entries of Dateien)`)
 			return
 		}
 		user := currentUser(r).Name

@@ -383,9 +383,10 @@
 		icon={stage < 2 ? 'gear' : 'list'}
 		kind="panel"
 		align="right"
+		panelClass="view-panel"
 	>
 		{#snippet children(close)}
-			<div class="segmented" role="group" aria-label={t('files.view')}>
+			<div class="segmented view-modes" role="group" aria-label={t('files.view')}>
 				{#each views as option (option.mode)}
 					<button
 						type="button"
@@ -431,6 +432,22 @@
 </div>
 
 <style>
+	/* 1.51 (§141, owner's photo 29.11.2026: the three views made the menu
+	   scroll sideways, "anstatt die Größe, weil genug Platz ist"): the
+	   choices wrap onto a second line instead – never a scroll bar. */
+	.view-modes {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1-5);
+		min-width: 0;
+	}
+	:global(.dropdown-panel.view-panel) {
+		max-width: min(32rem, calc(100vw - 32px));
+	}
+	.view-modes > :global(.btn) {
+		flex: 1 1 auto;
+		justify-content: center;
+	}
 	.command-bar {
 		display: flex;
 		flex-wrap: nowrap;

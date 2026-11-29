@@ -21,9 +21,13 @@ export type SideOrder = {
 	mailAccounts: string[];
 	/** 1.15: folder paths taken out of the side bar, per mailbox. */
 	mailHidden: Record<string, string[]>;
+	/** 1.51 (PLAN 141): the side bar of Dateien – its sections and places in order. */
+	files: string[];
+	/** 1.51: the sections and places of Dateien the person switched off. */
+	filesHidden: string[];
 };
 export type OrderProgram = 'mail' | 'contacts' | 'calendar';
-type OrderKey = OrderProgram | 'mailAccounts' | 'mailHidden';
+type OrderKey = OrderProgram | 'mailAccounts' | 'mailHidden' | 'files' | 'filesHidden';
 
 // The bounds of the NAS (order_preferences.go); more is cut, never sent.
 const MAILBOXES = 20;
@@ -38,6 +42,12 @@ const COLLECTION_ID =
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
+// order_preferences.go orderFileEntry.
+const FILE_ENTRIES = 300;
+// eslint-disable-next-line no-control-regex
+const FILE_ENTRY =
+	/^(?:recent|favorites|shares|volumes|usb|stick|trash|(?:share|volume)\/[^\u0000-\u001f\u007f/]{1,255})$/;
+const validFileEntry = (s: string) => bytes(s) <= 270 && FILE_ENTRY.test(s);
 
 function cleanList(raw: unknown, max: number, valid: (s: string) => boolean): string[] {
 	if (!Array.isArray(raw)) return [];
@@ -65,6 +75,8 @@ export function sanitizeOrder(raw: unknown): SideOrder {
 		calendar: cleanList(o.calendar, COLLECTIONS, validCollection),
 		mailAccounts: cleanList(o.mailAccounts, MAILBOXES, (s) => MAILBOX_ID.test(s)),
 		mailHidden: perBox(o.mailHidden),
+		files: cleanList(o.files, FILE_ENTRIES, validFileEntry),
+		filesHidden: cleanList(o.filesHidden, FILE_ENTRIES, validFileEntry),
 	};
 }
 
@@ -182,6 +194,16 @@ export function setMailHidden(mailbox: string, paths: string[], mailboxes: strin
 		if (!mailboxes.includes(id) || !next.mailHidden[id].length) delete next.mailHidden[id];
 	session.order = sanitizeOrder(next) as unknown as Record<string, unknown>;
 	saveSoon('mailHidden');
+}
+
+/** 1.51 (PLAN 141): the order of the side bar of Dateien and what it hides. */
+export function setFilesSide(order: string[], hidden: string[]) {
+	const next = sanitizeOrder($state.snapshot(sideOrder()));
+	next.files = order;
+	next.filesHidden = hidden;
+	session.order = sanitizeOrder(next) as unknown as Record<string, unknown>;
+	saveSoon('files');
+	saveSoon('filesHidden');
 }
 
 function saveSoon(program: OrderKey) {
