@@ -330,7 +330,9 @@ func TestChosenAppsServeBothDirections(t *testing.T) {
 		"port":       func(a *docker.SpeechApp) { a.Published = true },
 		"host":       func(a *docker.SpeechApp) { a.HostNetwork = true },
 		"privileged": func(a *docker.SpeechApp) { a.Privileged = true },
-		"folder":     func(a *docker.SpeechApp) { a.Mounts = append(a.Mounts, docker.SpeechMount{Source: m.MountRoot + "/Data/.titanos/docker", Destination: "/x"}) },
+		"folder": func(a *docker.SpeechApp) {
+			a.Mounts = append(a.Mounts, docker.SpeechMount{Source: m.MountRoot + "/Data/.titanos/docker", Destination: "/x"})
+		},
 		"image":      func(a *docker.SpeechApp) { a.ImageID = "sha256:other" },
 		"repository": func(a *docker.SpeechApp) { a.Image = "evil.example/faster-whisper:1" },
 	} {

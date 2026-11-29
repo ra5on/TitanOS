@@ -70,9 +70,9 @@ func TestSpeechAppsAreFoundByLabelsAndImage(t *testing.T) {
 func TestUsesSpeechNetwork(t *testing.T) {
 	for text, want := range map[string]bool{
 		"services:\n  a:\n    networks: [titanos-speech]\nnetworks:\n  titanos-speech:\n    external: true\n": true,
-		"networks:\n  speech:\n    name: titanos-speech\n    external: true\n":                                  true,
-		"services:\n  a:\n    image: x # titanos-speech\n":                                                       false,
-		"services:\n  a:\n    image: x\n":                                                                         false,
+		"networks:\n  speech:\n    name: titanos-speech\n    external: true\n":                                true,
+		"services:\n  a:\n    image: x # titanos-speech\n":                                                    false,
+		"services:\n  a:\n    image: x\n":                                                                     false,
 	} {
 		if got := usesSpeechNetwork(text); got != want {
 			t.Errorf("%q: %v", text, got)
