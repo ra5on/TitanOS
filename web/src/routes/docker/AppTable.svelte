@@ -109,7 +109,10 @@
 						>
 						<span class="main">
 							<span class="title-line"
-								>{#if app}<a class="name-link" href="/docker/apps/{encodeURIComponent(app)}"
+								>{#if p.phone}<a
+										class="name-link"
+										href="/docker?group={encodeURIComponent(group.id)}">{group.name}</a
+									>{:else if app}<a class="name-link" href="/docker/apps/{encodeURIComponent(app)}"
 										>{group.name}</a
 									>{:else}<strong class="name-link">{group.name}</strong
 									>{/if}{#if group.members.length > 1}<button
