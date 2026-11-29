@@ -197,8 +197,8 @@
 				<Icon name="users" size={16} /><span>{t('pimshare.shared.head', { name: sharedBy })}</span>
 			</p>
 			<p>{calendar.readOnly ? t('pimshare.shared.canRead') : t('pimshare.shared.canWrite')}</p>
-			<p class="muted">{t('pimshare.shared.ownerOnly', { name: sharedBy })}</p>
-			<p class="muted">{t('pimshare.shared.iphone', { name: calendar.name, owner: sharedBy })}</p>
+			<p class="note">{t('pimshare.shared.ownerOnly', { name: sharedBy })}</p>
+			<p class="note">{t('pimshare.shared.iphone', { name: calendar.name, owner: sharedBy })}</p>
 		</div>
 		{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 		{#if !tasks}
@@ -477,6 +477,9 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-2);
+	}
+	.shared-info .note {
+		font-size: var(--text-sm);
 	}
 	.shared-info p,
 	.share-state {

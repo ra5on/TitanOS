@@ -1356,7 +1356,7 @@
 					canEdit={canWrite}
 					onmail={writeMail}
 					onevent={() => void newEvent()}
-					onme={(on) => setMe(on ? c.id : '')}
+					onme={place.b ? undefined : (on) => setMe(on ? c.id : '')}
 					onleavegroup={() => group && void removeFromGroup(group, c.id)}
 				/>
 			{:else}

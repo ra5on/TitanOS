@@ -68,8 +68,8 @@
 				<Icon name="users" size={16} /><span>{t('pimshare.shared.head', { name: owner })}</span>
 			</p>
 			<p class="text">{readOnly ? t('pimshare.shared.canRead') : t('pimshare.shared.canWrite')}</p>
-			<p class="text muted">{t('pimshare.shared.ownerOnly', { name: owner })}</p>
-			{#if kind === 'contacts'}<p class="text muted">{t('pimshare.iphoneBook')}</p>{/if}
+			<p class="text note">{t('pimshare.shared.ownerOnly', { name: owner })}</p>
+			{#if kind === 'contacts'}<p class="text note">{t('pimshare.iphoneBook')}</p>{/if}
 		</div>
 		{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 		<div class="dialog-actions">
@@ -104,6 +104,9 @@
 		align-items: center;
 		gap: var(--space-1-5);
 		font-weight: 600;
+	}
+	.note {
+		font-size: var(--text-sm);
 	}
 	.leave {
 		margin-right: auto;

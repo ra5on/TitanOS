@@ -216,8 +216,10 @@
 		margin: 0;
 		overflow-wrap: break-word;
 	}
+	/* On the dialog's glass the muted grey loses its contrast: the notes
+	   keep the text colour, smaller. */
 	.note {
-		color: var(--muted);
+		color: var(--text);
 		font-size: var(--text-sm);
 	}
 	.status {
@@ -228,7 +230,7 @@
 	}
 	.gh {
 		margin: var(--space-2) 0 0;
-		color: var(--muted);
+		color: var(--text);
 		font-size: var(--text-sm);
 		font-weight: 600;
 	}
