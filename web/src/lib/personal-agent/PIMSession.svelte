@@ -351,7 +351,7 @@
 <section
 	bind:this={surface}
 	class="pim-agent pa-ui"
-	data-theme-choice={accountState?.settings.theme ?? 'system'}
+	data-theme-choice={accountState?.settings?.theme ?? 'system'}
 	class:phone
 	style={colorStyle(accountState?.settings)}
 	aria-label={t('agentpim.panel.title')}
@@ -492,7 +492,7 @@
 			class="btn"
 			onclick={() => (composing = true)}>{t('papim.another')}</button
 		>{/if}
-	<MotionGuide {cue} mode={accountState?.settings.motion ?? 'off'} {reduced} />
+	<MotionGuide {cue} mode={accountState?.settings?.motion ?? 'off'} {reduced} />
 </section>
 {#if pickingFolder}<DocsFolderPicker
 		title={t('papim.pickTarget')}
