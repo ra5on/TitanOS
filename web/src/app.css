@@ -1290,11 +1290,18 @@ a.srow:focus-visible {
 .srow.split:has(.srow-link:hover) {
 	background: var(--srow-hover);
 }
+/* Without room for both, the button goes below the text – the words of the
+   row never break inside (scripts/test-ui-word-breaks.mjs, 390 px). */
+.srow.split > .srow-head {
+	flex-wrap: wrap;
+}
 .srow-link {
 	display: flex;
+	/* Narrow, the row's value goes below its text as in every other row. */
+	flex-wrap: wrap;
 	align-items: center;
 	gap: inherit;
-	flex: 1 1 auto;
+	flex: 1 1 15rem;
 	align-self: stretch;
 	min-width: 0;
 	color: inherit;

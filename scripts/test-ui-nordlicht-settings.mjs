@@ -316,21 +316,12 @@ async function check(width) {
     if (!(await logShown().then(() => true, () => false)))
       broken.push(`${width}: the start page's search opens the container's logs`);
     if (desktop) {
+      // §132 (29.11.2026): no desktop profiles any more; the transparency
+      // stands on the first tab without "Erweitert" around it.
       await openSetting("/settings/appearance");
-      const profiles = settings().locator("#look-profile");
-      await profiles.selectOption("klar");
-      await settings().locator('html[data-surface="flat"]').waitFor();
-      await profiles.selectOption("kompakt");
-      await settings().locator('html[data-density="compact"]').waitFor();
-      await profiles.selectOption("nordlicht");
-      await settings()
-        .locator('html[data-surface="glass"][data-density="normal"]')
-        .waitFor();
-      await page.waitForFunction(
-        () =>
-          JSON.parse(localStorage.getItem("titanos.appearance"))
-            .desktopProfile === "nordlicht",
-      );
+      await settings().locator("#look-liquid").waitFor();
+      assert.equal(await settings().locator("#look-profile").count(), 0);
+      assert.equal(await settings().locator("details.advanced-look").count(), 0);
       assert.equal(
         await settings()
           .locator("html")
@@ -338,9 +329,7 @@ async function check(width) {
         "1.15",
       );
       await openSetting("/settings/appearance?tab=colors#h-sliders");
-      await settings()
-        .locator("details.advanced-look[open] #h-sliders")
-        .waitFor();
+      await settings().locator("#h-sliders #look-liquid").waitFor();
     }
     console.log(
       engine,

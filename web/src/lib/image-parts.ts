@@ -9,6 +9,11 @@
 export const IMAGE_BREAKS = '/:@';
 /** The separators any other name breaks after. */
 export const NAME_BREAKS = '/:@_-. ';
+/**
+ * 1.48 (§131): a file or folder name breaks after a space, "-", "_", ".",
+ * "&", "+" or "," – "Alicia&|Patrick", never "Alicia&Patri|ck".
+ */
+export const FILE_BREAKS = ' -_.&+,';
 
 /** The parts of a name, each ending with its separator (the last without). */
 export function breakParts(text: string, separators = IMAGE_BREAKS): string[] {

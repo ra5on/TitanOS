@@ -1,10 +1,9 @@
-import { inWindow, mode } from '../desktop/mode.svelte.ts';
 import { api } from '../api.ts';
 import {
+	accountLook,
 	cssVariables,
 	dataAttributes,
 	defaultAppearance,
-	desktopLook,
 	sanitizeAppearance,
 	type Appearance,
 } from './themes.ts';
@@ -17,10 +16,19 @@ export const appearance = $state<{ current: Appearance; systemLight: boolean }>(
 	systemLight: false,
 });
 
+/**
+ * The account's look as shown: the stored settings without what §132
+ * removed (see accountLook). Read this, not `appearance.current`, to know
+ * how the UI looks right now (light or dark, accent, …).
+ */
+export function currentLook(): Appearance {
+	return accountLook(appearance.current);
+}
+
 export function applyAppearance() {
 	const root = document.documentElement;
 	// Since PLAN 68 the KI-Agent follows the appearance like every program.
-	const value = desktopLook(appearance.current, inWindow || mode.wide);
+	const value = currentLook();
 	for (const [name, value_] of Object.entries(cssVariables(value, appearance.systemLight))) {
 		root.style.setProperty(name, value_);
 	}

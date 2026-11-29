@@ -207,7 +207,9 @@ main.in-window,
 	border-radius: 999px;
 	padding: 2px var(--space-2-5);
 }
-:root:root .chip:not(.ok, .warn, .error, .info) {
+/* A chosen chip (the launcher's filter "Alle") keeps its accent fill: the
+   grey fill under its white text gave 1.4:1 (1.47, test-ui-contrast). */
+:root:root .chip:not(.ok, .warn, .error, .info, .on, [aria-pressed='true']) {
 	background: var(--ios-fill);
 }
 /* A table reads as a rounded list: one block, rows with inset lines. */
@@ -262,5 +264,25 @@ dialog {
 	}
 	:root:root .srow-head:has(> .srow-ctl > .stepper:only-child) > .srow-text {
 		flex: 1 1 9rem;
+	}
+}
+
+/* ---------- the phone's pages on the wallpaper (1.48, §131) ----------
+   Owner 29.11.2026: the home screen lay on glass, Dateien and the other
+   pages of the phone on solid panels – two designs. With "Glas" every page
+   of the phone shows the wallpaper through its panels and rows, like the
+   home screen; "Flach" and less transparency keep them solid. */
+:root[data-nordlicht][data-surface='glass'] {
+	--nord-surface: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+:root[data-nordlicht][data-surface='glass'] main.phone-page {
+	--panel-bg: var(--nord-surface);
+	--panel-border: var(--nord-line);
+	--panel-backdrop: var(--nord-blur);
+	--srow-bg: var(--nord-surface);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	:root[data-nordlicht][data-surface='glass'] {
+		--nord-surface: var(--surface);
 	}
 }

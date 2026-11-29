@@ -6,7 +6,7 @@
 	"look.mode.dark": "Dunkel",
 	"look.mode.auto": "Automatisch",
 	"look.variant": "Dunkle Variante",
-	"look.sliders": "Deckkraft, Ecken und Farbstärke",
+	"look.sliders": "Transparenz",
 	"look.langText": "Sprache und Schrift",
 	"look.glassHint": "Wie stark Fenster, Menüs und Leisten durchscheinen",
 	"look.liquid": "Deckkraft",
@@ -45,5 +45,7 @@
 	"look.shineHint": "Helle Kante oben an Glasflächen",
 	"look.glowHint": "Leuchten um Karten, 0 = aus",
 	"look.dimHint": "Wie stark die Seite hinter einem Dialog abgedunkelt wird",
-	"look.languageHint": "Sprache der Oberfläche für dieses Konto."
+	"look.languageHint": "Sprache der Oberfläche für dieses Konto.",
+	"look.glassOn": "Transparenz",
+	"look.glassOnHint": "Fenster, Menüs und Seiten lassen das Hintergrundbild durchscheinen. Aus: feste Flächen."
 }
