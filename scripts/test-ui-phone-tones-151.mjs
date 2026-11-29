@@ -42,6 +42,64 @@ async function phone(theme) {
     theme,
     style: "glass",
   };
+  // The Agent's pages (Agent-Berechtigungen) need its state, or they show
+  // the error page and nothing is measured.
+  const caps = [
+    ["calendar.create", "Termin anlegen", "calendar"],
+    ["calendar.search", "Termine suchen", "calendar"],
+    ["files.read", "Datei lesen", "files"],
+    ["web.search", "Im Internet suchen", "web"],
+    ["change.free", "Ändern auch nach fremden Inhalten", "agent"],
+  ].map(([id, title, app]) => ({
+    id,
+    title,
+    app,
+    effective: "auto",
+    ceiling: "auto",
+    preferred: "auto",
+    change: id.endsWith("create"),
+  }));
+  const state = {
+    chats: [],
+    jobs: [],
+    settings: {
+      theme: "system",
+      motion: "full",
+      dotSize: 10,
+      paused: false,
+      colors: {},
+      rights: {},
+      notifications: { result: true, blocker: true, approval: true },
+    },
+    capabilities: caps,
+  };
+  await made.ctx.route("**/api/v1/personal-agent/**", (route) => {
+    const part = new URL(route.request().url()).pathname.split(
+      "/personal-agent/",
+    )[1];
+    if (part === "state" || part === "settings")
+      return route.fulfill({ json: state });
+    if (part.startsWith("limits/"))
+      return route.fulfill({ json: { defaults: {}, rights: {} } });
+    if (part === "web")
+      return route.fulfill({
+        json: {
+          searx: "http://192.168.1.10:8580",
+          speedtest: "",
+          speedtestDefault: "cloudflare",
+        },
+      });
+    if (part === "model/readiness")
+      return route.fulfill({ json: { state: "ready", model: "Testmodell" } });
+    return route.fulfill({
+      json:
+        part === "memory"
+          ? { items: [] }
+          : part === "skills"
+            ? { skills: [] }
+            : {},
+    });
+  });
   return made;
 }
 
@@ -81,7 +139,7 @@ const tones = (page) =>
       }
       if (
         el.matches(
-          ".btn-primary, .btn-danger, .btn-warn, .chip.ok, .chip.warn, .chip.error, .chip.info, .srow-ico, img, svg, canvas, video, .switch, [aria-pressed=true], [aria-selected=true], [aria-checked=true], .on, .notice-warn, .notice-error, .notice-ok, .mono, pre, code, .pane",
+          ".btn-primary, .btn-danger, .btn-warn, .chip.ok, .chip.warn, .chip.error, .chip.info, .srow-ico, img, svg, canvas, video, .switch, [aria-pressed=true], [aria-selected=true], [aria-checked=true], .on, .notice-warn, .notice-error, .notice-ok, .mono, pre, code, .pane, .pa-primary",
         )
       )
         return;
@@ -116,6 +174,13 @@ const PAGES = [
   "/contacts",
   "/settings/appearance",
   "/settings/backups",
+  "/settings/agent",
+  "/settings/homeassistant",
+  "/settings/speech",
+  "/settings/mcp",
+  "/settings/phone",
+  "/settings/users",
+  "/settings/files",
 ];
 const probe = process.env.PROBE === "1";
 for (const theme of ["graphit", "hell"]) {

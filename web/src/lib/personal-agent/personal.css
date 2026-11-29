@@ -1145,7 +1145,9 @@ main:has(> .pa-shell) {
 }
 .pa-md table {
 	border-collapse: collapse;
-	width: 100%;
+	/* 1.51: as wide as its cells need, at least the frame; wider scrolls. */
+	width: max-content;
+	min-width: 100%;
 	font-size: 0.95em;
 }
 .pa-md th,
@@ -1160,6 +1162,18 @@ main:has(> .pa-shell) {
 	overflow-wrap: normal;
 	word-break: normal;
 	hyphens: manual;
+	/* 1.51: a short cell on one line, whole; the table scrolls instead. */
+	white-space: nowrap;
+}
+.pa-md :is(td, th) code {
+	overflow-wrap: normal;
+	white-space: nowrap;
+}
+/* A longer text in a cell is a paragraph of whole words. */
+.pa-md :is(td, th).pa-long {
+	white-space: normal;
+	min-width: 11em;
+	max-width: 22em;
 }
 .pa-md th {
 	font-weight: 650;
@@ -1240,4 +1254,40 @@ main:has(> .pa-shell) {
 .pa-reading-state {
 	margin: 0;
 	overflow-wrap: break-word;
+}
+
+/* 1.51 (§138-1, owner's photos 29.11.2026 of Agent-Berechtigungen on the
+   phone: "einmal haben wir schwarze Felder, dann keinen Hintergrund, dann
+   haben wir grauen Hintergrund … wie auf der Startansicht"): the Agent's
+   pages inside the settings (not the Agent itself) take the glass of the
+   page – cards in its one tone, fields with the light tint inside them,
+   loose fields in the tone of the page. */
+:root[data-nordlicht][data-surface='glass'] main .pa-ui:not(.pa-shell) .pa-settings-card {
+	background: var(--phone-glass);
+	border-color: var(--nord-line);
+}
+main.in-window .pa-ui:not(.pa-shell) .pa-settings-card {
+	background: var(--ios-row);
+	border-color: transparent;
+}
+:is(:root[data-nordlicht][data-surface='glass'] main, main.in-window)
+	.pa-ui:not(.pa-shell)
+	:is(
+		input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+		select,
+		textarea
+	) {
+	background: var(--ios-fill);
+	border-color: transparent;
+	color: var(--text);
+}
+:is(:root[data-nordlicht][data-surface='glass'] main, main.in-window)
+	.pa-ui:not(.pa-shell)
+	.pa-settings-card
+	:is(
+		input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+		select,
+		textarea
+	) {
+	background: color-mix(in srgb, var(--text) 10%, transparent);
 }

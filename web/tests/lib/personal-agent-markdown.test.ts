@@ -49,3 +49,27 @@ describe('answerHtml', () => {
 		expect(answerHtml('[Sicherungen](/backups)')).toMatch(/<a href="\/backups">Sicherungen<\/a>/);
 	});
 });
+
+// 1.51 (owner's photo of a ping table): short cells stay whole on one line,
+// only a longer text in a cell becomes a paragraph.
+describe('table cells', () => {
+	const table = [
+		'| Durchlauf | Host | Bemerkung |',
+		'|---|---|---|',
+		'| 1 | `homeassistant.local` | DNS-Auflösung fehlgeschlagen |',
+		'| 2 | `homeassistant.local` | Der Name ließ sich im Heimnetz nicht auflösen, das Gerät antwortet vermutlich unter einer anderen Adresse. |',
+	].join('\n');
+	const html = answerHtml(table);
+	it('short cells carry no long mark', () => {
+		expect(html).toContain('<td><code>homeassistant.local</code></td>');
+		expect(html).toContain('<td>DNS-Auflösung fehlgeschlagen</td>');
+	});
+	it('a long text is marked as a paragraph', () => {
+		expect(html).toMatch(/<td class="pa-long">Der Name ließ sich/);
+	});
+	it('text outside tables stays as it is', () => {
+		expect(
+			answerHtml('Ein langer Satz, der in keiner Tabelle steht, aber ziemlich viele Wörter hat.'),
+		).not.toContain('pa-long');
+	});
+});

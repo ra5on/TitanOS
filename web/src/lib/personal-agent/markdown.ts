@@ -36,7 +36,28 @@ function taskBoxes(html: string): string {
 		return `<li class="pa-task">${p ?? ''}<span class="pa-box${done ? ' done' : ''}" role="img" aria-label="${msg(done ? 'taskDone' : 'taskOpen')}"></span>`;
 	});
 }
+// 1.51 (owner's photo 29.11.2026 of a ping table on the phone: "hom|eas|sis|
+// tan|t.l|oca|l", "fehlg|gen" cut at the edge – "Dann lieber scrollen …
+// Dann lasse lieber komplett darstellen. Außer wenn es natürlich ein
+// längerer Text ist"): a short cell stays on one line and the table scrolls
+// sideways; a cell with a longer text (a remark, a summary) is a paragraph
+// that wraps between words.
+const LONG_CELL = 40;
+function longCells(html: string): string {
+	return html.replace(
+		/<(td|th)(\s[^>]*)?>([\s\S]*?)<\/\1>/g,
+		(all, tag: string, attrs = '', inner: string) => {
+			const plain = inner
+				.replace(/<[^>]+>/g, '')
+				.replace(/&[a-z#0-9]+;/gi, ' ')
+				.trim();
+			const words = plain.split(/\s+/).filter(Boolean).length;
+			if (plain.length <= LONG_CELL && words <= 5) return all;
+			return `<${tag}${attrs} class="pa-long">${inner}</${tag}>`;
+		},
+	);
+}
 /** The answer as safe HTML. */
 export function answerHtml(text: string): string {
-	return taskBoxes(md.render(text ?? ''));
+	return longCells(taskBoxes(md.render(text ?? '')));
 }

@@ -25,6 +25,9 @@ html.pa-locked main:has(> .pa-shell) {
 	right: 0;
 	top: var(--pa-vvtop, 0px);
 	height: var(--pa-vvh, 100dvh);
+	/* 1.51: the page's min-height of 100dvh (Shell) must not keep the Agent
+	   taller than what can be seen above the keyboard. */
+	min-height: 0;
 }
 .pa-small .pa-chat-scroll {
 	overscroll-behavior: contain;
@@ -843,7 +846,14 @@ html.pa-keyboard .pa-small .pa-compose {
    tint of the iOS rows, the person's message as the accent bubble of iOS.
    --pa-background stays the opaque base the muted text is mixed from;
    sheets and drawers that float above keep their solid colours. */
-main.in-window .pa-shell {
+/* Only while the Agent's own theme matches TitanOS (or follows it): a light
+   Agent in a dark window keeps its own sheet, dark text never lies on dark
+   glass. */
+:is(
+	main.in-window .pa-shell[data-theme-choice='system'],
+	:root[data-mode='dark'] main.in-window .pa-shell[data-theme-choice='dark'],
+	:root[data-mode='light'] main.in-window .pa-shell[data-theme-choice='light']
+) {
 	background: transparent;
 }
 main.in-window .pa-ui :is(.pa-nav, .pa-inspector) {

@@ -203,10 +203,15 @@ function newTextProblems(selector) {
   const parse = (c) => {
     const m = c.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
     const srgb = c.startsWith("color(");
-    return { rgb: srgb ? m.slice(0, 3).map((v) => v * 255) : m.slice(0, 3), a: m[3] ?? 1 };
+    return {
+      rgb: srgb ? m.slice(0, 3).map((v) => v * 255) : m.slice(0, 3),
+      a: m[3] ?? 1,
+    };
   };
-  const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const lin = (v) =>
+    (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  const lum = ([r, g, b]) =>
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const ratio = (x, y) => {
     const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p);
     return (hi + 0.05) / (lo + 0.05);
@@ -217,22 +222,36 @@ function newTextProblems(selector) {
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const el = n.parentElement;
       // The shimmer of the title paints the text with a gradient (1.40).
-      if (!n.textContent.trim() || !el || el.closest(".sr-only, .pa-shimmer")) continue;
+      if (!n.textContent.trim() || !el || el.closest(".sr-only, .pa-shimmer"))
+        continue;
       let bg = null;
       for (let up = el; up && !bg; up = up.parentElement) {
         const c = parse(getComputedStyle(up).backgroundColor);
         if (c.a >= 0.99) bg = c.rgb;
       }
-      bg ??= [255, 255, 255];
+      // 1.51: in a window the Agent lies on the window's glass (no opaque
+      // sheet of its own): measure against the surface of TitanOS there.
+      if (!bg) {
+        const hex = getComputedStyle(document.documentElement)
+          .getPropertyValue("--surface")
+          .trim();
+        const m = hex.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i);
+        bg = m ? m.slice(1, 4).map((h) => parseInt(h, 16)) : [255, 255, 255];
+      }
       const fg = parse(getComputedStyle(el).color);
       const shown = fg.rgb.map((v, i) => v * fg.a + bg[i] * (1 - fg.a));
       const r = ratio(shown, bg);
-      if (r < 4.5) out.push("contrast " + r.toFixed(2) + " " + n.textContent.trim());
+      if (r < 4.5)
+        out.push("contrast " + r.toFixed(2) + " " + n.textContent.trim());
       for (const m of n.textContent.matchAll(/[\p{L}\p{N}]{4,}/gu)) {
         const range = document.createRange();
         range.setStart(n, m.index);
         range.setEnd(n, m.index + m[0].length);
-        const tops = new Set([...range.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top)));
+        const tops = new Set(
+          [...range.getClientRects()]
+            .filter((x) => x.width > 0)
+            .map((x) => Math.round(x.top)),
+        );
         if (tops.size > 1) out.push("broken word " + m[0]);
       }
     }
@@ -244,13 +263,21 @@ async function checkNewTexts(page, snapshot, go, chat) {
     snapshot.settings.theme = theme;
     await go("?chat=" + chat);
     await page.locator(".pa-measure, .pa-steps").first().waitFor();
-    await page.waitForFunction((t) => document.querySelector(".pa-shell")?.dataset.themeChoice === t, theme);
-    assert.deepEqual(await page.evaluate(newTextProblems, ".pa-measure, .pa-steps, .pa-doing"), [], theme);
+    await page.waitForFunction(
+      (t) => document.querySelector(".pa-shell")?.dataset.themeChoice === t,
+      theme,
+    );
+    assert.deepEqual(
+      await page.evaluate(newTextProblems, ".pa-measure, .pa-steps, .pa-doing"),
+      [],
+      theme,
+    );
   }
   snapshot.settings.theme = "system";
 }
 async function expectWeb(ok) {
-  for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 40 && !ok(); i++)
+    await new Promise((r) => setTimeout(r, 100));
   assert.ok(ok(), "speed test settings not saved");
 }
 async function motion150(page, snapshot, go, shot) {
@@ -280,13 +307,22 @@ async function motion150(page, snapshot, go, shot) {
   );
   assert.match(await steps.nth(1).innerText(), /Download messen · läuft/);
   assert.match(await steps.nth(1).innerText(), /Cloudflare/);
-  assert.equal(await steps.nth(0).locator("svg").count(), 1, "done step without its tick");
-  assert.doesNotMatch(await page.locator(".pa-conversation").innerText(), /Schritt \d von \d/);
+  assert.equal(
+    await steps.nth(0).locator("svg").count(),
+    1,
+    "done step without its tick",
+  );
+  assert.doesNotMatch(
+    await page.locator(".pa-conversation").innerText(),
+    /Schritt \d von \d/,
+  );
   const moving = () =>
     step
       .locator(".pa-dots i")
       .first()
-      .evaluate((el) => el.getAnimations().some((a) => a.playState === "running"));
+      .evaluate((el) =>
+        el.getAnimations().some((a) => a.playState === "running"),
+      );
   assert.equal(await moving(), true);
   await checkNewTexts(page, snapshot, go, "net");
   await step.locator('.pa-dots[data-figure="signal"]').waitFor();
@@ -295,7 +331,11 @@ async function motion150(page, snapshot, go, shot) {
   for (const [change, figure, word] of [
     [{ activity: { tool: "web_search" } }, "orbit", "Sucht …"],
     [{ activity: { tool: "storage_overview" } }, "spin", "Prüft …"],
-    [{ activity: { tool: "speedtest", stage: "done" } }, "gather", "Trägt zusammen …"],
+    [
+      { activity: { tool: "speedtest", stage: "done" } },
+      "gather",
+      "Trägt zusammen …",
+    ],
     [{ activity: { tool: "calendar_create" } }, "write", "Schreibt …"],
     [{ activity: undefined, currentTool: "office.table" }, "swap", "Rechnet …"],
     [{ activity: undefined, currentTool: "chat.ask" }, "wave", "Denkt nach …"],
@@ -304,7 +344,10 @@ async function motion150(page, snapshot, go, shot) {
     await step.locator('.pa-dots[data-figure="' + figure + '"]').waitFor();
     assert.match(await step.innerText(), new RegExp(word));
     assert.equal(await moving(), true, figure + " does not move");
-    assert.ok(await dot.evaluate((el) => el.isConnected), "the dots were made anew");
+    assert.ok(
+      await dot.evaluate((el) => el.isConnected),
+      "the dots were made anew",
+    );
   }
   await shot("figur-welle");
   // Waiting breathes, next to the lock.
@@ -318,9 +361,9 @@ async function motion150(page, snapshot, go, shot) {
   await step.locator('.pa-dots[data-figure="wave"]').waitFor();
   await page.waitForFunction(
     () =>
-      ![...document.querySelectorAll('[data-guide="step-net"] .pa-dots i')].some((el) =>
-        el.getAnimations().some((a) => a.playState === "running"),
-      ),
+      ![
+        ...document.querySelectorAll('[data-guide="step-net"] .pa-dots i'),
+      ].some((el) => el.getAnimations().some((a) => a.playState === "running")),
   );
   assert.match(await step.innerText(), /Denkt nach …/);
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -350,11 +393,24 @@ async function motion150(page, snapshot, go, shot) {
   assert.match(speed, /Cloudflare \(FRA\)/);
   assert.match(await cards.nth(1).innerText(), /example\.org ist erreichbar/);
   assert.equal(await cards.nth(1).locator(".pa-measure-say svg").count(), 1);
-  await page.locator(".pa-conversation").getByText("Dein Internet ist schnell.").waitFor();
-  assert.equal(await page.evaluate(() => window.__ticks), 0, "tick after a plain answer");
-  assert.notEqual(await page.locator(".pa-input").getAttribute("data-trail"), "done");
+  await page
+    .locator(".pa-conversation")
+    .getByText("Dein Internet ist schnell.")
+    .waitFor();
+  assert.equal(
+    await page.evaluate(() => window.__ticks),
+    0,
+    "tick after a plain answer",
+  );
+  assert.notEqual(
+    await page.locator(".pa-input").getAttribute("data-trail"),
+    "done",
+  );
   const clipped = await page.evaluate(cutTextIn);
-  assert.deepEqual(clipped.filter((line) => line.includes("pa-measure")), []);
+  assert.deepEqual(
+    clipped.filter((line) => line.includes("pa-measure")),
+    [],
+  );
   await shot("messkarten");
   await checkNewTexts(page, snapshot, go, "net");
   await page.evaluate(() => {
@@ -372,7 +428,12 @@ async function motion150(page, snapshot, go, shot) {
       chatId: "net",
       requestId: "termin",
       tool: "calendar.create",
-      args: { title: "Zahnarzt", start: "2026-12-02T15:00", end: "2026-12-02T16:00", collection: "privat" },
+      args: {
+        title: "Zahnarzt",
+        start: "2026-12-02T15:00",
+        end: "2026-12-02T16:00",
+        collection: "privat",
+      },
     },
   };
   snapshot.jobs.push(done);
@@ -386,10 +447,14 @@ async function motion150(page, snapshot, go, shot) {
   Object.assign(done, {
     status: "done",
     phase: "complete",
-    receipts: [{ step: 1, tool: "calendar.create", title: "Zahnarzt", at: time }],
+    receipts: [
+      { step: 1, tool: "calendar.create", title: "Zahnarzt", at: time },
+    ],
     result: { title: "Zahnarzt", text: "Erledigt: Termin anlegen" },
   });
-  await page.waitForFunction(() => window.__ticks > 0, undefined, { timeout: 8000 });
+  await page.waitForFunction(() => window.__ticks > 0, undefined, {
+    timeout: 8000,
+  });
   await shot("haken");
   await page.emulateMedia({ reducedMotion: "reduce" });
 }
@@ -888,15 +953,25 @@ async function run(width, height) {
         .click();
       assert.equal(limits["mail.send"], "never");
       // 1.50: the own speed test server and which one applies.
-      const address = page.getByLabel("Adresse des eigenen Servers (LibreSpeed)");
+      const address = page.getByLabel(
+        "Adresse des eigenen Servers (LibreSpeed)",
+      );
       await address.fill("http://192.168.1.20:8080");
-      await page.getByRole("button", { name: "Eigener Server", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Eigener Server", exact: true })
+        .click();
       await address
-        .locator("xpath=ancestor::*[.//button[normalize-space()='Speichern']][1]")
+        .locator(
+          "xpath=ancestor::*[.//button[normalize-space()='Speichern']][1]",
+        )
         .getByRole("button", { name: "Speichern", exact: true })
         .click();
       await page.getByText("Speedtest des Agenten").first().waitFor();
-      await expectWeb(() => web.speedtest === "http://192.168.1.20:8080" && web.speedtestDefault === "own");
+      await expectWeb(
+        () =>
+          web.speedtest === "http://192.168.1.20:8080" &&
+          web.speedtestDefault === "own",
+      );
       assert.equal(web.searx, "", "the speed test changed the search");
 
       await page.setViewportSize({ width: 390, height });
@@ -1034,8 +1109,10 @@ try {
   assert.deepEqual(errors, []);
   console.log(
     process.env.UI_AGENT_STEPS_ONLY === "1"
-      ? engine + " workflow step change, pause across tabs, resume and Reduced Motion passed"
-      : engine + " personal Agent navigation, draft, approval and result passed",
+      ? engine +
+          " workflow step change, pause across tabs, resume and Reduced Motion passed"
+      : engine +
+          " personal Agent navigation, draft, approval and result passed",
   );
 } finally {
   await browser.close();
