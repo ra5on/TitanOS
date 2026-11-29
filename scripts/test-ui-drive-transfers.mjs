@@ -112,9 +112,15 @@ try {
       }),
     );
     await page.goto(base + "/files?root=share%2FDocuments");
-    // The jobs section has an accessible label; query its class to avoid coupling to a translation.
+    // 1.43: the jobs are a popover of the pill in the bar (a sheet on the phone);
+    // query their classes to avoid coupling to a translation.
     const section = page.locator("div.jobs");
-    await section.waitFor().catch(async (error) => {
+    const openJobs = async () => {
+      if (await section.count()) return;
+      await page.locator(".btn.jobs-pill:visible").first().click();
+      await section.waitFor();
+    };
+    await openJobs().catch(async (error) => {
       console.error({
         width,
         theme,
@@ -130,6 +136,7 @@ try {
     );
     if (width === 390) await page.locator(".places-toggle").click();
     await page.getByText("Import HDD", { exact: false }).waitFor();
+    await openJobs();
     assert.equal(await page.getByRole("dialog").count(), 0);
     const removeName =
       locale === "de" ? "Auftragseintrag entfernen" : "Remove task record";
@@ -149,7 +156,7 @@ try {
       1,
     );
     if (locale === "de") {
-      await section.getByText(/Noch ungefähr \d+ Min\./).waitFor();
+      await section.getByText(/noch etwa \d+ (Min|Std)\./).waitFor();
       await page.screenshot({
         path: `${out}/dateien-auftraege-${width}.png`,
         fullPage: true,
@@ -187,6 +194,7 @@ try {
     );
     assert.equal(jobs[0].id, "active");
     await page.reload();
+    await openJobs();
     await page.waitForFunction(
       () => document.querySelectorAll("div.jobs .job").length === 1,
     );
@@ -218,6 +226,7 @@ try {
       .digest("hex");
   const sources = [
     "web/src/routes/files/JobsPanel.svelte",
+    "web/src/routes/files/JobsPill.svelte",
     "web/src/routes/files/Places.svelte",
     "web/src/lib/i18n/de.json",
   ];

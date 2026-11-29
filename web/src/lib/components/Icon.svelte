@@ -113,6 +113,10 @@
 		repeat: 1,
 		note: 1,
 		book: 1,
+		duplicate: 1,
+		link: 1,
+		fileZip: 1,
+		newWindow: 1,
 	} as const;
 	export type IconName = keyof typeof NAMES;
 	/** The drawing of a symbol (inside a 0 0 256 256 frame). */

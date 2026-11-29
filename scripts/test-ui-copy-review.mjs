@@ -349,6 +349,8 @@ try {
     const state = { pending: [], copies: [], jobs: [job, rebooted] };
     await fileRoutes(ctx, state);
     await page.goto(base + "/files?root=share%2FDocuments");
+    // 1.43: the jobs are the popover of the pill in the bar.
+    await page.locator(".btn.jobs-pill:visible").first().click();
     const panel = page.getByRole("region", {
       name: "Dateiaufträge",
       exact: true,

@@ -19,6 +19,11 @@
 		/** On narrow screens only the icon is shown. */
 		compact?: boolean;
 		disabled?: boolean;
+		/** 1.43: own content of the button (the jobs pill); replaces icon and text. */
+		trigger?: Snippet;
+		/** Extra classes for the button and for the panel. */
+		buttonClass?: string;
+		panelClass?: string;
 		children: Snippet<[() => void]>;
 	};
 	let {
@@ -29,6 +34,9 @@
 		align = 'left',
 		compact = false,
 		disabled = false,
+		trigger,
+		buttonClass = '',
+		panelClass = '',
 		children,
 	}: Props = $props();
 
@@ -50,17 +58,39 @@
 		if (kind === 'menu') focusFirstItem(panel);
 		if (kind === 'menu' && last) moveFocus(panel, new KeyboardEvent('keydown', { key: 'End' }));
 	}
-	// Under the button, or above it when there is no room below; always on screen.
+	let maxHeight = $state(0);
+	// Under the button, or above it when there is no room below; always on
+	// screen. 1.43: the panel never reaches past the window – it is as high
+	// as the room on its side allows and scrolls inside (the jobs list grows
+	// while it is open).
 	function place() {
 		if (!button || !panel) return;
 		const rect = button.getBoundingClientRect();
-		const { width, height } = panel.getBoundingClientRect();
-		const below = window.innerHeight - rect.bottom;
-		const up = below < height + 12 && rect.top > below;
+		const width = panel.getBoundingClientRect().width;
+		const height = panel.scrollHeight;
+		const below = window.innerHeight - rect.bottom - 12;
+		const above = rect.top - 12;
+		const up = below < height && above > below;
+		maxHeight = Math.max(120, Math.floor(up ? above : below));
 		const start = align === 'right' ? rect.right - width : rect.left;
 		left = Math.max(8, Math.min(start, window.innerWidth - width - 8));
-		top = up ? Math.max(8, rect.top - 4 - height) : rect.bottom + 4;
+		top = up ? Math.max(8, rect.top - 4 - Math.min(height, maxHeight)) : rect.bottom + 4;
 	}
+	// The content changes while the panel is open: place it again.
+	$effect(() => {
+		if (!open || !panel || typeof MutationObserver === 'undefined') return;
+		const content = panel;
+		let frame = 0;
+		const observer = new MutationObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(place);
+		});
+		observer.observe(content, { childList: true, subtree: true, characterData: true });
+		return () => {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+		};
+	});
 	// Follow the button while the page or a list around it scrolls.
 	$effect(() => {
 		if (!open) return;
@@ -108,8 +138,8 @@
 <div class="dropdown" bind:this={root}>
 	<button
 		type="button"
-		class="btn"
-		class:icon-only={!text}
+		class="btn {buttonClass}"
+		class:icon-only={!text && !trigger}
 		class:compact={compact && !!icon}
 		bind:this={button}
 		{disabled}
@@ -120,18 +150,19 @@
 		onclick={() => toggle()}
 		onkeydown={buttonKeys}
 	>
-		{#if icon}<Icon name={icon} size={16} />{/if}
-		{#if text}<span class="text">{text}</span><span class="chevron"
+		{#if trigger}{@render trigger()}{:else if icon}<Icon name={icon} size={16} />{/if}
+		{#if text && !trigger}<span class="text">{text}</span><span class="chevron"
 				><Icon name="chevronDown" size={14} /></span
 			>{/if}
 	</button>
 	{#if open}
 		<div
-			class="dropdown-panel floating-menu"
+			class="dropdown-panel floating-menu {panelClass}"
 			class:panel={kind === 'panel'}
 			popover="manual"
 			style:left="{left}px"
 			style:top="{top}px"
+			style:max-height={maxHeight ? `${maxHeight}px` : undefined}
 			bind:this={panel}
 			role={kind === 'menu' ? 'menu' : 'group'}
 			aria-label={label}

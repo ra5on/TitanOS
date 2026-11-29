@@ -19,6 +19,7 @@
 	import NasPicker from '#lib/components/agent/NasPicker.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
+	import { phoneView } from '#lib/desktop/mode.svelte.ts';
 	import { guardWindowClose } from '#lib/desktop/unsaved.svelte.ts';
 	import { formatBytes } from '#lib/format.ts';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
@@ -497,7 +498,12 @@
 		confirmDiscard = true;
 	}
 
-	const title = $derived(subject.trim() || t('mail.compose.title'));
+	// 1.43: on the phone the bar beside its buttons is narrow; a long subject
+	// broke a long word in the middle there. The subject stands in its own
+	// field right below, so the bar names the task.
+	const title = $derived(
+		phoneView() ? t('mail.compose.title') : subject.trim() || t('mail.compose.title'),
+	);
 </script>
 
 <PageHead {title} path={[{ label: t('desktop.app.mail'), href: back }]}>

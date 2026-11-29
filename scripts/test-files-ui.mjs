@@ -32,7 +32,7 @@ const usbBackup={state:{running:false,percent:25,bytesDone:25,bytesTotal:100,las
 let recycleEnabled=true;const deletions=[];const filePrefs={};const copies=[];let failPreferences=false;
 async function context(role='owner',theme='graphit',width=1440) {
  const ctx=await browser.newContext({locale:'de-DE',viewport:{width,height:1000}});
- await ctx.addInitScript(({theme})=>{localStorage.setItem('titanos.locale','de');localStorage.setItem('titanos.appearance',JSON.stringify({theme}));},{theme});
+ await ctx.addInitScript(({theme})=>{localStorage.setItem('titanos.locale','de');localStorage.setItem('titanos.layout','classic');localStorage.setItem('titanos.appearance',JSON.stringify({theme}));},{theme});
  await ctx.route('**/api/v1/**',async route=>{
   const path=new URL(route.request().url()).pathname.slice('/api/v1'.length); const method=route.request().method(); requests.push([role,method,path]);
   const json=async data=>route.fulfill({json:data});
@@ -52,6 +52,7 @@ async function context(role='owner',theme='graphit',width=1440) {
   }
   if(mediaFeatures&&path==='/files/download'&&new URL(route.request().url()).searchParams.get('path')==='Dokument.pdf'){const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>','<< /Length 0 >>\nstream\n\nendstream'];let pdf='%PDF-1.4\n',offsets=[0];objects.forEach((o,i)=>{offsets.push(pdf.length);pdf+=`${i+1} 0 obj\n${o}\nendobj\n`;});const start=pdf.length;pdf+='xref\n0 5\n0000000000 65535 f \n'+offsets.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+`trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;return route.fulfill({body:pdf,contentType:'application/octet-stream'});}
   if(mediaFeatures&&path==='/files/download'&&new URL(route.request().url()).searchParams.get('path')==='Ton.wav'){const data=Buffer.alloc(16044);data.write('RIFF',0);data.writeUInt32LE(16036,4);data.write('WAVEfmt ',8);data.writeUInt32LE(16,16);data.writeUInt16LE(1,20);data.writeUInt16LE(1,22);data.writeUInt32LE(8000,24);data.writeUInt32LE(16000,28);data.writeUInt16LE(2,32);data.writeUInt16LE(16,34);data.write('data',36);data.writeUInt32LE(16000,40);return route.fulfill({body:data,contentType:'audio/wav'});}
+  if(path==='/files/thumb')return route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5X8AAAAASUVORK5CYII=','base64')});
   if(path==='/files/download')return route.fulfill({body:new URL(route.request().url()).searchParams.get('path')?.endsWith('.JPG')?Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5X8AAAAASUVORK5CYII=','base64'):Buffer.from('<script>window.previewExecuted=true</script>\nNotiz'),contentType:'application/octet-stream'});
   if(path==='/files/list' && new URL(route.request().url()).searchParams.get('path')==='Ordner')return json([{name:'notiz.txt',dir:false,size:100,modified:time}]);
   if(path==='/files/list'&&largeFolder)return json(Array.from({length:5000},(_,i)=>({name:`Datei${i}.txt`,dir:false,size:i,modified:time})));
@@ -112,21 +113,22 @@ async function context(role='owner',theme='graphit',width=1440) {
  const page=await ctx.newPage();await page.clock.install({time:new Date('2026-10-20T12:00:00Z')});page.on('pageerror',e=>errors.push(String(e)));
  return {ctx,page};
 }
-async function pathField(p){const field=p.getByLabel('Ordnerpfad',{exact:true});if(!(await field.count()))await p.getByRole('button',{name:'Pfad bearbeiten',exact:true}).click();return field;}
+async function pathField(p){const field=p.locator('input#file-path');if(!(await field.count()))await p.getByRole('button',{name:'Pfad bearbeiten',exact:true}).click();return field;}
 async function shownPath(p){const field=await pathField(p);const value=await field.inputValue();await field.press('Escape');return value;}
 try {
  const {ctx,page}=await context();
  await page.goto(base+'/files');await page.getByText('Urlaub.JPG',{exact:true}).waitFor();
  assert.equal(await page.locator('details.advanced').evaluate(el=>el.open),false);
- await page.setViewportSize({width:1440,height:500});
+ // 1.43: the jobs moved into the bar, the page is shorter – a lower window still scrolls.
+ await page.setViewportSize({width:1440,height:300});
  await page.evaluate(()=>window.scrollTo(0,200));
  const scroll=await page.evaluate(()=>window.scrollY);assert.ok(scroll>0);
  await page.getByRole('button',{name:'Ordner',exact:true}).click();await page.getByText('notiz.txt',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Ordner merken',exact:true}).click();
- await page.getByRole('button',{name:'Aktionen für notiz.txt',exact:true}).click();
+ await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'Aktionen für notiz.txt',exact:true}).click();
  await page.getByRole('menuitem',{name:'Vorschau',exact:true}).click();await page.locator('dialog pre').waitFor();
  assert.match(await page.locator('dialog pre').innerText(),/window.previewExecuted/);assert.equal(await page.evaluate(()=>window.previewExecuted),undefined);
- await page.getByRole('button',{name:'Schließen',exact:true}).click();
+ await page.getByRole('button',{name:'Schließen',exact:true}).click();await page.setViewportSize({width:1440,height:300});
  await page.getByRole('button',{name:'Zurück',exact:true}).click();await page.getByText('Urlaub.JPG',{exact:true}).waitFor();
  // The back button can scroll into view before navigation; verify the saved location is restored.
  await page.waitForFunction(()=>window.scrollY>0);
@@ -157,7 +159,7 @@ try {
  await search.fill('nothing-matches');await page.getByText('Keine passenden Einträge in diesem Ordner.',{exact:true}).waitFor();
  await search.fill('');
 
- await page.getByRole('button',{name:'Papierkorb',exact:true}).click();
+ await page.locator('.browser').getByRole('button',{name:'Papierkorb',exact:true}).click();
  await page.getByText('Der Papierkorb ist leer.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Zurück zu den Dateien',exact:true}).click();
  async function openDelete(){
@@ -228,7 +230,7 @@ try {
  assert.equal(await page.getByRole('button',{name:'Einfügen …',exact:true}).count(),0);
  await page.locator('details.advanced summary').click();
  await page.getByRole('button',{name:'backup',exact:true}).click();
- await page.getByText('Datei2.txt',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Papierkorb',exact:true}).count(),0);
+ await page.getByText('Datei2.txt',{exact:true}).waitFor();assert.equal(await page.locator('.browser').getByRole('button',{name:'Papierkorb',exact:true}).count(),0);
  await page.screenshot({path:out+'/volume-trash.png',fullPage:true});await ctx.close();
  const usbView=await context();await usbView.page.goto(base+'/files');
  await usbView.page.getByText('Laufwerk nicht angeschlossen',{exact:true}).waitFor();
@@ -281,7 +283,7 @@ try {
  assert.equal(await user.page.locator('details.advanced').count(),0);
  assert.equal(await user.page.getByText('USB-Backups',{exact:true}).count(),0);
  await user.page.getByRole('button',{name:'Aktionen für Datei2.txt',exact:true}).click();
- await user.page.getByRole('menu').waitFor();assert.equal(await user.page.getByRole('menuitem',{name:'Löschen',exact:true}).count(),0);
+ await user.page.getByRole('menu').waitFor();assert.equal(await user.page.getByRole('menuitem',{name:/Löschen|Papierkorb/}).count(),0);
  assert.equal(await user.page.getByRole('menuitem',{name:'Umbenennen',exact:true}).count(),0);
  await user.page.getByRole('menuitem',{name:'Vorschau',exact:true}).click();await user.page.locator('dialog pre').waitFor();await user.page.keyboard.press('Escape');await user.page.clock.runFor(50);await user.page.getByRole('dialog').waitFor({state:'hidden'});
  assert.ok(await user.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -296,7 +298,7 @@ try {
   assert.ok(await user.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  }
  await user.page.screenshot({path:out+'/large-icons-mobile.png',fullPage:true});
- await user.page.getByRole('button',{name:'Papierkorb',exact:true}).click();
+ await user.page.locator('.browser').getByRole('button',{name:'Papierkorb',exact:true}).click();
  await user.page.getByText('Für diese Freigabe ist der Papierkorb ausgeschaltet.',{exact:false}).waitFor();
  assert.equal(await user.page.getByRole('link',{name:'Freigaben verwalten'}).count(),0);
  await user.page.screenshot({path:out+'/disabled-trash-mobile.png',fullPage:true});await user.ctx.close();
@@ -330,7 +332,7 @@ try {
  newFeatures=true;usbFolderMissing=false;recycleEnabled=true;filePrefs.owner={};usbMounted=true;usbConnected=true;
  const next=await context();const np=next.page;await np.goto(base+'/files');await np.getByText('Datei2.txt',{exact:true}).waitFor();
  await np.getByRole('button',{name:'Offene Dateien erneut versuchen',exact:true}).click();assert.equal(retries.length,1);
- await np.getByRole('button',{name:'Aktionen für Datei2.txt',exact:true}).click();await np.getByRole('menuitem',{name:'Eigenschaften',exact:true}).click();
+ await np.getByRole('button',{name:'Aktionen für Datei2.txt',exact:true}).click();await np.getByRole('menuitem',{name:'Informationen',exact:true}).click();
  await np.getByText('-rw-rw---- · UID 1000 · GID 1000',{exact:true}).waitFor();
  await np.getByRole('button',{name:'SHA-256 berechnen',exact:true}).click();await np.locator('dialog textarea').waitFor();
  await np.getByLabel('Vergleichswert (SHA-256)',{exact:true}).fill('a'.repeat(64));await np.getByText('Die Prüfsummen stimmen überein.',{exact:true}).waitFor();
@@ -353,7 +355,7 @@ try {
  await np.screenshot({path:out+'/two-folders.png',fullPage:true});assert.ok(await np.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await np.getByText('Einstellungen werden in deinem Konto gespeichert …',{exact:true}).waitFor({state:'hidden'});await np.reload();await np.getByRole('region',{name:'Rechter Ordner',exact:true}).waitFor();
  await np.getByRole('button',{name:'Zwei Ordner anzeigen',exact:true}).click();
- await np.getByRole('button',{name:'Papierkorb',exact:true}).click();await np.getByLabel('Alle gelöschten Dateien',{exact:true}).check();
+ await np.locator('.browser').getByRole('button',{name:'Papierkorb',exact:true}).click();await np.getByLabel('Alle gelöschten Dateien',{exact:true}).check();
  await np.getByText('Backup/Fotos/a.txt',{exact:true}).waitFor();await np.getByLabel('Sortieren nach',{exact:true}).selectOption('size');
  assert.match((await np.locator('.browser .row:not(.header) .entry').allTextContents())[0],/a.txt/);
  await np.getByRole('checkbox',{name:'a.txt auswählen',exact:true}).check();await np.getByRole('button',{name:'Wiederherstellen',exact:true}).click();
@@ -391,15 +393,17 @@ try {
  await toolsContext.ctx.close();
 
  filePrefs.owner={};const newest=await context();const qp=newest.page;await qp.goto(base+'/files');await qp.getByText('Datei2.txt',{exact:true}).waitFor();
+ // 1.43: the jobs are in the popover of the pill in the bar; the limit opens under "Tempo".
+ await qp.locator('.btn.jobs-pill:visible').first().click();await qp.locator('.jobs-pop').waitFor();
  await qp.getByRole('button',{name:'Pausieren',exact:true}).click();await qp.getByText('Pausiert',{exact:true}).waitFor();assert.equal(controls.at(-1).paused,true);
  await Promise.all([qp.waitForResponse(r=>r.url().endsWith('/files/jobs')&&r.status()===200),qp.getByLabel('Priorität',{exact:true}).selectOption('2')]);
- assert.equal(controls.at(-1).priority,2);assert.equal(await qp.getByLabel('Priorität',{exact:true}).inputValue(),'2');await qp.getByLabel('Limit in MB/s',{exact:true}).fill('12');await Promise.all([qp.waitForResponse(r=>r.url().endsWith('/files/jobs')&&r.status()===200),qp.getByLabel('Limit in MB/s',{exact:true}).press('Tab')]);
+ assert.equal(controls.at(-1).priority,2);assert.equal(await qp.getByLabel('Priorität',{exact:true}).inputValue(),'2');await qp.getByRole('button',{name:/^Tempo:/}).click();await qp.getByLabel('Limit in MB/s',{exact:true}).fill('12');await Promise.all([qp.waitForResponse(r=>r.url().endsWith('/files/jobs')&&r.status()===200),qp.getByLabel('Limit in MB/s',{exact:true}).press('Tab')]);
  await qp.getByRole('button',{name:'Fortsetzen',exact:true}).click();await qp.getByRole('button',{name:'Pausieren',exact:true}).waitFor();assert.equal(controls.at(-1).paused,false);assert.equal(controls.at(-1).rate,12e6);
  await qp.screenshot({path:out+'/transfer-controls.png',fullPage:true});
  const scans=usageCalls.length;await qp.getByRole('button',{name:'Werkzeuge',exact:true}).click();await qp.getByRole('menuitem',{name:'Speicherverbrauch analysieren',exact:true}).click();assert.equal(usageCalls.length,scans);await qp.getByRole('button',{name:'Analyse starten',exact:true}).click();await qp.locator('dialog').getByText('Ordner/notiz.txt',{exact:true}).waitFor();assert.equal(usageCalls.at(-1).root,'share/Backup');await qp.screenshot({path:out+'/storage-analysis.png',fullPage:true});await qp.locator('dialog').getByRole('button',{name:'Schließen',exact:true}).click();
  await qp.getByRole('checkbox',{name:'Datei2.txt auswählen',exact:true}).check();await qp.getByRole('checkbox',{name:'Ordner auswählen',exact:true}).check();await qp.getByRole('button',{name:'Herunterladen',exact:true}).click();await qp.getByLabel('Archivname (.zip)',{exact:true}).fill('../bad.zip');assert.equal(await qp.locator('dialog').getByRole('button',{name:'Herunterladen',exact:true}).isDisabled(),true);await qp.getByLabel('Archivname (.zip)',{exact:true}).fill('Meine-Sicherung.zip');await qp.screenshot({path:out+'/download-preview.png',fullPage:true});
  const zipDownload=qp.waitForEvent('download');await qp.locator('dialog').getByRole('button',{name:'Herunterladen',exact:true}).click();const download=await zipDownload;assert.equal(download.suggestedFilename(),'Meine-Sicherung.zip');assert.equal(new URL(download.url()).searchParams.get('name'),'Meine-Sicherung.zip');
- await qp.getByRole('checkbox',{name:'Ordner auswählen',exact:true}).uncheck();await qp.getByRole('button',{name:'Aktionen für Datei2.txt',exact:true}).click();await qp.getByRole('menuitem',{name:'Eigenschaften',exact:true}).click();await qp.getByRole('heading',{name:'Rechte im Dateimanager',exact:true}).waitFor();await qp.screenshot({path:out+'/effective-permissions.png',fullPage:true});
+ await qp.getByRole('checkbox',{name:'Ordner auswählen',exact:true}).uncheck();await qp.getByRole('button',{name:'Aktionen für Datei2.txt',exact:true}).click();await qp.getByRole('menuitem',{name:'Informationen',exact:true}).click();await qp.getByRole('heading',{name:'Rechte im Dateimanager',exact:true}).waitFor();await qp.screenshot({path:out+'/effective-permissions.png',fullPage:true});
  externalEntry=true;await qp.clock.runFor(10100);assert.equal(await qp.getByText('Extern.txt',{exact:true}).count(),0);await qp.locator('dialog').getByRole('button',{name:'Schließen',exact:true}).click();await qp.clock.runFor(10100);await qp.getByText('Extern.txt',{exact:true}).waitFor();assert.equal(await qp.getByRole('checkbox',{name:'Datei2.txt auswählen',exact:true}).isChecked(),true);
  await qp.getByRole('button',{name:'Zwei Ordner anzeigen',exact:true}).click();const pane=qp.getByRole('region',{name:'Rechter Ordner',exact:true});await pane.getByText('Extern.txt',{exact:true}).waitFor();await pane.getByRole('checkbox',{name:'Datei2.txt auswählen',exact:true}).check();externalEntry=false;await qp.getByRole('button',{name:'Werkzeuge',exact:true}).focus();await qp.clock.runFor(10100);await pane.getByText('Extern.txt',{exact:true}).waitFor({state:'hidden'});assert.equal(await pane.getByRole('checkbox',{name:'Datei2.txt auswählen',exact:true}).isChecked(),true);
  await newest.ctx.close();

@@ -20,7 +20,6 @@
 	import FileProperties from './FileProperties.svelte';
 	import type { FilesPage } from './files-page.svelte.ts';
 	import { join } from './files-state.svelte.ts';
-	import JobsPanel from './JobsPanel.svelte';
 	import PhotoView from './PhotoView.svelte';
 	import RenameBatchDialog from './RenameBatchDialog.svelte';
 	import SearchDialog from './SearchDialog.svelte';
@@ -33,6 +32,13 @@
 	import WindowsPath from './WindowsPath.svelte';
 
 	let { p }: { p: FilesPage } = $props();
+	// 1.43: the jobs are polled here once for the page; the pill in the bar
+	// and its popover read them (JobsPill, JobsPanel). A new tick (a job
+	// started or ended) polls at once, as the panel did.
+	$effect(() => {
+		void p.jobsTick;
+		return p.jobs.watch();
+	});
 </script>
 
 {#if p.dockerMount}
@@ -96,16 +102,6 @@
 		</div>
 	</Dialog>
 {/if}
-<JobsPanel
-	canRetry={p.canRetry}
-	onopen={(id, path) => p.open(id, path)}
-	refresh={p.jobsTick}
-	onfinished={() => {
-		p.load();
-		p.loadRoots();
-		p.jobsTick++;
-	}}
-/>
 <UploadPanel />
 <UndoPanel
 	bind:this={p.undoPanel}

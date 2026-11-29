@@ -145,6 +145,12 @@ export function watchWindows(
 			const app = ownPath(href) ? appForPath(href.split('?')[0]) : undefined;
 			if (app && findProgram('app:' + app.id))
 				void openProgram('app:' + app.id, { href, fresh: taskPage(href) });
+		} else if (msg.type === 'titanos-open-window') {
+			// 1.43: a second window of the file manager for one folder; only its own pages.
+			const href = typeof msg.href === 'string' ? msg.href : '';
+			const app = ownPath(href) ? appForPath(href.split('?')[0]) : undefined;
+			if (app?.id === 'files' && findProgram('app:files'))
+				void openProgram('app:files', { href, fresh: true });
 		} else if (msg.type === 'titanos-close') {
 			// Only a task window closes itself this way, never a program's own window.
 			const win = wm.windows.find(

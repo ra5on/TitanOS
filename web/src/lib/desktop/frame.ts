@@ -78,6 +78,9 @@ export type FrameMessage =
 	/** 1.13: a page asks to show a page of another program (the agent's panel opens a draft or a
 	 *  mail); only own pages of a program the account has (desk-messages.ts). */
 	| { type: 'titanos-open-app'; href: string }
+	/** 1.43: the file manager opens a folder in a window of its own ("In neuem Fenster öffnen");
+	 *  only own pages of the file manager (desk-messages.ts). */
+	| { type: 'titanos-open-window'; href: string }
 	/** 1.05: a task window is done and closes itself (sent e-mail). */
 	| { type: 'titanos-close' }
 	/** PLAN 69: a page that draws the window's side bar itself asks whether it is folded. */

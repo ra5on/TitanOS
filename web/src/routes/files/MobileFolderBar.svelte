@@ -5,6 +5,7 @@
 	import { hasTrash, type FileCommand } from './commands.ts';
 	import type { FilesPage } from './files-page.svelte.ts';
 	import FolderLayoutOptions from './FolderLayoutOptions.svelte';
+	import JobsPill from './JobsPill.svelte';
 	import { currentPlace } from './mobile-views.svelte.ts';
 	let { p }: { p: FilesPage } = $props();
 	const place = $derived(currentPlace(p.rootId, p.dir));
@@ -37,6 +38,8 @@
 					t('files.places')}</span
 			><Icon name="chevronDown" size={15} />
 		</button>
+		<!-- 1.43 (draft files-phone-jobs): the jobs pill opens them as a sheet. -->
+		<JobsPill {p} compact />
 		<Dropdown label={t('files.moreActions')} icon="menu" align="right">
 			{#snippet children(close)}
 				<a role="menuitem" href="/settings/files#folder-views" onclick={close}
@@ -223,13 +226,19 @@
 		background: none;
 		border: 0;
 	}
+	/* 1.43: the path wraps between its parts instead of ending in "…". */
 	.location span {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		text-align: center;
+	}
+	.folder-head :global(.dropdown > .btn.jobs-pill) {
+		min-height: 44px;
+		height: auto;
+		border-radius: 22px;
 	}
 	.round,
-	.folder-head :global(.dropdown > .btn) {
+	.folder-head :global(.dropdown > .btn:not(.jobs-pill)) {
 		display: grid;
 		place-items: center;
 		width: 44px;

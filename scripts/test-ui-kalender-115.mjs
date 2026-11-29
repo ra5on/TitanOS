@@ -718,7 +718,7 @@ try {
     assert.equal(
       await page
         .locator(".pills")
-        .getByRole("button", { name: "KI-Agent" })
+        .getByRole("button", { name: /^(KI-)?Agent$/ })
         .count(),
       0,
       "no agent among the pills",
@@ -731,14 +731,8 @@ try {
     await sound(page, "⋯ menu");
     await keep(page, "agent-menue-handy-graphit");
     await item.click();
-    await until(
-      () =>
-        page.evaluate(
-          () => localStorage.getItem("titanos.calendar.agentPanel") === "1",
-        ),
-      "the agent opens from the ⋯ menu",
-    );
-    await page.locator("[role=dialog] .agent-panel").waitFor();
+    // The open state of the panel is not stored in the browser any more.
+    await page.locator("[role=dialog] .pim-agent").waitFor();
     await ctx.close();
   }
   {
@@ -754,7 +748,7 @@ try {
     await page.locator('header.phone-bar button[aria-haspopup="menu"]').click();
     const off = page
       .locator('header.phone-bar [role="menu"] [role^="menuitem"]')
-      .filter({ hasText: "KI-Agent" });
+      .filter({ hasText: /^(KI-)?Agent$/ });
     await off.waitFor();
     assert.ok(
       (await off.isDisabled()) ||

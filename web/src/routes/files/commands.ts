@@ -58,6 +58,13 @@ export type FileCommand =
 	| 'download'
 	| 'archive'
 	| 'properties'
+	// 1.43, the context menu: a second copy in the same folder, the folder in a
+	// new window, a folder as favorite, a link to the place, a ZIP download.
+	| 'duplicate'
+	| 'newWindow'
+	| 'favoriteEntry'
+	| 'shareLink'
+	| 'zip'
 	| 'agent'
 	| 'clipboardCopy'
 	| 'cut'
