@@ -1,3 +1,14 @@
+<script lang="ts" module>
+	// 1.51+ (owner 29.11.2026, phone: "Wenn ich … eine rechte verändere dann
+	// springt der zurück zu den Einstellungen"): saving a right replaces the
+	// Agent's state; the groups closed again and the page jumped to the top.
+	// Which groups are open and how far the page is scrolled live here, so a
+	// save (or the view being built anew) keeps both.
+	const opened = $state<Record<string, boolean>>({});
+	let scrolled = 0;
+	let scrolledAt = 0;
+</script>
+
 <script lang="ts">
 	import PushDevices from '#lib/components/PushDevices.svelte';
 	import { onMount, tick } from 'svelte';
@@ -49,13 +60,32 @@
 		error = $state(''),
 		saved = $state(false);
 	let section = $state<HTMLElement>();
+	// A link to a group (model, permissions) opens it; the others stay as left.
+	$effect.pre(() => {
+		if (settingsFocus) opened[settingsFocus] = true;
+	});
 	onMount(() => {
+		const el = section;
+		// Built anew right after a save: back to where the person was. Opened
+		// later from the menu, the settings start at the top as before.
+		if (el && !settingsFocus && scrolled && Date.now() - scrolledAt < 4000) el.scrollTop = scrolled;
+		const keep = () => {
+			scrolled = el?.scrollTop ?? 0;
+			scrolledAt = Date.now();
+		};
+		el?.addEventListener('scroll', keep, { passive: true });
+		const onchange = () => (scrolledAt = Date.now());
+		el?.addEventListener('change', onchange);
 		if (settingsFocus)
 			void tick().then(() =>
 				section
 					?.querySelector<HTMLElement>('[data-section="' + settingsFocus + '"] summary')
 					?.focus(),
 			);
+		return () => {
+			el?.removeEventListener('scroll', keep);
+			el?.removeEventListener('change', onchange);
+		};
 	});
 	// 1.45: reading has its own group at the top (ReadingRights).
 	const others = $derived(snapshot.capabilities.filter((c) => !isRead(c)));
@@ -107,11 +137,7 @@
 	<div class="pa-settings-card">
 		<Appearance settings={snapshot.settings} {ondraft} {onsave} {pending} />
 	</div>
-	<details
-		class="pa-settings-card"
-		data-section="permissions"
-		open={settingsFocus === 'permissions'}
-	>
+	<details class="pa-settings-card" data-section="permissions" bind:open={opened.permissions}>
 		<summary><Icon name="shield" />{msg('permissions')}</summary>
 		<p class="pa-muted">{msg('rightsNote')}</p>
 		<ReadingRights
@@ -143,14 +169,14 @@
 					>{/each}
 			</div>{/each}
 	</details>
-	<details class="pa-settings-card" data-section="model" open={settingsFocus === 'model'}>
+	<details class="pa-settings-card" data-section="model" bind:open={opened.model}>
 		<summary><Icon name="chip" />{msg('model')}</summary><ModelSettings
 			{model}
 			{localAllowed}
 			{onmodelchange}
 		/>
 	</details>
-	<details class="pa-settings-card">
+	<details class="pa-settings-card" bind:open={opened.notices}>
 		<summary><Icon name="bell" />{msg('notices')}</summary>
 		{#each ['result', 'blocker', 'approval'] as v}<label class="pa-toggle"
 				><input
@@ -177,7 +203,7 @@
 		     only from a tap in the app on the home screen. -->
 		<div class="pa-push"><PushDevices personal bare /></div>
 	</details>
-	<details class="pa-settings-card">
+	<details class="pa-settings-card" bind:open={opened.memory}>
 		<summary><Icon name="book" />{msg('memory')}</summary><label class="pa-field"
 			>{msg('memoryHint')}<textarea
 				rows="4"
@@ -189,7 +215,7 @@
 			>{msg('save')}</button
 		>{#if saved}<small role="status">{msg('saved')}</small>{/if}
 	</details>
-	<details class="pa-settings-card">
+	<details class="pa-settings-card" bind:open={opened.extra}>
 		<summary><Icon name="grid" />{msg('skills')}</summary><Skills
 			caps={snapshot.capabilities}
 			{sources}

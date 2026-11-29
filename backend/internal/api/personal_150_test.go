@@ -465,3 +465,43 @@ func TestPersonalAgentSpeedtestOncePerGap(t *testing.T) {
 		t.Fatal("the own server's address reached the model")
 	}
 }
+
+// 1.53 (owner 29.11.2026: listed the VMs, then "3-mal pingen" – every ping
+// asked again though Ping is free): a host standing literally in an answer
+// of the NAS's own tools is pinged like one the person wrote; the same
+// asking call makes one card per answer; an approved host stays approved
+// in the chat.
+func TestPersonalPingHostFromNASResults153(t *testing.T) {
+	st := &personalTurnState{read: "private", words: "welche vms laufen? ping die 3-mal"}
+	st.nasSeen.WriteString(`{"vms":[{"name":"haos","ip":"192.168.10.42"}]}`)
+	if !personalPingFree(st, json.RawMessage(`{"host":"192.168.10.42"}`)) {
+		t.Fatal("the VM's address from the list asks")
+	}
+	if personalPingFree(st, json.RawMessage(`{"host":"192.168.10.43"}`)) {
+		t.Fatal("an address the model made up runs freely")
+	}
+	if personalPingFree(st, json.RawMessage(`{"host":"10.42"}`)) {
+		t.Fatal("a part of an address counts")
+	}
+}
+
+// The same asking ping three times in one answer is one card.
+func TestPersonalPingOneCard153(t *testing.T) {
+	ts, _, model, f := personalNetFixture(t)
+	model.add(personalCallReply("calendar_search", `{"from":"2026-11-10","to":"2026-11-11"}`),
+		personalCallReply("ping", `{"host":"made.up.example"}`),
+		personalCallReply("ping", `{"host":"made.up.example"}`),
+		personalCallReply("ping", `{"host":"made.up.example"}`),
+		personalTextReply("Bitte freigeben."))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "one-card", Tool: "chat.ask", Prompt: "Termine am 10.11.? Dann den Server 3-mal pingen"})
+	workOne(t, ts.server)
+	cards := 0
+	for _, c := range personalJobsOf(t, ts, ts.client) {
+		if c.Parent == j.ID {
+			cards++
+		}
+	}
+	if cards != 1 || len(f.pinged) != 0 {
+		t.Fatalf("%d cards, pinged %v", cards, f.pinged)
+	}
+}

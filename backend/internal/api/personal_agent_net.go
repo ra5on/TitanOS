@@ -359,5 +359,5 @@ func personalPingFree(st *personalTurnState, args json.RawMessage) bool {
 	var a struct {
 		Host string `json:"host"`
 	}
-	return json.Unmarshal(args, &a) == nil && personalHostSaid(st.words, a.Host)
+	return json.Unmarshal(args, &a) == nil && (personalHostSaid(st.words, a.Host) || personalHostSaid(st.nasSeen.String(), a.Host))
 }

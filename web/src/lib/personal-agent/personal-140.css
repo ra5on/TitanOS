@@ -867,6 +867,17 @@ main.in-window .pa-ui .pa-input {
 main.in-window .pa-ui :is(.pa-start-card, .pa-suggest button, .pa-example, .pa-approval) {
 	background: var(--ios-row, color-mix(in srgb, var(--pa-text) 6.5%, transparent));
 }
+/* 1.53 (owner's photo 29.11.2026: the answer and "Chats durchsuchen" lay on
+   black): the Agent's answer lies on the glass, its search takes the iOS tint. */
+main.in-window .pa-shell :is(.pa-agent, .pa-bubble.pa-agent) {
+	/* The answer has no bubble of its own (like the chat apps): on the glass
+	   it lies on the glass, not on the old opaque colour. */
+	background: transparent;
+}
+main.in-window .pa-shell input[type='search'] {
+	background: var(--ios-fill, color-mix(in srgb, var(--pa-text) 10%, transparent));
+	border-color: transparent;
+}
 main.in-window .pa-ui .pa-user {
 	background: var(--accent);
 	border-color: transparent;
