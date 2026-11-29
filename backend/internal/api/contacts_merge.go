@@ -210,6 +210,9 @@ func (a pimDataArea) handleMergeContacts(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	user, book := currentUser(r).Name, bookParam(r, q.Book)
+	if !a.ownBook(w, r, store, user, book) {
+		return
+	}
 	switch q.Photo {
 	case "", "keep", "drop", "none":
 	default:

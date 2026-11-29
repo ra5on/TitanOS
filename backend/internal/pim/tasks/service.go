@@ -458,7 +458,7 @@ func (s Service) Update(account, list, id, etag string, in Input) (Task, bool, e
 		}
 		if err := s.Store.DeleteObjectGuarded(store.Tasks, src.Owner, src.Col, id, obj.ETag, s.Store.Guard(src, nil)); err != nil {
 			// Not moved: the copy goes again, the reminder stays where it was.
-			if rerr := s.Store.DeleteObject(store.Tasks, dst.Owner, dst.Col, id, res.ETag); rerr != nil {
+			if rerr := s.Store.DeleteObjectGuarded(store.Tasks, dst.Owner, dst.Col, id, res.ETag, s.Store.Guard(dst, nil)); rerr != nil {
 				slog.Warn("Reminders: copy of a reminder not moved stays in the target list", "account", account, "err", rerr)
 			}
 			return Task{}, false, err

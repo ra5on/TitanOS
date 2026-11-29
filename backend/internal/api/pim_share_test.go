@@ -281,6 +281,13 @@ func TestShareTasksAndContactsWeb(t *testing.T) {
 	if res, data := e.ts.do(e.bea, "POST", "/api/v1/contacts/groups", map[string]any{"book": book, "name": "G"}); res.StatusCode/100 != 4 {
 		t.Errorf("group in a shared book: %d %s", res.StatusCode, data)
 	}
+	// Suggestions of T-Mail and merges stay in the own book (T-10).
+	if res, data := e.ts.do(e.bea, "POST", "/api/v1/contacts/from-suggestion", map[string]any{"book": book, "addr": "x@example.com"}); res.StatusCode != http.StatusForbidden || errorCode(t, data) != "pimshare_owner_only" {
+		t.Errorf("suggestion into a shared book: %d %s", res.StatusCode, data)
+	}
+	if res, data := e.ts.do(e.bea, "POST", "/api/v1/contacts/merge", map[string]any{"book": book, "keep": map[string]any{"id": "c.vcf", "etag": c.ETag}, "drop": map[string]any{"id": "d.vcf", "etag": "x"}}); res.StatusCode != http.StatusForbidden {
+		t.Errorf("merge in a shared book: %d %s", res.StatusCode, data)
+	}
 	// alex deleted: nothing of his left at bea.
 	e.pim.Account = func(name string) (time.Time, bool) {
 		if name == "alex" {
@@ -325,7 +332,7 @@ func TestShareStream(t *testing.T) {
 	cal, _ := e.pim.GetCollection(pimstore.Calendar, "alex", "privat")
 	name, data, ok = beaStream.next(5 * time.Second)
 	var ev pimChanged
-	if !ok || name != "pim" || json.Unmarshal([]byte(data), &ev) != nil || ev != (pimChanged{Account: "bea", Kind: "calendar", Collection: id, Generation: cal.CTag}) {
+	if !ok || name != "pim" || json.Unmarshal([]byte(data), &ev) != nil || ev != (pimChanged{Account: "bea", Kind: "calendar", Collection: id, Generation: cal.CTag + "~w"}) {
 		t.Fatalf("bea's change: %s %s", name, data)
 	}
 	e.do(e.alex, "DELETE", "/api/v1/calendar/calendars/privat/shares", nil, http.StatusNoContent, nil)

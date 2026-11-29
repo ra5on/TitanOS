@@ -319,6 +319,9 @@ func (a pimDataArea) handleExportCalendar(w http.ResponseWriter, r *http.Request
 		return // the client went away
 	}
 	for _, o := range objects {
+		if !stillShared(store, ref) {
+			return // the share ended meanwhile: the download is cut
+		}
 		obj, err := rd.Get(o.Name)
 		if errors.Is(err, pimstore.ErrNotFound) {
 			continue

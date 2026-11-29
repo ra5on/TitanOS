@@ -277,6 +277,9 @@ func (s *Store) scanAccountShares(ix *shareIndex, kind Kind, root *os.Root, name
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
+		if ioError(err) {
+			return err // not readable now: 503, never "not shared" (Sicherheitsdurchsicht 1.49, T-1)
+		}
 		slog.Warn("Calendar: owner.json not readable; its shares are not used", "kind", kind, "account", name, "err", err)
 		return nil
 	}
@@ -307,6 +310,11 @@ func (s *Store) scanAccountShares(ix *shareIndex, kind Kind, root *os.Root, name
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
+		if ioError(err) {
+			// A disk that fails now ends no share: the scan fails (503) and
+			// is not kept, the next request reads again (T-1).
+			return err
+		}
 		if err != nil {
 			slog.Warn("Calendar: shares.json not readable; the collection is not shared", "kind", kind, "account", name, "collection", col, "err", err)
 			continue
@@ -317,6 +325,26 @@ func (s *Store) scanAccountShares(ix *shareIndex, kind Kind, root *os.Root, name
 		ix.put(name, col, &shareSet{ownerCreated: created, with: cleanGrants(name, doc.With)})
 	}
 	return nil
+}
+
+// ioError: the file system failed (EIO, EACCES …), as opposed to a file
+// that is there but cannot be parsed or is too large.
+func ioError(err error) bool {
+	var pe *fs.PathError
+	return errors.As(err, &pe) && !errors.Is(err, fs.ErrNotExist)
+}
+
+// sharedCTag is the ctag of a collection as a recipient sees it: the
+// owner's, with the rights (T-3: a change of rights changes the ctag, so
+// iOS reads the privileges and the pages their lists again).
+func sharedCTag(ctag string, write bool) string {
+	if ctag == "" {
+		return ""
+	}
+	if write {
+		return ctag + "~w"
+	}
+	return ctag + "~r"
 }
 
 // cleanGrants keeps the grants that can be: valid names and ids, not the
@@ -494,6 +522,7 @@ func (r Ref) view(c Collection) Collection {
 		return c
 	}
 	c.ID, c.SharedBy, c.ReadOnly, c.Virtual = r.ID, r.Owner, !r.CanWrite(), false
+	c.CTag = sharedCTag(c.CTag, r.CanWrite())
 	return c
 }
 
@@ -695,7 +724,7 @@ func (s *Store) Leave(kind Kind, viewer, id string) error {
 // shareEvent is a change to tell a recipient.
 type shareEvent struct {
 	account, id string
-	gone        bool
+	gone, write bool
 }
 
 // updateShares changes the grants of an own collection under its lock
@@ -793,7 +822,7 @@ func (s *Store) updateShares(kind Kind, owner, col string, change func(old []Gra
 		}
 	}
 	for _, g := range next {
-		events = append(events, shareEvent{account: g.Account, id: g.ID})
+		events = append(events, shareEvent{account: g.Account, id: g.ID, write: g.Write})
 	}
 	if told == nil {
 		told = c
@@ -818,7 +847,7 @@ func (s *Store) tellShares(kind Kind, events []shareEvent, c *collection) {
 	for _, e := range events {
 		ev := Changed{Kind: kind, Account: e.account, Collection: e.id}
 		if !e.gone {
-			ev.CTag = ctag
+			ev.CTag = sharedCTag(ctag, e.write)
 		}
 		s.OnChanged(ev)
 	}

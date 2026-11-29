@@ -149,7 +149,7 @@ func (s *Store) changed(kind Kind, account, col string, c *collection) {
 	s.OnChanged(ev)
 	// 1.49: the accounts it is shared with hear it under their id.
 	for _, g := range s.recipientsOf(kind, account, col) {
-		s.OnChanged(Changed{Kind: kind, Account: g.Account, Collection: g.ID, CTag: ev.CTag})
+		s.OnChanged(Changed{Kind: kind, Account: g.Account, Collection: g.ID, CTag: sharedCTag(ev.CTag, g.Write)})
 	}
 }
 

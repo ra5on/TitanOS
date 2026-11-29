@@ -37,7 +37,7 @@ func TestShareReadWrite(t *testing.T) {
 	// The same entries, the same ctag: no copy.
 	own, _ := s.GetCollection(Calendar, "alex", "privat")
 	view, err := s.Collection(r)
-	if err != nil || view.ID != r.ID || view.SharedBy != "alex" || !view.ReadOnly || view.CTag != own.CTag {
+	if err != nil || view.ID != r.ID || view.SharedBy != "alex" || !view.ReadOnly || view.CTag != own.CTag+"~r" {
 		t.Fatalf("view %+v %v (own %+v)", view, err, own)
 	}
 	if obj, err := s.Get(Calendar, r.Owner, r.Col, "a.ics"); err != nil || !strings.Contains(string(obj.Data), "Alex") {
@@ -123,13 +123,18 @@ func TestShareEndsAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := shareOne(t, s, Calendar, "arbeit", true)
-	// Rights change: the id stays.
+	// Rights change: the id stays, the recipient's ctag changes.
+	before, _ := s.Collection(r)
 	grants, err := s.SetShares(Calendar, "alex", "arbeit", []GrantSpec{{Account: "bea", Write: false}})
 	if err != nil || grants[0].ID != r.ID || grants[0].Write {
 		t.Fatalf("change %+v %v", grants, err)
 	}
 	if err := s.Check(r, true); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("check after downgrade: %v", err)
+	}
+	r.Rights = RightRead
+	if after, _ := s.Collection(r); after.CTag == before.CTag {
+		t.Fatalf("ctag stays after a change of rights: %s", after.CTag)
 	}
 	// Unshare.
 	if _, err := s.SetShares(Calendar, "alex", "arbeit", nil); err != nil {
@@ -361,5 +366,32 @@ func TestShareFileIgnoredWhenForeign(t *testing.T) {
 	}
 	if again, err := e.store().Resolve(Calendar, "bea", r.ID); err != nil || again.Shared() {
 		t.Fatalf("broken shares.json: %+v %v", again, err)
+	}
+}
+
+// TestShareIOErrorIsNoEnd (Sicherheitsdurchsicht 1.49, T-1): a shares.json
+// that cannot be read now (a disk error, not a broken file) fails the scan
+// with an error – never "not shared", which made iOS drop its copy – and
+// the next request reads it again.
+func TestShareIOErrorIsNoEnd(t *testing.T) {
+	e := newEnv(t)
+	s := e.store()
+	r := shareOne(t, s, Calendar, "privat", true)
+	p := filepath.Join(e.dir, ".titanos/calendar/alex/privat", sharesFile)
+	if err := os.Chmod(p, 0); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file without rights")
+	}
+	s2 := e.store()
+	if _, err := s2.Resolve(Calendar, "bea", r.ID); err == nil {
+		t.Fatal("an unreadable shares.json resolved without error")
+	}
+	if err := os.Chmod(p, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s2.Resolve(Calendar, "bea", r.ID); err != nil || !again.Shared() {
+		t.Fatalf("read again: %+v %v", again, err)
 	}
 }

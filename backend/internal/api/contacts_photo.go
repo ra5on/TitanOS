@@ -223,7 +223,7 @@ func (a pimDataArea) handlePutContactPhoto(w http.ResponseWriter, r *http.Reques
 	}
 	book, name := r.PathValue("book"), r.PathValue("id")
 	user := currentUser(r).Name
-	if _, err := a.writeRef(store, pimstore.Contacts, user, book); errors.Is(err, pimstore.ErrReadOnly) {
+	if _, err := a.writeRef(store, pimstore.Contacts, user, book); err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
 	}
@@ -277,7 +277,7 @@ func (a pimDataArea) handleDeleteContactPhoto(w http.ResponseWriter, r *http.Req
 	}
 	book, name := r.PathValue("book"), r.PathValue("id")
 	user := currentUser(r).Name
-	if _, err := a.writeRef(store, pimstore.Contacts, user, book); errors.Is(err, pimstore.ErrReadOnly) {
+	if _, err := a.writeRef(store, pimstore.Contacts, user, book); err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
 	}

@@ -261,6 +261,9 @@ func (a pimDataArea) handleExportContacts(w http.ResponseWriter, r *http.Request
 	}
 	started := false
 	for _, o := range objects {
+		if !stillShared(store, ref) {
+			return // the share ended meanwhile: the download is cut
+		}
 		obj, err := rd.Get(o.Name)
 		if errors.Is(err, pimstore.ErrNotFound) {
 			continue // deleted meanwhile

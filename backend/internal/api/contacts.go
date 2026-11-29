@@ -351,7 +351,7 @@ func (a pimDataArea) handleUpdateContact(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ref, err := a.writeRef(store, pimstore.Contacts, user, book)
-	if errors.Is(err, pimstore.ErrReadOnly) {
+	if err != nil {
 		contactsFail(w, r, book, err, "contact_not_found")
 		return
 	}

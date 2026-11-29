@@ -295,3 +295,24 @@ func (a pimDataArea) sharedBooks(store *pimstore.Store, user string) (sharedBook
 	}
 	return out, nil
 }
+
+// ownBook answers 403 pimshare_owner_only for a book shared with the
+// account where only the own one is meant (suggestions of T-Mail, merges;
+// Sicherheitsdurchsicht 1.49, T-10); true for the own book.
+func (a pimDataArea) ownBook(w http.ResponseWriter, r *http.Request, store *pimstore.Store, user, book string) bool {
+	ref, err := a.ref(store, pimstore.Contacts, user, book)
+	if err == nil && ref.Shared() {
+		err = pimstore.ErrOwnerOnly
+	}
+	if err != nil {
+		contactsFail(w, r, book, err, "contact_not_found")
+		return false
+	}
+	return true
+}
+
+// stillShared reports whether a running answer through a Ref may go on
+// (T-4: an export or a multiget that runs while the share ends stops).
+func stillShared(store *pimstore.Store, ref pimstore.Ref) bool {
+	return !ref.Shared() || store.Check(ref, false) == nil
+}

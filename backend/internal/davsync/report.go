@@ -166,6 +166,15 @@ func (rq *request) streamMembers(st *store.Store, ms *multistatus, members []mem
 		defer rd.Close()
 	}
 	for _, m := range members {
+		if rq.ref.Shared() && st.Check(rq.ref, false) != nil {
+			// 1.49 (T-4): the share ended while the answer runs: nothing
+			// more of the owner's goes out.
+			if !ms.started {
+				http.Error(rq.w, "not found", http.StatusNotFound)
+				return false
+			}
+			panic(http.ErrAbortHandler)
+		}
 		if rq.r.Context().Err() != nil {
 			// The account was forgotten or the client went away.
 			if !ms.started {
