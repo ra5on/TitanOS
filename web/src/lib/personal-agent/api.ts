@@ -63,7 +63,51 @@ export type Settings = {
 	motion: 'full' | 'subtle' | 'off';
 	dotSize: number;
 	colors: Record<string, string>;
+	/** 1.54: pages that must agree on a time, a result, a price (1–5, 0 = 2). */
+	sources?: number;
+	/** 1.54: what the Agent knows about the person. */
+	profile?: Profile;
+	/** 1.54: Abläufe the person switched off. */
+	routinesOff?: Record<string, boolean>;
 };
+export type Profile = { place?: string; team?: string; language?: '' | 'de' | 'en' };
+/** One Ablauf (1.54) in both languages. */
+export type Routine = {
+	id: string;
+	title: string;
+	titleEn: string;
+	steps: string;
+	stepsEn: string;
+	on: boolean;
+};
+export function listRoutines() {
+	return api.get<Routine[]>(base + '/routines');
+}
+/** Thinking level and window of a local model for the whole NAS (1.54). */
+export type TuningModel = {
+	name: string;
+	levels: string[];
+	default: string;
+	think: string;
+	maxContext: number;
+	context: number;
+	defaultContext: number;
+	choices: number[];
+	suggest?: number;
+	size?: number;
+	kvPerToken?: number;
+};
+export type Tuning = {
+	models: TuningModel[];
+	gpu?: { name: string; total: number; free: number };
+	offline?: boolean;
+};
+export function getTuning() {
+	return api.get<Tuning>(base + '/tuning');
+}
+export function saveTuning(model: string, think: string, context: number) {
+	return api.put<Tuning>(base + '/tuning', { model, think, context });
+}
 export type State = { chats: Chat[]; jobs: Job[]; capabilities: Capability[]; settings: Settings };
 export type Action = 'approve' | 'pause' | 'resume' | 'seen' | 'cancel';
 export type Skill = {

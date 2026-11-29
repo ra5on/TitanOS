@@ -58,12 +58,16 @@ main:has(> .pa-shell) {
 	isolation: isolate;
 	position: relative;
 	display: grid;
-	grid-template-columns: clamp(185px, 19%, 265px) minmax(0, 1fr);
+	grid-template-columns: var(--pa-nav-width, clamp(185px, 19%, 265px)) minmax(0, 1fr);
 	flex: 1;
 	background: var(--pa-background);
 }
 .pa-shell.pa-expanded {
-	grid-template-columns: clamp(185px, 18%, 260px) minmax(0, 1fr) clamp(290px, 32%, 470px);
+	grid-template-columns: var(--pa-nav-width, clamp(185px, 18%, 260px)) minmax(0, 1fr) clamp(
+			290px,
+			32%,
+			470px
+		);
 }
 .pa-ui button,
 .pa-ui input,
@@ -176,6 +180,29 @@ main:has(> .pa-shell) {
 	flex-direction: column;
 	gap: 16px;
 	border-right: 1px solid var(--pa-line);
+	position: relative;
+}
+/* 1.54: the edge of the list of chats can be dragged (or moved with the
+   arrow keys; Home or a double click: back to the width of before). */
+.pa-nav-resize {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-end: 0;
+	width: 8px;
+	cursor: col-resize;
+	z-index: 3;
+	touch-action: none;
+}
+.pa-nav-resize:hover,
+.pa-nav-resize:focus-visible {
+	background: linear-gradient(
+		to right,
+		transparent 5px,
+		var(--pa-accent) 5px,
+		var(--pa-accent) 7px,
+		transparent 7px
+	);
+	outline: none;
 }
 .pa-brand {
 	display: flex;
@@ -700,8 +727,16 @@ main:has(> .pa-shell) {
 .pa-ui :is(input:not([type='color'], [type='range']), select, textarea):not(.pa-input textarea) {
 	border: 1px solid var(--pa-line);
 	border-radius: 9px;
-	background: var(--pa-background);
+	/* 1.54 (owner 29.11.2026 "da sind wieder schwarze Balken"): fields in
+	   the tone of the iOS glass like the rest of the page, never the black
+	   of the background; made of the Agent's own colours, so a light Agent
+	   on a dark TitanOS stays readable. */
+	background: color-mix(in srgb, var(--pa-text) 9%, transparent);
 	padding: 8px 10px;
+}
+.pa-ui option {
+	background-color: var(--pa-background);
+	color: var(--pa-text);
 }
 .pa-formgrid label,
 .pa-field {

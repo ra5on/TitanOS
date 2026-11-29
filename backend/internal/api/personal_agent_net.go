@@ -180,7 +180,7 @@ func personalActivityDetail(name string, args json.RawMessage) string {
 		}
 		return strings.TrimPrefix(str("root"), "share/")
 	}
-	for _, k := range []string{"host", "query", "url", "container", "vm", "volume", "app", "entity", "title", "subject"} {
+	for _, k := range []string{"host", "query", "url", "place", "team", "container", "vm", "volume", "app", "entity", "title", "subject"} {
 		if v := str(k); v != "" {
 			return v
 		}

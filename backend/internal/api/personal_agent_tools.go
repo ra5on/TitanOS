@@ -110,6 +110,9 @@ var personalAgentCaps = []personalAgentCap{
 	changeCap("mail.organize", "E-Mails verschieben oder löschen", "mail", true),
 	readCap("web.search", "Im Internet suchen", "web"),
 	readCap("web.read", "Internetseite lesen", "web"),
+	// 1.54 (PLAN §143): facts that change, from services built for them.
+	readCap("web.weather", "Wetter abfragen (Open-Meteo)", "web"),
+	readCap("web.football", "Fußball: Spielpläne und Ergebnisse (OpenLigaDB)", "web"),
 	// Not a tool: whether search and pages still run without the card once
 	// the chat read data of the account (the switch WebFree of the archived
 	// agent). Ask is the rule of docs/AGENT.md "Internet".
@@ -159,7 +162,7 @@ var personalToolCaps = map[string]string{
 	"tasks_complete": "reminders.update", "tasks_delete": "reminders.delete",
 	"mail_folders": "mail.search", "mail_list": "mail.search", "mail_search": "mail.search", "mail_read": "mail.search",
 	"mail_draft": "mail.draft", "mail_send": "mail.new", "mail_move": "mail.organize", "mail_delete": "mail.organize",
-	"web_search": "web.search", "web_read": "web.read",
+	"web_search": "web.search", "web_read": "web.read", "weather": "web.weather", "football": "web.football",
 	"docs_search": "docs.read", "docs_read": "docs.read",
 	"system_status": "nas.system.read", "notifications": "nas.system.read", "nas_info": "nas.system.read",
 	"network_status": "nas.system.read", "hardware_status": "nas.system.read", "logs_search": "nas.system.read", "ups_status": "nas.system.read",
@@ -234,6 +237,8 @@ var personalToolDE = map[string]string{
 	"mail_move":            "Mails in einen anderen Ordner verschieben (die Person gibt frei). Beispiel: {\"folder\":\"INBOX\",\"uids\":[42],\"to\":\"Archiv\"}",
 	"mail_delete":          "Mails in den Papierkorb legen (die Person gibt frei). Beispiel: {\"folder\":\"INBOX\",\"uids\":[42]}",
 	"web_search":           "Im Internet suchen: Wetter, Nachrichten, Öffnungszeiten, aktuelle Fakten. Danach mit web_read eine Trefferseite lesen. Nie Namen, Inhalte oder Pfade vom NAS in die Suche schreiben. Beispiel: {\"query\":\"Wetter Berlin morgen\"}",
+	"weather":              "Das Wetter eines Ortes jetzt, in den nächsten Stunden und Tagen (Open-Meteo). Immer statt einer Websuche für Wetter. place ist die Postleitzahl oder der Ort, wie die Person ihn nennt – nie einen Ort annehmen; fehlt er, frag nach. Für zwei Orte zweimal aufrufen. Beispiel: {\"place\":\"56170\"}",
+	"football":             "Fußball (OpenLigaDB): Spiele des aktuellen oder eines Spieltags mit Datum, Anstoßzeit (schon in Ortszeit) und Ergebnis. Immer statt einer Websuche für Spielpläne, Anstoßzeiten und Ergebnisse der Bundesliga, 2. und 3. Liga und des DFB-Pokals. Beispiel: {\"league\":\"bl1\",\"team\":\"Bremen\"}",
 	"web_read":             "Den Text einer Internetseite lesen (http/https), am besten eine Adresse aus web_search. Beispiel: {\"url\":\"https://www.dwd.de/\"}",
 	"docs_search":          "Im Handbuch von TitanOS suchen, wie etwas geht oder eingerichtet wird. Beispiel: {\"query\":\"Freigabe anlegen\"}",
 	"docs_read":            "Ein Dokument des Handbuchs lesen. Beispiel: {\"file\":\"docs/KALENDER.md\"}",
@@ -354,6 +359,7 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	var out []*personalModelTool
 	out = append(out, s.personalPIMModelTools(u)...)
 	out = append(out, s.personalWebModelTools()...)
+	out = append(out, s.personalFactsModelTools()...)
 	out = append(out, s.personalCatalogModelTools(u)...)
 	out = append(out, s.personalNetModelTools(u)...)
 	return out
@@ -808,6 +814,14 @@ func personalDescribe(call personalCall) string {
 		return "Im Web suchen: „" + fmt.Sprint(fields["query"]) + "“"
 	case "web_read":
 		return "Seite lesen: " + fmt.Sprint(fields["url"])
+	case "weather":
+		return "Wetter für „" + fmt.Sprint(fields["place"]) + "“ (Open-Meteo)"
+	case "football":
+		what := "Spieltag"
+		if t, ok := fields["team"].(string); ok && t != "" {
+			what = "Spiele von „" + t + "“"
+		}
+		return "Fußball: " + what + " (OpenLigaDB)"
 	case "ping":
 		return "Ping an „" + fmt.Sprint(fields["host"]) + "“ (4 Pakete)"
 	case "speedtest":
