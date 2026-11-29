@@ -532,7 +532,8 @@
 		outline-offset: -2px;
 	}
 	.fold {
-		color: var(--muted);
+		/* 1.47: muted text on the light glass of the side bar stayed at 3.8:1. */
+		color: color-mix(in srgb, var(--text) 82%, var(--muted));
 		margin-top: var(--space-1-5);
 	}
 	/* PLAN 86: the control panel's column keeps one width whichever area is
