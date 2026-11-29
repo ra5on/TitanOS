@@ -112,6 +112,9 @@ func (a pimDataArea) handleContactFromSuggestion(w http.ResponseWriter, r *http.
 		q.Book = pimstore.DefaultBook
 	}
 	user := currentUser(r).Name
+	if !a.ownBook(w, r, store, user, q.Book) {
+		return
+	}
 	addr := strings.ToLower(strings.TrimSpace(q.Addr))
 	known, err := contactAddresses(store, user)
 	if err != nil {

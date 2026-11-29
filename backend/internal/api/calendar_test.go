@@ -131,7 +131,7 @@ func TestCalendarRouteRights(t *testing.T) {
 	e := newCalEnv(t)
 	ts := e.ts
 	routes := calendarRoutes(ts)
-	if len(routes) != 24 { // 12 of events, 11 of reminders, 1 of hints (1.13)
+	if len(routes) != 31 { // 12 of events, 11 of reminders, 1 of hints (1.13), 7 of sharing (1.49)
 		t.Fatalf("routes: %v", routes)
 	}
 	for _, r := range publicRoutes {
@@ -184,6 +184,9 @@ func TestCalendarWithoutVolume(t *testing.T) {
 	bare.setup()
 	for _, ts := range []*testServer{e.ts, bare} {
 		for _, rt := range calendarRoutes(e.ts) {
+			if rt[1] == "/api/v1/calendar/share-accounts" {
+				continue // 1.49: the names of the accounts, from RAM; no data of the volume
+			}
 			path := strings.NewReplacer("{id}", "privat", "{cal}", "privat", "{obj}", "a.ics").Replace(rt[1])
 			res, body := ts.do(ts.client, rt[0], path, map[string]any{})
 			if res.StatusCode != http.StatusServiceUnavailable || errorCode(t, body) != "calendar_unavailable" || res.Header.Get("Retry-After") == "" {

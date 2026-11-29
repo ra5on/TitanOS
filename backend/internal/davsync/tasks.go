@@ -1,6 +1,7 @@
 package davsync
 
 import (
+	"net/http"
 	"strings"
 	"time"
 
@@ -37,15 +38,27 @@ func component(kind store.Kind) string {
 // knows stays a calendar (404, or a new one with MKCALENDAR). When a kind
 // cannot be read now the answer is 503, never 404: the id might be one of
 // its lists, and a 404 makes iOS delete its copy.
+//
+// 1.49: the id may be a collection another account shared with the one
+// signed in (store.ResolveCalDAV, store.Resolve for CardDAV); rq.ref then
+// names the owner's collection and the rights. When the shares cannot be
+// read now the answer is 503 as well.
 func (rq *request) resolveKind() bool {
 	t := &rq.t
-	if t.kind != store.Calendar || t.level < levelCollection || rq.h.Store == nil {
+	if t.level < levelCollection || rq.h.Store == nil {
 		return true
 	}
-	kind, err := rq.h.Store.CalDAVKind(t.account, t.collection)
+	var ref store.Ref
+	var err error
+	if t.kind == store.Contacts {
+		ref, err = rq.h.Store.Resolve(store.Contacts, t.account, t.collection)
+	} else {
+		ref, err = rq.h.Store.ResolveCalDAV(t.account, t.collection)
+	}
 	switch {
 	case err == nil:
-		t.kind = kind
+		rq.ref = ref
+		t.kind = ref.Kind
 	case notFound(err):
 	default:
 		rq.fail(err)
@@ -54,19 +67,46 @@ func (rq *request) resolveKind() bool {
 	return true
 }
 
+// needPrivilege answers 403 with DAV:need-privileges (RFC 3744 7.1.1): a
+// collection shared read-only, or a change only its owner makes.
+func (rq *request) needPrivilege(privilege string) {
+	href := rq.t.href()
+	if privilege == "bind" || privilege == "unbind" {
+		href = rq.t.at(levelCollection).href()
+	}
+	writeXMLErrorElem(rq.w, http.StatusForbidden, elem(davName("need-privileges"),
+		elem(davName("resource"), hrefElem(href), elem(davName("privilege"), elem(davName(privilege))))))
+}
+
 // homeCollections are the collections of the home set: the calendars,
 // and for CalDAV the reminder lists after them. Both or nothing: without
 // the lists the home is 503, never a home without them.
+//
+// 1.49: the collections shared with the account follow its own ones
+// (calendars, then lists; the own address book always first, as iOS takes
+// the first one). Without the shares the home is 503 as well: a home
+// without them would make iOS drop its copies.
 func (rq *request) homeCollections(st *store.Store) ([]store.Collection, error) {
-	cols, err := st.Collections(rq.t.kind, rq.t.account)
-	if err != nil || rq.t.kind != store.Calendar {
-		return cols, err
+	kinds := []store.Kind{rq.t.kind}
+	if rq.t.kind == store.Calendar {
+		kinds = append(kinds, store.Tasks)
 	}
-	lists, err := st.Collections(store.Tasks, rq.t.account)
-	if err != nil {
-		return nil, err
+	var out []store.Collection
+	for _, k := range kinds {
+		cols, err := st.Collections(k, rq.t.account)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cols...)
 	}
-	return append(cols, lists...), nil
+	for _, k := range kinds {
+		shared, err := st.SharedCollections(k, rq.t.account)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, shared...)
+	}
+	return out, nil
 }
 
 // excludes reports whether a filter matches nothing in a collection of

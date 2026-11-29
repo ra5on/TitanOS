@@ -23,7 +23,24 @@ import {
 export const BOOK = 'kontakte';
 const enc = encodeURIComponent;
 const bad = () => new ApiError(0, 'invalid_response', 'unexpected answer');
-const one = (id: string) => `/contacts/${BOOK}/${enc(id)}`;
+/**
+ * 1.49: the book the list and the open contact belong to – the own one,
+ * or one another account shared with this one (its id). Groups, merges,
+ * suggestions, import and export stay with the own book.
+ */
+let book = BOOK;
+export function currentBook(): string {
+	return book;
+}
+/** Switches the list to a book (its list read whole next time). */
+export function useBook(id: string) {
+	const next = id || BOOK;
+	if (next === book) return;
+	book = next;
+	listTag = '';
+	known = '';
+}
+const one = (id: string) => `/contacts/${enc(book)}/${enc(id)}`;
 
 /** A write's answer; `item` (1.13) is the contact's row of the list now. */
 export type Saved = {
@@ -64,7 +81,8 @@ let listTag = '';
 export async function loadContacts(): Promise<Item[] | null> {
 	let res: Response;
 	try {
-		res = await apiFetch('/contacts', listTag ? { headers: { 'If-None-Match': listTag } } : {});
+		const path = book === BOOK ? '/contacts' : `/contacts?book=${enc(book)}`;
+		res = await apiFetch(path, listTag ? { headers: { 'If-None-Match': listTag } } : {});
 	} catch {
 		throw new ApiError(0, 'unreachable', 'titand is not reachable');
 	}
@@ -115,7 +133,8 @@ export function nextCTag(ctag: string): string {
  * the list is a whole one.
  */
 export function keepListTag(tag: string | undefined | null, ctag: string | undefined | null) {
-	if (tag && ctag && known && ctag === nextCTag(known)) {
+	// 1.49: titand names the tag of the own list; a shared book reads whole.
+	if (book === BOOK && tag && ctag && known && ctag === nextCTag(known)) {
 		listTag = tag;
 		known = ctag;
 	} else {
@@ -191,7 +210,7 @@ export async function loadContact(id: string): Promise<Contact> {
 }
 
 export function createContact(contact: Input) {
-	return api.post<Saved>('/contacts', { book: BOOK, contact });
+	return api.post<Saved>('/contacts', { book, contact });
 }
 
 /** Changes a contact; `contacts_conflict` (409) when it changed meanwhile. */

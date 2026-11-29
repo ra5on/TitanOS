@@ -77,7 +77,12 @@ func (a pimDataArea) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	full := r.URL.Query().Get("full") == "1"
 	user := currentUser(r).Name
-	cols, err := store.Collections(pimstore.Calendar, user)
+	cols, _, err := a.viewCalendars(store, user)
+	if err != nil {
+		calendarFail(w, r, "", err, "calendar_not_found")
+		return
+	}
+	refs, err := a.calendarRefs(store, user, cols)
 	if err != nil {
 		calendarFail(w, r, "", err, "calendar_not_found")
 		return
@@ -141,7 +146,8 @@ func (a pimDataArea) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	out := calendarEventList{Events: []calweb.View{}}
 	for _, id := range ids {
-		occs, cut, err := store.Query(user, id, from, to, pimstore.MaxQueryOccurrences)
+		ref := refs[id]
+		occs, cut, err := store.Query(ref.Owner, ref.Col, from, to, pimstore.MaxQueryOccurrences)
 		if err != nil {
 			calendarFail(w, r, id, err, "calendar_not_found")
 			return
@@ -150,7 +156,13 @@ func (a pimDataArea) handleEvents(w http.ResponseWriter, r *http.Request) {
 		for _, o := range occs {
 			out.Truncated = out.Truncated || o.Truncated
 		}
-		out.Events = append(out.Events, calweb.Views(id, occs, local)...)
+		views := calweb.Views(id, occs, local)
+		if !ref.CanWrite() {
+			for i := range views {
+				views[i].ReadOnly = true // shared with the account to read only (1.49)
+			}
+		}
+		out.Events = append(out.Events, views...)
 		if len(out.Events) > pimstore.MaxQueryOccurrences {
 			// The earliest MaxQueryOccurrences of all calendars (S-20).
 			out.Events, _ = earliestViews(out.Events, pimstore.MaxQueryOccurrences, local)
@@ -168,9 +180,25 @@ func (a pimDataArea) handleEvents(w http.ResponseWriter, r *http.Request) {
 	out.Events, cut = earliestViews(out.Events, pimstore.MaxQueryOccurrences, local)
 	out.Truncated = out.Truncated || cut
 	if full {
-		a.fillClipped(store, user, out.Events, local)
+		a.fillClipped(store, refs, out.Events, local)
 	}
 	writeJSONList(w, r, out)
+}
+
+// calendarRefs are the Refs of the calendars an account sees, by its id.
+func (a pimDataArea) calendarRefs(store *pimstore.Store, user string, cols []pimstore.Collection) (map[string]pimstore.Ref, error) {
+	out := make(map[string]pimstore.Ref, len(cols))
+	for _, c := range cols {
+		r := pimstore.Ref{Kind: pimstore.Calendar, Viewer: user, Owner: user, Col: c.ID, ID: c.ID, Rights: pimstore.RightOwner}
+		if c.SharedBy != "" {
+			var err error
+			if r, err = a.ref(store, pimstore.Calendar, user, c.ID); err != nil {
+				return nil, err
+			}
+		}
+		out[c.ID] = r
+	}
+	return out, nil
 }
 
 // maxFilled bounds the clipped occurrences full=1 reads in whole.
@@ -180,7 +208,7 @@ const maxFilled = 200
 // file read once (the volume opened once per calendar), each occurrence
 // opened from it. An event changed meanwhile, unreadable or beyond
 // maxFilled stays clipped (the page may still ask for it alone).
-func (a pimDataArea) fillClipped(store *pimstore.Store, user string, views []calweb.View, local *time.Location) {
+func (a pimDataArea) fillClipped(store *pimstore.Store, refs map[string]pimstore.Ref, views []calweb.View, local *time.Location) {
 	readers := map[string]*pimstore.Reader{}
 	defer func() {
 		for _, rd := range readers {
@@ -200,8 +228,12 @@ func (a pimDataArea) fillClipped(store *pimstore.Store, user string, views []cal
 		if !ok {
 			rd := readers[v.Calendar]
 			if rd == nil {
+				ref, ok := refs[v.Calendar]
+				if !ok {
+					continue
+				}
 				var err error
-				if rd, err = store.Reader(pimstore.Calendar, user, v.Calendar); err != nil {
+				if rd, err = store.Reader(pimstore.Calendar, ref.Owner, ref.Col); err != nil {
 					continue
 				}
 				readers[v.Calendar] = rd
@@ -295,13 +327,20 @@ func (a pimDataArea) handleEvent(w http.ResponseWriter, r *http.Request) {
 // openEvent reads an event of an own calendar: the view of the occurrence
 // and the stored object. A missing calendar is calendar_not_found.
 func (a pimDataArea) openEvent(store *pimstore.Store, user, cal, name, occurrence string) (calweb.View, pimstore.Object, error) {
-	if _, err := store.GetCollection(pimstore.Calendar, user, cal); err != nil {
+	ref, err := a.ref(store, pimstore.Calendar, user, cal)
+	if err != nil {
+		if errors.Is(err, pimstore.ErrInvalidCollection) {
+			return calweb.View{}, pimstore.Object{}, errCalendarMissing
+		}
+		return calweb.View{}, pimstore.Object{}, err
+	}
+	if _, err := store.GetCollection(pimstore.Calendar, ref.Owner, ref.Col); err != nil {
 		if errors.Is(err, pimstore.ErrNotFound) || errors.Is(err, pimstore.ErrInvalidCollection) {
 			return calweb.View{}, pimstore.Object{}, errCalendarMissing
 		}
 		return calweb.View{}, pimstore.Object{}, err
 	}
-	obj, err := store.Get(pimstore.Calendar, user, cal, name)
+	obj, err := store.Get(pimstore.Calendar, ref.Owner, ref.Col, name)
 	if err != nil {
 		return calweb.View{}, pimstore.Object{}, err
 	}
@@ -310,6 +349,7 @@ func (a pimDataArea) openEvent(store *pimstore.Store, user, cal, name, occurrenc
 		return calweb.View{}, obj, err
 	}
 	v.ID, v.Calendar, v.ETag = name, cal, obj.ETag
+	v.ReadOnly = v.ReadOnly || !ref.CanWrite()
 	return v, obj, nil
 }
 
@@ -362,7 +402,12 @@ func (a pimDataArea) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := currentUser(r).Name
-	if _, err := store.GetCollection(pimstore.Calendar, user, q.Calendar); err != nil {
+	ref, err := a.writeRef(store, pimstore.Calendar, user, q.Calendar)
+	if err != nil {
+		calendarFail(w, r, q.Calendar, err, "calendar_not_found")
+		return
+	}
+	if _, err := store.GetCollection(pimstore.Calendar, ref.Owner, ref.Col); err != nil {
 		calendarFail(w, r, q.Calendar, err, "calendar_not_found")
 		return
 	}
@@ -373,7 +418,7 @@ func (a pimDataArea) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := uid + ".ics"
-	res, err := store.Put(pimstore.Calendar, user, q.Calendar, name, data, pimstore.PutOptions{IfNoneMatch: true})
+	res, err := store.Put(pimstore.Calendar, ref.Owner, ref.Col, name, data, pimstore.PutOptions{IfNoneMatch: true, BeforeCommit: store.Guard(ref, nil)})
 	if err != nil {
 		calendarFail(w, r, q.Calendar, err, "calendar_not_found")
 		return
@@ -453,13 +498,22 @@ func (a pimDataArea) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := currentUser(r).Name
-	target := cal
+	src, err := a.writeRef(store, pimstore.Calendar, user, cal)
+	if err != nil {
+		calendarFail(w, r, cal, err, "calendar_not_found")
+		return
+	}
+	target, dst := cal, src
 	if q.Calendar != "" && q.Calendar != cal {
 		if q.Calendar == calweb.BirthdaysID {
 			readOnlyCalendar(w)
 			return
 		}
-		if _, err := store.GetCollection(pimstore.Calendar, user, q.Calendar); err != nil {
+		var err error
+		if dst, err = a.writeRef(store, pimstore.Calendar, user, q.Calendar); err == nil {
+			_, err = store.GetCollection(pimstore.Calendar, dst.Owner, dst.Col)
+		}
+		if err != nil {
 			calendarFail(w, r, q.Calendar, err, "calendar_not_found")
 			return
 		}
@@ -492,7 +546,7 @@ func (a pimDataArea) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 		out.Scope = scopeName(res.Scope)
 	}
 	if target != cal {
-		a.moveEvent(w, r, store, user, cal, target, obj, res.Data, changed, q.Occurrence)
+		a.moveEvent(w, r, store, user, src, dst, obj, res.Data, changed, q.Occurrence)
 		return
 	}
 	if !changed {
@@ -501,17 +555,17 @@ func (a pimDataArea) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.New != nil {
 		newName := res.NewUID + ".ics"
-		put, err := store.Put(pimstore.Calendar, user, cal, newName, res.New, pimstore.PutOptions{IfNoneMatch: true})
+		put, err := store.Put(pimstore.Calendar, src.Owner, src.Col, newName, res.New, pimstore.PutOptions{IfNoneMatch: true, BeforeCommit: store.Guard(src, nil)})
 		if err != nil {
 			eventFail(w, r, cal, err)
 			return
 		}
 		out.NewID, out.NewETag = newName, put.ETag
 	}
-	put, err := store.Put(pimstore.Calendar, user, cal, name, res.Data, pimstore.PutOptions{IfMatch: obj.ETag})
+	put, err := store.Put(pimstore.Calendar, src.Owner, src.Col, name, res.Data, pimstore.PutOptions{IfMatch: obj.ETag, BeforeCommit: store.Guard(src, nil)})
 	if err != nil {
 		if out.NewID != "" {
-			_ = store.DeleteObject(pimstore.Calendar, user, cal, out.NewID, "")
+			_ = store.DeleteObjectGuarded(pimstore.Calendar, src.Owner, src.Col, out.NewID, out.NewETag, store.Guard(src, nil))
 		}
 		if errors.Is(err, pimstore.ErrPrecondition) {
 			a.conflict(w, store, user, cal, name, q.Occurrence)
@@ -527,21 +581,22 @@ func (a pimDataArea) handleUpdateEvent(w http.ResponseWriter, r *http.Request) {
 // moveEvent writes the (edited) event into target under its name (or a
 // new one when that is taken), then removes it from cal with its etag; a
 // change meanwhile removes the copy again.
-func (a pimDataArea) moveEvent(w http.ResponseWriter, r *http.Request, store *pimstore.Store, user, cal, target string, obj pimstore.Object, data []byte, changed bool, occurrence string) {
+func (a pimDataArea) moveEvent(w http.ResponseWriter, r *http.Request, store *pimstore.Store, user string, src, dst pimstore.Ref, obj pimstore.Object, data []byte, changed bool, occurrence string) {
+	cal, target := src.ID, dst.ID
 	if !changed {
 		data = obj.Data
 	}
 	newName := obj.Name
-	if _, err := store.Stat(pimstore.Calendar, user, target, newName); err == nil {
+	if _, err := store.Stat(pimstore.Calendar, dst.Owner, dst.Col, newName); err == nil {
 		newName = calweb.NewUID() + ".ics"
 	}
-	put, err := store.Put(pimstore.Calendar, user, target, newName, data, pimstore.PutOptions{IfNoneMatch: true})
+	put, err := store.Put(pimstore.Calendar, dst.Owner, dst.Col, newName, data, pimstore.PutOptions{IfNoneMatch: true, BeforeCommit: store.Guard(dst, nil)})
 	if err != nil {
 		eventFail(w, r, target, err)
 		return
 	}
-	if err := store.DeleteObject(pimstore.Calendar, user, cal, obj.Name, obj.ETag); err != nil {
-		_ = store.DeleteObject(pimstore.Calendar, user, target, newName, put.ETag)
+	if err := store.DeleteObjectGuarded(pimstore.Calendar, src.Owner, src.Col, obj.Name, obj.ETag, store.Guard(src, nil)); err != nil {
+		_ = store.DeleteObjectGuarded(pimstore.Calendar, dst.Owner, dst.Col, newName, put.ETag, store.Guard(dst, nil))
 		if errors.Is(err, pimstore.ErrPrecondition) {
 			a.conflict(w, store, user, cal, obj.Name, occurrence)
 			return
@@ -582,6 +637,11 @@ func (a pimDataArea) handleDeleteEvent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "event_not_found", calendarMessages["event_not_found"])
 		return
 	}
+	ref, err := a.writeRef(store, pimstore.Calendar, user, cal)
+	if err != nil {
+		calendarFail(w, r, cal, err, "calendar_not_found")
+		return
+	}
 	_, obj, err := a.openEvent(store, user, cal, name, "")
 	if err != nil && obj.ETag == "" {
 		eventFail(w, r, cal, err)
@@ -598,10 +658,10 @@ func (a pimDataArea) handleDeleteEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	out := eventDeleted{Removed: res.Delete, Scope: scopeName(res.Scope)}
 	if res.Delete {
-		err = store.DeleteObject(pimstore.Calendar, user, cal, name, obj.ETag)
+		err = store.DeleteObjectGuarded(pimstore.Calendar, ref.Owner, ref.Col, name, obj.ETag, store.Guard(ref, nil))
 	} else {
 		var put pimstore.PutResult
-		put, err = store.Put(pimstore.Calendar, user, cal, name, res.Data, pimstore.PutOptions{IfMatch: obj.ETag})
+		put, err = store.Put(pimstore.Calendar, ref.Owner, ref.Col, name, res.Data, pimstore.PutOptions{IfMatch: obj.ETag, BeforeCommit: store.Guard(ref, nil)})
 		out.ETag = put.ETag
 	}
 	if errors.Is(err, pimstore.ErrPrecondition) {

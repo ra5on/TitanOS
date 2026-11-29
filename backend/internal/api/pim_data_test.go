@@ -68,7 +68,7 @@ func TestPIMDataRouteRights(t *testing.T) {
 	})
 	ts.setup()
 	routes := pimDataRoutes(ts)
-	if len(routes) != 46 { // 1.13: 11 reminders, 1 live stream, 7 contacts, 1 hints of reminders
+	if len(routes) != 56 { // 1.13: 11 reminders, 1 live stream, 7 contacts, 1 hints of reminders; 1.49: 10 of sharing
 		t.Fatalf("routes: %v", routes)
 	}
 	for _, r := range publicRoutes {
@@ -245,7 +245,7 @@ func TestPIMDataCrossSite(t *testing.T) {
 			}
 		}
 	}
-	if writes != 26 { // 1.13: 7 reminders, 4 contacts
+	if writes != 32 { // 1.13: 7 reminders, 4 contacts; 1.49: 6 of sharing
 		t.Fatalf("writing routes: %d", writes)
 	}
 	cals, _ := pim.Collections(pimstore.Calendar, "alex")

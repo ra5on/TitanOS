@@ -64,6 +64,8 @@
 		onback?: () => void;
 		/** "+" (Neuer Kontakt); disabled while the page is not ready. */
 		onnew: () => void;
+		/** 1.49: false in a book shared to view only (no "+"). */
+		canAdd?: boolean;
 		ready: boolean;
 		/** "Meine Karte" above the list (only when one is chosen). */
 		me?: Item | null;
@@ -93,6 +95,7 @@
 		tools,
 		onback,
 		onnew,
+		canAdd = true,
 		ready,
 		me = null,
 		empty,
@@ -274,15 +277,15 @@
 			<span class="navr">
 				{@render sortMenu()}
 				{#if tools}{@render tools()}{/if}
-				<button
-					type="button"
-					class="link plus"
-					aria-label={t('contacts.new')}
-					title={t('contacts.new')}
-					disabled={!ready}
-					data-new-contact
-					onclick={onnew}><Icon name="plus" size={24} /></button
-				>
+				{#if canAdd}<button
+						type="button"
+						class="link plus"
+						aria-label={t('contacts.new')}
+						title={t('contacts.new')}
+						disabled={!ready}
+						data-new-contact
+						onclick={onnew}><Icon name="plus" size={24} /></button
+					>{/if}
 			</span>
 		</div>
 	{/if}
@@ -292,15 +295,15 @@
 			<span class="navr">
 				{@render sortMenu()}
 				{#if tools}{@render tools()}{/if}
-				<button
-					type="button"
-					class="link plus"
-					aria-label={t('contacts.new')}
-					title={t('contacts.new')}
-					disabled={!ready}
-					data-new-contact
-					onclick={onnew}><Icon name="plus" size={22} /></button
-				>
+				{#if canAdd}<button
+						type="button"
+						class="link plus"
+						aria-label={t('contacts.new')}
+						title={t('contacts.new')}
+						disabled={!ready}
+						data-new-contact
+						onclick={onnew}><Icon name="plus" size={22} /></button
+					>{/if}
 			</span>
 		{/if}
 	</div>

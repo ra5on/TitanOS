@@ -81,7 +81,13 @@
 	import SearchPanel from '#lib/pim/cal/SearchPanel.svelte';
 	import YearView from '#lib/pim/cal/YearView.svelte';
 	import { glideFrom, motionOn, play } from '#lib/pim/cal/motion.ts';
-	import { BIRTHDAYS, eventsByDay, type CalEvent, type Calendar } from '#lib/pim/calendar.ts';
+	import {
+		BIRTHDAYS,
+		eventsByDay,
+		writableCalendar,
+		type CalEvent,
+		type Calendar,
+	} from '#lib/pim/calendar.ts';
 	import {
 		eventHref,
 		onChange,
@@ -194,7 +200,8 @@
 	const calendars = $derived(applyOrder(data.calendars, orderOf('calendar'), (c) => c.id));
 	const byId = $derived(new Map(data.calendars.map((c) => [c.id, c])));
 	const calFor = (id: string) => byId.get(id);
-	const own = $derived(data.calendars.some((c) => c.kind === 'own' && !c.readOnly));
+	// 1.49: a calendar shared to edit takes new events as well.
+	const own = $derived(data.calendars.some(writableCalendar));
 
 	/** The days the view shows. */
 	const range = $derived.by((): { first: string; last: string } => {
@@ -279,8 +286,8 @@
 		ev.kind === 'event' &&
 		!ev.readOnly &&
 		!ev.recurUnsupported &&
-		calFor(ev.calendar)?.kind === 'own' &&
-		!calFor(ev.calendar)?.readOnly;
+		!!calFor(ev.calendar) &&
+		writableCalendar(calFor(ev.calendar)!);
 	type Move = { ev: CalEvent; start: string; end: string; allDay: boolean; what: string };
 	let moving = $state<Move | null>(null);
 	let moveScope = $state<Scope>('this');
@@ -1129,7 +1136,7 @@
 		task={taskDialog.task}
 		due={taskDialog.due}
 		draft={taskDialog.draft}
-		lists={tasks.lists}
+		lists={tasks.lists.filter((l) => !l.readOnly || l.id === taskDialog?.task?.list)}
 		list={tasks.chosen}
 		onclose={() => (taskDialog = null)}
 		onchanged={() => tasks.refresh()}

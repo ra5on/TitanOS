@@ -235,9 +235,9 @@ func (rq *request) proppatch() {
 		}
 		var err error
 		if t.level == levelCollection {
-			_, err = st.GetCollection(t.kind, t.account, t.collection)
+			_, err = st.GetCollection(rq.ref.Kind, rq.ref.Owner, rq.ref.Col)
 		} else {
-			_, err = st.Stat(t.kind, t.account, t.collection, t.name)
+			_, err = st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name)
 		}
 		if err != nil {
 			rq.fail(err)
@@ -254,8 +254,15 @@ func (rq *request) proppatch() {
 		return
 	}
 	patch, verdicts, ok := planUpdate(t.kind, t.level == levelCollection, ins)
+	if rq.ref.Shared() {
+		// 1.49: only the owner changes a shared collection's properties.
+		for i := range verdicts {
+			verdicts[i].status = http.StatusForbidden
+		}
+		ok = false
+	}
 	if ok && t.level == levelCollection && !patchEmpty(patch) {
-		if _, err := st.UpdateCollection(t.kind, t.account, t.collection, patch); err != nil {
+		if _, err := st.UpdateCollection(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, patch); err != nil {
 			if !errors.Is(err, store.ErrInvalidMeta) {
 				rq.failWrite(err)
 				return

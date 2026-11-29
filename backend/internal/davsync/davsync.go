@@ -120,6 +120,11 @@ type request struct {
 	r  *http.Request
 	t  target
 	id devices.Identity
+	// ref is the collection of the path as the store keeps it (1.49): the
+	// account signed in for its own ones, the owner for one shared with it
+	// (rights with it). Every store call goes through it; t stays the
+	// path of the request for every href.
+	ref store.Ref
 	// volumeOpen: the request read the volume anyway (GET, multiget), so
 	// Synced may note it there.
 	volumeOpen bool
@@ -211,7 +216,8 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	if t.level == levelRoot {
 		rq.t.account = id.User.Name
 	}
-	if !rq.resolveKind() { // a calendar or a reminder list (tasks.go)
+	rq.ref = store.Ref{Kind: rq.t.kind, Viewer: rq.t.account, Owner: rq.t.account, Col: rq.t.collection, ID: rq.t.collection, Rights: store.RightOwner}
+	if !rq.resolveKind() { // a calendar or a reminder list, own or shared (tasks.go)
 		return
 	}
 	h.dispatch(rq)
