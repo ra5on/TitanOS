@@ -65,5 +65,7 @@ func (s *Store) ForgetUser(name string) error {
 		}
 		release()
 	}
+	// 1.49: its grants go, and it leaves every share it had.
+	s.forgetShares(name)
 	return nil
 }

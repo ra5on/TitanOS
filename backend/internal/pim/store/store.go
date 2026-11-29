@@ -147,6 +147,10 @@ func (s *Store) changed(kind Kind, account, col string, c *collection) {
 		c.mu.Unlock()
 	}
 	s.OnChanged(ev)
+	// 1.49: the accounts it is shared with hear it under their id.
+	for _, g := range s.recipientsOf(kind, account, col) {
+		s.OnChanged(Changed{Kind: kind, Account: g.Account, Collection: g.ID, CTag: ev.CTag})
+	}
 }
 
 // UIDConflictError names the entry that already has the UID.
@@ -209,6 +213,11 @@ type Store struct {
 	marks  map[string]*knownMark
 	hints  map[Kind]*hintCache
 	logged map[string]string
+
+	// shareMu guards shares (shares.go); taken after a collection's mu,
+	// never before it.
+	shareMu sync.Mutex
+	shares  map[Kind]*shareIndex
 
 	// failState, in tests, fails the write of state.json.
 	failState func(collection string) error
@@ -317,6 +326,9 @@ func (s *Store) Moved(feature string) {
 	s.mu.Lock()
 	delete(s.features, Kind(feature))
 	s.mu.Unlock()
+	s.shareMu.Lock()
+	delete(s.shares, Kind(feature))
+	s.shareMu.Unlock()
 	s.parsed.dropKind(Kind(feature))
 }
 
