@@ -134,12 +134,10 @@ func TestPersonalWeatherFootball154(t *testing.T) {
 		t.Fatalf("name: %v %s", err, out)
 	}
 	// Kick-off in the zone of the NAS, never UTC.
-	zone, _ := time.LoadLocation("Europe/Berlin")
-	old := time.Local
-	time.Local = zone
-	defer func() { time.Local = old }()
+	// (No change of time.Local: tests run in parallel with the race detector.)
+	kick := time.Date(2026, 11, 29, 18, 30, 0, 0, time.UTC).In(s.personalZone())
 	out, err = s.personalFootball(ctx, "bl1", "leverkusen", 0, 0, false)
-	if err != nil || !strings.Contains(out, `"kickoff":"19:30 Uhr"`) || !strings.Contains(out, `"date":"So, 29.11.2026"`) {
+	if err != nil || !strings.Contains(out, `"kickoff":"`+kick.Format("15:04")+` Uhr"`) || !strings.Contains(out, `"date":"`+personalWeekday(kick, false)+", "+kick.Format("02.01.2006")+`"`) {
 		t.Fatalf("football: %v %s", err, out)
 	}
 	if out, _ = s.personalFootball(ctx, "bl1", "Bremen", 0, 0, false); !strings.Contains(out, "erfinde keines") {
