@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -73,9 +75,12 @@ func (f *fakeApps) run(name, text string) {
 		panic(err)
 	}
 	for service, s := range doc.Services {
+		if s.Labels[docker.SpeechRoleLabel] == "" {
+			continue // a helper of the app (Phonon's init)
+		}
 		a := &docker.SpeechApp{App: name, Service: service, Role: s.Labels[docker.SpeechRoleLabel], Engine: s.Labels[docker.SpeechEngineLabel],
 			Wyoming: 10300, Image: s.Image, ImageID: f.images[s.Image], Running: !f.failing[name], Networks: map[string]string{}, NetworkIDs: map[string]string{}, Published: len(s.Ports) > 0}
-		if a.Engine == EnginePiper {
+		if a.Engine == EnginePiper || a.Engine == EnginePhonon {
 			a.Wyoming = 10200
 		}
 		for _, n := range s.Networks {
@@ -266,7 +271,7 @@ func TestConfigureCompose(t *testing.T) {
 
 	// Phonon (installed before the labels): only PHONON_LANG; the token
 	// stays a reference to the app's secret.
-	phonon := "services:\n  phonon:\n    image: ghcr.io/gradium-ai/ptts-openai-server:latest\n    environment:\n      PHONON_LANG: en\n      HF_TOKEN: ${HF_TOKEN}\n    ports:\n      - 10220:10200\n"
+	phonon := "services:\n  phonon:\n    image: ghcr.io/gradium-ai/ptts-openai-server:latest\n    environment:\n      PHONON_LANG: en\n      HF_TOKEN: ${HF_TOKEN}\n      PTTS_WYOMING_ADDR: 0.0.0.0:10200\n    ports:\n      - 10220:10200\n"
 	out, err = configureCompose(phonon, RoleTTS, appConfig{engine: EnginePhonon, env: [][2]string{{"PHONON_LANG", "de"}}})
 	if err != nil || !strings.Contains(out, `PHONON_LANG: "de"`) || !strings.Contains(out, "HF_TOKEN: ${HF_TOKEN}") || !strings.Contains(out, "10220:10200") {
 		t.Errorf("phonon: %v\n%s", err, out)
@@ -522,5 +527,105 @@ func TestMigrateFailureKeepsTheManagedServices(t *testing.T) {
 	m.tick(ctx)
 	if len(engine.boxes) != 2 {
 		t.Fatalf("the managed services went: %v", engine.boxes)
+	}
+}
+
+// Phonon of the catalog has two services with its image (init prepares
+// the folder): only the one that speaks Wyoming gets PHONON_LANG – with
+// the labels of 1.52 and without (installed before them); init, the token
+// and the own ports stay as they are.
+func TestConfigurePhononOfTheCatalog(t *testing.T) {
+	raw, err := os.ReadFile("testdata/phonon.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	labelled := string(raw)
+	unlabelled := strings.Replace(labelled, "    labels:\n      titanos.speech.role: tts\n      titanos.speech.engine: phonon\n      titanos.speech.wyoming: \"10200\"\n", "", 1)
+	if unlabelled == labelled {
+		t.Fatal("the labels were not found in the test file")
+	}
+	type service = map[string]any
+	read := func(text string) map[string]service {
+		var doc struct{ Services map[string]service }
+		if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc.Services
+	}
+	for name, text := range map[string]string{"labelled": labelled, "unlabelled": unlabelled} {
+		out, err := configureCompose(text, RoleTTS, appConfig{engine: EnginePhonon, env: [][2]string{{"PHONON_LANG", "en"}}})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		before, after := read(text), read(out)
+		if !reflect.DeepEqual(before["init"], after["init"]) {
+			t.Errorf("%s: init changed", name)
+		}
+		env := after["phonon"]["environment"].(map[string]any)
+		if env["PHONON_LANG"] != "en" || env["HF_TOKEN"] != before["phonon"]["environment"].(map[string]any)["HF_TOKEN"] {
+			t.Errorf("%s: environment %v", name, env)
+		}
+		env["PHONON_LANG"] = before["phonon"]["environment"].(map[string]any)["PHONON_LANG"]
+		// The symbol of the app, as the app store writes it on installing.
+		if labels, _ := after["phonon"]["labels"].(map[string]any); labels != nil {
+			delete(labels, "titanos.icon")
+			if len(labels) == 0 {
+				delete(after["phonon"], "labels")
+			}
+		}
+		if !reflect.DeepEqual(before["phonon"], after["phonon"]) {
+			t.Errorf("%s: more than PHONON_LANG changed:\n%s", name, out)
+		}
+		// Compose reads the file as before ($$ in the script, the texts).
+		if _, err := exec.LookPath("docker"); err == nil {
+			file := filepath.Join(t.TempDir(), "compose.yaml")
+			os.WriteFile(file, []byte(out), 0o600)
+			if msg, err := exec.Command("docker", "compose", "-f", file, "config", "--quiet").CombinedOutput(); err != nil {
+				t.Errorf("%s: compose config: %v %s", name, err, msg)
+			}
+		}
+	}
+}
+
+// Choosing Phonon and its language enters it into the app's file once.
+func TestApplyPhonon(t *testing.T) {
+	m, _, apps := appsManager(t)
+	ctx := context.Background()
+	raw, err := os.ReadFile("testdata/phonon.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps.composes["phonon"] = string(raw)
+	apps.apps["phonon"] = &docker.SpeechApp{App: "phonon", Role: RoleTTS, Engine: EnginePhonon, Wyoming: 10200, Image: docker.PhononRepository + ":latest", Running: true, Networks: map[string]string{"phonon_default": "172.18.0.3"}}
+	s := m.Settings()
+	s.TTSApp, s.PhononLanguage = "phonon", "de"
+	if err := m.SetSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ApplyApps(ctx); err != nil || apps.sets != 1 {
+		t.Fatalf("apply: %v, %d changes", err, apps.sets)
+	}
+	if !strings.Contains(apps.composes["phonon"], `PHONON_LANG: "de"`) {
+		t.Fatalf("not entered:\n%s", apps.composes["phonon"])
+	}
+	if err := m.ApplyApps(ctx); err != nil || apps.sets != 1 {
+		t.Fatalf("again: %v, %d changes", err, apps.sets)
+	}
+}
+
+// What the app store writes on installing (web/src/lib/compose/template.ts,
+// files made with it from the templates) is taken as it is: a whisper or
+// piper installed there and chosen later gets its folder.
+func TestConfigureWhatTheAppStoreInstalled(t *testing.T) {
+	for _, c := range []struct{ app, role, engine, dir string }{{WhisperApp, RoleSTT, EngineWhisper, "whisper"}, {PiperApp, RoleTTS, EnginePiper, "piper"}} {
+		raw, err := os.ReadFile("testdata/" + c.app + ".installed.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := "/mnt/Data/.titanos/speech/" + c.dir
+		out, err := configureCompose(string(raw), c.role, appConfig{engine: c.engine, image: pinnedImage(c.engine, DeviceCPU), data: data, env: [][2]string{{"LOCAL_ONLY", "1"}}})
+		if err != nil || !strings.Contains(out, "source: "+data) || !strings.Contains(out, "titanos.icon: https://") {
+			t.Errorf("%s: %v\n%s", c.app, err, out)
+		}
 	}
 }

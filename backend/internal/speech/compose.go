@@ -42,6 +42,16 @@ func configureCompose(text, role string, cfg appConfig) (string, error) {
 	if services == nil || services.Kind != yaml.MappingNode {
 		return "", errCompose
 	}
+	// A service with the labels of the direction wins. Phonon installed
+	// before the labels is found by its image – only the service that
+	// speaks Wyoming, not the one with the same image that prepares its
+	// folder (as docker.SpeechApps).
+	labelled := false
+	for i := 0; i+1 < len(services.Content); i += 2 {
+		if label(services.Content[i+1], docker.SpeechEngineLabel) != "" {
+			labelled = true
+		}
+	}
 	var service *yaml.Node
 	for i := 0; i+1 < len(services.Content); i += 2 {
 		svc := services.Content[i+1]
@@ -50,7 +60,7 @@ func configureCompose(text, role string, cfg appConfig) (string, error) {
 		}
 		image := scalar(mapGet(svc, "image"))
 		match := label(svc, docker.SpeechRoleLabel) == role && label(svc, docker.SpeechEngineLabel) == cfg.engine
-		if cfg.engine == EnginePhonon && label(svc, docker.SpeechEngineLabel) == "" && imageRepository(image) == docker.PhononRepository {
+		if cfg.engine == EnginePhonon && !labelled && imageRepository(image) == docker.PhononRepository && hasEnv(svc, "PTTS_WYOMING_ADDR") {
 			match = true
 		}
 		if !match {
@@ -252,6 +262,23 @@ func setLabel(service *yaml.Node, key, value string) {
 		return
 	}
 	labels.Content = append(labels.Content, str(key+"="+value))
+}
+
+// hasEnv says whether a service sets a variable (map or list form).
+func hasEnv(service *yaml.Node, name string) bool {
+	environment := mapGet(service, "environment")
+	if environment == nil {
+		return false
+	}
+	if environment.Kind == yaml.MappingNode {
+		return mapGet(environment, name) != nil
+	}
+	for _, entry := range environment.Content {
+		if k, _, _ := strings.Cut(entry.Value, "="); k == name {
+			return true
+		}
+	}
+	return false
 }
 
 // setEnv sets variables of a service, whether its environment is a map or
