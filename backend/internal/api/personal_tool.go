@@ -15,7 +15,10 @@ type personalTool struct {
 	SourceKinds    []string
 	ID, Title, App string
 	Sensitive      bool
-	Default        pa.Level // shipped ceiling, otherwise never; personal default ask or never
+	// Answer marks a tool with Apply whose result is an answer, not an
+	// action (chat.cloud): no tick at its end (1.50).
+	Answer  bool
+	Default pa.Level // shipped ceiling, otherwise never; personal default ask or never
 	// Preferred is the personal level while the account chose none; empty
 	// is ask (1.45: reading for the model may start at auto).
 	Preferred pa.Level

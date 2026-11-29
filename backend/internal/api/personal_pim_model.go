@@ -322,7 +322,7 @@ func init() {
 		return []personalTool{
 			// 1.45: with the tools of its capabilities (personal_agent_loop.go).
 			{ID: "chat.ask", Title: "Lokales Modell fragen", App: "agent", Default: pa.Auto, Check: sourceFreePrompt, Prepare: s.personalAgentAnswer},
-			{ID: "chat.cloud", Title: "Nur diesen Text an OpenAI senden", App: "agent", Sensitive: true, Check: sourceFreePrompt, Prepare: s.cloudPrompt, Apply: func(ctx context.Context, u auth.User, r pa.Request, approved pa.Preview) (pa.Result, error) {
+			{ID: "chat.cloud", Title: "Nur diesen Text an OpenAI senden", App: "agent", Sensitive: true, Answer: true, Check: sourceFreePrompt, Prepare: s.cloudPrompt, Apply: func(ctx context.Context, u auth.User, r pa.Request, approved pa.Preview) (pa.Result, error) {
 				p, err := s.personalModel(u)
 				current := cloudPreview(r, p)
 				if err != nil {

@@ -48,9 +48,12 @@ type personalModelTool struct {
 	// Change proposes a change; it never runs inside the model's answer.
 	Change bool
 	// Web reads the internet; Public reads nothing of the account (the
-	// manual). Everything else is account data for the internet rule.
-	Web, Public bool
-	read        func(ctx context.Context, u auth.User, args json.RawMessage) (string, error)
+	// manual). Net measures the network from the NAS (ping, speed test,
+	// 1.50): no account data either, and its own internet rule
+	// (personal_agent_net.go). Everything else is account data for the
+	// internet rule.
+	Web, Public, Net bool
+	read             func(ctx context.Context, u auth.User, args json.RawMessage) (string, error)
 	// plan checks a change and words it, read-only; it may complete the
 	// arguments (an etag). Always: approval whatever the level says.
 	plan func(ctx context.Context, u auth.User, prompt string, args json.RawMessage) (personalPlanned, error)
@@ -128,6 +131,9 @@ var personalAgentCaps = []personalAgentCap{
 	readCap("nas.backups.read", "Sicherungen ansehen", "nas"),
 	changeCap("nas.backups.change", "Sicherungen starten und wiederherstellen", "nas", true),
 	readCap("nas.network.read", "Netzwerk und Firewall ansehen", "nas"),
+	// 1.50 (PLAN §137 "Beides ohne Nachfrage"): measuring starts at auto.
+	readCap(personalPingCap, "Ping senden", "nas"),
+	readCap(personalSpeedCap, "Internetgeschwindigkeit messen (Speedtest)", "nas"),
 	readCap("nas.accounts.read", "Konten ansehen", "nas"),
 	readCap("nas.plugins.read", "Plugins ansehen", "nas"),
 	readCap("nas.home.read", "Home Assistant ansehen", "home"),
@@ -167,6 +173,7 @@ var personalToolCaps = map[string]string{
 	"backup_action": "nas.backups.change", "backup_check": "nas.backups.change", "backup_restore_files": "nas.backups.change",
 	"backup_schedule": "nas.backups.change", "stick_backup": "nas.backups.change",
 	"network_diagnostics": "nas.network.read", "firewall_status": "nas.network.read",
+	"ping": personalPingCap, "speedtest": personalSpeedCap,
 	"accounts_list": "nas.accounts.read", "plugins_list": "nas.plugins.read",
 	"ha_diagnostics": "nas.home.read", "ha_capabilities": "nas.home.read", "ha_entities": "nas.home.read",
 	"ha_state": "nas.home.read", "ha_history": "nas.home.read", "ha_call": "nas.home.change", "ha_undo": "nas.home.change",
@@ -274,7 +281,9 @@ var personalToolDE = map[string]string{
 	"backup_restore_files": "Dateien aus einer Sicherung wiederherstellen (die Person gibt frei).",
 	"backup_schedule":      "Den Zeitplan einer Sicherung ändern (die Person gibt frei).",
 	"stick_backup":         "Den USB-Stick von TitanOS sichern (die Person gibt frei).",
-	"network_diagnostics":  "Erreichbarkeit, DNS und Internetverbindung prüfen. Beispiel: {}",
+	"network_diagnostics":  "Ein Netz des NAS selbst prüfen: Anschluss, Adressen, Gateway, Namensauflösung. Für einen bestimmten Host: ping; für die Geschwindigkeit: speedtest. Beispiel: {}",
+	"ping":                 "Ping: prüfen, ob ein Host oder eine Adresse erreichbar ist (4 Pakete, Antwortzeit, Verlust). Für „Ping …“, „Ist … erreichbar?“, „Ist … online?“. Nur einen Host, den die Person nennt. Beispiel: {\"host\":\"example.org\"}",
+	"speedtest":            "Speedtest: Internetgeschwindigkeit des NAS messen (Download, Upload, Ping, Jitter; dauert bis 45 s und verbraucht bis 86 MB herunter, 41 MB hoch). Für „Speedtest“, „Wie schnell ist mein Internet?“, „Geschwindigkeit messen“. Beispiel: {}",
 	"firewall_status":      "Zustand und Regeln der Firewall. Beispiel: {}",
 	"accounts_list":        "Die Konten des NAS mit Rolle. Beispiel: {}",
 	"plugins_list":         "Die Plugins und ihr Zustand. Beispiel: {}",
@@ -341,6 +350,7 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	out = append(out, s.personalPIMModelTools(u)...)
 	out = append(out, s.personalWebModelTools()...)
 	out = append(out, s.personalCatalogModelTools(u)...)
+	out = append(out, s.personalNetModelTools(u)...)
 	return out
 }
 
@@ -689,10 +699,14 @@ func (s *Server) personalCapTool(c personalAgentCap) personalTool {
 			read := "private"
 			if mt.Web {
 				read = "web"
-			} else if mt.Public {
+			} else if mt.Public || mt.Net {
 				read = ""
 			}
-			return pa.Preview{Title: c.Title, Text: personalLimitText(personalDescribe(call)+"\n\n"+text, 12000), Read: read}, nil
+			p := pa.Preview{Title: c.Title, Text: personalLimitText(personalDescribe(call)+"\n\n"+text, 12000), Read: read}
+			if m := personalMeasurementOf(text); m != nil {
+				p.Data = jsonPIM(map[string]any{"measurements": []json.RawMessage{m}})
+			}
+			return p, nil
 		}
 		return t
 	}
@@ -786,6 +800,14 @@ func personalDescribe(call personalCall) string {
 		return "Im Web suchen: „" + fmt.Sprint(fields["query"]) + "“"
 	case "web_read":
 		return "Seite lesen: " + fmt.Sprint(fields["url"])
+	case "ping":
+		return "Ping an „" + fmt.Sprint(fields["host"]) + "“ (4 Pakete)"
+	case "speedtest":
+		server := "Cloudflare"
+		if fields["server"] == "own" {
+			server = "eigenem Server"
+		}
+		return "Speedtest mit " + server + " (" + personalSpeedVolume() + ")"
 	}
 	if len(parts) == 0 {
 		return call.Tool

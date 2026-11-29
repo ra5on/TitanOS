@@ -94,6 +94,11 @@ type Capability struct {
 	// Preferred is the personal level while the account chose none (1.45).
 	Preferred Level  `json:"preferred,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	// Change says the capability writes or acts outside the answer (a
+	// file, an event, a mail, a setting …): only a job that ran such a
+	// step ends with the tick (1.50, PLAN §136 "Nur bei erledigten
+	// Aufträgen"). Older clients ignore it.
+	Change bool `json:"change,omitempty"`
 }
 type Audit struct {
 	Time  time.Time `json:"time"`
