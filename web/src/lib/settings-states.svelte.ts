@@ -8,20 +8,70 @@ import { notifications } from '#lib/notifications.svelte.ts';
 
 export type AreaState = { text: MessageKey; tone: 'warn' | 'error' | 'info' };
 
-const read = $state<{ states: Record<string, AreaState> }>({ states: {} });
+/** 1.47: what the row "Updates" says – the running version and the last check. */
+export type UpdateLine = {
+	version: string;
+	lastCheck: string | null;
+	available: string;
+	checkError: string;
+};
+
+const read = $state<{ states: Record<string, AreaState>; update: UpdateLine | null }>({
+	states: {},
+	update: null,
+});
+
+type UpdateAnswer = {
+	version?: string;
+	lastCheck?: string | null;
+	available?: { version?: string } | null;
+	pending?: unknown;
+	checkError?: string;
+};
+
+function takeUpdate(answer: UpdateAnswer | undefined) {
+	read.update = answer?.version
+		? {
+				version: answer.version,
+				lastCheck: answer.lastCheck ?? null,
+				available: answer.available?.version ?? '',
+				checkError: answer.checkError ?? '',
+			}
+		: null;
+}
+
+/** The answer of the last update check (read with the states). */
+export function updateLine(): UpdateLine | null {
+	return read.update;
+}
+
+/**
+ * "Nach Updates suchen" in the row (1.47): the same check as on the page
+ * Updates – it only asks GitHub, it installs nothing.
+ */
+export async function checkUpdates(): Promise<void> {
+	const answer = await api.post<UpdateAnswer>('/update/check');
+	takeUpdate(answer);
+	const next = { ...read.states };
+	if (answer?.available) next.updates = { text: 'settings.state.update', tone: 'info' };
+	else delete next.updates;
+	read.states = next;
+}
 
 /** Reads the states once; call when the settings open (not on every page). */
 export function loadSettingsStates(admin: boolean) {
 	if (!admin) {
 		read.states = {};
+		read.update = null;
 		return;
 	}
 	void Promise.allSettled([
-		api.get<{ available: unknown; pending?: unknown }>('/update'),
+		api.get<UpdateAnswer>('/update'),
 		api.get<{ status?: { onBattery?: boolean; lowBattery?: boolean } }>('/ups'),
 		api.get<{ notAfter: string }>('/system/certificate'),
 	]).then(([update, ups, certificate]) => {
 		const next: Record<string, AreaState> = {};
+		takeUpdate(update.status === 'fulfilled' ? update.value : undefined);
 		if (update.status === 'fulfilled' && update.value?.available)
 			next.updates = { text: 'settings.state.update', tone: 'info' };
 		const power = ups.status === 'fulfilled' ? ups.value?.status : undefined;

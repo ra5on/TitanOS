@@ -237,7 +237,9 @@
 		// title (a page below an entry, e.g. one app), else the entry above it.
 		const own = pageName.trim();
 		// PLAN 78: the menu of Systemsteuerung names areas; the page names itself.
-		if (win.app === 'app:settings') return own && own !== win.title ? own : label(true);
+		// 1.47: the start page is called like the program – then no second name.
+		if (win.app === 'app:settings')
+			return own && plainName(own) !== plainName(win.title) ? own : own ? '' : label(true);
 		return label(true) || (own && own !== win.title ? own : '') || label(false);
 	});
 
@@ -337,7 +339,17 @@
 		remote: () => remote,
 		restartApp,
 		openTab,
-		focusSearch: () => sideBar?.focusSearch(),
+		// 1.47: the start page of the settings has no side bar; its own search answers.
+		focusSearch: () => {
+			if (sideBar) return sideBar.focusSearch();
+			try {
+				frame?.contentWindow?.document
+					.querySelector<HTMLInputElement>('.home-search input[type="search"]')
+					?.focus();
+			} catch {
+				/* a page of another origin: never ours */
+			}
+		},
 	});
 </script>
 

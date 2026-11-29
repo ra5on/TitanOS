@@ -1286,6 +1286,25 @@ a.srow:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: -2px;
 }
+/* 1.47: a link row with a button beside the link (SettingRow `action`). */
+.srow.split:has(.srow-link:hover) {
+	background: var(--srow-hover);
+}
+.srow-link {
+	display: flex;
+	align-items: center;
+	gap: inherit;
+	flex: 1 1 auto;
+	align-self: stretch;
+	min-width: 0;
+	color: inherit;
+	text-decoration: none;
+	border-radius: inherit;
+}
+.srow-link:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
 .srow-ico {
 	display: grid;
 	place-items: center;

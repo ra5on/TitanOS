@@ -6,6 +6,8 @@
 	import Icon from './Icon.svelte';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import { settingsSearch } from '#lib/settings-states.svelte.ts';
+	import { inWindow } from '#lib/desktop/frame.ts';
+	import { openInProgram } from '#lib/agent/open.ts';
 
 	type Props = {
 		/** The results in the order they are shown. */
@@ -39,7 +41,9 @@
 			event.preventDefault();
 			settingsSearch.query = '';
 			settingsSearch.active = 0;
-			void goto(entry.href);
+			// 1.47: in a window a hit outside the settings opens in its own program.
+			if (inWindow && !entry.href.startsWith('/settings')) openInProgram(entry.href);
+			else void goto(entry.href);
 		} else if (event.key === 'Escape' && settingsSearch.query) {
 			event.preventDefault();
 			settingsSearch.query = '';

@@ -10,7 +10,7 @@
 	// full-screen view does the same, with the page's name at the left of the
 	// bar (the bar above it names only the program).
 	import type { Snippet } from 'svelte';
-	import { pagePath, pageTitle, type PathCrumb } from '#lib/page-title.svelte.ts';
+	import { largeTitle, pagePath, pageTitle, type PathCrumb } from '#lib/page-title.svelte.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
 	import { page } from '$app/state';
@@ -106,6 +106,31 @@
 	});
 	// §121: on the phone the bar above names the page; a strip of its own only for actions.
 	const hasBar = $derived(!!actions);
+
+	// 1.47: the settings on the phone show the page's name large (iOS); the
+	// bar hides its own name while this title is in sight.
+	const large = $derived(mobileHeading && settingsPage);
+	let big = $state<HTMLElement>();
+	$effect(() => {
+		if (!large || !big) return;
+		if (typeof IntersectionObserver === 'undefined') {
+			largeTitle.shown = true;
+			return () => (largeTitle.shown = false);
+		}
+		// The bar covers the top of the page: what lies under it is out of sight.
+		const bar =
+			parseFloat(getComputedStyle(big).getPropertyValue('--header-height')) ||
+			(document.querySelector('.phone-bar')?.getBoundingClientRect().height ?? 0);
+		const seen = new IntersectionObserver(([entry]) => (largeTitle.shown = entry.isIntersecting), {
+			rootMargin: `-${Math.round(bar)}px 0px 0px 0px`,
+			threshold: 0.4,
+		});
+		seen.observe(big);
+		return () => {
+			seen.disconnect();
+			largeTitle.shown = false;
+		};
+	});
 
 	// Buttons that can move into the "⋯" menu: plain buttons and links of the
 	// bar, never the main action, a field, a group or a button with a menu of
@@ -252,7 +277,11 @@
 	</div>
 {/snippet}
 
-{#if mobileHeading}
+{#if large}
+	<h1 class="large-title" {id} bind:this={big}>{section ?? title}</h1>
+	{#if actions}<div class="nord-tools">{@render toolbar()}</div>{/if}
+	{#if children}<div class="win-intro alone">{@render children()}</div>{/if}
+{:else if mobileHeading}
 	<!-- §121: the phone's one bar shows the page and the NAS; the page keeps its name for screen readers. -->
 	<h1 class="sr-only" {id}>{section ?? title}</h1>
 	{#if actions}<div class="nord-tools">{@render toolbar()}</div>{/if}
@@ -389,6 +418,16 @@
 	.win-intro :global(p) {
 		margin: 0;
 		max-width: 60rem;
+	}
+	/* 1.47: the large title of a settings page on the phone. */
+	.large-title {
+		margin: var(--space-2) 0 0;
+		font-size: 2rem;
+		line-height: 1.15;
+		font-weight: 700;
+		letter-spacing: -0.02em;
+		overflow-wrap: break-word;
+		hyphens: manual;
 	}
 	/* The phone: the page's name and the main action; a second row for the rest. */
 	.win-toolbar.phone {

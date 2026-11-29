@@ -171,13 +171,13 @@ try {
   // The number of unread messages on the app's symbol.
   await page.waitForFunction(() => window.__badges.includes(3));
 
-  // Back from the edge: Systemsteuerung › System › Darstellung, back to the
-  // area, to the areas (one row per area since 0.87), back home.
+  // Back from the edge: Systemsteuerung › Darstellung, back to the list
+  // (1.47, §127: one list of every area, no "?area=" level), back home.
   await page.goto(base + "/settings");
   await page.locator("header.phone-bar").waitFor();
-  await page.locator('a.srow[href="/settings?area=appearance"]').tap();
-  await page.waitForURL(/[?&]area=appearance/);
-  await page.locator('a.srow[href="/settings/appearance"]').tap();
+  await page
+    .locator('#settings-home-group-appearance a.srow[href="/settings/appearance"]')
+    .tap();
   await page.waitForURL(/\/settings\/appearance/);
   await page.waitForTimeout(500);
   // Outside the zone: nothing.
@@ -205,14 +205,11 @@ try {
   await page.locator("[data-edge-back].armed").waitFor();
   await page.screenshot({ path: `${out}/zurueck-vom-rand.png` });
   await touch(cdp, "touchEnd", []);
-  await page.waitForURL(
-    (u) => u.pathname === "/settings" && u.searchParams.get("area") === "appearance",
-  );
-  await page.waitForTimeout(400);
-  await swipe(page, cdp, [6, 420], [200, 424]);
+  // The swipe goes back the way one came: to the list.
   await page.waitForURL(
     (u) => u.pathname === "/settings" && !u.searchParams.has("area"),
   );
+  await page.locator("#settings-home-group-appearance").waitFor();
   await page.waitForTimeout(400);
   await swipe(page, cdp, [6, 420], [200, 424]);
   await page.waitForURL((u) => u.pathname === "/");

@@ -61,6 +61,11 @@
 		control?: Snippet;
 		/** The parts: SettingSub rows and .srow-block content. */
 		children?: Snippet;
+		/**
+		 * 1.47: a button beside a link row ("Nach Updates suchen"); the row
+		 * still leads to its page, the button stands outside the link.
+		 */
+		action?: Snippet;
 	};
 	let {
 		title,
@@ -76,6 +81,7 @@
 		description,
 		control,
 		children,
+		action,
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -180,7 +186,23 @@
 	</div>
 {/snippet}
 
-{#if href}
+{#if href && action}
+	<div class="srow split" class:plain={!icon} {id}>
+		<div class="srow-head">
+			<a class="srow-link" {href}>
+				{#if icon}<span class="srow-ico" style:--ios-tile={tile} aria-hidden="true"
+						><Icon name={icon} size={19} fill /></span
+					>{/if}
+				{@render text()}
+				{#if summary || control}<span class="srow-ctl"
+						>{#if summary}<span class="srow-summary">{summary}</span
+							>{/if}{#if control}{@render control()}{/if}</span
+					>{/if}
+			</a>
+			<span class="srow-ctl srow-action">{@render action()}</span>
+		</div>
+	</div>
+{:else if href}
 	<a class="srow" class:plain={!icon} {href} {id}>
 		<div class="srow-head">
 			{#if icon}<span class="srow-ico" style:--ios-tile={tile} aria-hidden="true"

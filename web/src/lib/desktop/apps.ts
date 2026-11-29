@@ -21,7 +21,7 @@ export type SideItem =
 			match?: string[];
 			/** PLAN 69: on this entry's pages the page draws the window's one side
 			 * bar itself (the file manager's folder tree); the window shows none. */
-			page?: true;
+			page?: true | 'exact';
 			/** PLAN 74: a command of the program (e.g. "Neue Freigabe"), never the current page. */
 			action?: true;
 			/** PLAN 79-7: only these roles see the entry (the NVR's cameras, settings, diagnosis). */
@@ -469,7 +469,14 @@ export const SYSTEM_APPS: SystemApp[] = [
 		// ⋯ menu and the search of the menu, and like the window they show an
 		// account only the areas with a page it may open.
 		side: [
-			{ href: '/settings', label: 'desktop.side.allSettings', icon: 'home', match: ['/settings'] },
+			// 1.47 (§127): the start page draws its own column (the NAS and its values).
+			{
+				href: '/settings',
+				label: 'desktop.side.allSettings',
+				icon: 'home',
+				match: ['/settings'],
+				page: 'exact',
+			},
 			...settingsGroups.map((group) => ({
 				href: settingsGroupHref(group),
 				label: settingsGroupLabel(group),
@@ -547,7 +554,15 @@ export function sideActive(item: SideItem, path: string, items: SideItem[]): boo
 
 /** PLAN 69: the page at this path draws the window's side bar itself. */
 export function pageDrawsSide(items: SideItem[], path: string): boolean {
-	return items.some((item) => 'page' in item && item.page && sideActive(item, path, items));
+	return items.some(
+		(item) =>
+			'page' in item &&
+			item.page &&
+			// 'exact': only the entry's own address, never a page below it.
+			(item.page === 'exact'
+				? path.replace(/\/$/, '') === item.href
+				: sideActive(item, path, items)),
+	);
 }
 
 /**

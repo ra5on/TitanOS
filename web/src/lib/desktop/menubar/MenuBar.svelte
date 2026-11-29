@@ -241,6 +241,16 @@
 				const frame = frameOf(win.id);
 				const own = document.activeElement;
 				if (frame && own !== frame && frame.closest('section')?.contains(own)) return;
+				// 1.47: a command that put the focus into the page itself (the
+				// search of the settings' start page) keeps it there.
+				if (frame && own === frame) {
+					try {
+						const inner = frame.contentDocument?.activeElement;
+						if (inner && inner !== frame.contentDocument?.body) return;
+					} catch {
+						/* a page of another origin: never ours */
+					}
+				}
 				frame?.focus();
 			}, 0);
 	}

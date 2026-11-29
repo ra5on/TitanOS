@@ -10,6 +10,8 @@ const browser = await playwright[engine].launch({
   executablePath: process.env.BROWSER_EXECUTABLE,
 });
 const errors = [];
+/** Checks that failed but let the run go on; the run fails at its end. */
+const broken = [];
 const out = process.env.UI_OUTPUT;
 if (out) await mkdir(out, { recursive: true });
 
@@ -170,14 +172,27 @@ async function check(width) {
           );
         }, href);
     };
-    const search = () =>
-      desktop
-        ? page.locator("section.win nav.side").getByRole("searchbox")
-        : page.locator(".home-search").getByRole("searchbox");
+    // 1.47: the start page searches in the page itself, also in a window
+    // (it has no side bar there); the pages below it keep the window's side
+    // bar and its search.
+    const search = () => settings().locator(".home-search").getByRole("searchbox");
+    const sideSearch = () =>
+      page.locator("section.win nav.side").getByRole("searchbox");
+    // The start page: the NAS beside the list (in a window) or above it.
+    const home = () => settings().locator("#settings-home-nas");
     await page.goto(base + (desktop ? "/" : "/settings"));
     await search().waitFor();
+    await home().waitFor();
     if (desktop) {
-      await settings().locator('.todo a[href$="#backup-nacht"]').click();
+      assert.equal(
+        await page.locator("section.win nav.side").count(),
+        0,
+        "no side bar on the start page",
+      );
+      // "Zu erledigen" in the NAS column leads to the failed backup.
+      await settings()
+        .locator('#settings-home-nas-todo a[href$="#backup-nacht"]')
+        .click();
     } else {
       await page.locator("[data-phone-bell]").click();
       await page
@@ -195,14 +210,31 @@ async function check(width) {
       .getByText("Dieses Laufwerk ist nicht (mehr) angeschlossen.")
       .waitFor();
     if (desktop) {
+      await sideSearch().waitFor();
       await openSetting("/settings");
-      await settings().locator(".overview").waitFor();
+      await home().waitFor();
     } else {
       const back = page.getByRole("button", { name: "Eine Ebene zurück", exact: true });
       await back.click();
       await page.waitForURL("**/settings?area=data");
-      await back.click();
+      // 1.47: the phone's settings are one list; "?area=data" is that list,
+      // scrolled to the heading of the area, and the arrow leads home next.
       await search().waitFor();
+      const heading = page.locator("#settings-home-group-data h2");
+      await heading.waitFor();
+      await page.waitForFunction(() => {
+        const bar = document.querySelector("header.phone-bar");
+        const h = document.querySelector("#settings-home-group-data h2");
+        if (!bar || !h) return false;
+        const top = h.getBoundingClientRect().top;
+        const under = bar.getBoundingClientRect().bottom;
+        return top >= under - 1 && top < under + 80;
+      });
+      await page
+        .getByRole("button", { name: "Zum Startbildschirm", exact: true })
+        .first()
+        .waitFor();
+      assert.equal(await back.count(), 0, "the list is the top level");
     }
     await page.evaluate(async () => {
       await document.fonts.ready;
@@ -214,9 +246,7 @@ async function check(width) {
         path: out + "/" + engine + "-" + width + "-systemsteuerung.png",
       });
     await search().fill("Backup wiederherstellen");
-    const result = desktop
-      ? page.locator("nav.side .result").first()
-      : page.locator(".groups .hit a").first();
+    const result = settings().locator(".groups .hit a").first();
     await result.waitFor();
     await search().press("Enter");
     await settings().locator("#restore-files").waitFor();
@@ -239,30 +269,52 @@ async function check(width) {
       .filter({ hasText: "Benachrichtigungen" })
       .waitFor({ state: "attached" });
     await openSetting("/settings");
-    if (desktop) await settings().locator(".overview").waitFor();
+    await home().waitFor();
     await search().fill("Benachrichtigungen");
-    const moved = desktop
-      ? page
-          .locator("nav.side .result")
-          .getByText("Benachrichtigungen", { exact: true })
-          .first()
-      : page.locator('.groups .hit a[href="/settings/notifications"]').first();
+    const moved = settings()
+      .locator('.groups .hit a[href="/settings/notifications"]')
+      .first();
     await moved.click();
     await settings().locator("#push").waitFor();
-    await openSetting("/settings");
-    if (desktop) await settings().locator(".overview").waitFor();
-    await search().fill("Immich Logs");
-    const logHit = desktop
-      ? page.locator("nav.side .result").filter({ hasText: "immich" })
-      : page.locator(".groups .hit a").filter({ hasText: "immich" });
-    await logHit.first().click();
     const docker = desktop
       ? page.frameLocator('iframe[data-app="app:docker"]')
       : page;
-    await docker
-      .getByRole("dialog")
-      .getByText("Nordlicht: Immich server ready")
-      .waitFor();
+    const logShown = () =>
+      docker
+        .getByRole("dialog")
+        .getByText("Nordlicht: Immich server ready")
+        .waitFor();
+    // In a window the page below keeps the side bar: its search finds the
+    // container's logs too.
+    if (desktop) {
+      await sideSearch().fill("Immich Logs");
+      await page
+        .locator("nav.side .result")
+        .filter({ hasText: "immich" })
+        .first()
+        .click();
+      await logShown();
+      // The window of Docker closed again, so that the next search has to
+      // open it anew (and the window of the settings is in front).
+      const dockerWin = page.locator("section.win", {
+        has: page.locator('iframe[data-app="app:docker"]'),
+      });
+      await dockerWin.locator(".ctl.close").click();
+      await dockerWin.waitFor({ state: "detached" });
+    }
+    // The start page's own search finds them as well and opens them (in a
+    // window: in the program Docker, like the side bar's search).
+    await openSetting("/settings");
+    await home().waitFor();
+    await search().fill("Immich Logs");
+    await settings()
+      .locator(".groups .hit a")
+      .filter({ hasText: "immich" })
+      .first()
+      .click();
+    // Collected, asserted at the end: the rest of the run still checks.
+    if (!(await logShown().then(() => true, () => false)))
+      broken.push(`${width}: the start page's search opens the container's logs`);
     if (desktop) {
       await openSetting("/settings/appearance");
       const profiles = settings().locator("#look-profile");
@@ -352,6 +404,7 @@ try {
     await ctx.close();
   }
   assert.deepEqual(errors, []);
+  assert.deepEqual(broken, [], "failed checks");
 } finally {
   await browser.close();
 }

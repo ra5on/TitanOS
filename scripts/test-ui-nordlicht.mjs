@@ -92,10 +92,13 @@ async function check(width) {
       /nordlicht/,
     );
     await shot("einstellungen");
-    await page.locator("#settings-home-areas a").first().click();
-    await page.waitForURL("**/settings?area=*");
+    // 1.47 (§127): one list on the phone – every area as a group with its
+    // pages (no "?area=" level any more); a row opens its page.
+    assert.equal(await page.locator('a[href*="/settings?area="]').count(), 0);
     const target = page
-      .locator('#settings-home-results a.srow[href^="/settings/"]')
+      .locator(
+        '#settings-home-results .sgroup[id^="settings-home-group-"] a.srow[href^="/settings/"]',
+      )
       .first();
     const href = await target.getAttribute("href");
     await target.click();

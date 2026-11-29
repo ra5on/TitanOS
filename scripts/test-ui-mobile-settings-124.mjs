@@ -19,19 +19,36 @@ try {
     try {
       await ctx.addInitScript(() => localStorage.removeItem("titanos.layout"));
       const bar = page.locator("header.phone-bar");
+      // 1.47: a settings page names itself large under the bar; the bar
+      // keeps its name (for later, when the page is scrolled) but leaves it
+      // out of sight and out of the screen reader while the title shows.
+      const named = async (name) => {
+        const large = page.locator("h1.large-title", { hasText: name });
+        await large.waitFor();
+        assert.equal((await large.innerText()).trim(), name);
+        await bar.locator(".heading.quiet", { hasText: name }).waitFor({ state: "attached" });
+        assert.equal(await bar.locator(".heading").getAttribute("aria-hidden"), "true");
+        const top = await bar.boundingBox();
+        const title = await large.boundingBox();
+        // Right under the bar, not pushed down by a path or a second head.
+        assert.ok(title.y >= top.y + top.height - 1 && title.y < top.y + top.height + 40, `title at ${title.y}`);
+        return title;
+      };
       await page.goto(base + "/settings/backups");
-      await bar.getByText("Sicherungen", { exact: true }).waitFor();
+      const title = await named("Sicherungen");
       assert.equal(await page.locator(".set-path").count(), 0);
       const status = page.getByRole("heading", { name: "Sicherungsstand" });
       const refresh = page.getByRole("button", { name: "Status aktualisieren" });
-      assert.ok((await status.boundingBox()).y < 115);
+      // The first section follows the large title at once (before 1.47 it
+      // followed the bar: y < 115 with a 64 px bar, i.e. within 51 px).
+      assert.ok((await status.boundingBox()).y < title.y + title.height + 51);
       assert.ok(Math.abs((await status.boundingBox()).y - (await refresh.boundingBox()).y) < 30);
       const restore = page.getByRole("link", { name: "Datei zurückholen" });
       assert.ok((await restore.boundingBox()).y < 430);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 
       await page.goto(base + "/settings/network?tab=remote");
-      await bar.getByText("Netzwerk", { exact: true }).waitFor();
+      await named("Netzwerk");
       await page.getByRole("tab", { name: "Fernzugriff" }).waitFor();
       assert.equal(await page.getByRole("button", { name: "Netz hinzufügen" }).count(), 0);
       await page.getByRole("tab", { name: "Übersicht" }).click();

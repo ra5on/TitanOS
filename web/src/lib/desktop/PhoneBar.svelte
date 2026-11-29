@@ -19,7 +19,7 @@
 	import { settingsGroupOf, settingsMenu } from '../settings-search.ts';
 	import { mailUp } from '../tmail/levels.ts';
 	import { contactsUp } from '../pim/contact-levels.ts';
-	import { pagePath, pageTitle } from '../page-title.svelte.ts';
+	import { largeTitle, pagePath, pageTitle } from '../page-title.svelte.ts';
 	import { phoneBottom } from './phone-home.ts';
 	import { desktop } from './wm.svelte.ts';
 
@@ -81,11 +81,13 @@
 			return '/docker';
 		if (path !== '/settings' && !path.startsWith('/settings/'))
 			return globalHeader && app && path !== app.href ? app.href : '/';
-		if (path === '/settings') return page.url.searchParams.has('area') ? '/settings' : '/';
+		// 1.47 (§127): the settings are one list; a page leads back to its
+		// area's heading in it, the list to the home screen.
+		if (path === '/settings') return '/';
 		const group = settingsGroupOf(path);
 		const admin = ['owner', 'admin'].includes(session.data?.user?.role ?? '');
 		const area = settingsMenu(admin).find((entry) => entry.group === group);
-		return area && area.pages.length > 1 ? `/settings?area=${area.group}` : '/settings';
+		return area ? `/settings?area=${area.group}` : '/settings';
 	});
 	const role = $derived(session.data?.user?.role ?? 'user');
 	// PLAN 79-7: entries only some roles see (the NVR's settings) are left out,
@@ -166,7 +168,12 @@
 			aria-label={t('desktop.phone.home')}
 			title={t('desktop.phone.home')}><Icon name="home" size={20} /></a
 		>{/if}
-	<span class="heading">
+	<!-- 1.47: while the page shows its name large, the bar leaves it out (not while managing another node). -->
+	<span
+		class="heading"
+		class:quiet={largeTitle.shown && !node}
+		aria-hidden={largeTitle.shown && !node}
+	>
 		<b>{title}</b>
 		{#if host}<small
 				class:managing={!!node}
@@ -277,6 +284,14 @@
 		min-width: 0;
 		flex: 1;
 		line-height: 1.2;
+	}
+	.heading.quiet {
+		opacity: 0;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.heading {
+			transition: opacity 0.18s ease;
+		}
 	}
 	.heading small {
 		color: var(--muted);
