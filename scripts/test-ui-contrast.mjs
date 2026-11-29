@@ -22,9 +22,9 @@ await mkdir(out, { recursive: true });
 const errors = [];
 const create = fixtureFactory(browser, errors);
 
-const themes = (
-  process.env.CONTRAST_THEMES || "graphit,schwarz,mitternacht,hell"
-)
+// §132 (29.11.2026): the dark variants Schwarz and Mitternacht show as
+// Graphit, so only the two looks that remain are measured.
+const themes = (process.env.CONTRAST_THEMES || "graphit,hell")
   .split(",")
   .filter(Boolean);
 const levels = [45, 90]; // standard and highest "Transparenz"

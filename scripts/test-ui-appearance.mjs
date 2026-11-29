@@ -38,10 +38,18 @@ async function frame2Tab(page, name) {
     .waitFor({ timeout: 5000 });
 }
 
-async function desktop(path = "/", width = 1600, height = 1000) {
+async function desktop(path = "/", width = 1600, height = 1000, stored = null) {
   const made = await create("owner", "graphit", width);
   await made.page.setViewportSize({ width, height });
   await made.ctx.addInitScript(() => localStorage.removeItem("titanos.layout"));
+  if (stored) {
+    // An appearance saved by an older version, on the NAS and in the browser.
+    made.data.prefs.appearance = { ...made.data.prefs.appearance, ...stored };
+    await made.ctx.addInitScript(
+      (value) => localStorage.setItem("titanos.appearance", value),
+      JSON.stringify(made.data.prefs.appearance),
+    );
+  }
   made.desktopPuts = [];
   made.data.prefs.desktop = {
     version: 1,
@@ -65,7 +73,8 @@ async function desktop(path = "/", width = 1600, height = 1000) {
   return made;
 }
 
-// 1. The sliders apply at once on the desktop and in every window, and are saved.
+// 1. The settings apply at once on the desktop and in every window, and are saved.
+// §132 (29.11.2026): only transparency and font size are sliders any more.
 {
   const made = await desktop("/settings/appearance");
   const { page, data } = made;
@@ -75,15 +84,13 @@ async function desktop(path = "/", width = 1600, height = 1000) {
   const before = await rootVar(page, "--desk-surface");
   // PLAN 73: one slider "Durchsichtig ↔ Deckend" (PLAN 80-1) sets transparency and blur together.
   await frame.locator("#look-liquid").fill("0");
-  await frame.locator("#look-corners").fill("28");
-  await frame.locator("#look-saturation").fill("140");
   await frame.locator("#look-font").fill("110");
   // The desktop around the window follows without a reload.
   await page.waitForFunction(
     () =>
       getComputedStyle(document.documentElement)
-        .getPropertyValue("--radius-scale")
-        .trim() === "2.00",
+        .getPropertyValue("--font-scale")
+        .trim() === "1.10",
   );
   assert.notEqual(
     await rootVar(page, "--desk-surface"),
@@ -92,8 +99,8 @@ async function desktop(path = "/", width = 1600, height = 1000) {
   );
   const deskBlur = await rootVar(page, "--desk-blur");
   assert.match(deskBlur, /^\d+px$/);
-  assert.equal(await rootVar(page, "--wallpaper-filter"), "saturate(1.40)");
-  assert.equal(await rootVar(page, "--font-scale"), "1.10");
+  assert.equal(await rootVar(page, "--wallpaper-filter"), "saturate(1.00)");
+  assert.equal(await rootVar(page, "--radius-scale"), "1.00");
   const panel = await page
     .locator(".glass-panel")
     .first()
@@ -107,32 +114,34 @@ async function desktop(path = "/", width = 1600, height = 1000) {
   await page.waitForTimeout(1200);
   assert.equal(data.prefs.appearance.glass, 80, "clear: most transparent");
   assert.equal(data.prefs.appearance.blur, 10);
-  assert.equal(data.prefs.appearance.rTile, 28);
-  assert.equal(data.prefs.appearance.rCtl, 20);
-  assert.equal(data.prefs.appearance.saturation, 140);
+  assert.equal(data.prefs.appearance.font, 110);
   assert.equal(data.prefs.appearance.style, "glass");
   await shot(page, "02-schieberegler-live");
-  // Theme: light, then a dark variant.
+  // Theme: light, then dark (§132: no dark variants, dark is Graphit).
   await frame.getByRole("radio", { name: "Hell" }).click();
   await page.waitForFunction(
     () => document.documentElement.getAttribute("data-mode") === "light",
   );
   await shot(page, "03-hell");
   await frame.getByRole("radio", { name: "Dunkel" }).click();
-  await frame.getByRole("radio", { name: "Mitternacht" }).click();
   await page.waitForFunction(
-    () => document.documentElement.getAttribute("data-theme") === "mitternacht",
+    () => document.documentElement.getAttribute("data-theme") === "graphit",
+  );
+  assert.equal(
+    await frame.getByRole("radio", { name: "Mitternacht" }).count(),
+    0,
+    "no dark variants any more",
   );
   await page.waitForTimeout(1000);
-  assert.equal(data.prefs.appearance.theme, "mitternacht");
+  assert.equal(data.prefs.appearance.theme, "graphit");
   // Persisted: a new load shows the same.
   await page.reload();
   await page.waitForSelector(".desktop");
   await page.waitForTimeout(800);
-  assert.equal(await rootVar(page, "--radius-scale"), "2.00");
+  assert.equal(await rootVar(page, "--font-scale"), "1.10");
   assert.equal(
     await page.evaluate(() => document.documentElement.dataset.theme),
-    "mitternacht",
+    "graphit",
   );
   // PLAN 67: the tabs of the page, the mode as three small previews.
   // PLAN 86: language and font size on the first tab, named for it.
@@ -154,6 +163,96 @@ async function desktop(path = "/", width = 1600, height = 1000) {
       0,
       `no "${gone}" any more`,
     );
+  await made.ctx.close();
+}
+
+// 1b. §132: what older versions offered is gone from the page; an account that
+// changed it gets the standard look, and the stored values stay for the way back.
+{
+  const old = {
+    theme: "mitternacht",
+    desktopProfile: "kompakt",
+    rTile: 28,
+    rCtl: 20,
+    saturation: 140,
+    shine: 55,
+    glow: 60,
+    glowColor: "#FF0000",
+    dialogs: { own: true, glass: 10, blur: 4, shine: 30, dim: 20 },
+  };
+  const made = await desktop("/settings/appearance", 1600, 1000, old);
+  const { page, data } = made;
+  const frame = page.frameLocator("section.win iframe").first();
+  await frame.locator("#look-liquid").waitFor({ timeout: 15000 });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.dataset.theme),
+    "graphit",
+    "a dark variant shows as Graphit",
+  );
+  assert.equal(await rootVar(page, "--radius-scale"), "1.00");
+  assert.equal(await rootVar(page, "--radius-tile"), "14px");
+  assert.equal(await rootVar(page, "--wallpaper-filter"), "saturate(1.00)");
+  assert.equal(await rootVar(page, "--panel-glow"), "0 0 0 transparent");
+  assert.equal(await rootVar(page, "--glass-shine"), "0.20");
+  assert.match(await rootVar(page, "--overlay"), /, 0\.70\)$/, "dimming 70 %");
+  assert.equal(
+    await frame
+      .getByRole("radio", { name: "Dunkel" })
+      .getAttribute("aria-checked"),
+    "true",
+  );
+  for (const id of [
+    "#look-profile",
+    "#look-corners",
+    "#look-saturation",
+    "#look-shine",
+    "#look-glow",
+    "#look-dim",
+    "details.advanced-look",
+    "input[type=color]:not([aria-label])",
+  ])
+    assert.equal(await frame.locator(id).count(), 0, `no ${id} any more`);
+  for (const name of ["Exportieren", "Importieren"])
+    assert.equal(
+      await frame.getByRole("button", { name }).count(),
+      0,
+      `no "${name}" any more`,
+    );
+  for (const text of [
+    "Desktop-Profil",
+    "Dunkle Variante",
+    "Eigene Farben",
+    "Ecken",
+    "Farbstärke",
+  ])
+    assert.equal(
+      await frame.getByText(text, { exact: true }).count(),
+      0,
+      `no "${text}"`,
+    );
+  await frame2Tab(page, "Feinheiten und Effekte");
+  for (const text of [
+    "Glanzkante",
+    "Leuchten der Kacheln",
+    "Abdunkeln hinter Dialogfenstern",
+  ])
+    assert.equal(
+      await frame.getByText(text, { exact: true }).count(),
+      0,
+      `no "${text}"`,
+    );
+  await shot(page, "01b-alte-werte");
+  // A change keeps the stored old values for older versions.
+  await frame2Tab(page, "Farben und Schrift");
+  await frame.locator("#look-font").fill("115");
+  await page.waitForTimeout(1200);
+  const saved = data.prefs.appearance;
+  assert.equal(saved.font, 115);
+  assert.equal(saved.theme, "mitternacht");
+  assert.equal(saved.rTile, 28);
+  assert.equal(saved.saturation, 140);
+  assert.equal(saved.glow, 60);
+  assert.equal(saved.dialogs.dim, 20);
   await made.ctx.close();
 }
 
@@ -360,7 +459,8 @@ for (const [width, height, label] of [
   await shot(page, `08-anmeldung-2fa-${label}`);
   await page.locator('input[autocomplete="one-time-code"]').fill("123456");
   await page.getByRole("button", { name: "Anmelden", exact: true }).click();
-  await page.waitForSelector(width < 900 ? ".home" : ".desktop", {
+  // Since 1.37 (§121) the phone start page is NordlichtHome (.nord-home).
+  await page.waitForSelector(width < 900 ? ".nord-home" : ".desktop", {
     timeout: 15000,
   });
   assert.equal(logins.length, 2);

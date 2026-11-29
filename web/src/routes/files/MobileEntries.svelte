@@ -12,6 +12,8 @@
 	import type { FilesPage } from './files-page.svelte.ts';
 	import { join } from './files-state.svelte.ts';
 	import VirtualEntries from './VirtualEntries.svelte';
+	import BreakName from '#lib/components/BreakName.svelte';
+	import { FILE_BREAKS } from '#lib/image-parts.ts';
 	import { phoneHold } from '#lib/desktop/phone-hold.ts';
 	let { p }: { p: FilesPage } = $props();
 	const place = $derived(currentPlace(p.rootId, p.dir));
@@ -108,7 +110,7 @@
 				>{/if}
 			{@render art(entry, visual || strip)}
 			<span class="copy"
-				><strong>{entry.name}</strong>
+				><strong><BreakName text={entry.name} breaks={FILE_BREAKS} /></strong>
 				{#if layout !== 'details'}<small
 						>{type(entry)}{#if !entry.dir}
 							· {formatBytes(entry.size)}{/if}</small
@@ -414,14 +416,12 @@
 		top: 8px;
 		left: 6px;
 	}
+	/* 1.48 (§131, owner 29.11.2026: "KK-KM Wärmebi…", "Alicia&Patri|ck"):
+	   the whole name, breaking only after its separators (BreakName). */
 	[data-layout='grid'] strong,
 	[data-layout='cards'] strong,
 	.strip strong {
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
+		overflow-wrap: normal;
 	}
 	[data-layout='grid'] :global(.viewport:not(.horizontal)) {
 		padding: 0.3rem;

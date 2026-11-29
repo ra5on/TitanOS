@@ -247,9 +247,39 @@ export function fold(s: string): string {
 	return s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss');
 }
 
+/**
+ * 1.48 (§129, owner 29.11.2026): the list sorted by first name (the shown
+ * name, "Vorname Nachname" – ab Werk) or by last name (titand's sort key,
+ * "family given", as before). A card without a person (a company) stands
+ * under its name either way.
+ */
+export type ContactSort = 'first' | 'last';
+export const DEFAULT_CONTACT_SORT: ContactSort = 'first';
+export function contactSortOf(v: unknown): ContactSort {
+	return v === 'last' || v === 'first' ? v : DEFAULT_CONTACT_SORT;
+}
+/** The key a contact is sorted by. */
+export function keyOf(item: Pick<Item, 'sortKey' | 'name'>, by: ContactSort = 'last'): string {
+	return fold((by === 'first' ? item.name || item.sortKey : item.sortKey || item.name).trim());
+}
+/**
+ * The list in the chosen order: by last name the order titand sent (its
+ * sort key), by first name the folded shown name, then the id – stable,
+ * the same on every device.
+ */
+export function sortItems<T extends Pick<Item, 'sortKey' | 'name' | 'id'>>(
+	items: T[],
+	by: ContactSort,
+): T[] {
+	if (by === 'last') return items;
+	const keyed = items.map((item) => [keyOf(item, 'first'), item] as const);
+	keyed.sort(([a, x], [b, y]) => (a < b ? -1 : a > b ? 1 : x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+	return keyed.map(([, item]) => item);
+}
+
 /** The letter a contact stands under: A–Z after folding (Ä under A), anything else '#'. */
-export function letterOf(item: Pick<Item, 'sortKey' | 'name'>): string {
-	const first = fold((item.sortKey || item.name).trim()).charAt(0);
+export function letterOf(item: Pick<Item, 'sortKey' | 'name'>, by: ContactSort = 'last'): string {
+	const first = keyOf(item, by).charAt(0);
 	return /[a-z]/.test(first) ? first.toUpperCase() : '#';
 }
 
@@ -263,10 +293,11 @@ export function letterOf(item: Pick<Item, 'sortKey' | 'name'>): string {
  */
 export function groupByLetter<T extends Pick<Item, 'sortKey' | 'name'>>(
 	items: T[],
+	sort: ContactSort = 'last',
 ): { letter: string; items: T[] }[] {
 	const by = new Map<string, T[]>();
 	for (const item of items) {
-		const letter = letterOf(item);
+		const letter = letterOf(item, sort);
 		const list = by.get(letter);
 		if (list) list.push(item);
 		else by.set(letter, [item]);
@@ -286,7 +317,18 @@ export const INDEX_LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
  * is the key names the family part; a key equal to the whole name (a
  * company, a card without N) makes it all bold; anything else stays plain.
  */
-export function nameParts(name: string, sortKey: string): [string, string, string] {
+export function nameParts(
+	name: string,
+	sortKey: string,
+	by: ContactSort = 'last',
+): [string, string, string] {
+	const parts = namePartsLast(name, sortKey);
+	// 1.48: sorted by first name, the first name is the bold part (like iOS).
+	if (by === 'first' && parts[0] && parts[1])
+		return ['', parts[0].trimEnd(), ' ' + parts[1] + parts[2]];
+	return parts;
+}
+function namePartsLast(name: string, sortKey: string): [string, string, string] {
 	const key = fold(sortKey.trim()).replace(/\s+/g, ' ');
 	const words = name.trim().split(/\s+/).filter(Boolean);
 	if (!key || !words.length) return [name, '', ''];

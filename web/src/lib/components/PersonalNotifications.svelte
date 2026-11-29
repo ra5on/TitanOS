@@ -53,7 +53,7 @@
 				(res) => {
 					// A list of another connection may have come first.
 					if (connection === (draft?.homeAssistant.connection ?? '') || !draft)
-						haServices = res.services;
+						haServices = res.services ?? [];
 					if (!connection) haConns = res.connections ?? [];
 				},
 				() => (haServices = []),

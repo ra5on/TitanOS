@@ -18,9 +18,15 @@ import { defaultAppearance, resolvePalette, THEMES } from '../src/lib/theme/them
 const image = { id: 'b'.repeat(64), width: 1920, height: 1080, bytes: 1000 };
 
 test('no settings or default settings keep today’s login page', () => {
-	const inherited = { ...defaultAppearance(), theme: 'mitternacht' };
+	const inherited = { ...defaultAppearance(), theme: 'hell' };
 	assert.deepEqual(loginAppearance(null, inherited), { appearance: inherited, scoped: false });
 	assert.equal(loginAppearance(defaultLoginLook(), inherited).scoped, false);
+	// §132: a dark variant of an older version shows as Graphit here too.
+	const variant = { ...defaultAppearance(), theme: 'mitternacht', rTile: 30 };
+	assert.deepEqual(loginAppearance(null, variant), {
+		appearance: { ...variant, theme: 'graphit', rTile: 14 },
+		scoped: false,
+	});
 	assert.equal(isDefaultLook(sanitizeLoginLook({})), true);
 	assert.equal(isDefaultLook(sanitizeLoginLook({ clock: true })), false);
 });
@@ -44,7 +50,9 @@ test('a fixed theme starts from the defaults, inherit keeps the browser look', (
 		},
 		inherited,
 	);
-	assert.equal(motif.appearance.theme, 'schwarz');
+	// Inherit keeps the browser look – without what §132 removed (no dark variants).
+	assert.equal(motif.appearance.theme, 'graphit');
+	assert.equal(motif.appearance.font, 120);
 	// A picture behind glass keeps the readable minimum opacity.
 	assert.equal(motif.appearance.bg, 'image');
 });

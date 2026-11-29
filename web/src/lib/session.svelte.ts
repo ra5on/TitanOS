@@ -27,7 +27,8 @@ export const session = $state<{
 	/** 1.13: the order of the side bars of Mail, Kontakte, Kalender (side-order.svelte.ts). */
 	order: Record<string, unknown> | null;
 	/** 1.15: Kontakte – the own card ("Meine Karte"), kept on the NAS. */
-	contacts: { me?: string } | null;
+	/** Kontakte (kind "contacts"): the own card; 1.48 the order of the list. */
+	contacts: { me?: string; sort?: 'first' | 'last' } | null;
 	/** Settings › Services: docker, vms and lxc, false when switched off. */
 	services: Record<string, boolean>;
 	prefsLoaded: number;

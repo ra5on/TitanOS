@@ -3,39 +3,35 @@
 	import { PHONE_BOTTOMS, phoneDockSize } from '#lib/desktop/phone-home.ts';
 	import { setPhoneDockSize } from '#lib/desktop/bar-link.svelte.ts';
 
-	// Settings › Appearance (PLAN 64): one simple page – theme, accent and five
-	// sliders that count everywhere (desktop, every window, the phone; not the
-	// KI-Agent, which keeps its own look). Every change shows at once in all
-	// windows and is saved to the account a moment later.
+	// Settings › Appearance (PLAN 64, slimmed down in §132 on 29.11.2026):
+	// mode, accent, transparency, language and font size, density, motion and
+	// effects, wallpaper, dock and phone – nothing more. Every change counts
+	// everywhere (desktop, every window, the phone, the KI-Agent), shows at
+	// once in all windows and is saved to the account a moment later. Fields
+	// of older versions stay stored but are no longer applied (accountLook).
 	import { onMount, untrack } from 'svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import Segments from '#lib/components/Segments.svelte';
 	import { api, apiFetch } from '#lib/api.ts';
-	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
+	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
 	import { appearance, useAppearance } from '#lib/theme/appearance.svelte.ts';
 	import {
 		ACCENT_IDS,
 		ACCENTS,
 		defaultAppearance,
-		DESKTOP_PROFILES,
 		EFFECT_IDS,
 		globalLook,
 		LIMITS,
 		resolvePalette,
-		sanitizeAppearance,
-		textContrast,
-		withCorners,
 		type Appearance,
-		type CustomColors,
-		type ThemeId,
 	} from '#lib/theme/themes.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import LoginAppearanceEditor from '#lib/login/LoginAppearanceEditor.svelte';
 	import AppIconEditor from '#lib/components/AppIconEditor.svelte';
 	import DesktopDialogs from '#lib/desktop/DesktopDialogs.svelte';
-	import { inWindow, mode as layoutMode } from '#lib/desktop/mode.svelte.ts';
+	import { inWindow } from '#lib/desktop/mode.svelte.ts';
 	import { sanitizeDesktop } from '#lib/desktop/prefs.ts';
 	import { desktop, loadDesktop } from '#lib/desktop/wm.svelte.ts';
 	import { wallpaperCss } from '#lib/desktop/wallpapers.ts';
@@ -48,8 +44,6 @@
 
 	// PLAN 79-10: CPU and RAM in the top bar of the desktop (per account).
 	onMount(() => connectBar());
-
-	const CUSTOM_FIELDS: (keyof CustomColors)[] = ['bg', 'surface', 'header', 'text', 'border'];
 
 	// PLAN 67: tabs like Systemsteuerung › Netzwerk; the dock and the login
 	// page are tabs too. Every tab stays in the page (hidden), so the unsaved
@@ -66,13 +60,10 @@
 			{},
 		);
 	}
-	const desktopFrame = $derived(inWindow || layoutMode.wide);
-	const DARK_THEMES = ['graphit', 'schwarz', 'mitternacht', 'eigen'] as const;
 
 	let draft = $state<Appearance>($state.snapshot(appearance.current));
 	let state_ = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
 	let error = $state('');
-	let themeFile: HTMLInputElement;
 
 	// The app symbol and the login page (owners/admins) keep their "Apply".
 	let iconEditor = $state<AppIconEditor>();
@@ -95,15 +86,13 @@
 	});
 
 	const palette = $derived(resolvePalette(draft, appearance.systemLight));
-	const ratio = $derived(textContrast(palette));
-	/** "hell", "dunkel" or "auto" as the first choice; the dark themes are variants. */
+	/**
+	 * Hell, Dunkel or Automatisch. §132: no dark variants any more – a dark
+	 * variant of an older version (Schwarz, Mitternacht, Eigenes) counts as
+	 * "Dunkel" and shows Graphit; it stays stored until the mode is changed.
+	 */
 	const mode = $derived<'light' | 'dark' | 'auto'>(
 		draft.theme === 'auto' ? 'auto' : draft.theme === 'hell' ? 'light' : 'dark',
-	);
-	let lastDark = $state<ThemeId>(
-		(DARK_THEMES as readonly string[]).includes(appearance.current.theme)
-			? appearance.current.theme
-			: 'graphit',
 	);
 	const modes = $derived<{ value: 'light' | 'dark' | 'auto'; label: string }[]>([
 		{ value: 'light', label: t('look.mode.light') },
@@ -111,13 +100,10 @@
 		{ value: 'auto', label: t('look.mode.auto') },
 	]);
 	function setMode(value: 'light' | 'dark' | 'auto') {
-		draft.theme = value === 'light' ? 'hell' : value === 'auto' ? 'auto' : lastDark;
+		if (value === mode) return;
+		draft.theme = value === 'light' ? 'hell' : value === 'auto' ? 'auto' : 'graphit';
 	}
-	function setDark(id: ThemeId) {
-		lastDark = id;
-		draft.theme = id;
-	}
-	function look(id: ThemeId) {
+	function look(id: 'hell' | 'graphit') {
 		return resolvePalette({ ...draft, theme: id }, appearance.systemLight);
 	}
 
@@ -176,33 +162,6 @@
 	function reset() {
 		// The uploaded image stays on the NAS; only the settings go back.
 		draft = { ...defaultAppearance(), bgVersion: draft.bgVersion, nav: draft.nav };
-	}
-
-	function exportTheme() {
-		const { bgVersion: _image, ...theme } = $state.snapshot(draft);
-		const blob = new Blob([JSON.stringify({ titanosTheme: 1, ...theme }, null, '\t') + '\n'], {
-			type: 'application/json',
-		});
-		const link = document.createElement('a');
-		link.href = URL.createObjectURL(blob);
-		link.download = 'titanos-theme.json';
-		link.click();
-		URL.revokeObjectURL(link.href);
-	}
-
-	async function importTheme() {
-		const file = themeFile.files?.[0];
-		themeFile.value = '';
-		if (!file) return;
-		try {
-			const data = JSON.parse(await file.text());
-			if (typeof data !== 'object' || data === null || !('titanosTheme' in data))
-				throw new Error('not a theme');
-			draft = { ...sanitizeAppearance(data), bgVersion: draft.bgVersion, nav: draft.nav };
-		} catch {
-			state_ = 'error';
-			error = t('appearance.importFailed');
-		}
 	}
 
 	// The wallpaper belongs to the desktop: its own dialog there; on the phone here.
@@ -286,7 +245,7 @@
 
 {#snippet thumb(kind: 'light' | 'dark' | 'auto')}
 	{@const light = look('hell')}
-	{@const dark = look(lastDark)}
+	{@const dark = look('graphit')}
 	<span class="thumb-mini {kind}" aria-hidden="true">
 		{#each kind === 'auto' ? [light, dark] : [kind === 'light' ? light : dark] as c, i (i)}
 			<span class="half" style:background={c.bg}>
@@ -311,28 +270,11 @@
 	</p>
 </div>
 
-<!-- Farben und Schrift: mode, variant, accent, language and font size, the
-     sliders (approved draft 7.11.2026; PLAN 78-1: groups are plain headings,
-     every setting a row; PLAN 86: language and font size on this tab). -->
+<!-- Farben und Schrift: mode, accent, transparency, language and font size
+     (approved draft 7.11.2026; PLAN 78-1: groups are plain headings, every
+     setting a row; PLAN 86: language and font size on this tab; §132: no dark
+     variants, own colours, corners, colour strength, profile or theme file). -->
 <div class="tab-panel" hidden={tab !== 'colors'} data-tab-panel="colors">
-	{#if desktopFrame || page.url.hash === '#desktop-profile'}
-		<SettingGroup>
-			<SettingRow
-				id="desktop-profile"
-				title={t('settingshome.profile')}
-				desc={t('settingshome.profileHint')}
-				for="look-profile"
-			>
-				{#snippet control()}
-					<select id="look-profile" class="field" bind:value={draft.desktopProfile}>
-						{#each DESKTOP_PROFILES as profile (profile)}
-							<option value={profile}>{t(`settingshome.profile.${profile}`)}</option>
-						{/each}
-					</select>
-				{/snippet}
-			</SettingRow>
-		</SettingGroup>
-	{/if}
 	<SettingGroup title={t('look.colors')} id="h-colors">
 		<SettingRow title={t('look.mode')}>
 			{#snippet control()}
@@ -352,54 +294,6 @@
 				</div>
 			{/snippet}
 		</SettingRow>
-		{#if mode === 'dark'}
-			<SettingRow title={t('look.variant')}>
-				{#snippet control()}
-					<div class="variants" role="radiogroup" aria-label={t('look.variant')}>
-						{#each DARK_THEMES as id (id)}
-							{@const colors = look(id)}
-							<button
-								type="button"
-								role="radio"
-								class="variant"
-								aria-checked={draft.theme === id}
-								onclick={() => setDark(id)}
-							>
-								<span
-									class="swatch"
-									aria-hidden="true"
-									style:background={colors.bg}
-									style:border-color={colors.border}
-								></span>{t(`theme.${id}`)}{#if id === 'eigen'}&nbsp;…{/if}
-							</button>
-						{/each}
-					</div>
-				{/snippet}
-			</SettingRow>
-			{#if draft.theme === 'eigen'}
-				<SettingRow title={t('look.customColors')}>
-					{#snippet control()}
-						<div class="custom">
-							{#each CUSTOM_FIELDS as field (field)}
-								<label class="color">
-									<input type="color" bind:value={draft.custom[field]} />
-									<span>{t(`custom.${field}`)}</span>
-								</label>
-							{/each}
-						</div>
-					{/snippet}
-				</SettingRow>
-				{#if ratio < 4.5}
-					<p class="notice-warn">
-						{t('appearance.contrastWarning', {
-							ratio:
-								new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 1 }).format(ratio) +
-								':1',
-						})}
-					</p>
-				{/if}
-			{/if}
-		{/if}
 		<SettingRow title={t('appearance.accent')}>
 			{#snippet control()}
 				<div class="accents" role="radiogroup" aria-label={t('appearance.accent')}>
@@ -429,39 +323,37 @@
 		</SettingRow>
 	</SettingGroup>
 
-	<!-- PLAN 86 (owner 13.11.2026): language and font size where one looks
-	     for them – on the first tab, together, instead of under "Glas &
-	     Schrift" and among the glass sliders. -->
-	<SettingGroup title={t('look.langText')} id="h-lang">
-		<SettingRow title={t('lang.label')} desc={t('look.languageHint')}>
+	<!-- PLAN 73: one slider from see-through to opaque instead of
+	     "Transparenz" and "Glaseffekt"; it sets both stored values (older
+	     apps read them as before). PLAN 80-1: named "Deckkraft" since the
+	     glass frame was dropped (10.11.2026). The live preview stands above
+	     its row. §132: the only slider besides the font size; no "Erweitert"
+	     around it any more. -->
+	<SettingGroup title={t('look.sliders')} id="h-sliders">
+		<!-- 1.48 (§132, owner: "die Transparenz" an oder aus): off is the flat
+		     look (glass and blur 0, as older versions store it); on comes back
+		     to the standard glass. The slider below only while it is on. -->
+		<SettingRow title={t('look.glassOn')} desc={t('look.glassOnHint')} for="look-glass-on">
 			{#snippet control()}
-				<LanguageSwitch />
+				<input
+					id="look-glass-on"
+					type="checkbox"
+					role="switch"
+					class="switch"
+					checked={draft.glass > 0 || draft.blur > 0}
+					onchange={(e) => {
+						if (e.currentTarget.checked) {
+							draft.glass = 45;
+							draft.blur = 18;
+						} else {
+							draft.glass = 0;
+							draft.blur = 0;
+						}
+					}}
+				/>
 			{/snippet}
 		</SettingRow>
-		{@render slider(
-			'look-font',
-			t('appearance.fontSize'),
-			t('look.fontHint'),
-			draft.font,
-			LIMITS.font,
-			'%',
-			(v) => (draft.font = v),
-		)}
-	</SettingGroup>
-
-	<details
-		class="advanced-look"
-		class:desktop={desktopFrame}
-		open={!desktopFrame || !!page.url.hash}
-	>
-		<summary>{t('settingshome.advanced')}</summary>
-		<SettingGroup title={t('look.sliders')} id="h-sliders">
-			<!-- PLAN 73: one slider from see-through to opaque instead of
-		     "Transparenz" and "Glaseffekt"; it sets both stored values (older
-		     apps read them as before). PLAN 80-1: named "Deckkraft" since the
-		     glass frame was dropped (10.11.2026). The live preview stands above
-		     its row. -->
-			<div class="liquid-preview" aria-hidden="true">
+		{#if draft.glass > 0 || draft.blur > 0}<div class="liquid-preview" aria-hidden="true">
 				<span
 					class="pane"
 					style:background={`color-mix(in srgb, var(--surface) ${100 - draft.glass}%, transparent)`}
@@ -482,63 +374,46 @@
 							aria-valuetext={t('look.liquidValue', { value: liquidOf(draft.glass) })}
 							oninput={(e) => {
 								const v = Number(e.currentTarget.value);
-								if (desktopFrame) draft.desktopProfile = 'custom';
 								draft.glass = Math.round((80 - 0.75 * v) / 5) * 5;
 								draft.blur = Math.round((10 + 0.2 * v) / 2) * 2;
 							}}
 						/><span>{t('look.liquidTinted')}</span></span
 					>
 				{/snippet}
-			</SettingRow>
-			{@render slider(
-				'look-corners',
-				t('look.corners'),
-				t('look.cornersHint'),
-				draft.rTile,
-				LIMITS.rTile,
-				'px',
-				(v) => {
-					if (desktopFrame) draft.desktopProfile = 'custom';
-					draft = withCorners(draft, v);
-				},
-			)}
-			{@render slider(
-				'look-saturation',
-				t('look.saturation'),
-				t('look.saturationHint'),
-				draft.saturation,
-				LIMITS.saturation,
-				'%',
-				(v) => (draft.saturation = v),
-			)}
-		</SettingGroup>
+			</SettingRow>{/if}
+	</SettingGroup>
 
-		<SettingGroup title={t('look.file')}>
-			<SettingRow title={t('look.fileRow')} desc={t('look.fileHint')}>
-				{#snippet control()}
-					<button type="button" class="btn" onclick={exportTheme}>{t('appearance.export')}</button>
-					<button type="button" class="btn" onclick={() => themeFile.click()}
-						>{t('appearance.import')}</button
-					>
-					<input
-						bind:this={themeFile}
-						type="file"
-						accept="application/json,.json"
-						hidden
-						onchange={importTheme}
-					/>
-				{/snippet}
-			</SettingRow>
-			<SettingRow title={t('appearance.reset')}>
-				{#snippet control()}
-					<button type="button" class="btn" onclick={reset}>{t('desktop.dock.reset')}</button>
-				{/snippet}
-			</SettingRow>
-		</SettingGroup>
-	</details>
+	<!-- PLAN 86 (owner 13.11.2026): language and font size where one looks
+	     for them – on the first tab, together, instead of under "Glas &
+	     Schrift" and among the glass sliders. -->
+	<SettingGroup title={t('look.langText')} id="h-lang">
+		<SettingRow title={t('lang.label')} desc={t('look.languageHint')}>
+			{#snippet control()}
+				<LanguageSwitch />
+			{/snippet}
+		</SettingRow>
+		{@render slider(
+			'look-font',
+			t('appearance.fontSize'),
+			t('look.fontHint'),
+			draft.font,
+			LIMITS.font,
+			'%',
+			(v) => (draft.font = v),
+		)}
+	</SettingGroup>
+
+	<SettingGroup>
+		<SettingRow title={t('appearance.reset')}>
+			{#snippet control()}
+				<button type="button" class="btn" onclick={reset}>{t('desktop.dock.reset')}</button>
+			{/snippet}
+		</SettingRow>
+	</SettingGroup>
 </div>
 
-<!-- Feinheiten und Effekte: the finer settings (spacing, edges, glow, motion). -->
+<!-- Feinheiten und Effekte: density, motion and the effects (§132: shine,
+     glow and the dimming behind dialogs are gone). -->
 <div class="tab-panel" hidden={tab !== 'glass'} data-tab-panel="glass">
 	<SettingGroup title={t('look.details')} id="h-details" desc={t('look.detailsHint')}>
 		<SettingRow title={t('appearance.density')} desc={t('look.densityHint')}>
@@ -550,10 +425,7 @@
 						{ value: 'kompakt', label: t('density.kompakt') },
 					]}
 					value={draft.density}
-					onchange={(v) => {
-						if (desktopFrame) draft.desktopProfile = 'custom';
-						draft.density = v;
-					}}
+					onchange={(v) => (draft.density = v)}
 				/>
 			{/snippet}
 		</SettingRow>
@@ -568,36 +440,6 @@
 				/>
 			{/snippet}
 		</SettingRow>
-		{@render slider(
-			'look-shine',
-			t('appearance.shine'),
-			t('look.shineHint'),
-			draft.shine,
-			LIMITS.shine,
-			'%',
-			(v) => (draft.shine = v),
-		)}
-		{@render slider(
-			'look-glow',
-			t('dashboard.visual.glow'),
-			t('look.glowHint'),
-			draft.glow,
-			LIMITS.glow,
-			'%',
-			(v) => {
-				if (desktopFrame) draft.desktopProfile = 'custom';
-				draft.glow = v;
-			},
-		)}
-		{@render slider(
-			'look-dim',
-			t('appearance.floating.dim'),
-			t('look.dimHint'),
-			draft.dialogs.dim,
-			LIMITS.dialogDim,
-			'%',
-			(v) => (draft.dialogs.dim = v),
-		)}
 	</SettingGroup>
 
 	<SettingGroup title={t('look.effects')} id="h-fx">
@@ -757,24 +599,6 @@
 {/if}
 
 <style>
-	.advanced-look {
-		display: contents;
-	}
-	.advanced-look:not(.desktop) > summary {
-		display: none;
-	}
-	.advanced-look.desktop {
-		display: block;
-	}
-	.advanced-look.desktop > summary {
-		cursor: pointer;
-		font-weight: 600;
-		padding: var(--space-3) 0;
-	}
-	.advanced-look.desktop :global(.sgroup) {
-		margin-block: var(--space-3);
-	}
-
 	.liquid-preview {
 		position: relative;
 		height: 110px;
@@ -924,53 +748,12 @@
 	.auto .half .block {
 		width: 30%;
 	}
-	.variants,
 	.accents {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
 		gap: var(--space-2);
-	}
-	.variant {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-2);
-		min-height: 32px;
-		padding: 0 var(--space-3) 0 var(--space-2);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-ctl);
-		background: transparent;
-		color: var(--text);
-		font: inherit;
-		font-size: var(--text-base);
-		cursor: pointer;
-	}
-	.variant[aria-checked='true'] {
-		border-color: var(--accent);
-		box-shadow: inset 0 0 0 1px var(--accent);
-	}
-	.swatch {
-		width: 16px;
-		height: 16px;
-		border: 1px solid;
-		border-radius: 4px;
-	}
-	.custom {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: var(--space-2);
-	}
-	.color {
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-1) var(--space-2);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-ctl);
-		font-size: var(--text-base);
-		cursor: pointer;
 	}
 	input[type='color'] {
 		width: 26px;
@@ -1038,9 +821,6 @@
 		color: var(--muted);
 		font-size: var(--text-sm);
 	}
-	.notice-warn {
-		margin: 0;
-	}
 	.wall {
 		width: 88px;
 		height: 52px;
@@ -1082,9 +862,7 @@
 	}
 	@media (max-width: 639px) {
 		.modes,
-		.variants,
-		.accents,
-		.custom {
+		.accents {
 			justify-content: flex-start;
 		}
 		.range {

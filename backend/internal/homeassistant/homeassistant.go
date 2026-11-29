@@ -642,7 +642,8 @@ func (m *Manager) NotifyServices(ctx context.Context) ([]string, error) {
 	if err := m.do(ctx, http.MethodGet, "/api/services", nil, &domains); err != nil {
 		return nil, err
 	}
-	var list []string
+	// 1.48: an empty list, not null – the page counts it (Mein Konto crashed).
+	list := []string{}
 	for _, d := range domains {
 		if d.Domain != "notify" {
 			continue

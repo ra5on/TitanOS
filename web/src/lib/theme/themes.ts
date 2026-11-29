@@ -6,7 +6,6 @@ import {
 	contrast,
 	darkenFor,
 	isHex,
-	luminance,
 	rotateHue,
 	saturate,
 	shade,
@@ -174,6 +173,13 @@ export type DialogSurface = FloatingSurface & {
 export const DESKTOP_PROFILES = ['custom', 'nordlicht', 'klar', 'kompakt'] as const;
 export type DesktopProfile = (typeof DESKTOP_PROFILES)[number];
 
+/**
+ * The stored appearance. Since §132 (29.11.2026) `desktopProfile`, `custom`,
+ * the dark variants of `theme`, `shine`, `rTile`, `rCtl`, `glow`, `glowColor`,
+ * `saturation`, the own values of `menus`/`dialogs` and `dialogs.dim` are
+ * still read and kept for older versions, but no longer applied
+ * (`accountLook`).
+ */
 export type Appearance = {
 	desktopProfile: DesktopProfile;
 	theme: ThemeId;
@@ -374,7 +380,7 @@ function hex(value: unknown, fallback: Hex): Hex {
 }
 
 /**
- * Turns anything (stored settings, an imported theme file) into valid
+ * Turns anything (stored settings, also from older versions) into valid
  * settings. Unknown or broken values fall back to the defaults.
  */
 export function sanitizeAppearance(input: unknown, legacy?: unknown): Appearance {
@@ -435,29 +441,32 @@ export function sanitizeAppearance(input: unknown, legacy?: unknown): Appearance
 	};
 }
 
-/** Desktop presets leave the underlying account values available for custom mode and the phone. */
-export function desktopLook(a: Appearance, desktop: boolean): Appearance {
-	if (!desktop || a.desktopProfile === 'custom') return a;
-	const profile = {
-		nordlicht: { glass: 45, blur: 20, radius: 16, density: 'normal', duration: 200 },
-		klar: { glass: 0, blur: 0, radius: 12, density: 'normal', duration: 150 },
-		kompakt: { glass: 15, blur: 8, radius: 8, density: 'kompakt', duration: 150 },
-	} as const;
-	const p = profile[a.desktopProfile];
-	return globalLook({
-		...withCorners(a, p.radius),
-		glass: p.glass,
-		blur: p.blur,
-		glow: 0,
-		density: p.density,
-		duration: p.duration,
-	});
-}
-
-/** The corner radius of tiles and windows ("Ecken"); buttons and fields follow it. */
-export function withCorners(a: Appearance, radius: number): Appearance {
-	const rTile = inRange(radius, LIMITS.rTile, a.rTile);
-	return { ...a, rTile, rCtl: Math.min(LIMITS.rCtl.max, Math.round(rTile * 0.7)) };
+/**
+ * §132 (owner 29.11.2026): Settings › Appearance offers only mode
+ * (light/dark/automatic), accent, transparency, font size, density, motion,
+ * effects, wallpaper and the dock. What it no longer offers is ignored here
+ * and the standard used instead: dark variants and own colours (dark is
+ * Graphit), corners, colour strength, shine, glow, own menu and dialog
+ * values, the dimming behind dialogs and the desktop profiles. The stored
+ * values stay untouched, so that older versions still read them (way back).
+ * Every account look is applied through this function.
+ */
+export function accountLook(a: Appearance): Appearance {
+	const d = defaultAppearance();
+	return {
+		...a,
+		desktopProfile: 'custom',
+		theme: a.theme === 'hell' || a.theme === 'auto' ? a.theme : 'graphit',
+		custom: d.custom,
+		shine: d.shine,
+		rTile: d.rTile,
+		rCtl: d.rCtl,
+		glow: d.glow,
+		glowColor: d.glowColor,
+		saturation: d.saturation,
+		menus: { ...a.menus, own: false },
+		dialogs: { ...a.dialogs, own: false, dim: d.dialogs.dim },
+	};
 }
 
 /**
@@ -487,22 +496,8 @@ export function deskAlpha(a: Appearance, palette: Palette): number {
 
 /** The colors of a theme. `systemLight` decides what "auto" means right now. */
 export function resolvePalette(a: Appearance, systemLight: boolean): Palette {
-	if (a.theme === 'eigen') {
-		const c = a.custom;
-		const dark = luminance(c.bg) < 0.4;
-		return {
-			bg: c.bg,
-			surface: c.surface,
-			header: c.header,
-			border: c.border,
-			text: c.text,
-			// Muted text and chips are derived, not picked.
-			muted: dark ? shade(c.text, -0.32) : shade(c.text, 0.38),
-			track: c.border,
-			chip: dark ? shade(c.surface, 0.06) : shade(c.surface, -0.06),
-			dark,
-		};
-	}
+	// §132: own colours are gone; a stored "eigen" shows Graphit.
+	if (a.theme === 'eigen') return THEMES.graphit;
 	if (a.theme === 'auto') return systemLight ? THEMES.hell : THEMES.graphit;
 	return THEMES[a.theme];
 }

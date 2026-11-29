@@ -39,6 +39,7 @@ import type personalagentDe from './features/personalagent.de.json';
 import type storagevmDe from './features/storagevm.de.json';
 import type docker146De from './features/docker146.de.json';
 import type settings147De from './features/settings147.de.json';
+import type contacts148De from './features/contacts148.de.json';
 
 type Messages = typeof deBase &
 	typeof docsDe &
@@ -65,7 +66,8 @@ type Messages = typeof deBase &
 	typeof personalagentDe &
 	typeof storagevmDe &
 	typeof docker146De &
-	typeof settings147De;
+	typeof settings147De &
+	typeof contacts148De;
 
 /** The files of a language, in the order they are merged. */
 const FILES = {
@@ -97,6 +99,7 @@ const FILES = {
 			import('./features/storagevm.de.json'),
 			import('./features/docker146.de.json'),
 			import('./features/settings147.de.json'),
+			import('./features/contacts148.de.json'),
 		]),
 	en: () =>
 		Promise.all([
@@ -126,6 +129,7 @@ const FILES = {
 			import('./features/storagevm.en.json'),
 			import('./features/docker146.en.json'),
 			import('./features/settings147.en.json'),
+			import('./features/contacts148.en.json'),
 		]),
 };
 

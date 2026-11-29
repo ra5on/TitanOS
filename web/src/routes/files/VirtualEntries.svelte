@@ -7,7 +7,7 @@
 		key,
 		minWidth = 0,
 		horizontal = false,
-		rowHeight = 64,
+		rowHeight: baseRow = 64,
 		label,
 		reset = '',
 	}: {
@@ -49,6 +49,31 @@
 			top = viewport.scrollTop;
 		}
 	}
+	// 1.48 (§131): a row grows to its tallest rendered cell (a long name in
+	// the grid takes three lines), so nothing in a positioned cell is cut.
+	let grown = $state(0);
+	const rowHeight = $derived(Math.max(baseRow, grown));
+	let itemsEl = $state<HTMLDivElement>();
+	$effect(() => {
+		void start;
+		void end;
+		void items;
+		void columns;
+		if (!verticalVirtual || !itemsEl) return;
+		const box = itemsEl;
+		const frame = requestAnimationFrame(() => {
+			let tallest = 0;
+			for (const cell of box.querySelectorAll<HTMLElement>(':scope > .cell')) {
+				const inner = cell.firstElementChild as HTMLElement | null;
+				if (!inner) continue;
+				const pad =
+					cell.offsetHeight - cell.clientHeight + (cell.clientHeight - inner.clientHeight);
+				tallest = Math.max(tallest, inner.scrollHeight + Math.max(0, pad));
+			}
+			if (tallest > rowHeight) grown = Math.ceil(tallest);
+		});
+		return () => cancelAnimationFrame(frame);
+	});
 	let width = $state(600),
 		height = $state(500),
 		left = $state(0),
@@ -120,6 +145,7 @@
 	}}
 >
 	<div
+		bind:this={itemsEl}
 		class="items"
 		style:width={horizontal ? `${items.length * (minWidth + 8) - 8}px` : undefined}
 		style:height={verticalVirtual ? `${total}px` : undefined}

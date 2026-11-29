@@ -1153,6 +1153,13 @@ main:has(> .pa-shell) {
 	text-align: start;
 	padding: 0.45em 0.8em;
 	vertical-align: top;
+	/* 1.48 (§135, owner's photo: "home-ass|istant", "runnin|g", "07:5|3"):
+	   a cell breaks only between words (and after "-"); a column is at least
+	   as wide as its longest word and the table scrolls sideways in its frame
+	   instead of tearing words apart. */
+	overflow-wrap: normal;
+	word-break: normal;
+	hyphens: manual;
 }
 .pa-md th {
 	font-weight: 650;

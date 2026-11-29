@@ -389,13 +389,21 @@ func (p *preferences) replaceOpenWith(from, to string) error {
 
 // validContactsPrefs checks the kind "contacts" (1.15, Kontakte "Meine
 // Karte"): {} or {"me": "<id of the card>"}, the id at most 256 bytes of
-// UTF-8 without control characters; nothing else.
+// UTF-8 without control characters; since 1.48 (§129) also "sort":
+// "first" or "last" (the order of the list); nothing else.
 func validContactsPrefs(value json.RawMessage) bool {
 	var top map[string]json.RawMessage
 	if json.Unmarshal(value, &top) != nil {
 		return false
 	}
 	for key, raw := range top {
+		if key == "sort" {
+			var sort string
+			if json.Unmarshal(raw, &sort) != nil || (sort != "first" && sort != "last") {
+				return false
+			}
+			continue
+		}
 		if key != "me" {
 			return false
 		}

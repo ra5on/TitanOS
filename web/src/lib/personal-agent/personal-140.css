@@ -14,12 +14,12 @@
 
 /* The phone: as high as what can be seen (visual viewport), the keyboard
    never pushes the page up. */
-html.pa-padlocked,
-html.pa-padlocked body {
+html.pa-locked,
+html.pa-locked body {
 	overflow: hidden;
 	overscroll-behavior: none;
 }
-html.pa-padlocked main:has(> .pa-shell) {
+html.pa-locked main:has(> .pa-shell) {
 	position: fixed;
 	left: 0;
 	right: 0;
@@ -33,11 +33,12 @@ html.pa-padlocked main:has(> .pa-shell) {
 	grid-template-rows: auto minmax(0, 1fr);
 }
 
-/* Head on the phone: ☰ – title – ✎, 12 px further down than the status bar
-   so that the soft edge iOS lays over the top leaves the buttons clear. */
+/* Head on the phone: ☰ – title – ✎, below the status bar and the soft
+   edge iOS lays over the top of a home-screen app (1.48, §135: --phone-top
+   in app.css adds 14 px there; before, the buttons lay in it). */
 .pa-ui .pa-phone-head {
 	border-bottom: 0;
-	padding: calc(12px + max(9px, env(safe-area-inset-top))) 12px 6px;
+	padding: calc(12px + max(9px, var(--phone-top, env(safe-area-inset-top)))) 12px 6px;
 	gap: 10px;
 }
 .pa-ui .pa-round {
@@ -442,14 +443,15 @@ html.pa-padlocked main:has(> .pa-shell) {
 	opacity: 0;
 	animation: pa-word 0.35s ease-out forwards;
 }
+/* 1.48 (§135, owner's photo: "Speicher: 31" and the title stayed blurred
+   on the iPhone): fade only – WebKit sometimes kept the last blurred frame
+   of a filter animation in a home-screen app. */
 @keyframes pa-word {
 	from {
 		opacity: 0;
-		filter: blur(3px);
 	}
 	to {
 		opacity: 1;
-		filter: none;
 	}
 }
 .pa-enter {
@@ -459,7 +461,6 @@ html.pa-padlocked main:has(> .pa-shell) {
 	from {
 		opacity: 0;
 		transform: translateY(14px) scale(0.98);
-		filter: blur(6px);
 	}
 }
 .pa-ui .pa-details {

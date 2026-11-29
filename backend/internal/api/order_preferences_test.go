@@ -153,16 +153,18 @@ func TestContactsPreferences(t *testing.T) {
 		"me a number":   map[string]any{"me": 3},
 		"me too long":   map[string]any{"me": strings.Repeat("a", 257)},
 		"me with a tab": map[string]any{"me": "a\tb"},
+		"sort unknown":  map[string]any{"sort": "company"},
+		"sort a number": map[string]any{"sort": 1},
 	} {
 		if res, body := ts.request("PUT", "/api/v1/preferences/contacts", value); res.StatusCode != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", name, res.StatusCode, body)
 		}
 	}
-	if res, body := ts.request("PUT", "/api/v1/preferences/contacts", map[string]any{"me": "alex-muster.vcf"}); res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusOK {
+	if res, body := ts.request("PUT", "/api/v1/preferences/contacts", map[string]any{"me": "alex-muster.vcf", "sort": "last"}); res.StatusCode != http.StatusNoContent && res.StatusCode != http.StatusOK {
 		t.Fatalf("put: %d %s", res.StatusCode, body)
 	}
 	res, body := ts.request("GET", "/api/v1/preferences", nil)
-	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), "alex-muster.vcf") {
+	if res.StatusCode != http.StatusOK || !strings.Contains(string(body), "alex-muster.vcf") || !strings.Contains(string(body), `"sort":"last"`) {
 		t.Fatalf("get: %d %s", res.StatusCode, body)
 	}
 }

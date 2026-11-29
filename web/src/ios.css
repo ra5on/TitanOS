@@ -178,6 +178,34 @@ main.in-window,
 	outline: none;
 	box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 45%, transparent);
 }
+/* 1.48 (owner's photo 29.11.2026: the search of the phone's menu got the
+   blue frame): every place to type – also a bare field inside its own
+   rounded box (menu search, side bar search, agent) – shows no coloured
+   frame; the box around it gets the brighter edge, the caret blinks in it. */
+:root:root
+	:is(
+		input:not(
+			[type='checkbox'],
+			[type='radio'],
+			[type='range'],
+			[type='button'],
+			[type='submit'],
+			[type='reset'],
+			[type='color'],
+			[type='file'],
+			.switch
+		),
+		textarea,
+		[contenteditable='true']
+	):focus-visible {
+	outline: none;
+}
+:root:root
+	:is(label, .search, .searchbar, .side-search, .pa-compose-box):has(
+		> :is(input, textarea):focus-visible
+	):not(:has(> .field:focus-visible)) {
+	box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 45%, transparent);
+}
 :root:root input.switch {
 	width: 51px;
 	height: 31px;
@@ -264,5 +292,25 @@ dialog {
 	}
 	:root:root .srow-head:has(> .srow-ctl > .stepper:only-child) > .srow-text {
 		flex: 1 1 9rem;
+	}
+}
+
+/* ---------- the phone's pages on the wallpaper (1.48, §131) ----------
+   Owner 29.11.2026: the home screen lay on glass, Dateien and the other
+   pages of the phone on solid panels – two designs. With "Glas" every page
+   of the phone shows the wallpaper through its panels and rows, like the
+   home screen; "Flach" and less transparency keep them solid. */
+:root[data-nordlicht][data-surface='glass'] {
+	--nord-surface: color-mix(in srgb, var(--surface) 62%, transparent);
+}
+:root[data-nordlicht][data-surface='glass'] main.phone-page {
+	--panel-bg: var(--nord-surface);
+	--panel-border: var(--nord-line);
+	--panel-backdrop: var(--nord-blur);
+	--srow-bg: var(--nord-surface);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	:root[data-nordlicht][data-surface='glass'] {
+		--nord-surface: var(--surface);
 	}
 }

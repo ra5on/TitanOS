@@ -819,6 +819,28 @@ export function fixtureFactory(browser, errors) {
           },
           readOnly: false,
         });
+      // Mein Konto › Mitteilungen: the answer titand always sends (fixed Go
+      // structs, notify.Personal); without it the page read "ntfy" of nothing.
+      if (path === "/account/notifications" && method === "GET")
+        return json({
+          delivery: {},
+          settings: {
+            language: "de",
+            email: { enabled: false, to: "" },
+            ntfy: { enabled: false, url: "" },
+            telegram: { enabled: false, chatID: "" },
+            discord: { enabled: false },
+            homeAssistant: { enabled: false, service: "" },
+            events: { storage: true, backups: true, updates: true, system: true },
+            content: "summary",
+            quiet: { enabled: false, from: "22:00", to: "07:00" },
+            origin: "",
+          },
+          secretSet: {},
+          mailServer: false,
+        });
+      if (path === "/homeassistant/notify-services")
+        return json({ services: [], connections: [] });
       if (path === "/notifications/settings")
         return json({
           settings: {
