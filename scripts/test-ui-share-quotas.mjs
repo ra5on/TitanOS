@@ -112,7 +112,8 @@ try {
     await page.keyboard.press("Escape");
 
     // Volume card: off → on is pending until the next start; Btrfs has no switch.
-    await page.goto(base + "/storage");
+    // 1.44: the volumes are a page of their own (Speicher › Volumes).
+    await page.goto(base + "/storage/volumes");
     await page.getByRole("button", { name: "Safe", exact: true }).click();
     const card = page.locator("article");
     await card.getByText("Freigabe-Kontingente").waitFor();

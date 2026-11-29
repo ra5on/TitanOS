@@ -1,6 +1,6 @@
 # SMART-Übersicht
 
-Seit 0.28.0 zeigt TitanOS die SMART-Werte jeder Platte unter **Speicher › Weitere Optionen › SMART-Übersicht** (`/storage/smart`, nur Besitzer und Administratoren). Die Plattendetails der Speicherseite verlinken über „SMART-Details“ direkt auf die Platte (`/storage/smart?disk=sda`); in der Befehlspalette heißt die Seite „SMART-Übersicht“.
+Seit 0.28.0 zeigt TitanOS die SMART-Werte jeder Platte unter **Speicher › Platten › SMART-Übersicht** bzw. Prüfungen und Wartung (`/storage/smart`, nur Besitzer und Administratoren). Die Plattendetails der Speicherseite verlinken über „SMART-Details“ direkt auf die Platte (`/storage/smart?disk=sda`); in der Befehlspalette heißt die Seite „SMART-Übersicht“.
 
 ## Woher die Werte kommen
 

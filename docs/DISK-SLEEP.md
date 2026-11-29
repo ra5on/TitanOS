@@ -1,6 +1,6 @@
 # Ruhemodus für Festplatten
 
-Speicher › Weitere Optionen › Ruhemodus für Festplatten, nur Besitzer und Administratoren. Paket `storage` (`sleep.go`), Routen `GET`/`PUT /api/v1/storage/disk-sleep`.
+Speicher › Ruhezustand (`/storage/sleep`, seit 1.44 eine eigene Seite), Werte ändern nur Besitzer und Administratoren. Paket `storage` (`sleep.go`), Routen `GET`/`PUT /api/v1/storage/disk-sleep`.
 
 ## Einstellung
 
@@ -11,16 +11,15 @@ Speicher › Weitere Optionen › Ruhemodus für Festplatten, nur Besitzer und A
 
 Eine Platte ohne eindeutige Seriennummer und ohne WWN (oder mit derselben Seriennummer wie eine andere Platte, wie es manche USB-Gehäuse melden) bekommt keinen eigenen Wert; sie übernimmt den ihres Volumes bzw. den Standard. So gilt ein Wert nie unbemerkt für eine andere Platte.
 
-## Wo man ihn sieht und einstellt (seit 0.46)
+## Wo man ihn sieht und einstellt (seit 1.44)
 
-- **Speicher › Volumes** und **Laufwerke:** Spalte „Ruhemodus“ mit Wert, Zustand (schläft/aktiv) und Herkunft; bei einem Volume „2 von 4 Platten schlafen“. Ein Klick auf die Zelle öffnet den Dialog mit diesem Volume bzw. dieser Platte markiert. Volume- und Plattennamen sind unterstrichene Verweise mit `›`, die ganze Zeile ist anklickbar.
-- **Zeitpunkte:** Wo der Zustand steht (Spalte, Dialog, Volume- und Plattendetails), steht „schläft seit hh:mm“ bzw. „zuletzt geweckt hh:mm“. Beides liegt nur im RAM und ist nach einem Neustart von titand unbekannt. Ist bekannt, wodurch die Platte geweckt wurde, steht statt „zuletzt geweckt“ „aufgeweckt heute hh:mm durch …“.
-- **Aufgeweckt durch (seit 0.77, PLAN 79-6):** In den Plattendetails, den Volume-Details und im Dialog lässt sich unter dem Zustand „Letzte Weckvorgänge (n) · heute n×“ aufklappen: Zeitpunkt und Ursache der letzten bis zu 20 Weckvorgänge, darunter Hinweise – weckt TitanOS die Platte für eigene Daten (Protokolle, Meldungen, Verläufe, Konfigurationssicherung), führt ein Verweis zu Systemsteuerung › Daten und Sicherung › Systemdaten; „unbekannt“ und „vermutlich“ werden erklärt. Ohne aufgezeichneten Weckvorgang gibt es die Liste nicht.
-- **Plattendetails (Laufwerke):** Abschnitt „Ruhemodus“ mit Wert, Herkunft, Zustand, Zeitpunkt oder dem Grund, warum die Platte nicht schlafen kann; der eigene Wert der Platte lässt sich dort ändern (dieselbe Anfrage wie der Dialog), „Ruhemodus einstellen“ öffnet den Dialog.
-- **Einstellungen › Energie:** Kachel „Ruhemodus der Festplatten“ mit Standard und Zustand; sie öffnet denselben Dialog.
-- **Volume-Details:** Abschnitt „Ruhemodus“ mit dem Wert, dem Zustand jeder Platte und einem kleinen Editor („Ändern …“) für das Volume und seine Platten; er sendet dieselbe Anfrage wie der Dialog. Hat ein Volume keine Platte, die schlafen kann, steht das mit dem Grund je Platte da.
-- **Dialog** (Speicher › Weitere Optionen › Ruhemodus): unverändert die zentrale Stelle; neu der Abschnitt „Platten ohne Ruhemodus“ mit Grund (SSD, NVMe, Wechseldatenträger, Bootstick, kein SATA-/SAS-Laufwerk, Anschluss ohne Standby).
-- Vorher blendete der Dialog die Volume- und Plattenlisten aus, wenn keine Platte schlafen konnte (leere Listen fehlten in der Antwort, `omitempty`). `listed: true` sagt jetzt, dass die Platten gelesen wurden.
+- **Speicher › Ruhezustand** ist die eine Stelle zum Einstellen (PLAN §127): Schalter „Platten schlafen lassen“ (Standard an/aus; aus heißt `idleMinutes: 0`, eigene Werte von Volumes und Platten bleiben und gelten weiter), „Einschlafen nach“ mit − / + über die Zeiten oben, der Zustand „x von y Festplatten schlafen“ mit dem letzten Weckvorgang, je Volume seine Platten mit „Schläft“/„Wach“ und der Wert des Volumes als Menü („Wie Standard“, „Nie“, Zeiten), ein Tipp auf eine Platte öffnet ihren eigenen Wert („Wie Volume“ bzw. „Wie Standard“ außerhalb von Volumes). Platten ohne Ruhemodus stehen mit ihrem Grund (SSD, NVMe, Wechseldatenträger, Bootstick, kein SATA-/SAS-Laufwerk, Anschluss ohne Standby) bei ihrem Volume. „Was hat geweckt?“ listet die letzten 20 Weckvorgänge aller Platten mit den Hinweisen darunter. Jede Änderung wird sofort gespeichert (− / + 0,7 s nach dem letzten Klick) und schickt alle übrigen Werte unverändert mit; Werte nicht mehr vorhandener Volumes/Platten fallen beim nächsten Speichern weg (Hinweis auf der Seite).
+- **Speicher › Volumes** und **Platten:** Spalte „Ruhemodus“ mit Wert, Zustand (schläft/aktiv) und Herkunft; bei einem Volume „2 von 4 Platten schlafen“. Ein Klick auf die Zelle führt zur Seite Ruhezustand mit diesem Volume bzw. dieser Platte markiert (`#sleep-volume-<name>`, `#sleep-disk-<gerät>`).
+- **Zeitpunkte:** Wo der Zustand steht, steht „schläft seit hh:mm“ bzw. „zuletzt geweckt hh:mm“. Beides liegt nur im RAM und ist nach einem Neustart von titand unbekannt. Ist bekannt, wodurch die Platte geweckt wurde, steht statt „zuletzt geweckt“ „aufgeweckt heute hh:mm durch …“.
+- **Aufgeweckt durch (seit 0.77, PLAN 79-6):** In den Platten- und Volume-Details lässt sich unter dem Zustand „Letzte Weckvorgänge (n) · heute n×“ aufklappen; die Seite Ruhezustand zeigt sie gesammelt. Hinweise: weckt TitanOS die Platte für eigene Daten, führt ein Verweis zu Systemsteuerung › Daten und Sicherung › Systemdaten; „unbekannt“ und „vermutlich“ werden erklärt.
+- **Platten- und Volume-Details:** Abschnitt „Ruhemodus“ mit Wert, Herkunft, Zustand und Zeitpunkt (bzw. dem Grund, warum keine Platte schlafen kann) und „Ruhemodus einstellen“, das zur Seite führt. Bis 1.43 gab es dort eigene Editoren und einen zentralen Dialog; beide sind entfallen, damit es nur eine Stelle mit Werten gibt.
+- **Einstellungen › Energie:** Zeile „Ruhemodus der Festplatten“ mit Standard und Zustand; „Ruhemodus einstellen …“ führt zur Seite Ruhezustand.
+- `listed: true` sagt, dass die Platten gelesen wurden (leere Listen fehlen in der Antwort, `omitempty`); ohne gelistete Platten ändert die Seite nur den Standard.
 
 ## Datei
 
