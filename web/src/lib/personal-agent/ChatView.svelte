@@ -7,6 +7,8 @@
 	import { jobOutput, mailFields, sourceLocation, stepTool, visibleSources } from './sources.ts';
 	import { motifFor } from './guide.ts';
 	import { answerHtml } from './markdown.ts';
+	import { proposalView } from './proposal.ts';
+	import { t } from '#lib/i18n/index.svelte.ts';
 	import type { Capability, Chat, Job, Settings, Source } from './api.ts';
 	let {
 		chat,
@@ -149,11 +151,14 @@
 			{@const output = jobOutput(j)}
 			{@const sources = visibleSources(j)}
 			{@const draft = mailFields(j)}
+			{@const proposal = draft ? null : proposalView(j, caps, output?.text ?? '')}
 			{#if index === 0 || date(j.created) !== date(jobs[index - 1].created)}<p class="pa-date">
 					{date(j.created)}
 				</p>{/if}
 			{#if j.parent}<p class="pa-proposed" class:pa-enter={fresh.has(j.id)}>
-					<Icon name={iconFor(j.request.tool)} size={14} />{msg('proposed')} · {proposedTitle(j)}
+					<Icon name={iconFor(j.request.tool)} size={14} /><span
+						>{msg('proposed')} · {proposal?.summary ?? proposedTitle(j)}</span
+					>
 				</p>
 			{:else}<p class="pa-bubble pa-user" class:pa-enter={fresh.has(j.id)}>
 					{j.request.prompt || proposedTitle(j)}
@@ -181,6 +186,9 @@
 							}}
 						/>
 					</div>
+				{:else if j.status === 'done' && proposal}<p class="pa-readable pa-bubble pa-agent">
+						{t('pa.prop.finished', { what: proposal.summary })}
+					</p>
 				{:else if j.status === 'done' && output?.text}{#key reveal.has(j.id)}<div
 							class="pa-readable pa-bubble pa-agent pa-md"
 							use:words={reveal.has(j.id)}

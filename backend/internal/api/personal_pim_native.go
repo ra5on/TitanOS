@@ -165,7 +165,12 @@ func (p personalPIM) createPlan(ctx context.Context, u auth.User, r pa.Request) 
 	if err != nil {
 		return pa.Preview{}, "", nil, errors.New("invalid fields for this app")
 	}
-	return pa.Preview{Title: in.Title, Text: strings.TrimSpace(strings.Join(lines, "\n")), Data: jsonPIM(in)}, name, data, nil
+	// 1.45: the card names the calendar, address book or list by its name;
+	// the writer reads only the fields of pimCreateFields back.
+	shown := map[string]any{}
+	_ = json.Unmarshal(jsonPIM(in), &shown)
+	shown["collectionName"] = col.Name
+	return pa.Preview{Title: in.Title, Text: strings.TrimSpace(strings.Join(lines, "\n")), Data: jsonPIM(shown)}, name, data, nil
 }
 func (p personalPIM) write(ctx context.Context, u auth.User, r pa.Request, approved pa.Preview) (pa.Result, error) {
 	fresh, id, data, err := p.createPlan(ctx, u, r)

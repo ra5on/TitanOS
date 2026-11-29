@@ -563,6 +563,17 @@ main:has(> .pa-shell) {
 	margin: 0;
 	white-space: pre-wrap;
 }
+/* 1.45: what a proposal does, in words; long names and addresses wrap
+   between whole words, a long address without spaces breaks rather than
+   running out of the card. */
+.pa-proposal-sentence {
+	margin: 0;
+	font-weight: 650;
+	overflow-wrap: break-word;
+}
+.pa-proposal-rows dd {
+	overflow-wrap: break-word;
+}
 .pa-actions,
 .pa-title-row,
 .pa-approval,

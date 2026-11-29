@@ -8,6 +8,7 @@
 	import { jobOutput, mailFields, sendPreview, sourceLocation, stepTool } from './sources.ts';
 	import { depart } from './guide.ts';
 	import { answerHtml } from './markdown.ts';
+	import { proposalView } from './proposal.ts';
 	import type { Source, Job, Action, Capability } from './api.ts';
 	let {
 		job,
@@ -32,6 +33,8 @@
 	} = $props();
 	const mail = $derived(mailFields(job));
 	const detail = $derived(jobOutput(job));
+	// 1.45: a change or read the Agent proposed, in words – never the call as JSON.
+	const proposal = $derived(mail ? null : proposalView(job, caps, detail?.text ?? ''));
 	const fields = $derived(
 		detail?.data && typeof detail.data === 'object' && !Array.isArray(detail.data)
 			? (detail.data as Record<string, unknown>)
@@ -119,6 +122,13 @@
 					</div>{/if}{/each}
 		</dl>
 		<div class="pa-readable">{mail.text}</div>
+	{:else if proposal}<p class="pa-readable pa-proposal-sentence">{proposal.sentence}</p>
+		{#if proposal.rows.length}<dl class="pa-fields pa-proposal-rows">
+				{#each proposal.rows as row, i (i)}<div>
+						<dt>{row.label}</dt>
+						<dd>{row.value}</dd>
+					</div>{/each}
+			</dl>{/if}
 	{:else if detail?.text}<div class="pa-readable pa-md">{@html answerHtml(detail.text)}</div>{/if}
 	{#if job.request.tool !== 'office.inspect' && (before !== null || after !== null)}
 		<section class:pa-highlight={first} class="pa-diff" data-guide="region">
@@ -129,7 +139,7 @@
 				<pre>{after}</pre>{/if}
 		</section>
 	{/if}
-	{#if !mail && job.status !== 'done' && job.preview && Object.keys(fields).some((k) => !['region', 'before', 'after'].includes(k))}
+	{#if !mail && !proposal && job.status !== 'done' && job.preview && Object.keys(fields).some((k) => !['region', 'before', 'after'].includes(k))}
 		<dl class="pa-fields">
 			{#each Object.entries(fields).filter(([key]) => !['region', 'before', 'after'].includes(key)) as [key, value] (key)}
 				<div>
