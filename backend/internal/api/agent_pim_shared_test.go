@@ -223,3 +223,24 @@ func TestPersonalAgentSharedCalendarCreate(t *testing.T) {
 		t.Fatalf("not written: %+v, %d", child, len(objs))
 	}
 }
+
+// With "Ansehen und bearbeiten" a contact of the shared book is changed in
+// the owner's book; creating stays in the own one.
+func TestAgentSharedContactWrite(t *testing.T) {
+	e := sharedPIMFixture(t)
+	if _, err := e.pim.SetShares(pimstore.Contacts, "anna", pimstore.DefaultBook, []pimstore.GrantSpec{{Account: "alex", Write: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.call(t, "contacts_update", `{"id":"card:`+e.rbook+`/k.vcf","org":"Praxis Sonnenschein"}`); err != nil {
+		t.Fatal(err)
+	}
+	if obj, _ := e.pim.Get(pimstore.Contacts, "anna", pimstore.DefaultBook, "k.vcf"); !strings.Contains(string(obj.Data), "Praxis Sonnenschein") {
+		t.Fatal("not written to anna's book")
+	}
+	if _, err := e.call(t, "contacts_create", `{"first":"Neu","last":"Kontakt"}`); err != nil {
+		t.Fatal(err)
+	}
+	if objs, _ := e.pim.Objects(pimstore.Contacts, "anna", pimstore.DefaultBook); len(objs) != 1 {
+		t.Fatal("created in anna's book", len(objs))
+	}
+}

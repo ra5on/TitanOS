@@ -251,10 +251,9 @@
 											1}{/if}</span
 								><span class="pa-step-text"
 									><b
-										>{step.name}{#if step.state === 'now'}<em>
-												· {msg('stepNow')}</em
-											>{/if}{#if step.state === 'done'}<span class="sr-only">
-												· {msg('stepDone')}</span
+										>{step.name}{#if step.state === 'now'}<em>{' · ' + msg('stepNow')}</em
+											>{/if}{#if step.state === 'done'}<span class="sr-only"
+												>{' · ' + msg('stepDone')}</span
 											>{/if}</b
 									>{#if step.detail}<small>{step.detail}</small>{/if}</span
 								>
