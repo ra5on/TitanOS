@@ -140,8 +140,12 @@
 	.guide {
 		margin: var(--space-3) 0;
 	}
+	/* 1.46: the services of a stack wrap as whole names; on the phone
+	   "immich-machine-learning" broke over three lines and was cut. */
 	.segments {
 		display: inline-flex;
+		flex-wrap: wrap;
+		max-width: 100%;
 		align-self: flex-start;
 		gap: var(--space-1);
 		padding: 3px;
@@ -150,6 +154,7 @@
 		border-radius: var(--radius-ctl);
 	}
 	.segments button {
+		white-space: nowrap;
 		height: 2.25rem;
 		padding: 0 14px;
 		background: transparent;

@@ -19,5 +19,7 @@
 	"docker146.list": "Apps",
 	"docker146.tailnet": "Publish in the tailnet",
 	"docker146.tailnetOffHint": "Makes the app a device of its own in your tailnet with its own https address; off, it is reachable only through the NAS's address.",
-	"docker146.tailnetOnHint": "The app is a device of its own in your tailnet with its own https address. Switching it off takes it out again."
+	"docker146.tailnetOnHint": "The app is a device of its own in your tailnet with its own https address. Switching it off takes it out again.",
+	"docker146.restartNo": "No",
+	"docker146.restartNoHint": "Stays stopped after the NAS restarts."
 }

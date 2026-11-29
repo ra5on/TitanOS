@@ -130,6 +130,20 @@ const compose = (name) => `services:
     labels:
       titanos.webui: "https://[host]:3003"
 `;
+// A stack with four services of real length: the page offers one button each.
+const immichCompose = `services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:release
+    ports: ["2283:2283"]
+    labels:
+      titanos.webui: "2283"
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:release
+  redis:
+    image: docker.io/valkey/valkey:8-bookworm
+  database:
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3
+`;
 const template = `x-titanos:
   name: Immich
   main: immich-server
@@ -315,7 +329,10 @@ async function open(width, theme, phone = false, o = {}) {
       return route.fulfill({ status: 202, body: "" });
     }
     const appPath = /^\/docker\/apps\/([^/]+)$/.exec(p);
-    if (appPath && method === "GET") return json({ compose: compose(decodeURIComponent(appPath[1])) });
+    if (appPath && method === "GET")
+      return json({
+        compose: appPath[1] === "immich" ? immichCompose : compose(decodeURIComponent(appPath[1])),
+      });
     if (p === "/docker/proxy" && method === "GET") return json(proxy(state));
     if (/^\/docker\/proxy\/apps\/[^/]+\/tailnet/.test(p)) {
       state.calls.push(`${method} ${p}`);
@@ -521,7 +538,10 @@ const PAGES = [
   { id: "networks", app: "app:docker", href: "/docker/networks", ready: /frontend/ },
   { id: "cleanup", app: "app:docker", href: "/docker/cleanup", ready: /Build-Cache|Abbilder|Images/ },
   { id: "proxy", app: "app:docker", href: "/settings/proxy", ready: /titan-test/ },
+  { id: "app-stack", app: "app:docker", href: "/docker/apps/immich", ready: /immich-machine-learning/ },
   { id: "store", app: "app:appcenter", href: "/apps", ready: /Immich/ },
+  { id: "store-installed", app: "app:appcenter", href: "/apps", ready: /Immich/, click: /^Installiert/ },
+  { id: "store-sources", app: "app:appcenter", href: "/apps", ready: /Immich/, click: /^(App-)?Quellen$/, then: /CasaOS/ },
   { id: "install", app: "app:appcenter", href: "/apps/install/titanos/immich", ready: /Immich installieren/ },
   { id: "progress", app: "app:appcenter", href: "/apps/install/titanos/immich", ready: /Immich installieren/, progress: true },
   { id: "own", app: "app:appcenter", href: "/apps/new", ready: /Eigenen Container/ },
@@ -532,6 +552,16 @@ async function prepare(target, pg) {
   if (pg.compose) {
     await target.getByRole("button", { name: "Als Compose-Datei bearbeiten" }).click();
     await target.locator("textarea.yaml").waitFor();
+  }
+  if (pg.id === "app-stack") {
+    const lines = await target
+      .locator(".segments.services button")
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    assert.ok(lines.length === 4 && lines.every((h) => h <= 44), `service buttons on one line: ${lines}`);
+  }
+  if (pg.click) {
+    await target.getByRole("button", { name: pg.click }).first().click();
+    if (pg.then) await target.getByText(pg.then).first().waitFor({ timeout: 15000 });
   }
   if (pg.progress) {
     await target.locator("#app-name").fill("photos");

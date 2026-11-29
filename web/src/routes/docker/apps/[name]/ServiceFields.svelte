@@ -80,11 +80,20 @@
 			/>
 		</div>
 	</FormRow>
-	<FormRow label={t('editor.restart')} id="restart" changed={ed.differs('restart')}>
+	<!-- 1.46: "Nein" short in the list (the long text did not fit the phone's
+	     select), what it means as the row's hint. -->
+	<FormRow
+		label={t('editor.restart')}
+		id="restart"
+		changed={ed.differs('restart')}
+		hint={form.restart === 'no' ? t('docker146.restartNoHint') : ''}
+	>
 		<div class="line">
 			<select id="restart" class="field" bind:value={form.restart} onchange={ed.commit}
 				>{#each RESTART_POLICIES as policy (policy)}<option value={policy}
-						>{t(`editor.restart.${policy}` as 'editor.restart.no')}</option
+						>{policy === 'no'
+							? t('docker146.restartNo')
+							: t(`editor.restart.${policy}` as 'editor.restart.no')}</option
 					>{/each}{#if !RESTART_POLICIES.includes(form.restart)}<option value={form.restart}
 						>{form.restart}</option
 					>{/if}</select
