@@ -144,7 +144,7 @@
 	"pa.voiceBrowserPermission": "Der Browser erlaubt keinen Mikrofonzugriff. Erlaube das Mikrofon in den Website-Einstellungen und versuche es erneut.",
 	"pa.voiceSetup": "Die benötigten lokalen Dienste müssen eingerichtet und für dein Konto freigegeben sein.",
 	"pa.voiceDenied": "Für diesen Modus fehlen deinem Konto Freigaben.",
-	"pa.voiceServices": "Sprachdienste einrichten",
+	"pa.voiceServices": "Sprache einrichten",
 	"pa.mic": "Spracheingabe",
 	"pa.micStart": "Aufnahme starten",
 	"pa.micStop": "Aufnahme übernehmen",

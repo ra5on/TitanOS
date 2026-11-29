@@ -144,7 +144,7 @@
 	"pa.voiceBrowserPermission": "The browser denied microphone access. Allow the microphone in site settings and try again.",
 	"pa.voiceSetup": "The required local services must be configured and available to your account.",
 	"pa.voiceDenied": "Your account needs additional permissions for this mode.",
-	"pa.voiceServices": "Set up speech services",
+	"pa.voiceServices": "Set up speech",
 	"pa.mic": "Voice input",
 	"pa.micStart": "Start recording",
 	"pa.micStop": "Use recording",
