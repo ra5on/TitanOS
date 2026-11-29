@@ -273,7 +273,9 @@
 	}
 	.name {
 		min-width: 0;
-		overflow-wrap: anywhere;
+		/* An account name breaks only when it does not fit at all (at its
+		   hyphens first), never at any letter. */
+		overflow-wrap: break-word;
 		font-weight: 600;
 	}
 	.row select {
