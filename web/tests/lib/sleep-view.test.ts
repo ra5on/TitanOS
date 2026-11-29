@@ -3,6 +3,7 @@ import type { DiskSleepStatus } from '../../src/lib/api.ts';
 import { i18n } from '../../src/lib/i18n/index.svelte.ts';
 import {
 	diskSleep,
+	sleepCount,
 	sleepListed,
 	sleepSince,
 	volumeSleep,
@@ -168,5 +169,17 @@ describe('sleep view', () => {
 		// Two wakes by TitanOS's own data, one unknown: that order.
 		expect(wakeHints(disk[0])).toEqual(['systemData', 'unknown']);
 		expect(wakeHints({ ...disk[0], wakes: undefined })).toEqual([]);
+	});
+
+	it('says how many hard disks sleep, in singular where German needs it', () => {
+		const locale = i18n.locale;
+		i18n.locale = 'de';
+		try {
+			expect(sleepCount(3, 4)).toBe('3 von 4 Festplatten schlafen');
+			expect(sleepCount(1, 4)).toBe('1 von 4 Festplatten schläft');
+			expect(sleepCount(0, 1)).toBe('0 von 1 Festplatte schläft');
+		} finally {
+			i18n.locale = locale;
+		}
 	});
 });

@@ -415,6 +415,73 @@ async function checkLayout(page, phone, label) {
   );
   assert.ok(sideways <= 1, `${label}: scrolls sideways by ${sideways} px`);
 }
+/**
+ * Contrast of the texts 1.44 brought (state words, sub-lines, links) against
+ * what lies under them; on the window's glass the theme's surface stands in
+ * for the glass (the wallpaper behind it cannot be read from the page).
+ */
+async function contrastIn(page, phone, label, selectors) {
+  const target = phone ? page : await windowFrame(page);
+  const low = await target.evaluate((selectors) => {
+    const ctx = document
+      .createElement("canvas")
+      .getContext("2d", { willReadFrequently: true });
+    const rgba = (c) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "rgba(0,0,0,0)";
+      ctx.fillStyle = c;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const over = (top, below) =>
+      [0, 1, 2].map((i) => top[i] * top[3] + below[i] * (1 - top[3])).concat(1);
+    const lum = ([r, g, b]) => {
+      const f = (v) => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const surface = rgba(
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--surface")
+        .trim() || "#fff",
+    );
+    const background = (el) => {
+      const layers = [];
+      for (let at = el; at; at = at.parentElement) {
+        const c = rgba(getComputedStyle(at).backgroundColor);
+        if (c[3] > 0) {
+          layers.push(c);
+          if (c[3] >= 1) break;
+        }
+      }
+      let bg = [...surface.slice(0, 3), 1];
+      for (const layer of layers.reverse()) bg = over(layer, bg);
+      return bg;
+    };
+    const out = [];
+    let checked = 0;
+    for (const sel of selectors)
+      for (const el of document.querySelectorAll(sel)) {
+        if (!el.getClientRects().length || !el.textContent.trim()) continue;
+        if (el.closest(":disabled, [aria-disabled='true']")) continue;
+        const bg = background(el);
+        const fg = over(rgba(getComputedStyle(el).color), bg);
+        const [l1, l2] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+        const ratio = (l1 + 0.05) / (l2 + 0.05);
+        checked++;
+        if (ratio < 4.5)
+          out.push(
+            `${sel} "${el.textContent.trim().slice(0, 30)}" ${ratio.toFixed(2)}`,
+          );
+      }
+    return { out, checked };
+  }, selectors);
+  assert.deepEqual(low.out, [], `${label}: contrast under 4.5:1`);
+  assert.ok(low.checked >= 4, `${label}: only ${low.checked} texts measured`);
+}
 async function shot(page, name) {
   if (!shots) return;
   await page.waitForTimeout(400);
@@ -483,6 +550,13 @@ test("storage: side bar, overview, volumes, disks", async () => {
       await f.getByText("Beobachten", { exact: true }).waitFor();
       await f.getByText("SMART gut", { exact: true }).first().waitFor();
       await checkLayout(page, false, `overview ${theme}`);
+      await contrastIn(page, false, `overview ${theme}`, [
+        ".use-title",
+        ".use .state",
+        ".legend li",
+        ".row-link .state",
+        ".row-link .srow-desc",
+      ]);
       await shot(page, `storage-desktop-${theme}`);
       // A volume row leads to the page Volumes with its details.
       await f.getByRole("link", { name: /^Archiv/ }).click();
@@ -531,6 +605,17 @@ test("storage: Ruhezustand on one page", async () => {
       await f.getByText("Nie (nur SSDs)").waitFor();
       await f.getByText("Was hat geweckt?").waitFor();
       await checkLayout(page, false, `sleep ${theme}`);
+      await contrastIn(page, false, `sleep ${theme}`, [
+        ".state.asleep",
+        ".state.awake",
+        ".state.other",
+        ".disk-sub",
+        ".vol-title",
+        ".value-btn",
+        ".note",
+        ".sum-text span",
+        ".wake .when",
+      ]);
       await shot(page, `storage-desktop-sleep-${theme}`);
       if (theme !== "graphit") continue;
       // − / + steps through the times and saves once, a moment later.
@@ -677,7 +762,10 @@ test("VM page: head with pills, power, start, network, advanced", async () => {
         .first()
         .waitFor();
       await f.getByText(/^Läuft seit/).waitFor();
-            await f.getByText(/192\.168\.1\.10/).first().waitFor();
+      await f
+        .getByText(/192\.168\.1\.10/)
+        .first()
+        .waitFor();
       await f.getByRole("heading", { name: "Leistung" }).waitFor();
       await f.getByRole("group", { name: "Prozessor" }).waitFor();
       await f.getByRole("radio", { name: /^Dein Netzwerk/ }).waitFor();
@@ -689,6 +777,15 @@ test("VM page: head with pills, power, start, network, advanced", async () => {
       );
       await f.getByLabel("Mit dem NAS starten").waitFor();
       await f.getByRole("heading", { name: "Erweitert" }).waitFor();
+      // A row of "Erweitert" opens with the first click right after loading.
+      const disks = f.getByRole("button", { name: "Platten: Aufklappen" });
+      await disks.click();
+      assert.equal(
+        await f
+          .getByRole("button", { name: "Platten: Zuklappen" })
+          .getAttribute("aria-expanded"),
+        "true",
+      );
       for (const row of [
         "Auslastung",
         "Anschluss der Festplatte",
@@ -699,6 +796,14 @@ test("VM page: head with pills, power, start, network, advanced", async () => {
       ])
         await f.getByText(row, { exact: true }).first().waitFor();
       await checkLayout(page, false, `vm page ${theme}`);
+      await contrastIn(page, false, `vm page ${theme}`, [
+        ".state-line .state",
+        ".figures",
+        ".tag",
+        ".srow-desc",
+        ".srow-summary",
+        ".agent-ok",
+      ]);
       await shotFull(page, `vm-desktop-${theme}`);
       // The screen is the first pill; back to the settings from there.
       if (theme === "graphit") {
@@ -795,6 +900,16 @@ test("new VM from an image: one disk, used directly", async () => {
       await haos.click();
       assert.equal(await direct.getAttribute("aria-checked"), "true");
       await checkLayout(page, false, `new VM ${theme}`);
+      await contrastIn(page, false, `new VM ${theme}`, [
+        ".name-state .ok",
+        ".image-place",
+        ".image-name",
+        ".other .image-name",
+        ".note",
+        ".sum",
+        ".card .desc",
+        ".link-btn",
+      ]);
       await shot(page, `vmnew-desktop-${theme}`);
       if (theme === "graphit") {
         await f.getByRole("button", { name: /Alle \d+ zeigen/ }).click();

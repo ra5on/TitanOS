@@ -267,9 +267,9 @@ const PROGRAMS: Record<string, Menu[]> = {
 			cmd('vms.remove', 'menubar.vms.remove'),
 		]),
 		menu('view', 'menubar.menu.view', [
+			// 1.44: Übersicht and Hardware are one page, the settings of the VM.
 			radio('vms.tab.overview', 'menubar.vms.overview'),
 			radio('vms.tab.screen', 'menubar.vms.screen'),
-			radio('vms.tab.hardware', 'menubar.vms.hardware'),
 			radio('vms.tab.snapshots', 'menubar.vms.snapshots'),
 			radio('vms.tab.schedule', 'menubar.vms.schedule'),
 		]),

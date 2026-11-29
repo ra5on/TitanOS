@@ -55,7 +55,11 @@
 		const latest = status.snapshots
 			.filter((s) => !s.incomplete)
 			.sort((a, b) => b.created.localeCompare(a.created))[0];
-		const parts = [t('vmpage.snapshotCount', { count: status.snapshots.length })];
+		const parts = [
+			status.snapshots.length === 1
+				? t('vmpage.snapshotCountOne')
+				: t('vmpage.snapshotCount', { count: status.snapshots.length }),
+		];
 		if (latest) parts.push(formatDateTime(new Date(latest.created)));
 		if (status.schedule.enabled)
 			parts.push(t('vms.ov.snapshotPlanOn', { time: status.schedule.time }));

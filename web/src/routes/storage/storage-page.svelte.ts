@@ -254,9 +254,12 @@ export class StoragePage {
 		refreshStorage();
 	};
 
-	constructor(tab: 'volumes' | 'disks') {
+	/** The page this object serves; the overview and the checks only borrow its state. */
+	place: 'volumes' | 'disks' | 'overview' | 'checks';
+	constructor(tab: 'volumes' | 'disks', place: StoragePage['place'] = tab) {
 		this.tab = tab;
-		this.navigation = storageNavigation(session.data?.user?.name ?? '', tab);
+		this.place = place;
+		this.navigation = storageNavigation(session.data?.user?.name ?? '', place);
 		this.query = this.navigation.query;
 		this.filter = this.navigation.filter;
 		this.volumeFilter = this.navigation.volume;
@@ -290,12 +293,12 @@ export class StoragePage {
 					this.filter = 'all';
 					this.selectedDisk = '';
 				}
-				if (hash.startsWith('volume-') && this.tab === 'volumes') {
+				if (hash.startsWith('volume-') && this.place === 'volumes') {
 					this.selected = hash.slice(7);
 					this.query = '';
 					this.filter = 'all';
 				}
-				if (hash.startsWith('disk-') && this.tab === 'disks') {
+				if (hash.startsWith('disk-') && this.place === 'disks') {
 					this.pendingDisk = hash.slice(5);
 					this.query = '';
 					this.filter = 'all';
@@ -312,7 +315,8 @@ export class StoragePage {
 
 		$effect(() => {
 			const name = this.detailName;
-			if (this.canAdminister && name && this.tab === 'volumes') untrack(() => this.loadUsage(name));
+			if (this.canAdminister && name && this.place === 'volumes')
+				untrack(() => this.loadUsage(name));
 		});
 
 		$effect(() => {

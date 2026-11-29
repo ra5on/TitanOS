@@ -23,11 +23,12 @@
 	import CreateVolumeDialog from './CreateVolumeDialog.svelte';
 	import { lockedBlocks } from './crypt.ts';
 	import { stateTone } from './labels.ts';
+	import { sleepCount } from './sleep-view.ts';
 	import { StoragePage } from './storage-page.svelte.ts';
 
 	const admin = $derived(['owner', 'admin'].includes(session.data?.user?.role ?? ''));
 	// The hint about missing checks, as before on the one storage page.
-	const sp = new StoragePage('volumes');
+	const sp = new StoragePage('volumes', 'overview');
 	const volumes = $derived(storage.status?.volumes ?? []);
 	const disks = $derived(storage.status?.disks ?? []);
 	let creating = $state(false);
@@ -89,7 +90,9 @@
 	function volumeLine(volume: Volume): string {
 		const parts = [
 			t(`level.${volume.level}`),
-			t('stg.disksCount', { count: volume.members.length }),
+			volume.members.length === 1
+				? t('stg.disksCountOne')
+				: t('stg.disksCount', { count: volume.members.length }),
 			t(`fs.${volume.filesystem}`),
 		];
 		if (volume.mounted && volume.sizeBytes > 0)
@@ -123,10 +126,16 @@
 		if (disk.smart?.temperatureC) parts.push(`${disk.smart.temperatureC} °C`);
 		if (disk.smart && disk.smart.powerOnHours > 0)
 			parts.push(
-				t('stg.runningDays', { days: days.format(Math.floor(disk.smart.powerOnHours / 24)) }),
+				Math.floor(disk.smart.powerOnHours / 24) === 1
+					? t('stg.runningDaysOne')
+					: t('stg.runningDays', { days: days.format(Math.floor(disk.smart.powerOnHours / 24)) }),
 			);
 		if (disk.smart && disk.smart.errors > 0)
-			parts.push(t('stg.errors', { count: disk.smart.errors }));
+			parts.push(
+				disk.smart.errors === 1
+					? t('stg.errorsOne')
+					: t('stg.errors', { count: disk.smart.errors }),
+			);
 		if (disk.smart && disk.smart.wearPercent >= 0)
 			parts.push(t('disk.smartWear', { percent: disk.smart.wearPercent }));
 		return parts.join(' · ');
@@ -201,7 +210,9 @@
 				{#if volumes.length}
 					<span class="state {problems ? 'error' : working ? 'warn' : 'ok'}"
 						><Icon name={problems || working ? 'warning' : 'check'} size={15} />{problems
-							? t('stg.problems', { count: problems })
+							? problems === 1
+								? t('stg.problemsOne')
+								: t('stg.problems', { count: problems })
 							: working
 								? t('stg.working', { count: working })
 								: t('stg.allHealthy')}</span
@@ -297,10 +308,7 @@
 				icon="moon"
 				title={t('desktop.side.sleep')}
 				desc={sleepers.length
-					? t('sleep.count', {
-							asleep: sleepers.filter((disk) => disk.state === 'asleep').length,
-							total: sleepers.length,
-						})
+					? sleepCount(sleepers.filter((disk) => disk.state === 'asleep').length, sleepers.length)
 					: t('stg.sleepDesc')}
 			/>
 			<SettingRow

@@ -1,6 +1,7 @@
 type Navigation = {
 	account: string;
-	tab: 'volumes' | 'disks';
+	/** The page the place belongs to (1.44: overview and checks keep their own). */
+	tab: 'volumes' | 'disks' | 'overview' | 'checks';
 	query: string;
 	filter: string;
 	volume: string;

@@ -112,7 +112,7 @@
 	"stg.usedOf": "{used} of {total} used",
 	"stg.free": "Free {free}",
 	"stg.allHealthy": "All healthy",
-	"stg.problems": "{count} with a problem",
+	"stg.problems": "{count} with problems",
 	"stg.working": "{count} in progress",
 	"stg.healthy": "Healthy",
 	"stg.locked": "Locked",
@@ -125,7 +125,7 @@
 	"stg.more": "More",
 	"stg.sleepDesc": "When hard disks go to sleep",
 	"stg.checksDesc": "Check volumes, maintenance plan, SMART and disk tools",
-	"stg.cacheOn": "On for {count} of {total} volumes",
+	"stg.cacheOn": "On for {count} of {total}",
 	"stg.cacheOff": "Off · per volume a read or read-and-write cache",
 	"stg.adoptDesc": "Take over existing volumes, replace a disk",
 	"stg.checkNow": "Check volumes",
@@ -169,5 +169,14 @@
 	"vmpage.editAll": "Edit all settings",
 	"vmpage.editAllDesc": "Name, description, cores, devices, folders, schedule and drive",
 	"vmpage.cdEmpty": "empty",
-	"vmnew.openWith": "New VM with it"
+	"vmnew.openWith": "New VM with it",
+	"stg.disksCountOne": "1 disk",
+	"stg.runningDaysOne": "running for 1 day",
+	"stg.errorsOne": "1 error in SMART",
+	"stg.problemsOne": "1 with a problem",
+	"stg.mismatchesOne": "Last check: 1 mismatch",
+	"stg.planOnOne": "On · 1 task",
+	"vmpage.snapshotCountOne": "1 snapshot",
+	"sleep.countOneDisk": "{asleep} of 1 hard disk asleep",
+	"sleep.countOne": "1 of {total} hard disks asleep"
 }

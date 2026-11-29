@@ -129,6 +129,10 @@
 		font-weight: 600;
 		overflow-wrap: break-word;
 	}
+	/* On the tinted chosen card the grey would lose contrast: a step closer to the text. */
+	.card[aria-checked='true'] .desc {
+		color: color-mix(in srgb, var(--muted) 55%, var(--text));
+	}
 	.desc {
 		color: var(--muted);
 		font-size: var(--text-sm);

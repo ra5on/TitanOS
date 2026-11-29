@@ -29,6 +29,7 @@
 	import { storage } from '#lib/storage.svelte.ts';
 	import { SLEEP_MINUTES, sleepBody, stepSleep } from '../disk-sleep.ts';
 	import {
+		sleepCount,
 		sleepListed,
 		sleepSince,
 		wakeCausesText,
@@ -118,6 +119,9 @@
 			saved = true;
 		} catch (err) {
 			error = apiErrorText(err);
+			// The switch shows the setting the NAS has again.
+			const toggle = document.getElementById('sleep-enable') as HTMLInputElement | null;
+			if (toggle) toggle.checked = enabled;
 		} finally {
 			saving = false;
 			shownMinutes = null;
@@ -315,7 +319,7 @@
 				<strong
 					>{disks.length === 0
 						? t('storage.sleepNoDisks')
-						: t('sleep.count', { asleep, total: disks.length })}</strong
+						: sleepCount(asleep, disks.length)}</strong
 				>
 				{#if wakes[0]}<span
 						>{t('sleep.lastWake', {
@@ -516,7 +520,7 @@
 		border-radius: 6px;
 		background: none;
 		box-shadow: none;
-		color: var(--accent-text, var(--accent));
+		color: color-mix(in srgb, var(--accent) 78%, var(--text));
 		font-size: var(--text-sm);
 		gap: 2px;
 	}
@@ -607,7 +611,7 @@
 		white-space: nowrap;
 	}
 	.state.asleep {
-		color: var(--sleep-text, color-mix(in srgb, #8e8cff 70%, var(--text)));
+		color: var(--sleep-text, color-mix(in srgb, #7d7aff 50%, var(--text)));
 	}
 	.state.awake {
 		color: var(--ok-text);

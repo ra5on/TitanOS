@@ -14,7 +14,7 @@
 	import { StoragePage } from '../storage-page.svelte.ts';
 	import type { Volume } from '#lib/api.ts';
 
-	const sp = new StoragePage('volumes');
+	const sp = new StoragePage('volumes', 'checks');
 	let formatDrive = $state(false);
 
 	const canCheck = (volume: Volume) =>
@@ -27,7 +27,10 @@
 		if (volume.state === 'checking' && volume.sync)
 			return t('stg.checkRunning', { percent: formatPercent(volume.sync.percent) });
 		if (volume.level === 'raid0' && volume.filesystem !== 'btrfs') return t('stg.checkRaid0');
-		if (volume.mismatches > 0) return t('stg.mismatches', { count: volume.mismatches });
+		if (volume.mismatches > 0)
+			return volume.mismatches === 1
+				? t('stg.mismatchesOne')
+				: t('stg.mismatches', { count: volume.mismatches });
 		return t(volume.filesystem === 'btrfs' ? 'stg.checkBtrfs' : 'stg.checkRaid');
 	}
 	const plan = $derived(sp.maintenance);
@@ -89,7 +92,9 @@
 				? plan.settings.enabled
 					? next
 						? t('stg.planNext', { time: formatDateTime(new Date(next)) })
-						: t('stg.planOn', { count: plan.settings.jobs.length })
+						: plan.settings.jobs.length === 1
+							? t('stg.planOnOne')
+							: t('stg.planOn', { count: plan.settings.jobs.length })
 					: t('stg.planOff')
 				: t('stg.planDesc')}
 		/>

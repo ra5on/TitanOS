@@ -1238,7 +1238,7 @@
 		outline-offset: -2px;
 	}
 	.image[aria-checked='true'] .mark {
-		color: var(--accent-text, var(--accent));
+		color: color-mix(in srgb, var(--accent) 78%, var(--text));
 	}
 	.mark {
 		flex: none;
@@ -1267,7 +1267,7 @@
 		overflow-wrap: anywhere;
 	}
 	.other {
-		color: var(--accent-text, var(--accent));
+		color: color-mix(in srgb, var(--accent) 78%, var(--text));
 	}
 	.other .file-ico {
 		color: inherit;
@@ -1313,7 +1313,7 @@
 		padding: 0;
 		border: 0;
 		background: none;
-		color: var(--accent-text, var(--accent));
+		color: color-mix(in srgb, var(--accent) 78%, var(--text));
 		font: inherit;
 		cursor: pointer;
 	}

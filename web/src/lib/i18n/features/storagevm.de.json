@@ -112,7 +112,7 @@
 	"stg.usedOf": "{used} von {total} belegt",
 	"stg.free": "Frei {free}",
 	"stg.allHealthy": "Alles gesund",
-	"stg.problems": "{count} mit Problem",
+	"stg.problems": "{count} mit Problemen",
 	"stg.working": "{count} in Arbeit",
 	"stg.healthy": "Gesund",
 	"stg.locked": "Gesperrt",
@@ -125,7 +125,7 @@
 	"stg.more": "Mehr",
 	"stg.sleepDesc": "Wann Festplatten einschlafen",
 	"stg.checksDesc": "Volumes prüfen, Wartungsplan, SMART und Plattenwerkzeuge",
-	"stg.cacheOn": "An bei {count} von {total} Volumes",
+	"stg.cacheOn": "An bei {count} von {total}",
 	"stg.cacheOff": "Aus · je Volume Lese- oder Lese-und-Schreib-Cache",
 	"stg.adoptDesc": "Vorhandene Volumes übernehmen, eine Platte ersetzen",
 	"stg.checkNow": "Volumes prüfen",
@@ -169,5 +169,14 @@
 	"vmpage.editAll": "Alle Einstellungen bearbeiten",
 	"vmpage.editAllDesc": "Name, Beschreibung, Kerne, Geräte, Ordner, Zeitplan und Laufwerk",
 	"vmpage.cdEmpty": "leer",
-	"vmnew.openWith": "Neue VM damit"
+	"vmnew.openWith": "Neue VM damit",
+	"stg.disksCountOne": "1 Platte",
+	"stg.runningDaysOne": "läuft seit 1 Tag",
+	"stg.errorsOne": "1 Fehler laut SMART",
+	"stg.problemsOne": "1 mit Problem",
+	"stg.mismatchesOne": "Letzte Prüfung: 1 Abweichung",
+	"stg.planOnOne": "An · 1 Aufgabe",
+	"vmpage.snapshotCountOne": "1 Snapshot",
+	"sleep.countOneDisk": "{asleep} von 1 Festplatte schläft",
+	"sleep.countOne": "1 von {total} Festplatten schläft"
 }

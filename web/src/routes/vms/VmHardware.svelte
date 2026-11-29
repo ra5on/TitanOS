@@ -90,6 +90,9 @@
 			error = apiErrorText(err);
 			vcpus = vm.vcpus;
 			memoryMiB = vm.memoryMiB;
+			// The switch shows what the VM has again.
+			const autostart = document.getElementById('hw-autostart') as HTMLInputElement | null;
+			if (autostart) autostart.checked = vm.autostart;
 		} finally {
 			saving = false;
 		}
@@ -210,40 +213,43 @@
 	</SettingGroup>
 
 	<SettingGroup title={t('vms.ov.network')} id="hw-network">
-		<ChoiceCards
-			label={t('vms.ov.network')}
-			value={vm.network}
-			disabled={locked || saving}
-			onchange={(value) => void save({ network: value })}
-			options={[
-				{ value: 'user', title: t('vmhw.private'), desc: t('vmhw.privateHint'), icon: 'shield' },
-				{
-					value: 'bridge',
-					title: t('vmhw.home'),
-					desc: bridge || network === 'bridge' ? t('vmhw.homeHint') : t('vmhw.noBridge'),
-					icon: 'home',
-					disabled: !bridge && network !== 'bridge',
-				},
-				...networks
-					.filter((n) => n.bridge || vm.network === `network:${n.id}`)
-					.map((n) => ({
-						value: `network:${n.id}` as const,
-						title: n.name,
-						desc: n.vlan ? `VLAN ${n.vlan}` : t('vmhw.own'),
-						icon: 'globe' as const,
-					})),
-				...(network === 'own' && !networks.some((n) => vm.network === `network:${n.id}`)
-					? [
-							{
-								value: vm.network,
-								title: t('vmhw.own'),
-								desc: vm.network.replace(/^network:/, ''),
-								icon: 'globe' as const,
-							},
-						]
-					: []),
-			]}
-		/>
+		<!-- A refused change shows the network the VM has again. -->
+		{#key `${vm.network}|${error}`}
+			<ChoiceCards
+				label={t('vms.ov.network')}
+				value={vm.network}
+				disabled={locked || saving}
+				onchange={(value) => void save({ network: value })}
+				options={[
+					{ value: 'user', title: t('vmhw.private'), desc: t('vmhw.privateHint'), icon: 'shield' },
+					{
+						value: 'bridge',
+						title: t('vmhw.home'),
+						desc: bridge || network === 'bridge' ? t('vmhw.homeHint') : t('vmhw.noBridge'),
+						icon: 'home',
+						disabled: !bridge && network !== 'bridge',
+					},
+					...networks
+						.filter((n) => n.bridge || vm.network === `network:${n.id}`)
+						.map((n) => ({
+							value: `network:${n.id}` as const,
+							title: n.name,
+							desc: n.vlan ? `VLAN ${n.vlan}` : t('vmhw.own'),
+							icon: 'globe' as const,
+						})),
+					...(network === 'own' && !networks.some((n) => vm.network === `network:${n.id}`)
+						? [
+								{
+									value: vm.network,
+									title: t('vmhw.own'),
+									desc: vm.network.replace(/^network:/, ''),
+									icon: 'globe' as const,
+								},
+							]
+						: []),
+				]}
+			/>
+		{/key}
 	</SettingGroup>
 	{#if running}<p class="muted small">{t('vmhw.runningHint')}</p>{/if}
 	{#if saving}<p class="muted small" role="status">{t('vmhw.saving')}</p>{/if}
