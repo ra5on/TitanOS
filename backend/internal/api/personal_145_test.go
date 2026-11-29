@@ -550,3 +550,34 @@ func TestPersonalAgentNASReadAndFileAction(t *testing.T) {
 		t.Fatal("user planned a folder in a share it may not open")
 	}
 }
+
+// The address of the own SearXNG: only administrators set it, only an
+// http(s) address without login, query or fragment is taken, and an
+// address of the archived KI-Agent keeps working until one is saved.
+func TestPersonalAgentWebSettings(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	if err := ts.store.WriteJSON(agentSettingsFile, map[string]any{"search": map[string]string{"url": "http://192.168.1.5:8580"}}); err != nil {
+		t.Fatal(err)
+	}
+	ts.server.agentConf.loaded = false
+	if got := personalHTTP[personalWebSettings](t, ts, ts.client, "GET", "/web", nil); got.Searx != "http://192.168.1.5:8580" {
+		t.Fatalf("legacy address lost: %+v", got)
+	}
+	for _, bad := range []string{"ftp://x", "http://user:pw@x", "http://x/?q=1", "x"} {
+		if res, _ := ts.do(ts.client, "PUT", personalBase+"/web", map[string]string{"searx": bad}); res.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, res.StatusCode)
+		}
+	}
+	if got := personalHTTP[personalWebSettings](t, ts, ts.client, "PUT", "/web", map[string]string{"searx": "http://10.0.0.2:8580/"}); got.Searx != "http://10.0.0.2:8580" {
+		t.Fatalf("saved: %+v", got)
+	}
+	bea, _ := ts.users.Create("bea", testPassword, auth.RoleUser)
+	other := ts.newClient()
+	ts.do(other, "POST", "/api/v1/login", credentials{Name: bea.Name, Password: testPassword})
+	if res, _ := ts.do(other, "PUT", personalBase+"/web", map[string]string{"searx": ""}); res.StatusCode != http.StatusForbidden {
+		t.Fatal("a user changed the search", res.StatusCode)
+	}
+	if ts.server.personalWeb().Searx != "http://10.0.0.2:8580" {
+		t.Fatal("setting changed by a user")
+	}
+}

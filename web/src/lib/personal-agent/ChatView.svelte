@@ -3,7 +3,7 @@
 	import AgentDots from './AgentDots.svelte';
 	import Figure from './Figure.svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { sourceTitle, msg, iconFor, jobTitle, outputKind, failure } from './labels.ts';
+	import { sourceTitle, msg, iconFor, jobTitle, outputKind, failure, capTitle } from './labels.ts';
 	import { jobOutput, mailFields, sourceLocation, stepTool, visibleSources } from './sources.ts';
 	import { motifFor } from './guide.ts';
 	import { answerHtml } from './markdown.ts';
@@ -113,7 +113,14 @@
 	}
 	function doing(j: Job) {
 		const id = j.currentTool || j.request.tool;
-		return caps.find((c) => c.id === id)?.title || jobTitle(j, caps);
+		const cap = caps.find((c) => c.id === id);
+		return cap ? capTitle(cap) : jobTitle(j, caps);
+	}
+	// 1.45: a job the Agent proposed has no words of the person; it names
+	// its capability instead of repeating the question.
+	function proposedTitle(j: Job) {
+		const cap = caps.find((c) => c.id === j.request.tool);
+		return cap ? capTitle(cap) : j.request.tool;
 	}
 </script>
 
@@ -145,9 +152,12 @@
 			{#if index === 0 || date(j.created) !== date(jobs[index - 1].created)}<p class="pa-date">
 					{date(j.created)}
 				</p>{/if}
-			<p class="pa-bubble pa-user" class:pa-enter={fresh.has(j.id)}>
-				{j.request.prompt || caps.find((c) => c.id === j.request.tool)?.title || j.request.tool}
-			</p>
+			{#if j.parent}<p class="pa-proposed" class:pa-enter={fresh.has(j.id)}>
+					<Icon name={iconFor(j.request.tool)} size={14} />{msg('proposed')} · {proposedTitle(j)}
+				</p>
+			{:else}<p class="pa-bubble pa-user" class:pa-enter={fresh.has(j.id)}>
+					{j.request.prompt || proposedTitle(j)}
+				</p>{/if}
 			<div class="pa-reply" class:pa-enter={fresh.has(j.id)} data-guide={'reply-' + j.id}>
 				<div class="pa-author">
 					<span class="pa-logo"><Icon name="sparkle" size={18} /></span><b>Agent</b><time

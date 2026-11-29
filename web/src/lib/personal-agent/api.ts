@@ -20,6 +20,8 @@ export type JobStatus =
 export type Job = {
 	currentTool?: string;
 	id: string;
+	/** The chat.ask job whose model proposed this one (1.45). */
+	parent?: string;
 	request: JobRequest;
 	status: JobStatus;
 	phase: string;
@@ -43,6 +45,8 @@ export type Capability = {
 	sensitive: boolean;
 	effective: Level;
 	ceiling: Level;
+	/** The personal level while the account chose none (1.45). */
+	preferred?: Level;
 	reason?: string;
 };
 export type Settings = {
@@ -105,6 +109,13 @@ export function saveLimits(account: string, rights: Record<string, Level>) {
 		base + '/limits/' + esc(account),
 		{ rights },
 	);
+}
+export type WebSettings = { searx: string };
+export function webSettings() {
+	return api.get<WebSettings>(base + '/web');
+}
+export function saveWebSettings(v: WebSettings) {
+	return api.put<WebSettings>(base + '/web', v);
 }
 export function getMemory() {
 	return api.get<{ items: string[] }>(base + '/memory');

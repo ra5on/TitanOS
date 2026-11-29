@@ -13,7 +13,7 @@
 		type Source,
 		type Level,
 	} from './api.ts';
-	import { reason, msg } from './labels.ts';
+	import { reason, msg, capTitle, appTitle, preferredLevel } from './labels.ts';
 	import Appearance from './Appearance.svelte';
 	import Skills from './Skills.svelte';
 	import ModelSettings from './ModelSettings.svelte';
@@ -110,19 +110,18 @@
 	>
 		<summary><Icon name="shield" />{msg('permissions')}</summary>
 		<p class="pa-muted">{msg('rightsNote')}</p>
-		{#each groups as group}<h3>{group}</h3>
+		{#each groups as group}<h3>{appTitle(group)}</h3>
 			<div class="pa-rights">
 				{#each snapshot.capabilities.filter((c) => c.app === group) as c (c.id)}
 					<label
 						><span
-							><b>{c.title}</b><small
+							><b>{capTitle(c)}</b><small
 								>{msg('effective')} · {msg(c.effective)}{reason(c) ? ' · ' + reason(c) : ''}</small
 							></span
 						>
 						<select
-							aria-label={c.title}
-							value={snapshot.settings.rights?.[c.id] ??
-								(c.id === 'agent.example' ? 'auto' : 'ask')}
+							aria-label={capTitle(c)}
+							value={snapshot.settings.rights?.[c.id] ?? preferredLevel(c)}
 							disabled={pending}
 							onchange={(e) => choose(c.id, e.currentTarget.value as Level)}
 						>

@@ -388,6 +388,18 @@ main:has(> .pa-shell) {
 	background: var(--pa-userBubble);
 	border: 1px solid var(--pa-line);
 }
+/* 1.45: a job the Agent proposed – no bubble of the person, a quiet line
+   with its capability; it wraps between whole words. */
+.pa-proposed {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin: 0;
+	font-size: 0.86rem;
+	font-weight: 600;
+	color: var(--pa-muted);
+}
 .pa-agent {
 	background: var(--pa-agentBubble);
 	padding: 8px 0;
