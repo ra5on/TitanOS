@@ -202,6 +202,30 @@ func (e *env) directive(t *testing.T, where string, d []string) {
 		e.mu.Lock()
 		e.tasksGone = d[1] == "off"
 		e.mu.Unlock()
+	case d[0] == "share" && len(d) == 6:
+		// @share calendar|tasks|contacts <collection> <account> read|write <NAME>:
+		// alex shares a collection (1.49); NAME keeps the recipient's id.
+		grants, err := e.store.SetShares(store.Kind(d[1]), "alex", d[2], []store.GrantSpec{{Account: d[3], Write: d[4] == "write"}})
+		if err != nil || len(grants) != 1 {
+			t.Fatalf("%s: %v %v", where, grants, err)
+		}
+		e.saved[d[5]] = grants[0].ID
+	case d[0] == "unshare" && len(d) == 3:
+		// @unshare calendar|tasks|contacts <collection>: alex ends sharing.
+		if _, err := e.store.SetShares(store.Kind(d[1]), "alex", d[2], nil); err != nil {
+			t.Fatalf("%s: %v", where, err)
+		}
+	case d[0] == "same" && len(d) == 3:
+		// @same NAME OTHER: two saved values are equal.
+		if e.saved[d[1]] != e.saved[d[2]] {
+			t.Fatalf("%s: %s %q != %s %q", where, d[1], e.saved[d[1]], d[2], e.saved[d[2]])
+		}
+	case d[0] == "forget" && len(d) == 2:
+		// @forget <account>: the account is deleted (store.ForgetUser).
+		delete(e.users, d[1])
+		if err := e.store.ForgetUser(d[1]); err != nil {
+			t.Fatalf("%s: %v", where, err)
+		}
 	case d[0] == "redirect" && len(d) == 2:
 		code, err := strconv.Atoi(d[1])
 		if err != nil {
@@ -519,6 +543,14 @@ func syncTokenOf(b []byte) (string, error) {
 }
 
 func (e *env) check(t *testing.T, s *step, res *http.Response, body []byte, w []string) error {
+	// Saved values anywhere in an expectation (1.49: the id of a share in
+	// an href).
+	w = slices.Clone(w)
+	for i := 1; i < len(w); i++ {
+		if w[0] != "save" {
+			w[i] = e.subst(t, w[i])
+		}
+	}
 	arg := func(i int) string {
 		if i < len(w) {
 			return e.subst(t, strings.Join(w[i:], " "))

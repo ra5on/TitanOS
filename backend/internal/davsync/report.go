@@ -95,7 +95,7 @@ func (rq *request) multiget(body *node) {
 		return
 	}
 	t := rq.t
-	if _, err := st.GetCollection(t.kind, t.account, t.collection); err != nil {
+	if _, err := st.GetCollection(rq.ref.Kind, rq.ref.Owner, rq.ref.Col); err != nil {
 		rq.fail(err)
 		return
 	}
@@ -113,7 +113,7 @@ func (rq *request) multiget(body *node) {
 	for _, h := range hrefs {
 		m := member{href: hrefOut(h.Text), status: http.StatusNotFound}
 		if name, ok := entryOf(t, h.Text); ok {
-			info, err := st.Stat(t.kind, t.account, t.collection, name)
+			info, err := st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, name)
 			switch {
 			case err == nil:
 				m.name, m.info, m.status = name, info, 0
@@ -159,7 +159,7 @@ func (rq *request) streamMembers(st *store.Store, ms *multistatus, members []mem
 		// One open of the collection's folder for all entries (1.13; was
 		// one per entry), each file read without the collection's lock.
 		var err error
-		if rd, err = st.Reader(t.kind, t.account, t.collection); err != nil {
+		if rd, err = st.Reader(rq.ref.Kind, rq.ref.Owner, rq.ref.Col); err != nil {
 			rq.fail(err)
 			return false
 		}

@@ -15,6 +15,12 @@ Every *.txt but this file is one sequence; steps run in order on one server.
   @redirect 308                      status of /.well-known (default 301)
   @delete calendar|contacts <collection> <name>   entry of alex deleted elsewhere (store)
   @churn <calendar> N                N new events of alex in one import (N changes)
+  @share calendar|tasks|contacts <collection> <account> read|write <NAME>
+                                     alex shares a collection (1.49); {saved:NAME} is
+                                     the recipient's id of it
+  @unshare calendar|tasks|contacts <collection>   alex ends sharing it
+  @same NAME OTHER                   two saved values are equal
+  @forget <account>                  the account is deleted (ForgetUser)
 
   > METHOD /path                     a request
   > Header: value                    headers; pseudo headers:

@@ -162,14 +162,14 @@ func (rq *request) propfind() {
 		if !ok {
 			return
 		}
-		col, err := st.GetCollection(t.kind, t.account, t.collection)
+		col, err := st.Collection(rq.ref)
 		if err != nil {
 			rq.fail(err)
 			return
 		}
 		self = &resource{t: t, col: &col}
 		if depth == 1 {
-			if objects, err = st.Objects(t.kind, t.account, t.collection); err != nil {
+			if objects, err = st.Objects(rq.ref.Kind, rq.ref.Owner, rq.ref.Col); err != nil {
 				rq.fail(err)
 				return
 			}
@@ -179,7 +179,7 @@ func (rq *request) propfind() {
 		if !ok {
 			return
 		}
-		info, err := st.Stat(t.kind, t.account, t.collection, t.name)
+		info, err := st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name)
 		if err != nil {
 			rq.fail(err)
 			return
@@ -250,7 +250,7 @@ func (rq *request) get() {
 		return
 	}
 	t := rq.t
-	obj, err := st.Get(t.kind, t.account, t.collection, t.name)
+	obj, err := st.Get(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name)
 	if err != nil {
 		rq.fail(err)
 		return
@@ -275,7 +275,7 @@ func (rq *request) head() {
 		return
 	}
 	t := rq.t
-	info, err := st.Stat(t.kind, t.account, t.collection, t.name)
+	info, err := st.Stat(rq.ref.Kind, rq.ref.Owner, rq.ref.Col, t.name)
 	if err != nil {
 		rq.fail(err)
 		return

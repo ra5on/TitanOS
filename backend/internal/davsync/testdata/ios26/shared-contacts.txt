@@ -1,0 +1,85 @@
+# 1.49: alex shares his address book with bea. bea's address book home
+# lists her own "kontakte" first (iOS takes the first one), then alex's
+# under an id of hers. Read only: 403 need-privileges; read and write:
+# bea's card lands in alex's book. bea's DELETE of the book takes it out
+# of her view (her own book cannot be deleted).
+@seed contacts kontakte erika.vcf erika.vcf
+@share contacts kontakte bea read book
+
+> PROPFIND /carddav/bea/addressbooks/
+> Auth: bea
+> Depth: 1
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propfind xmlns:A="DAV:" xmlns:C="http://calendarserver.org/ns/"><A:prop><A:displayname/><A:resourcetype/><A:current-user-privilege-set/><C:getctag/></A:prop></A:propfind>
+< status 207
+< responses 3
+< value /carddav/bea/addressbooks/kontakte/ d:displayname Kontakte
+< value /carddav/bea/addressbooks/{saved:book}/ d:displayname Kontakte (alex)
+< value /carddav/bea/addressbooks/{saved:book}/ d:resourcetype <card:addressbook/>
+< privileges /carddav/bea/addressbooks/{saved:book}/ read read-current-user-privilege-set
+< body-has <d:href>/carddav/bea/addressbooks/kontakte/</d:href><d:propstat>
+
+> GET /carddav/bea/addressbooks/{saved:book}/erika.vcf
+> Auth: bea
+< status 200
+< body erika.vcf
+
+> REPORT /carddav/bea/addressbooks/{saved:book}/
+> Auth: bea
+> Depth: 1
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <C:addressbook-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><D:prop><D:getetag/><C:address-data/></D:prop><D:href>/carddav/bea/addressbooks/{saved:book}/erika.vcf</D:href><D:href>/carddav/alex/addressbooks/kontakte/erika.vcf</D:href></C:addressbook-multiget>
+< status 207
+< data /carddav/bea/addressbooks/{saved:book}/erika.vcf erika.vcf
+< response /carddav/alex/addressbooks/kontakte/erika.vcf 404
+
+> PUT /carddav/bea/addressbooks/{saved:book}/juergen.vcf
+> Auth: bea
+> Content-Type: text/vcard; charset=utf-8
+> If-None-Match: *
+> Body: juergen.vcf
+< status 403
+< error d:need-privileges
+
+> DELETE /carddav/bea/addressbooks/{saved:book}/erika.vcf
+> Auth: bea
+< status 403
+< error d:need-privileges
+
+@share contacts kontakte bea write book2
+@same book book2
+
+> PUT /carddav/bea/addressbooks/{saved:book}/juergen.vcf
+> Auth: bea
+> Content-Type: text/vcard; charset=utf-8
+> If-None-Match: *
+> Body: juergen.vcf
+< status 201
+
+> GET /carddav/alex/addressbooks/kontakte/juergen.vcf
+> Auth: alex
+< status 200
+< body juergen.vcf
+
+# bea's own book stays hers alone.
+> GET /carddav/bea/addressbooks/kontakte/juergen.vcf
+> Auth: bea
+< status 404
+
+> DELETE /carddav/bea/addressbooks/kontakte/
+> Auth: bea
+< status 403
+
+> DELETE /carddav/bea/addressbooks/{saved:book}/
+> Auth: bea
+< status 204
+
+> GET /carddav/bea/addressbooks/{saved:book}/erika.vcf
+> Auth: bea
+< status 404
+
+> GET /carddav/alex/addressbooks/kontakte/erika.vcf
+> Auth: alex
+< status 200

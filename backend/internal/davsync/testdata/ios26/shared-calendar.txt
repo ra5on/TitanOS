@@ -1,0 +1,238 @@
+# 1.49: alex shares his calendar "privat" with bea. It appears in bea's
+# own calendar home under an id of hers, with her own device password;
+# read only first (iOS shows it read-only, writes are 403
+# need-privileges), then read and write (bea's entries land in alex's
+# calendar, both sides sync from the one change log). Ending the share
+# makes it 404 at once; bea's DELETE of the collection only takes it out
+# of her view.
+@seed calendar privat 2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics weekly-team.ics
+@share calendar privat bea read cal
+
+> PROPFIND /caldav/bea/calendars/
+> Auth: bea
+> Depth: 1
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propfind xmlns:A="DAV:" xmlns:B="urn:ietf:params:xml:ns:caldav" xmlns:C="http://calendarserver.org/ns/" xmlns:D="http://apple.com/ns/ical/"><A:prop><A:displayname/><A:resourcetype/><A:current-user-privilege-set/><C:getctag/><D:calendar-color/><B:supported-calendar-component-set/><A:owner/></A:prop></A:propfind>
+< status 207
+< responses 4
+< value /caldav/bea/calendars/privat/ d:displayname Privat
+< value /caldav/bea/calendars/{saved:cal}/ d:displayname Privat (alex)
+< value /caldav/bea/calendars/{saved:cal}/ d:resourcetype <cal:calendar/>
+< value /caldav/bea/calendars/{saved:cal}/ cal:supported-calendar-component-set <cal:comp name="VEVENT"/>
+< privileges /caldav/bea/calendars/{saved:cal}/ read read-current-user-privilege-set
+< privileges /caldav/bea/calendars/privat/ read write write-properties write-content bind unbind read-current-user-privilege-set
+< prop /caldav/bea/calendars/{saved:cal}/ 404 d:owner
+< response-lacks /caldav/alex/calendars/privat/
+
+# The entries are alex's, read through bea's path.
+> GET /caldav/bea/calendars/{saved:cal}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 200
+< body weekly-team.ics
+< header ETag {etag:weekly-team.ics}
+
+> REPORT /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:sync-collection xmlns:A="DAV:"><A:sync-token/><A:sync-level>1</A:sync-level><A:prop><A:getetag/></A:prop></A:sync-collection>
+< status 207
+< responses 1
+< value /caldav/bea/calendars/{saved:cal}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics d:getetag {etag:weekly-team.ics}
+< save beatoken sync-token
+
+# Read only: no write, no delete, no property change.
+> PUT /caldav/bea/calendars/{saved:cal}/6D3B0C8E-5F21-4A77-B0C4-1E9D2A7F3B55.ics
+> Auth: bea
+> Content-Type: text/calendar; charset=utf-8
+> If-None-Match: *
+> Body: dentist.ics
+< status 403
+< error d:need-privileges
+< body-has /caldav/bea/calendars/{saved:cal}/
+
+> PUT /caldav/bea/calendars/{saved:cal}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+> Content-Type: text/calendar; charset=utf-8
+> If-Match: {etag:weekly-team.ics}
+> Body: weekly-tuesday.ics
+< status 403
+< error d:need-privileges
+< body-has write-content
+
+> DELETE /caldav/bea/calendars/{saved:cal}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 403
+< error d:need-privileges
+
+> PROPPATCH /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propertyupdate xmlns:A="DAV:" xmlns:I="http://apple.com/ns/ical/"><A:set><A:prop><I:calendar-color>#FF9500FF</I:calendar-color><A:displayname>Mein</A:displayname></A:prop></A:set></A:propertyupdate>
+< status 207
+< prop /caldav/bea/calendars/{saved:cal}/ 403 ical:calendar-color d:displayname
+
+> GET /caldav/alex/calendars/privat/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: alex
+< status 200
+< body weekly-team.ics
+
+# The owner's path stays alex's alone.
+> GET /caldav/alex/calendars/privat/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 404
+
+# alex adds an event (web API, the store): bea's token names it.
+@seed calendar privat 6D3B0C8E-5F21-4A77-B0C4-1E9D2A7F3B55.ics dentist.ics
+
+> REPORT /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:sync-collection xmlns:A="DAV:"><A:sync-token>{saved:beatoken}</A:sync-token><A:sync-level>1</A:sync-level><A:prop><A:getetag/></A:prop></A:sync-collection>
+< status 207
+< responses 1
+< value /caldav/bea/calendars/{saved:cal}/6D3B0C8E-5F21-4A77-B0C4-1E9D2A7F3B55.ics d:getetag {etag:dentist.ics}
+< save beatoken2 sync-token
+
+# Read and write now: the id stays, the rights follow.
+@share calendar privat bea write calw
+@same cal calw
+
+> PROPFIND /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+> Depth: 0
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propfind xmlns:A="DAV:"><A:prop><A:current-user-privilege-set/></A:prop></A:propfind>
+< status 207
+< privileges /caldav/bea/calendars/{saved:cal}/ read write write-content bind unbind read-current-user-privilege-set
+
+> PUT /caldav/bea/calendars/{saved:cal}/run.ics
+> Auth: bea
+> Content-Type: text/calendar; charset=utf-8
+> If-None-Match: *
+> Body: running.ics
+< status 201
+< header ETag {etag:running.ics}
+
+# alex sees bea's event on his own path, and in his sync.
+> GET /caldav/alex/calendars/privat/run.ics
+> Auth: alex
+< status 200
+< body running.ics
+
+> REPORT /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:sync-collection xmlns:A="DAV:"><A:sync-token>{saved:beatoken2}</A:sync-token><A:sync-level>1</A:sync-level><A:prop><A:getetag/></A:prop></A:sync-collection>
+< status 207
+< responses 1
+< value /caldav/bea/calendars/{saved:cal}/run.ics d:getetag {etag:running.ics}
+
+> PUT /caldav/bea/calendars/{saved:cal}/run.ics
+> Auth: bea
+> Content-Type: text/calendar; charset=utf-8
+> If-Match: "stale"
+> Body: running.ics
+< status 412
+
+> DELETE /caldav/bea/calendars/{saved:cal}/run.ics
+> Auth: bea
+> If-Match: {etag:running.ics}
+< status 204
+
+> GET /caldav/alex/calendars/privat/run.ics
+> Auth: alex
+< status 404
+
+# Still no property change and no MKCALENDAR over the id.
+> PROPPATCH /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propertyupdate xmlns:A="DAV:" xmlns:I="http://apple.com/ns/ical/"><A:set><A:prop><I:calendar-color>#FF9500FF</I:calendar-color></A:prop></A:set></A:propertyupdate>
+< status 207
+< prop /caldav/bea/calendars/{saved:cal}/ 403 ical:calendar-color
+
+> MKCALENDAR /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+< status 405
+
+# The share ends: 404 at once, the home lacks it.
+@unshare calendar privat
+
+> GET /caldav/bea/calendars/{saved:cal}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 404
+< body-lacks BEGIN:VCALENDAR
+
+> REPORT /caldav/bea/calendars/{saved:cal}/
+> Auth: bea
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:sync-collection xmlns:A="DAV:"><A:sync-token>{saved:beatoken2}</A:sync-token><A:sync-level>1</A:sync-level><A:prop><A:getetag/></A:prop></A:sync-collection>
+< status 404
+
+> PROPFIND /caldav/bea/calendars/
+> Auth: bea
+> Depth: 1
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propfind xmlns:A="DAV:"><A:prop><A:displayname/></A:prop></A:propfind>
+< status 207
+< responses 3
+< response-lacks /caldav/bea/calendars/{saved:cal}/
+
+# Shared again and "deleted" on bea's iPhone: only bea's view loses it.
+@share calendar privat bea write cal2
+
+> DELETE /caldav/bea/calendars/{saved:cal2}/
+> Auth: bea
+< status 204
+
+> GET /caldav/bea/calendars/{saved:cal2}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 404
+
+> GET /caldav/alex/calendars/privat/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: alex
+< status 200
+
+# Without the volume bea's home is 503, never a home without the share.
+@share calendar privat bea read cal3
+@volume off
+
+> PROPFIND /caldav/bea/calendars/
+> Auth: bea
+> Depth: 1
+< status 503
+
+> GET /caldav/bea/calendars/{saved:cal3}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 503
+
+@volume disk1
+
+> GET /caldav/bea/calendars/{saved:cal3}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 200
+
+# alex's account deleted: nothing of his is left at bea.
+@forget alex
+
+> GET /caldav/bea/calendars/{saved:cal3}/2F0E6A64-1B7C-4E5A-9C1D-6A8E0B3D4C21.ics
+> Auth: bea
+< status 404
+
+> PROPFIND /caldav/bea/calendars/
+> Auth: bea
+> Depth: 1
+>
+> <?xml version="1.0" encoding="UTF-8"?>
+> <A:propfind xmlns:A="DAV:"><A:prop><A:displayname/></A:prop></A:propfind>
+< status 207
+< responses 3
