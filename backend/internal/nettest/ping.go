@@ -15,9 +15,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/netip"
-	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -194,7 +194,9 @@ func icmpPing(ctx context.Context, addr netip.Addr) (Ping, error) {
 	if strings.HasPrefix(kind, "udp") {
 		dst = &net.UDPAddr{IP: addr.AsSlice()}
 	}
-	id := os.Getpid() & 0xffff
+	// An id of its own per ping: four pings may run at once, a raw socket
+	// sees the replies of all of them.
+	id := int(rand.Uint32() & 0xffff)
 	res := Ping{Address: addr.String(), Method: "icmp"}
 	var rtts []float64
 	buf := make([]byte, 1500)
@@ -227,9 +229,12 @@ func icmpPing(ctx context.Context, addr netip.Addr) (Ping, error) {
 		}
 		_ = conn.SetReadDeadline(deadline)
 		for {
-			n, _, err := conn.ReadFrom(buf)
+			n, peer, err := conn.ReadFrom(buf)
 			if err != nil {
 				break
+			}
+			if !fromHost(peer, addr) {
+				continue // a reply of another host
 			}
 			m, err := icmp.ParseMessage(proto, buf[:n])
 			if err != nil || m.Type != reply {
@@ -248,6 +253,21 @@ func icmpPing(ctx context.Context, addr netip.Addr) (Ping, error) {
 	}
 	finish(&res, rtts)
 	return res, nil
+}
+
+// fromHost reports whether a reply came from the pinged address.
+func fromHost(peer net.Addr, addr netip.Addr) bool {
+	var ip net.IP
+	switch p := peer.(type) {
+	case *net.UDPAddr:
+		ip = p.IP
+	case *net.IPAddr:
+		ip = p.IP
+	default:
+		return false
+	}
+	got, ok := netip.AddrFromSlice(ip)
+	return ok && got.Unmap() == addr.Unmap()
 }
 
 func finish(res *Ping, rtts []float64) {

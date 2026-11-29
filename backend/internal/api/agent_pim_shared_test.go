@@ -244,3 +244,22 @@ func TestAgentSharedContactWrite(t *testing.T) {
 		t.Fatal("created in anna's book", len(objs))
 	}
 }
+
+// Opening the Agent from an event of a shared calendar (the source carries
+// the person's id) reads it; free times work on a shared calendar too.
+func TestPersonalAgentSharedSources(t *testing.T) {
+	e := sharedPIMFixture(t)
+	read := e.ts.server.personal.tools["calendar.read"]
+	p, err := read.Prepare(t.Context(), e.alex, pa.Request{Tool: "calendar.read", RequestID: "src", Sources: []pa.Source{{Kind: "calendar", ID: "f", Ref: map[string]string{"collection": e.family, "object": "f.ics"}}}})
+	if err != nil || p.Title != "Familienfest" {
+		t.Fatalf("shared source: %+v %v", p, err)
+	}
+	if _, err := read.Prepare(t.Context(), e.alex, pa.Request{Tool: "calendar.read", RequestID: "src2", Sources: []pa.Source{{Kind: "calendar", ID: "g", Ref: map[string]string{"collection": "geheim", "object": "g.ics"}}}}); err == nil {
+		t.Fatal("read an unshared calendar of another account")
+	}
+	free := e.ts.server.personal.tools["calendar.free"]
+	src := pa.Source{Kind: "calendar.range", ID: "r", Ref: map[string]string{"collection": e.family, "start": "2026-11-10T00:00:00Z", "end": "2026-11-11T00:00:00Z"}}
+	if p, err := free.Prepare(t.Context(), e.alex, pa.Request{Tool: "calendar.free", RequestID: "free", Sources: []pa.Source{src}}); err != nil || p.Text == "" {
+		t.Fatalf("free times in a shared calendar: %+v %v", p, err)
+	}
+}

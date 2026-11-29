@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -295,26 +296,25 @@ func TestPersonalAgentNetWords(t *testing.T) {
 	}
 }
 
-// The tick rule needs to know what acts: a capability with an effect says
-// so, an answer or a reading does not.
+// The tick rule needs to know what acts: exactly the capabilities that
+// write or act outside the answer. A new read with Apply would fail here
+// instead of quietly earning a tick.
 func TestPersonalCapabilityChange(t *testing.T) {
 	ts, _ := personalAgentFixture(t)
-	caps := map[string]pa.Capability{}
+	var got []string
 	for _, c := range personalHTTP[pa.State](t, ts, ts.client, "GET", "/state", nil).Capabilities {
-		caps[c.ID] = c
-	}
-	for id, want := range map[string]bool{"calendar.create": true, "calendar.update": true, "nas.files.change": true, "mail.send": true,
-		"chat.ask": false, "chat.cloud": false, "calendar.search": false, "nas.storage.read": false, personalPingCap: false, "web.search": false} {
-		c, ok := caps[id]
-		if !ok {
-			continue
-		}
-		if c.Change != want {
-			t.Errorf("%s: change %v", id, c.Change)
+		if c.Change {
+			got = append(got, c.ID)
 		}
 	}
-	if !caps["calendar.create"].Change {
-		t.Fatal("calendar.create missing or not a change")
+	slices.Sort(got)
+	want := []string{"calendar.cancelInvite", "calendar.create", "calendar.delete", "calendar.invite", "calendar.update",
+		"contacts.create", "contacts.delete", "contacts.update", "mail.draft", "mail.new", "mail.organize", "mail.send",
+		"nas.backups.change", "nas.docker.change", "nas.files.change", "nas.home.change", "nas.shares.change", "nas.storage.change",
+		"nas.updates.change", "nas.vms.change", "office.compare", "office.copy", "office.deck", "office.document", "office.pdf-merge",
+		"office.table", "reminders.create", "reminders.delete", "reminders.update"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("capabilities with an effect:\n got %v\nwant %v", got, want)
 	}
 }
 

@@ -3,8 +3,10 @@ package nettest
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -180,6 +182,36 @@ func TestMeasureLibreSpeed(t *testing.T) {
 	defer srv.Close()
 	if _, err := Measure(t.Context(), srv.Client(), srv.URL, small); err == nil || !strings.Contains(err.Error(), "no LibreSpeed") {
 		t.Fatal(err)
+	}
+}
+
+func TestFromHost(t *testing.T) {
+	a := netip.MustParseAddr("192.0.2.1")
+	if !fromHost(&net.UDPAddr{IP: net.ParseIP("192.0.2.1")}, a) || !fromHost(&net.IPAddr{IP: net.ParseIP("::ffff:192.0.2.1")}, a) {
+		t.Fatal("own reply refused")
+	}
+	if fromHost(&net.IPAddr{IP: net.ParseIP("192.0.2.2")}, a) || fromHost(nil, a) {
+		t.Fatal("reply of another host accepted")
+	}
+}
+
+// An upload the server refuses still counts what went out.
+func TestUploadCountsSent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.CopyN(io.Discard, r.Body, 50_000)
+		http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+	m := &meter{client: srv.Client()}
+	_, moved, err := m.phase(t.Context(), small, []int64{300_000}, 0, func(n int64) (*http.Request, error) {
+		r, err := http.NewRequest(http.MethodPost, srv.URL, &filler{left: n})
+		if err == nil {
+			r.ContentLength = n
+		}
+		return r, err
+	})
+	if err == nil || moved < 50_000 || moved > 300_000 {
+		t.Fatalf("moved %d, %v", moved, err)
 	}
 }
 

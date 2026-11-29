@@ -197,6 +197,58 @@ const pingCard = {
   maxMs: 13.1,
   reachable: true,
 };
+// The texts of the new elements: contrast against the nearest opaque
+// background (≥ 4.5:1) and no word broken across lines.
+function newTextProblems(selector) {
+  const parse = (c) => {
+    const m = c.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
+    const srgb = c.startsWith("color(");
+    return { rgb: srgb ? m.slice(0, 3).map((v) => v * 255) : m.slice(0, 3), a: m[3] ?? 1 };
+  };
+  const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const ratio = (x, y) => {
+    const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const out = [];
+  for (const root of document.querySelectorAll(selector)) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      // The shimmer of the title paints the text with a gradient (1.40).
+      if (!n.textContent.trim() || !el || el.closest(".sr-only, .pa-shimmer")) continue;
+      let bg = null;
+      for (let up = el; up && !bg; up = up.parentElement) {
+        const c = parse(getComputedStyle(up).backgroundColor);
+        if (c.a >= 0.99) bg = c.rgb;
+      }
+      bg ??= [255, 255, 255];
+      const fg = parse(getComputedStyle(el).color);
+      const shown = fg.rgb.map((v, i) => v * fg.a + bg[i] * (1 - fg.a));
+      const r = ratio(shown, bg);
+      if (r < 4.5) out.push("contrast " + r.toFixed(2) + " " + n.textContent.trim());
+      for (const m of n.textContent.matchAll(/[\p{L}\p{N}]{4,}/gu)) {
+        const range = document.createRange();
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const tops = new Set([...range.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.top)));
+        if (tops.size > 1) out.push("broken word " + m[0]);
+      }
+    }
+  }
+  return out;
+}
+async function checkNewTexts(page, snapshot, go, chat) {
+  for (const theme of ["light", "dark"]) {
+    snapshot.settings.theme = theme;
+    await go("?chat=" + chat);
+    await page.locator(".pa-measure, .pa-steps").first().waitFor();
+    await page.waitForFunction((t) => document.querySelector(".pa-shell")?.dataset.themeChoice === t, theme);
+    assert.deepEqual(await page.evaluate(newTextProblems, ".pa-measure, .pa-steps, .pa-doing"), [], theme);
+  }
+  snapshot.settings.theme = "system";
+}
 async function expectWeb(ok) {
   for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
   assert.ok(ok(), "speed test settings not saved");
@@ -236,6 +288,8 @@ async function motion150(page, snapshot, go, shot) {
       .first()
       .evaluate((el) => el.getAnimations().some((a) => a.playState === "running"));
   assert.equal(await moving(), true);
+  await checkNewTexts(page, snapshot, go, "net");
+  await step.locator('.pa-dots[data-figure="signal"]').waitFor();
   const dot = await step.locator(".pa-dots i").first().elementHandle();
   await shot("figur-signal");
   for (const [change, figure, word] of [
@@ -302,6 +356,13 @@ async function motion150(page, snapshot, go, shot) {
   const clipped = await page.evaluate(cutTextIn);
   assert.deepEqual(clipped.filter((line) => line.includes("pa-measure")), []);
   await shot("messkarten");
+  await checkNewTexts(page, snapshot, go, "net");
+  await page.evaluate(() => {
+    window.__ticks = 0;
+    new MutationObserver(() => {
+      if (document.querySelector(".pa-finish")) window.__ticks++;
+    }).observe(document.body, { subtree: true, childList: true });
+  });
   // A change that was really done ends with the tick.
   const done = {
     ...makeJob("termin", "calendar.create", "", "running"),

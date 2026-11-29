@@ -58,19 +58,24 @@ func (p personalPIM) read(ctx context.Context, u auth.User, r pa.Request) (pa.Pr
 	src := r.Sources[0]
 	ref := src.Ref
 	col, id := ref["collection"], ref["object"]
+	// 1.50: an entry of a collection shared with the person reads with
+	// read rights (the owner's collection, the person's id).
+	at, err := p.area.store.Resolve(p.kind, u.Name, col)
+	if err != nil {
+		return pa.Preview{}, errPersonalSource
+	}
 	var object any
 	var title, text, etag string
-	var err error
 	switch p.kind {
 	case store.Calendar:
 		var e calweb.View
-		e, _, err = p.area.openEvent(p.area.store, u.Name, col, id, ref["occurrence"])
+		e, _, err = p.area.openEvent(p.area.store, at.Owner, at.Col, id, ref["occurrence"])
 		title, etag = e.Title, e.ETag
 		text = strings.Join([]string{e.Title, e.Start + " – " + e.End, e.Location}, "\n")
 		object = e
 	case store.Contacts:
 		var c cardweb.Contact
-		c, _, err = p.area.openContact(p.area.store, u.Name, col, id)
+		c, _, err = p.area.openContact(p.area.store, at.Owner, at.Col, id)
 		title, etag = c.Name, c.ETag
 		lines := []string{c.Name, c.Org}
 		for _, v := range c.Emails {
@@ -83,7 +88,7 @@ func (p personalPIM) read(ctx context.Context, u auth.User, r pa.Request) (pa.Pr
 		object = c
 	case store.Tasks:
 		var t tasks.Task
-		t, err = (tasks.Service{Store: p.area.store}).Get(u.Name, col, id)
+		t, err = (tasks.Service{Store: p.area.store, Shared: true}).Get(u.Name, col, id)
 		title, etag = t.Title, t.ETag
 		text = strings.TrimSpace(t.Title + " " + t.Due)
 		object = t

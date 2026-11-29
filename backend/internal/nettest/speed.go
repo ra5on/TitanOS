@@ -361,12 +361,9 @@ func (m *meter) phase(ctx context.Context, plan Plan, sizes []int64, rtt time.Du
 			}
 		}
 		took := time.Since(start)
-		if req.Method == http.MethodPost {
-			// An upload counts once the server answered it.
-			got = 0
-			if err == nil {
-				got = n
-			}
+		if f, ok := req.Body.(*filler); ok {
+			// An upload counts what went out, also when it failed.
+			got = n - f.left
 		}
 		moved += got
 		if err != nil {
@@ -403,6 +400,10 @@ var fill = func() []byte {
 	}
 	return b
 }()
+
+// Close lets the request keep the filler itself as its body, so that
+// phase can count what was sent.
+func (f *filler) Close() error { return nil }
 
 func (f *filler) Read(p []byte) (int, error) {
 	if f.left <= 0 {

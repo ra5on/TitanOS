@@ -25,6 +25,9 @@ Gegenstand: (1) der eingebaute KI-Agent und der persönliche Agent sehen seit 1.
 5. **Begrenzt.** Ein Speedtest je NAS (`TryLock`, sonst Hinweis), höchstens 45 s und 86 MB herunter / 41 MB hoch, jede Antwort mit `LimitReader`; höchstens vier Pings gleichzeitig, je 4 Pakete in 10 s (`TestMeasureBounded`, `TestMeasureBusy`).
 6. **Nur für die Verwaltung.** Ping und Speedtest sind Fähigkeiten des NAS (`nas.network.*`): Benutzer ohne Verwaltung bekommen sie nicht (`TestPersonalAgentNetRights`).
 
+7. **Wer die Werkzeugkiste noch nutzt.** Dieselben PIM-Werkzeuge laufen auch für Home Assistant Assist mit dem Konto der Person (eigene, engere Rechte; Kalender und Kontakte nur mit Zustimmung des Kontos selbst, 1.11). Assist sieht damit seit 1.50 ebenfalls die mit der Person geteilten Sammlungen – nie mehr als die Person, mit denselben Prüfungen. Die Entscheidung des Inhabers nannte die beiden Agenten; Assist folgt ihnen, weil es dieselben Werkzeuge im Namen desselben Kontos benutzt. Erinnerungs-Hinweise, Push und die Android-App bleiben eigen.
+8. **Quellen aus der Auswahl.** Öffnet die Person den Agenten an einem Termin, Kontakt oder einer Erinnerung einer geteilten Sammlung (`calendar.read`, `contacts.read`, `reminders.read`, `calendar.free`), löst der Broker die Id mit Leserechten auf (`TestPersonalAgentSharedSources`); eine nicht geteilte fremde Sammlung bleibt unerreichbar. Einladen und Absagen gehen nur aus eigenen Kalendern und sagen das.
+
 ## Grenzen
 
 - Das eigene ICMP-Socket als root und ein echter LibreSpeed-Server sind nicht geprüft; geprüft sind das System-`ping` und Cloudflare vom Entwicklungsrechner (`docs/AGENT-PERSOENLICH.md`).
