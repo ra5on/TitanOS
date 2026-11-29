@@ -108,6 +108,10 @@ var personalAgentCaps = []personalAgentCap{
 	changeCap("mail.organize", "E-Mails verschieben oder löschen", "mail", true),
 	readCap("web.search", "Im Internet suchen", "web"),
 	readCap("web.read", "Internetseite lesen", "web"),
+	// Not a tool: whether search and pages still run without the card once
+	// the chat read data of the account (the switch WebFree of the archived
+	// agent). Ask is the rule of docs/AGENT.md "Internet".
+	{ID: "web.free", Title: "Internet auch nach gelesenen Daten", App: "web", Ceiling: pa.Auto, Preferred: pa.Ask},
 	readCap("docs.read", "Handbuch von TitanOS lesen", "help"),
 	readCap("nas.system.read", "Zustand des NAS ansehen", "nas"),
 	readCap("nas.updates.read", "Updates ansehen", "nas"),
@@ -235,14 +239,14 @@ var personalToolDE = map[string]string{
 	"storage_overview":     "Volumes und Platten mit Zustand, Belegung und SMART. Beispiel: {}",
 	"disk_tests":           "Laufende und fertige Plattentests. Beispiel: {}",
 	"volume_action":        "Die Prüfung eines Volumes starten oder stoppen. Beispiel: {\"volume\":\"daten\",\"action\":\"check\",\"reason\":\"Gewünscht\"}",
-	"disk_test":            "Einen Lese- oder SMART-Test einer Platte starten. Beispiel: {\"disk\":\"ata-…\",\"kind\":\"smart\",\"reason\":\"Gewünscht\"}",
+	"disk_test":            "Eine Platte ohne Volume lesend testen (die Person gibt frei; Überschreiben nie). Beispiel: {\"disk\":\"sdb\",\"mode\":\"read\",\"reason\":\"Gewünscht\"}",
 	"shares_list":          "Die SMB/NFS-Freigaben. Beispiel: {}",
 	"share_create":         "Eine Freigabe anlegen (die Person gibt frei). Beispiel: {\"name\":\"Fotos\",\"volume\":\"daten\",\"reason\":\"Gewünscht\"}",
 	"files_list":           "Einen Ordner auflisten; ohne root die Wurzeln (Freigaben). Beispiel: {\"root\":\"share/Dokumente\",\"path\":\"Rechnungen\"}",
 	"file_read":            "Eine Text-, Word-, Excel- oder PDF-Datei lesen. Beispiel: {\"root\":\"share/Dokumente\",\"path\":\"Notizen.txt\"}",
 	"file_jobs":            "Laufende Kopier- und Verschiebeaufträge. Beispiel: {}",
-	"document_read":        "Weitere Seiten eines PDF lesen. Beispiel: {\"root\":\"share/Dokumente\",\"path\":\"a.pdf\",\"first\":21}",
-	"files_search":         "Dateien nach Name oder Inhalt suchen. Beispiel: {\"query\":\"Rechnung 2026\"}",
+	"document_read":        "Weitere Seiten eines PDF lesen. Beispiel: {\"root\":\"share/Dokumente\",\"path\":\"a.pdf\",\"first\":21,\"last\":40}",
+	"files_search":         "Dateien in einer Wurzel aus files_list nach dem Namen suchen (Fotos: extension images). Beispiel: {\"root\":\"share/Dokumente\",\"query\":\"Rechnung\"}",
 	"my_shares":            "Die Freigaben dieses Kontos mit freiem Platz. Beispiel: {}",
 	"folder_create":        "Einen Ordner anlegen (die Person gibt frei). Beispiel: {\"root\":\"share/Dokumente\",\"path\":\"Steuer 2026\",\"reason\":\"Gewünscht\"}",
 	"file_rename":          "Datei oder Ordner umbenennen (die Person gibt frei). Beispiel: {\"root\":\"share/Dokumente\",\"from\":\"a.txt\",\"to\":\"b.txt\",\"reason\":\"Gewünscht\"}",
@@ -280,7 +284,7 @@ var personalToolDE = map[string]string{
 	"ha_entities":          "Geräte von Home Assistant (Lichter, Schalter, Sensoren …) mit Zustand. Beispiel: {\"domain\":\"light\"}",
 	"ha_state":             "Ein Gerät von Home Assistant mit allen Werten. Beispiel: {\"entity\":\"sensor.wohnzimmer_temperatur\"}",
 	"ha_history":           "Verlauf eines Geräts (bis 24 Stunden).",
-	"ha_call":              "Ein Gerät von Home Assistant schalten, z. B. Licht an. Beispiel: {\"domain\":\"light\",\"service\":\"turn_on\",\"entity\":\"light.kueche\",\"reason\":\"Gewünscht\"}",
+	"ha_call":              "Ein Gerät von Home Assistant schalten, z. B. Licht an. Beispiel: {\"domain\":\"light\",\"service\":\"turn_on\",\"entities\":[\"light.kueche\"],\"reason\":\"Gewünscht\"}",
 	"ha_undo":              "Die letzte Schaltung des Agenten in Home Assistant zurücknehmen.",
 }
 
@@ -805,6 +809,11 @@ func init() {
 	registerPersonalTools(func(s *Server) []personalTool {
 		tools := make([]personalTool, 0, len(personalAgentCaps))
 		for _, c := range personalAgentCaps {
+			if c.ID == "web.free" {
+				// A right only, no job: without Prepare nothing can run it.
+				tools = append(tools, personalTool{ID: c.ID, Title: c.Title, App: c.App, Default: c.Ceiling, Preferred: c.Preferred})
+				continue
+			}
 			tools = append(tools, s.personalCapTool(c))
 		}
 		return tools

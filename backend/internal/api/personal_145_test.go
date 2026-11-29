@@ -597,6 +597,8 @@ func TestPersonalAgentMailSearchAndSend(t *testing.T) {
 		personalTextReply("Die Antwort ist vorbereitet – bitte freigeben."))
 	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "mail-1", Tool: "chat.ask", Prompt: "Such die Mail zum Liefertermin und antworte, dass es passt"})
 	workOne(t, ts.server)
+	u, _ := ts.users.Get("alex")
+	personalExamples(t, ts.server.personalModelTools(u))
 	if res := model.last().toolResult("mail_search"); !strings.Contains(res, "Liefertermin") {
 		t.Fatalf("mail not searched: %s", res)
 	}
@@ -619,5 +621,184 @@ func TestPersonalAgentMailSearchAndSend(t *testing.T) {
 	bea, _ := ts.users.Create("bea", testPassword, auth.RoleUser)
 	if _, ok := ts.server.personalModelTool(bea, "mail_search"); ok {
 		t.Fatal("an account without Mail got mail tools")
+	}
+}
+
+// personalExamples checks that the example of every German description is
+// a valid call of its tool: the model copies these.
+func personalExamples(t *testing.T, tools []*personalModelTool) {
+	t.Helper()
+	for _, mt := range tools {
+		_, example, ok := strings.Cut(mt.Description, "Beispiel: ")
+		if !ok {
+			continue
+		}
+		if err := toolcatalog.ValidateArguments(mt.Params, json.RawMessage(strings.TrimSpace(example))); err != nil {
+			t.Errorf("%s: example %s does not fit: %v", mt.Name, example, err)
+		}
+	}
+}
+
+// One table over every capability of model tools: rights hide its tools,
+// changes ask, a user without administration has none of the NAS, and
+// arguments of another capability or unknown fields are refused.
+func TestPersonalAgentEveryCapability(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	ts.withShare()
+	fakeHA := &fakeHAServer{}
+	ha := fakeHA.start(t)
+	if res, body := ts.request("PUT", "/api/v1/homeassistant/settings", map[string]any{"enabled": true, "url": ha.URL, "token": "ha-token", "domains": []string{"light"}}); res.StatusCode != 200 {
+		t.Fatalf("ha: %d %s", res.StatusCode, body)
+	}
+	s := ts.server
+	u, _ := ts.users.Get("alex")
+	bea, _ := ts.users.Create("bea", testPassword, auth.RoleUser)
+	all := s.personalModelTools(u)
+	personalExamples(t, all)
+	byCap := map[string][]*personalModelTool{}
+	for _, mt := range all {
+		byCap[mt.Cap] = append(byCap[mt.Cap], mt)
+	}
+	never := map[string]pa.Level{"calendar.create": pa.Never, "contacts.create": pa.Never, "reminders.create": pa.Never}
+	for _, c := range personalAgentCaps {
+		never[c.ID] = pa.Never
+	}
+	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": never})
+	caps := map[string]pa.Capability{}
+	if err := s.personalTxn(u, false, func(a *personalAccount) error {
+		for _, c := range s.personalCaps(u, a) {
+			caps[c.ID] = c
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if offered := s.personalOffered(u, caps); len(offered) != 0 {
+		t.Fatalf("tools offered at never: %d", len(offered))
+	}
+	for _, c := range personalAgentCaps {
+		t.Run(c.ID, func(t *testing.T) {
+			tool := s.personal.tools[c.ID]
+			if c.ID == "web.free" {
+				if tool.Prepare != nil || tool.Preferred != pa.Ask {
+					t.Fatal("web.free must be a right only, asking by default")
+				}
+				return
+			}
+			// Approval: every change asks at most, deletes and the NAS
+			// always; the engine re-checks before writing.
+			if c.Change && (c.Ceiling != pa.Ask || tool.Apply == nil || tool.MustApprove == nil || tool.EffectKey == nil) {
+				t.Fatal("a change without the approval path")
+			}
+			sensitive := strings.HasSuffix(c.ID, ".delete") || c.ID == "mail.new" || c.ID == "mail.organize" || strings.HasPrefix(c.ID, "nas.") && c.Change && c.ID != "nas.home.change"
+			if c.Change && sensitive != c.Sensitive {
+				t.Fatalf("sensitive %v, want %v", c.Sensitive, sensitive)
+			}
+			// Another account without administration.
+			if strings.HasPrefix(c.ID, "nas.") && !personalAdminFree[c.ID] && tool.Available(bea) == nil {
+				t.Fatal("available to a user")
+			}
+			tools := byCap[c.ID]
+			if len(tools) == 0 {
+				if c.ID != "mail.search" && c.ID != "mail.draft" && c.ID != "mail.new" && c.ID != "mail.organize" {
+					t.Fatal("no tool in the fixture")
+				}
+				return
+			}
+			mt := tools[0]
+			// Rights: a call at never is refused with the capability's name.
+			st := &personalTurnState{keys: map[string]bool{}, results: map[string]string{}}
+			text, _ := s.personalAgentCall(t.Context(), u, pa.Request{RequestID: "x", Prompt: "x"}, caps, s.personalOffered(u, caps), st, mt.Name, json.RawMessage(`{}`))
+			if !strings.Contains(text, "not allowed") || len(st.proposals) != 0 {
+				t.Fatalf("call at never: %s", text)
+			}
+			// Arguments: an unknown field, or a tool of another capability.
+			r := pa.Request{Tool: c.ID, RequestID: "args", Args: json.RawMessage(`{"tool":"` + mt.Name + `","args":{"zzz":1}}`)}
+			if mt.into == nil {
+				if _, err := tool.Prepare(t.Context(), u, r); err == nil {
+					t.Fatal("unknown argument prepared")
+				}
+			}
+			other := "web_search"
+			if c.ID == "web.search" {
+				other = "web_read"
+			}
+			r.Args = json.RawMessage(`{"tool":"` + other + `","args":{}}`)
+			if tool.Check != nil && mt.into == nil && tool.Check(t.Context(), u, r) == nil {
+				t.Fatal("tool of another capability accepted")
+			}
+		})
+	}
+}
+
+// Home Assistant: devices released for MCP are read in the answer, an
+// unreleased one is not visible, switching waits for the card and then
+// calls Home Assistant exactly once.
+func TestPersonalAgentHomeAssistant(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	fakeHA := &fakeHAServer{}
+	ha := fakeHA.start(t)
+	if res, body := ts.request("PUT", "/api/v1/homeassistant/settings", map[string]any{"enabled": true, "url": ha.URL, "token": "ha-token", "domains": []string{"light"}}); res.StatusCode != 200 {
+		t.Fatalf("ha: %d %s", res.StatusCode, body)
+	}
+	model := personalModelServer(t, ts)
+	model.add(personalCallReply("ha_entities", `{}`),
+		personalCallReply("ha_call", `{"domain":"light","service":"turn_on","entities":["light.kitchen"],"reason":"Gewünscht"}`),
+		personalTextReply("Licht ist vorbereitet – bitte freigeben."))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "ha-1", Tool: "chat.ask", Prompt: "Mach das Licht in der Küche an"})
+	workOne(t, ts.server)
+	if res := model.requests[1].toolResult("ha_entities"); !strings.Contains(res, "light.kitchen") || strings.Contains(res, "switch.pump") {
+		t.Fatalf("entities: %s", res)
+	}
+	child := personalChild(t, ts, j.ID)
+	if child.Request.Tool != "nas.home.change" {
+		t.Fatalf("proposal: %+v", child.Request)
+	}
+	workOne(t, ts.server)
+	child = personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+child.ID, nil)
+	calls := func() int { fakeHA.mu.Lock(); defer fakeHA.mu.Unlock(); return len(fakeHA.calls) }
+	if child.Phase != "approval" || calls() != 0 {
+		t.Fatalf("switched without approval: %+v %d", child, calls())
+	}
+	personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs/"+child.ID+"/approve", map[string]string{"token": child.Token})
+	workOne(t, ts.server)
+	child = personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+child.ID, nil)
+	if child.Status != "done" || calls() != 1 {
+		t.Fatalf("approved switch: %+v %d", child, calls())
+	}
+	u, _ := ts.users.Get("alex")
+	mt, _ := ts.server.personalModelTool(u, "ha_call")
+	if _, err := mt.plan(t.Context(), u, "", json.RawMessage(`{"domain":"switch","service":"turn_off","entities":["switch.pump"],"reason":"x"}`)); err == nil {
+		t.Fatal("unreleased device planned")
+	}
+}
+
+// "Internet auch nach gelesenen Daten": auto searches after the calendar
+// without the card, never refuses.
+func TestPersonalAgentWebFreeRight(t *testing.T) {
+	for _, level := range []string{"auto", "never"} {
+		t.Run(level, func(t *testing.T) {
+			ts, _ := personalAgentFixture(t)
+			model := personalModelServer(t, ts)
+			searched := 0
+			ts.server.personal.web = &personalWebSettings{Searx: "http://searx.test"}
+			ts.server.agentSearx = func(context.Context, string, string) ([]agent.SearchResult, error) {
+				searched++
+				return []agent.SearchResult{{Title: "Wetter", URL: "https://wetter.example/", Snippet: "sonnig"}}, nil
+			}
+			personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{"web.free": level}})
+			model.add(personalCallReply("calendar_search", `{}`), personalCallReply("web_search", `{"query":"Wetter"}`), personalTextReply("ok"))
+			j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "free-" + level, Tool: "chat.ask", Prompt: "Termine und Wetter"})
+			workOne(t, ts.server)
+			res := model.last().toolResult("web_search")
+			for _, job := range personalJobsOf(t, ts, ts.client) {
+				if job.Parent == j.ID {
+					t.Fatal("asked although the right decides", level)
+				}
+			}
+			if level == "auto" && (searched != 1 || !strings.Contains(res, "sonnig")) || level == "never" && (searched != 0 || !strings.Contains(res, "switched off")) {
+				t.Fatalf("%s: searched %d, %s", level, searched, res)
+			}
+		})
 	}
 }

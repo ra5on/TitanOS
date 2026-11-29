@@ -362,5 +362,6 @@
 	"pa.cap.mail.search": "Search and read e-mails",
 	"pa.cap.mail.draft": "Save an e-mail draft",
 	"pa.cap.mail.new": "Send a new e-mail",
-	"pa.cap.mail.organize": "Move or delete e-mails"
+	"pa.cap.mail.organize": "Move or delete e-mails",
+	"pa.cap.web.free": "Internet also after reading account data"
 }

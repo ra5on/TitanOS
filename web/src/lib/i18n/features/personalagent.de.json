@@ -362,5 +362,6 @@
 	"pa.cap.mail.search": "E-Mails suchen und lesen",
 	"pa.cap.mail.draft": "E-Mail-Entwurf speichern",
 	"pa.cap.mail.new": "Neue E-Mail senden",
-	"pa.cap.mail.organize": "E-Mails verschieben oder löschen"
+	"pa.cap.mail.organize": "E-Mails verschieben oder löschen",
+	"pa.cap.web.free": "Internet auch nach gelesenen Daten"
 }

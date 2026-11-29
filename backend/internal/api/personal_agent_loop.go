@@ -148,12 +148,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	case r.PreviousText != "" && !personalNeutral(r.PreviousTool):
 		st.read = "private"
 	}
-	offered := map[string]*personalModelTool{}
-	for _, mt := range s.personalModelTools(u) {
-		if c, ok := caps[mt.Cap]; ok && c.Effective != pa.Never {
-			offered[mt.Name] = mt
-		}
-	}
+	offered := s.personalOffered(u, caps)
 	// A small model with a window of 16 384 tokens cannot take all tools at
 	// once (about 9 000 tokens): the core goes into every answer, an area
 	// the request names comes with it, the rest is one tools_load away.
@@ -233,6 +228,17 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			"_Not done yet: the card below shows what happens and waits for your approval where needed._")
 	}
 	return pa.Preview{Title: "Antwort", Text: answer, Proposals: st.proposals, Read: st.own}, nil
+}
+
+// personalOffered are the tools the rights of the account allow now.
+func (s *Server) personalOffered(u auth.User, caps map[string]pa.Capability) map[string]*personalModelTool {
+	offered := map[string]*personalModelTool{}
+	for _, mt := range s.personalModelTools(u) {
+		if c, ok := caps[mt.Cap]; ok && c.Effective != pa.Never {
+			offered[mt.Name] = mt
+		}
+	}
+	return offered
 }
 
 // personalAgentRound is one round with the model. A model without tool
@@ -406,8 +412,15 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		return s.personalAgentPropose(ctx, u, r, mt, check, level, st), ""
 	}
 	free := level == pa.Auto
-	if mt.Web {
-		free = free && personalWebFree(st, name, args)
+	if mt.Web && !personalWebFree(st, name, args) {
+		// After account data: the person's own choice "Internet auch nach
+		// gelesenen Daten" – auto runs, never refuses, ask shows the card.
+		switch caps["web.free"].Effective {
+		case pa.Never:
+			return personalToolError(errors.New("after reading data of the account the internet is switched off for the Agent (Agent › Einstellungen › Persönliche Rechte › Internet auch nach gelesenen Daten)")), ""
+		case pa.Ask:
+			free = false
+		}
 	}
 	if !free {
 		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap, "chat.ask"}, Ask: true, Prompt: r.Prompt}
