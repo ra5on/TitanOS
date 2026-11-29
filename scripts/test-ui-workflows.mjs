@@ -114,9 +114,9 @@ try {
   await page.getByRole("button", { name: "Projects", exact: true }).waitFor();
   assert.equal(await page.locator("tbody tr").count(), 1);
   await page.goto(base + "/docker");
-  // PLAN 67: one table row per app; a stack is one row, its menu holds the
+  // PLAN 67 / 1.46: one row per app; a stack is one row, its menu holds the
   // addresses, "Verknüpfungen", Tailnet and the editor.
-  const stack = page.locator('tr[data-app="photos"]');
+  const stack = page.locator('.app-row[data-app="photos"]');
   await stack.waitFor();
   const openStackMenu = async () => {
     await stack.getByRole("button", { name: /Aktionen für photos/ }).click();
@@ -149,19 +149,19 @@ try {
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   // The search finds an app by one of its containers.
   await page
-    .getByRole("searchbox", { name: "Container suchen …", exact: true })
+    .getByRole("searchbox", { name: "App suchen", exact: true })
     .fill("db");
-  assert.equal(await page.locator("table.app-table tbody tr").count(), 1);
+  assert.equal(await page.locator(".app-row[data-app]").count(), 1);
   await page
-    .getByRole("searchbox", { name: "Container suchen …", exact: true })
+    .getByRole("searchbox", { name: "App suchen", exact: true })
     .fill("");
   // A stopped service shows in the state of the row as text.
-  assert.match(await stack.locator("td.state").innerText(), /1 von 2 laufen/);
+  assert.match(await stack.locator(".state").innerText(), /1 von 2 laufen/);
   data.failDocker = true;
   await page
     .getByText(/Angezeigte Werte können veraltet sein/)
     .waitFor({ timeout: 15000 });
-  assert.equal(await page.locator("table.app-table tbody tr").count(), 1);
+  assert.equal(await page.locator(".app-row[data-app]").count(), 1);
   data.failDocker = false;
   await page
     .getByText(/Angezeigte Werte können veraltet sein/)
@@ -210,7 +210,7 @@ try {
         ),
       );
       await test.page.goto(base + "/docker");
-      await test.page.locator('tr[data-app="photos"]').waitFor();
+      await test.page.locator('.app-row[data-app="photos"]').waitFor();
       await test.page.screenshot({
         path: out + `/docker-${theme}-${width}.png`,
         fullPage: true,

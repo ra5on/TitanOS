@@ -128,14 +128,15 @@ async function check(width) {
     await page.locator('[data-phone-tabs] a[href="/?phone=apps"]').click();
     await page.locator('[data-phone-apps] [data-home-key="app:docker"]').click();
     await page.waitForURL("**/docker");
-    await page.locator(".container-row").first().waitFor();
+    await page.locator(".app-row[data-app]").first().waitFor();
     await shot("docker");
     await tabs.getByRole("link", { name: "Ressourcen" }).click();
     await page.locator('a[href="/docker/images"].srow').click();
     await page.waitForURL("**/docker/images");
     await page.goBack();
-    await tabs.getByRole("link", { name: "Container", exact: true }).click();
-    await page.locator(".container-row").first().click();
+    await tabs.getByRole("link", { name: "Apps", exact: true }).click();
+    // 1.46: a tap on a row (not on its name or buttons) shows the app's summary.
+    await page.locator(".app-row[data-app] .tile").first().click();
     await page.locator(".service summary").first().click();
     await page.locator(".service[open] .service-content").first().waitFor();
     await shot("container-details");

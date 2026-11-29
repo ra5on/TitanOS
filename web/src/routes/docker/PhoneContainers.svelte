@@ -1,20 +1,21 @@
 <script lang="ts">
 	import type { DockerPage } from './docker-page.svelte.ts';
 	import type { DockerGroup } from '#lib/docker-layout.ts';
-	import AppIcon from '#lib/components/AppIcon.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import { isRunning, portLabels } from './container.ts';
+	import AppTable from './AppTable.svelte';
+	import ListTools from './ListTools.svelte';
+	import Summary from './Summary.svelte';
 	let {
 		p,
 		activeGroup: group,
 		area,
 	}: { p: DockerPage; activeGroup?: DockerGroup; area: string } = $props();
-	let searching = $state(false);
 	const sections = [
-		['containers', 'docker.detail.containers'],
+		['containers', 'docker146.list'],
 		['resources', 'nord.docker.resources'],
 		['manage', 'nord.docker.manage'],
 	] as const;
@@ -30,7 +31,12 @@
 	<div class="nord-summary">
 		<div>
 			<small>{t('docker.table.colState')}</small><strong
-				>{t(`docker.table.state.${p.rowState(group)}`)}</strong
+				>{p.rowState(group) === 'partial'
+					? t('docker146.state.partial', {
+							running: p.running(group).length,
+							total: group.members.length,
+						})
+					: t(`docker146.state.${p.rowState(group)}`)}</strong
 			>
 		</div>
 		<div><small>{t('docker.cpu')}</small><strong>{formatPercent(p.groupCpu(group))}</strong></div>
@@ -65,7 +71,7 @@
 			<details class="service">
 				<summary
 					><span>{c.service || c.name}</span><small
-						>{t(`docker.table.state.${p.memberState(c)}`)}</small
+						>{t(`docker146.state.${p.memberState(c)}`)}</small
 					></summary
 				>
 				<div class="service-content">
@@ -142,64 +148,19 @@
 			<SettingRow href="/apps/new" icon="plus" title={t('docker.ownContainer')} />
 		</div>
 	{:else}
-		<div class="section-head">
-			<h2>{t('docker.table.title')}</h2>
-			<button
-				class="btn"
-				aria-label={t('docker.search')}
-				aria-expanded={searching}
-				onclick={() => {
-					searching = !searching;
-					if (!searching) p.search = '';
-				}}><Icon name="search" size={18} /></button
-			>
-		</div>
-		<!-- §121: the filters as buttons in a row of their own, not a system list. -->
-		<div class="chips" role="group" aria-label={t('docker.filter')}>
-			{#each p.FILTERS as [id, label] (id)}
-				<button
-					type="button"
-					class="chip-btn"
-					aria-pressed={p.filter === id}
-					onclick={() => (p.filter = id)}>{t(label)} {p.counts[id]}</button
-				>
-			{/each}
-		</div>
-		{#if searching}<input
-				type="search"
-				class="field"
-				placeholder={t('docker.search')}
-				aria-label={t('docker.search')}
-				bind:value={p.search}
-			/>{/if}
-		<div class="nord-list">
-			{#each p.shownGroups as g (g.id)}
-				<a
-					class="container-row"
-					data-app={g.name}
-					href={'/docker?group=' + encodeURIComponent(g.id)}
-				>
-					<span class="app-art"
-						><AppIcon src={g.members.find((c) => c.icon)?.icon || ''} name={g.name} /></span
-					>
-					<span class="label"><b>{g.name}</b><small>{p.subLine(g)}</small></span>
-					<span class="state" class:on={p.isOn(g)}
-						>{t(`docker.table.state.${p.rowState(g)}`)}{#if p.groupUpdate(g)}
-							· {t('docker.update')}{/if}</span
-					>
-					<Icon name="chevronRight" size={15} />
-				</a>
-			{:else}<p>{t(p.groups.length ? 'docker.noMatch' : 'docker.empty')}</p>{/each}
-		</div>
+		<!-- 1.46 (§127): the same grouped rows as in a window, stacked. -->
+		<ListTools {p} />
+		{#if p.shownGroups.length > 0}<AppTable {p} />{:else}<p class="none">
+				{t(p.groups.length ? 'docker.noMatch' : 'docker.empty')}
+			</p>{/if}
+		<Summary {p} />
 		<a class="back" href="/apps"><Icon name="plus" size={16} />{t('docker.installApp')}</a>
 	{/if}
 {/if}
 
 <style>
 	.tools,
-	.section-head,
 	.back,
-	.container-row,
 	.service-content,
 	.management button {
 		display: flex;
@@ -210,36 +171,6 @@
 		min-height: 44px;
 		flex: 1;
 	}
-	.section-head h2 {
-		flex: 1;
-		font-size: var(--text-md);
-		margin: 0;
-	}
-	.chips {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-	}
-	.chip-btn {
-		min-height: 40px;
-		padding: 0 14px;
-		border-radius: 999px;
-		border: 1px solid var(--border);
-		background: var(--surface);
-		color: var(--text);
-		font: inherit;
-		font-weight: 600;
-		cursor: pointer;
-	}
-	.chip-btn[aria-pressed='true'] {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: var(--on-accent);
-	}
-	.section-head .btn {
-		width: 44px;
-		padding: 0;
-	}
 	.back {
 		min-height: 44px;
 		text-decoration: none;
@@ -247,7 +178,6 @@
 		font-weight: 600;
 		align-self: flex-start;
 	}
-	.container-row,
 	.management button {
 		min-height: 56px;
 		width: 100%;
@@ -258,52 +188,15 @@
 		background: none;
 		border: none;
 		text-align: left;
-	}
-	.management button {
 		cursor: pointer;
 	}
-	.container-row + .container-row,
 	.management > * + *,
 	.service + .service {
 		border-top: 1px solid var(--nord-line);
 	}
-	.app-art {
-		display: grid;
-		place-items: center;
-		width: 38px;
-		height: 38px;
-		background: var(--chip);
-		border-radius: 10px;
-		overflow: hidden;
-		flex: none;
-	}
-	.label {
-		display: grid;
-		flex: 1;
-		min-width: 0;
-	}
-	.label > * {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	small,
-	.state {
+	small {
 		color: var(--muted);
 		font-size: var(--text-sm);
-	}
-	.state {
-		max-width: 27%;
-		overflow-wrap: anywhere;
-	}
-	.state.on::before {
-		display: inline-block;
-		content: '';
-		border-radius: 100%;
-		width: 6px;
-		height: 6px;
-		background: var(--ok);
-		margin-inline-end: 4px;
 	}
 	.service summary {
 		cursor: pointer;
@@ -320,7 +213,7 @@
 		padding: 0 12px 12px;
 		overflow-wrap: anywhere;
 	}
-	p {
+	.none {
 		margin: 12px;
 	}
 </style>

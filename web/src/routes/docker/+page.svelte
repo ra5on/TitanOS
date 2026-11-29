@@ -11,13 +11,13 @@
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { api } from '#lib/api.ts';
-	import { formatBytes, formatPercent } from '#lib/format.ts';
 	import { t, tOr } from '#lib/i18n/index.svelte.ts';
 	import { storage } from '#lib/storage.svelte.ts';
-	import StatusBar from '#lib/components/explorer/StatusBar.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import AppTable from './AppTable.svelte';
+	import ListTools from './ListTools.svelte';
+	import Summary from './Summary.svelte';
 	import DockerDialogs from './DockerDialogs.svelte';
 	import { DockerPage } from './docker-page.svelte.ts';
 	import PageMenu from './PageMenu.svelte';
@@ -75,41 +75,10 @@
 	});
 </script>
 
-{#snippet searchBox()}
-	<span class="search-box"
-		><Icon name="search" size={15} /><input
-			class="field search"
-			type="search"
-			bind:value={p.search}
-			placeholder={t('docker.search')}
-			aria-label={t('docker.search')}
-		/></span
-	>
-{/snippet}
-
-{#snippet filters()}
-	<div class="segmented" role="group" aria-label={t('docker.filter')}>
-		{#each p.FILTERS as [id, label] (id)}
-			<button type="button" aria-pressed={p.filter === id} onclick={() => (p.filter = id)}
-				>{t(label)} <b class="mono">{p.counts[id]}</b></button
-			>
-		{/each}
-	</div>
-{/snippet}
-
 <div class="docker-content" bind:clientWidth={p.contentWidth}>
 	<PageHead title={activeGroup?.name || t('docker.title')}>
 		{#snippet actions()}
 			{#if !p.phone}
-				{#if p.status?.running && p.containers.length > 0 && !p.phone}
-					{@render searchBox()}
-					{#if p.roomy}{@render filters()}{/if}
-				{/if}
-				{#if p.status?.settings.enabled}
-					<a class="btn btn-primary" href="/apps"
-						><Icon name="plus" size={15} />{t('docker.installApp')}</a
-					>
-				{/if}
 				<button
 					type="button"
 					class="btn icon-btn"
@@ -121,6 +90,11 @@
 					onclick={(event) => p.openPageMenu(event.currentTarget)}
 					><Icon name="more" size={17} /></button
 				>
+				{#if p.status?.settings.enabled}
+					<a class="btn btn-primary" href="/apps"
+						><Icon name="plus" size={15} />{t('docker.installApp')}</a
+					>
+				{/if}
 			{/if}
 		{/snippet}
 	</PageHead>
@@ -131,8 +105,6 @@
 
 	{#if p.phone && p.status?.running}
 		<PhoneContainers {p} {activeGroup} {area} />
-	{:else if !p.roomy && p.status?.running && p.containers.length > 0}
-		<div class="phone-tools">{@render filters()}</div>
 	{/if}
 
 	<PageMenu {p} />
@@ -253,44 +225,13 @@
 		{/each}
 
 		{#if !p.phone && p.containers.length > 0}
+			<ListTools {p} />
 			{#if p.shownGroups.length > 0}
 				<AppTable {p} />
 			{:else}
 				<EmptyState title={t('docker.noMatch')} />
 			{/if}
-			<StatusBar label={t('docker.table.statusBar')}>
-				<span>{t('docker.table.statApps', { count: p.counts.all })}</span>
-				<span
-					>{t('docker.table.statRunning')}
-					<b
-						>{t('docker.table.statRunningValue', {
-							running: p.counts.running,
-							total: p.counts.all,
-						})}</b
-					></span
-				>
-				<span>{t('docker.cpu')} <b>{formatPercent(p.totalCpu)}</b></span>
-				<span>{t('docker.table.statRam')} <b>{formatBytes(p.totalRam)}</b></span>
-				<span class:warn={p.counts.updates > 0}
-					>{t('docker.table.statUpdates')}
-					<b
-						>{p.counts.updates
-							? t('docker.table.statUpdatesValue', { count: p.counts.updates })
-							: t('docker.table.statUpdatesNone')}</b
-					></span
-				>
-				<span class="end">{t('docker.onVolume', { volume: p.status.settings.volume })}</span>
-				<span
-					>{p.checked}<button
-						type="button"
-						aria-label={t('docker.checkUpdates')}
-						title={t('docker.checkUpdates')}
-						onclick={p.checkUpdates}
-						disabled={p.globalBusy}><Icon name="refresh" size={13} /></button
-					></span
-				>
-				<span>{t('docker.version', { version: p.status.version })}</span>
-			</StatusBar>
+			<Summary {p} />
 		{:else if !p.phone && p.jobs.length === 0 && p.idleApps.length === 0}
 			<EmptyState title={t('docker.empty')} />
 		{/if}
@@ -325,65 +266,9 @@
 		flex-basis: 100%;
 		overflow-wrap: anywhere;
 	}
-	.search-box {
-		position: relative;
-		display: inline-flex;
-		align-items: center;
-		width: 15rem;
-		max-width: 100%;
-		color: var(--muted);
-	}
-	.search-box :global(svg) {
-		position: absolute;
-		left: 10px;
-		pointer-events: none;
-	}
-	.search {
-		width: 100%;
-		padding-left: 32px;
-	}
 	.icon-btn {
 		width: var(--control-height);
 		padding: 0;
-	}
-	/* The filters: one segmented control with the number of apps in each. */
-	.segmented {
-		display: flex;
-		flex: none;
-		min-width: 0;
-		max-width: 100%;
-		flex-wrap: wrap;
-		gap: 2px;
-		padding: 3px;
-		background: var(--panel-bg);
-		border: 1px solid var(--panel-border);
-		border-radius: var(--radius-ctl);
-	}
-	.segmented button {
-		flex: none;
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-1-5);
-		height: 1.875rem;
-		padding: 0 var(--space-2-5);
-		background: transparent;
-		border: 0;
-		border-radius: var(--radius-small);
-		color: var(--muted);
-		font: inherit;
-		font-size: var(--text-base);
-		cursor: pointer;
-	}
-	.segmented button b {
-		font-weight: 500;
-	}
-	.segmented button:hover {
-		color: var(--text);
-	}
-	.segmented button[aria-pressed='true'] {
-		background: var(--chip);
-		color: var(--text);
-		font-weight: 600;
 	}
 	pre {
 		margin: var(--space-2) 0 0;
@@ -398,27 +283,5 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-2);
-	}
-	/* PLAN 64: in the window's tool bar the search sits left and gives way first. */
-	:global(.win-toolbar) .search-box {
-		flex: 0 1 15rem;
-		/* Wide enough for its hint; the tool bar wraps before the hint is cut. */
-		min-width: 12rem;
-		width: auto;
-		margin-right: auto;
-	}
-	.phone-tools {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-	}
-	@media (max-width: 639px) {
-		.search-box {
-			flex: 1 1 10rem;
-			width: auto;
-		}
-		.segmented button {
-			height: 2.5rem;
-		}
 	}
 </style>

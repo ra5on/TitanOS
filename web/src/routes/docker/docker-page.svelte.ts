@@ -469,6 +469,9 @@ export class DockerPage {
 	};
 
 	openGroup = (event: MouseEvent, group: DockerGroup) => {
+		// The phone shows a tapped app on its own summary first (state, start,
+		// restart, containers with their logs); the name leads to its page.
+		if (this.phone) return void goto(`/docker?group=${encodeURIComponent(group.id)}`);
 		const app = this.groupApp(group);
 		if (app) void goto(`/docker/apps/${encodeURIComponent(app)}`);
 		else this.rowMenu = { group, x: event.clientX, y: event.clientY };
@@ -526,9 +529,6 @@ export class DockerPage {
 		this.run('global', () =>
 			api.put('/docker/settings', { enabled: true, volume: this.draft.volume || this.volumes[0] }),
 		);
-	// PLAN 64: the phone's full-screen view (in a window: inWindow).
-	// A narrow window: the filters get a row of their own under the tool bar.
-	roomy = $derived(this.contentWidth >= 820);
 	FILTERS = [
 		['all', 'docker.table.filterAll'],
 		['running', 'docker.table.filterRunning'],
