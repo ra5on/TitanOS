@@ -1297,6 +1297,8 @@ a.srow:focus-visible {
 }
 .srow-link {
 	display: flex;
+	/* Narrow, the row's value goes below its text as in every other row. */
+	flex-wrap: wrap;
 	align-items: center;
 	gap: inherit;
 	flex: 1 1 15rem;
