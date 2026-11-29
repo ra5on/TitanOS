@@ -47,7 +47,7 @@
 <!-- PLAN 78-1: the name is a row with its field and its own button (typed
      text is never stored half-way); the time zone leads to its page. -->
 <SettingGroup title={t('netx.system')} id="net-system">
-	<form onsubmit={save}>
+	<form class="srow-pass" onsubmit={save}>
 		<SettingRow
 			icon="home"
 			title={t('netcfg.hostname')}
