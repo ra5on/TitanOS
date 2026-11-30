@@ -33,7 +33,8 @@ export type Wrap = {
 	prf?: string;
 	name?: string;
 };
-export type Keyring = { v: 1; wraps: Wrap[] };
+/** kid: the id of the note key (the NAS pins it: a second setup never replaces it). */
+export type Keyring = { v: 1; kid: string; wraps: Wrap[] };
 
 /** Locked notes need WebCrypto: HTTPS (or localhost). */
 export function lockPossible(): boolean {
@@ -161,6 +162,12 @@ export function isEnvelope(text: string | undefined): boolean {
 	return !!text && text.startsWith(LOCKED_PREFIX);
 }
 
+/** The id of a note key: base64url of the first 9 bytes of its SHA-256. */
+export async function keyID(noteKey: Uint8Array<ArrayBuffer>): Promise<string> {
+	const h = new Uint8Array(await crypto.subtle.digest('SHA-256', noteKey));
+	return b64url(h.slice(0, 9));
+}
+
 export async function encryptText(
 	noteKey: Uint8Array<ArrayBuffer>,
 	noteID: string,
@@ -172,7 +179,9 @@ export async function encryptText(
 		await aesKey(noteKey),
 		enc.encode(text),
 	);
-	return LOCKED_PREFIX + JSON.stringify({ v: 1, iv: b64(iv), ct: b64(ct) });
+	return (
+		LOCKED_PREFIX + JSON.stringify({ v: 1, kid: await keyID(noteKey), iv: b64(iv), ct: b64(ct) })
+	);
 }
 
 /** The plain text of an envelope, or null (wrong key, another note, damaged). */
@@ -246,11 +255,19 @@ export function normalizeRecovery(key: string): string {
 export async function loadKeyring(): Promise<{ keyring: Keyring | null; pepper: string }> {
 	const raw = (await api.get<unknown>('/notes/lock')) as { keyring?: unknown; pepper?: unknown };
 	const ring = raw?.keyring as Keyring | null;
-	const ok = !!ring && ring.v === 1 && Array.isArray(ring.wraps);
-	return { keyring: ok ? ring : null, pepper: typeof raw?.pepper === 'string' ? raw.pepper : '' };
+	// A keyring this page cannot read is never replaced by a new one.
+	if (ring && !(ring.v === 1 && typeof ring.kid === 'string' && Array.isArray(ring.wraps)))
+		throw new Error('keyring');
+	return { keyring: ring ?? null, pepper: typeof raw?.pepper === 'string' ? raw.pepper : '' };
 }
 export async function saveKeyring(keyring: Keyring): Promise<void> {
 	await api.put('/notes/lock', { keyring });
+}
+/** The pepper of this NAS, made on the first setup. */
+export async function ensurePepper(pepper: string): Promise<string> {
+	if (pepper) return pepper;
+	const raw = (await api.post<unknown>('/notes/lock/pepper')) as { pepper?: unknown };
+	return typeof raw?.pepper === 'string' ? raw.pepper : '';
 }
 
 // ---- passkeys with PRF ----

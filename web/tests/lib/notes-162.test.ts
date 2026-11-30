@@ -9,6 +9,7 @@ import {
 	encryptBytes,
 	encryptText,
 	isEnvelope,
+	keyID,
 	newNoteKey,
 	newRecoveryKey,
 	unwrapKey,
@@ -39,6 +40,9 @@ test('a text opens only in its note; attachments round-trip', async () => {
 	const key = newNoteKey();
 	const env = await encryptText(key, 'note-1', '# Tagebuch\ngeheim');
 	expect(isEnvelope(env)).toBe(true);
+	expect(env).toContain(`"kid":"${await keyID(key)}"`);
+	expect(await keyID(key)).toBe(await keyID(key));
+	expect(await keyID(newNoteKey())).not.toBe(await keyID(key));
 	expect(env).not.toContain('geheim');
 	expect(await decryptText(key, 'note-1', env)).toBe('# Tagebuch\ngeheim');
 	expect(await decryptText(key, 'note-2', env)).toBeNull();

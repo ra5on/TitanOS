@@ -69,6 +69,8 @@
 		decryptText,
 		encryptBytes,
 		encryptText,
+		ensurePepper,
+		keyID,
 		loadKeyring,
 		lockPossible,
 		newNoteKey,
@@ -431,6 +433,7 @@
 		pin2: string;
 		usePassword: boolean;
 		password: string;
+		password2: string;
 		passkey: { id: string; output: ArrayBuffer; salt: Uint8Array<ArrayBuffer> } | null;
 		passkeyNote: string;
 		recovery: string;
@@ -522,7 +525,7 @@
 		try {
 			if (!(await askKey('open'))) notice = t('notes.lock.noKeyring');
 		} catch (err) {
-			notice = apiErrorText(err);
+			notice = err instanceof ApiError ? apiErrorText(err) : t('notes.lock.unreadable');
 		}
 	}
 	/** The lock button: lock this note (set up the lock the first time). */
@@ -543,7 +546,7 @@
 			if (keyring) await askKey('lock');
 			else openSetup(newNoteKey(), pepper, doLock);
 		} catch (err) {
-			notice = apiErrorText(err);
+			notice = err instanceof ApiError ? apiErrorText(err) : t('notes.lock.unreadable');
 		}
 	}
 	function openSetup(key: Uint8Array<ArrayBuffer>, pepper: string, then: SetupState['then']) {
@@ -554,6 +557,7 @@
 			pin2: '',
 			usePassword: false,
 			password: '',
+			password2: '',
 			passkey: null,
 			passkeyNote: '',
 			recovery: newRecoveryKey(),
@@ -585,6 +589,8 @@
 		if (!pinOK) return void (d.error = t('notes.lock.pinRule'));
 		if (d.pin && d.pin !== d.pin2) return void (d.error = t('notes.lock.pinTwice'));
 		if (d.usePassword && !d.password) return void (d.error = t('notes.lock.passwordNeeded'));
+		if (d.usePassword && d.password !== d.password2)
+			return void (d.error = t('notes.lock.passwordTwice'));
 		if (!d.pin && !(d.usePassword && d.password) && !d.passkey)
 			return void (d.error = t('notes.lock.oneWay'));
 		d.step = 'recovery';
@@ -594,6 +600,8 @@
 		if (!d || !d.stored) return;
 		d.busy = true;
 		try {
+			d.pepper = await ensurePepper(d.pepper);
+			if ((d.pin || d.usePassword) && !d.pepper) throw new Error(t('notes.lock.pepper'));
 			const wraps: Wrap[] = [];
 			if (d.pin) wraps.push(await wrapKey(d.key, 'pin', d.pin, d.pepper));
 			if (d.usePassword && d.password)
@@ -606,14 +614,19 @@
 					}),
 				);
 			wraps.push(await wrapKey(d.key, 'recovery', d.recovery, d.pepper));
-			await saveKeyring({ v: 1, wraps });
+			await saveKeyring({ v: 1, kid: await keyID(d.key), wraps });
 			const then = d.then;
 			const key = d.key;
 			setupDlg = null;
 			if (then) await then(key);
 			else notice = t('notes.lock.saved');
 		} catch (err) {
-			d.error = apiErrorText(err);
+			d.error =
+				err instanceof ApiError && err.code === 'notes_conflict'
+					? t('notes.lock.otherDevice')
+					: err instanceof ApiError
+						? apiErrorText(err)
+						: String((err as Error)?.message ?? err);
 		} finally {
 			if (setupDlg) setupDlg.busy = false;
 		}
@@ -662,7 +675,7 @@
 				if (!a.encrypted) continue;
 				const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
 				if (!plain) throw new Error(t('notes.lock.damaged'));
-				const na = await attach(n.id, new File([plain], a.name));
+				const na = await attach(n.id, new File([plain], a.name), true);
 				text = text.replaceAll(`(att:${a.id})`, `(att:${na.id})`);
 			}
 			const saved = await unlockNote(n.id, text, n.rev);
@@ -732,7 +745,7 @@
 				openSetup(newNoteKey(), pepper, null);
 			}
 		} catch (err) {
-			notice = apiErrorText(err);
+			notice = err instanceof ApiError ? apiErrorText(err) : t('notes.lock.unreadable');
 		}
 	}
 	const TEXT_EXT = /\.(ya?ml|json|txt|md|log|conf|cfg|ini|toml|sh|py|js|ts|go|sql|csv|xml|env)$/i;
@@ -2371,7 +2384,7 @@
 					onblur={() => void flush()}
 					aria-label={t('notes.text')}
 					placeholder={t('notes.placeholder')}
-					spellcheck="true"
+					spellcheck={!isLocked}
 					data-editor></textarea>
 			{:else}
 				{#if tocOn && headings.length >= 2}
@@ -2942,6 +2955,14 @@
 						aria-label={t('notes.lock.password')}
 						placeholder={t('notes.lock.password')}
 						data-setup-password
+					/><input
+						class="nf"
+						type="password"
+						autocomplete="new-password"
+						bind:value={setupDlg.password2}
+						aria-label={t('notes.lock.passwordAgain')}
+						placeholder={t('notes.lock.passwordAgain')}
+						data-setup-password2
 					/>{/if}
 				<div class="row">
 					<button type="button" class="btn" onclick={() => void setupPasskey()} data-setup-passkey

@@ -79,7 +79,8 @@ GET    /api/v1/notes/share-accounts          andere Konten (nur Namen)
 POST   /api/v1/notes/notes                   {folder, text}
 GET    /api/v1/notes/notes/{id}              mit Text
 PUT    /api/v1/notes/notes/{id}              {text, rev[, title]} | {folder} | {pinned} | {template} | {restore: true} | {text, rev, title, lock: true} | {text, rev, unlock: true}
-GET|PUT /api/v1/notes/lock                   der umhüllte Notizschlüssel (lock.json) und der Pfeffer (1.62)
+GET|PUT /api/v1/notes/lock                   der umhüllte Notizschlüssel (lock.json, mit kid) und der Pfeffer (1.62)
+POST   /api/v1/notes/lock/pepper             legt den Pfeffer beim ersten Einrichten an (1.62)
 GET    /api/v1/notes/preview?url=            Karte eines Links, vom NAS gelesen (1.61; 404 notes_preview, wenn nicht lesbar)
 GET    /api/v1/notes/export                  alle eigenen Notizen als ZIP (1.61)
 POST   /api/v1/notes/import?kind=zip|jex|md  die Datei als Körper, in einen neuen Ordner (1.61)
@@ -89,7 +90,7 @@ GET    /api/v1/notes/notes/{id}/backlinks    Notizen, die mit [[Titel]] hierher 
 GET    /api/v1/notes/notes/{id}/versions     frühere Versionen ohne Text, neueste zuerst (1.58)
 GET    /api/v1/notes/notes/{id}/versions/{rev}   eine Version mit Text (1.58)
 DELETE /api/v1/notes/notes/{id}              in den Papierkorb; aus dem Papierkorb endgültig (1.60)
-POST   /api/v1/notes/notes/{id}/attachments?name=[&encrypted=1]   Datei als Körper (verschlüsselt: 1.62)
+POST   /api/v1/notes/notes/{id}/attachments?name=[&encrypted=1|&unlocking=1]   Datei als Körper (1.62: verschlüsselt; Klartext in eine gesperrte Notiz nur mit unlocking=1 beim Entfernen der Sperre)
 GET    /api/v1/notes/notes/{id}/attachments/{att}   Bilder inline, sonst Download (?download=1 immer)
 DELETE /api/v1/notes/notes/{id}/attachments/{att}
 POST   /api/v1/notes/folders                 {name, parent}
@@ -112,12 +113,12 @@ Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `not
 - Je Notiz höchstens 1 MiB Text, je Konto 10 000 Notizen und 1 000 Ordner, je Notiz oder Ordner höchstens 100 Konten.
 - Die Suche liest die Texte bei jeder Anfrage (kein Index); für sehr viele große Notizen ist sie langsamer.
 - Rückgängig gilt nur, solange die Notiz offen ist; danach helfen die Versionen. „Automatisch speichern“ gilt je Gerät.
-- Gesperrte Notizen: Eine kurze PIN schützt vor anderen Konten, dem Agenten, der Suche und vor einer Kopie des Volumes oder einer Sicherung allein (der Pfeffer liegt auf dem Stick) – nicht vor jemandem mit Zugriff auf Volume und Stick zugleich (eine 4-stellige PIN ist dann in Sekunden durchprobiert; Kontopasswort oder Passkey sind stärker) und nicht vor einem NAS, dessen Oberfläche manipuliert wurde und die PIN mitliest. Wer PIN, Passwort, Passkey und Wiederherstellungsschlüssel verliert, kommt nicht mehr an die Notiz. Nach einer Änderung des Kontopassworts öffnet das alte Passwort die Notizen, das neue erst nach „Sperre einrichten …“. Speichert eine ältere Version (1.61 und davor) `notes.json` neu, fehlt der Pfeffer: dann öffnen nur Passkey und Wiederherstellungsschlüssel.
+- Gesperrte Notizen: Eine kurze PIN schützt vor anderen Konten, dem Agenten, der Suche und vor einer Kopie des Volumes oder einer Sicherung allein (der Pfeffer liegt auf dem Stick) – nicht vor jemandem mit Zugriff auf Volume und Stick zugleich (eine 4-stellige PIN ist dann in Sekunden durchprobiert; Kontopasswort oder Passkey sind stärker) und nicht vor einem NAS, dessen Oberfläche manipuliert wurde und die PIN mitliest. Wer PIN, Passwort, Passkey und Wiederherstellungsschlüssel verliert, kommt nicht mehr an die Notiz. Nach einer Änderung des Kontopassworts öffnet das alte Passwort die Notizen, das neue erst nach „Sperre einrichten …“. Speichert eine ältere Version (1.61 und davor) `notes.json` neu, fehlt der Pfeffer: dann öffnen nur Passkey und Wiederherstellungsschlüssel. Die Namen der Anhänge bleiben wie der Titel lesbar (der Inhalt ist verschlüsselt). Der Notizschlüssel eines Kontos ist festgelegt (Kennung `kid` in `lock.json` und in jedem Umschlag): ein zweites Einrichten auf einem anderen Gerät ersetzt ihn nie (`409`), ein Umschlag mit fremdem Schlüssel wird abgewiesen. Der Pfeffer entsteht erst beim ersten Einrichten (`POST /notes/lock/pepper`), steht nicht im Diagnosepaket und ist in der Stick-Sicherung enthalten.
 - Nicht geprüft: ein echtes NAS mit Volume, ein echtes iPhone (Home-Bildschirm, Tastatur), Safari.
 
 ## Geprüft (1.62)
 
-- Go: `backend/internal/notes/lock_test.go` (Umschlag nur mit Sperren, kein gesperrtes Anlegen, Sperren löscht Klartext-Anhänge und Versionen, Klartext und Agent-„Anhängen“ abgewiesen, neuer Umschlag behält den Titel ohne Version, Suche nur im Titel, nicht teilbar, im geteilten Ordner unsichtbar, `lock.json` übersteht das Neuschreiben des Index, Entsperren, verlorenes Merkmal am Text erkannt; Pfeffer je Konto).
+- Go: `backend/internal/notes/lock_test.go` (Umschlag nur mit Sperren, kein gesperrtes Anlegen, Sperren löscht Klartext-Anhänge und Versionen, Klartext und Agent-„Anhängen“ abgewiesen, neuer Umschlag behält den Titel ohne Version, Suche nur im Titel, nicht teilbar, im geteilten Ordner unsichtbar, `lock.json` übersteht das Neuschreiben des Index, zweiter Schlüssel und Keyring ohne Kennung abgewiesen, Umschlag mit fremdem Schlüssel abgewiesen, Schreiber eines geteilten Ordners können eine gesperrte Notiz weder ändern noch löschen, Klartext-Anhang nur beim Entfernen der Sperre, Entsperren, verlorenes Merkmal am Text erkannt; Pfeffer je Konto und nie durch Lesen angelegt).
 - Web: `web/tests/lib/notes-162.test.ts` (Umhüllungen öffnen nur mit ihrem Geheimnis und Pfeffer, Wiederherstellungsschlüssel auch klein und ohne Striche auf einem neuen NAS, Passkey-Umhüllung, Text nur in seiner Notiz, Anhänge hin und zurück).
 - Oberfläche: `scripts/test-ui-notizen-156.mjs` erweitert (Sperre mit PIN einrichten, Wiederherstellungsschlüssel erst nach Bestätigung, beim NAS nur Umschlag und keine PIN, Jetzt sperren, falsche PIN abgewiesen, richtige PIN, Bearbeiten geht verschlüsselt, Entsperren mit dem Wiederherstellungsschlüssel; Bilder `Entwuerfe/162-notizen/`).
 - Nicht geprüft: Passkey mit PRF auf echten Geräten (iPhone, Android, Windows Hello) und Safari.

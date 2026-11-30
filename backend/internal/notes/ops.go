@@ -390,6 +390,11 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 	case !locked && !c.Lock && envelope:
 		return NoteView{}, ErrInvalid
 	}
+	if envelope {
+		if kid := s.keyKidLocked(root, acc); kid == "" || envelopeKid(*c.Text) != kid {
+			return NoteView{}, ErrLocked // not with the account's note key
+		}
+	}
 	me := s.accounts[viewer]
 	if c.Pinned != nil && r.Shared() {
 		pins := slices.DeleteFunc(slices.Clone(me.ix.Pins), func(p string) bool { return p == handle })
@@ -728,13 +733,27 @@ func Inline(typ string) bool { return inlineTypes[typ] }
 // AddAttachment stores a file for a note the viewer may write; the type is
 // sniffed from its first bytes, never taken from the browser.
 func (s *Store) AddAttachment(viewer, handle, name string, body io.Reader) (Attachment, error) {
-	return s.AddAttachmentAs(viewer, handle, name, body, false)
+	return s.AddAttachmentAs(viewer, handle, name, body, AttachPlain)
 }
 
-// AddAttachmentAs adds an attachment; encrypted (1.62) is one the browser
-// encrypted for a locked note: the owner's, always a download. A plain
-// one is refused for a locked note.
-func (s *Store) AddAttachmentAs(viewer, handle, name string, body io.Reader, encrypted bool) (Attachment, error) {
+// AttachMode is how an attachment comes (1.62).
+type AttachMode int
+
+const (
+	// AttachPlain: a plain file; refused for a locked note.
+	AttachPlain AttachMode = iota
+	// AttachEncrypted: encrypted in the browser for a locked note (the
+	// owner's, always a download).
+	AttachEncrypted
+	// AttachUnlocking: the plain copy for "Sperre entfernen" – only this
+	// way does a plain file go into a locked note (an old client or a
+	// stale tab never sends it).
+	AttachUnlocking
+)
+
+// AddAttachmentAs adds an attachment in the given mode.
+func (s *Store) AddAttachmentAs(viewer, handle, name string, body io.Reader, mode AttachMode) (Attachment, error) {
+	encrypted := mode == AttachEncrypted
 	name, err := CleanName(cleanFileName(name))
 	if err != nil {
 		return Attachment{}, err
@@ -755,10 +774,10 @@ func (s *Store) AddAttachmentAs(viewer, handle, name string, body io.Reader, enc
 			err = ErrFull
 		} else if encrypted && r.Shared() {
 			err = ErrOwnerOnly
-		} else if n.Locked && !encrypted && r.Shared() {
-			// Plain into a locked note only from its owner, for the way back
-			// ("Sperre entfernen": the plain copies first, then Unlock).
+		} else if n.Locked && mode == AttachPlain {
 			err = ErrLocked
+		} else if mode == AttachUnlocking && (!n.Locked || r.Shared()) {
+			err = ErrInvalid
 		}
 	}
 	if err == nil && (acc.stale || !dirExists(root, acc.name+"/"+attachDir)) {

@@ -101,6 +101,7 @@ func (a notesArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("GET /api/v1/notes/trash", on(a.handleTrash))
 	mux.HandleFunc("GET /api/v1/notes/lock", on(a.handleKeyring))
 	mux.HandleFunc("PUT /api/v1/notes/lock", on(a.handleKeyring))
+	mux.HandleFunc("POST /api/v1/notes/lock/pepper", on(a.handlePepper))
 	mux.HandleFunc("GET /api/v1/notes/preview", on(a.handlePreview))
 	mux.HandleFunc("GET /api/v1/notes/export", on(a.handleExport))
 	mux.HandleFunc("POST /api/v1/notes/import", on(a.handleImport))
@@ -394,7 +395,7 @@ func (a notesArea) handleKeyring(w http.ResponseWriter, r *http.Request) {
 		notesFail(w, r, err)
 		return
 	}
-	pepper, err := a.app.Pepper(u)
+	pepper, err := a.app.Pepper(u, false)
 	if err != nil {
 		notesFail(w, r, err)
 		return
@@ -405,6 +406,18 @@ func (a notesArea) handleKeyring(w http.ResponseWriter, r *http.Request) {
 		out["keyring"] = json.RawMessage(ring)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// handlePepper makes the secret of this NAS for locked notes on the first
+// setup (written once into /config) and gives the account's pepper.
+func (a notesArea) handlePepper(w http.ResponseWriter, r *http.Request) {
+	pepper, err := a.app.Pepper(currentUser(r).Name, true)
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"pepper": pepper})
 }
 
 // handleTrash lists the Papierkorb (1.60), handleEmptyTrash empties it.
@@ -500,7 +513,14 @@ func (a notesArea) handleDelete(w http.ResponseWriter, r *http.Request) {
 func (a notesArea) handleAttach(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	r.Body = http.MaxBytesReader(w, r.Body, notes.MaxAttachmentBytes+1)
-	att, err := a.store.AddAttachmentAs(currentUser(r).Name, id, r.URL.Query().Get("name"), r.Body, r.URL.Query().Get("encrypted") == "1")
+	mode := notes.AttachPlain
+	switch {
+	case r.URL.Query().Get("encrypted") == "1":
+		mode = notes.AttachEncrypted
+	case r.URL.Query().Get("unlocking") == "1":
+		mode = notes.AttachUnlocking
+	}
+	att, err := a.store.AddAttachmentAs(currentUser(r).Name, id, r.URL.Query().Get("name"), r.Body, mode)
 	if err != nil {
 		notesFail(w, r, err)
 		return

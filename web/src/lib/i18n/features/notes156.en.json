@@ -232,5 +232,10 @@
 	"notes.lock.manageHint": "Set up PIN, account password, passkey and recovery key again (unlock once first).",
 	"notes.lock.manage": "Set up the lock …",
 	"error.notes_locked": "The note is locked. Only its owner changes it, after unlocking.",
-	"notes.lock.back": "Back"
+	"notes.lock.back": "Back",
+	"notes.lock.passwordTwice": "The two passwords differ.",
+	"notes.lock.passwordAgain": "Repeat the account password",
+	"notes.lock.pepper": "The NAS could not make its secret for PIN and password. Try again.",
+	"notes.lock.otherDevice": "The lock was set up on another device meanwhile. Reload the page and unlock with the way set up there.",
+	"notes.lock.unreadable": "The keyring of the locked notes cannot be read here. Reload the page or update TitanOS."
 }

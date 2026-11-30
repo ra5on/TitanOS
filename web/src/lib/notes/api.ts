@@ -260,10 +260,13 @@ export async function folderContent(id: string): Promise<{ folders: number; note
 	return { folders: raw.folders, notes: raw.notes };
 }
 
-export async function attach(id: string, file: File): Promise<Attachment> {
+export async function attach(id: string, file: File, unlocking = false): Promise<Attachment> {
 	return must(
 		attachmentOf(
-			await api.post(`/notes/notes/${enc(id)}/attachments?name=${enc(file.name)}`, file),
+			await api.post(
+				`/notes/notes/${enc(id)}/attachments?name=${enc(file.name)}${unlocking ? '&unlocking=1' : ''}`,
+				file,
+			),
 		),
 	);
 }

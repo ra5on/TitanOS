@@ -62,9 +62,10 @@ function notesFake() {
     const json = (v, status = 200) => route.fulfill({ status, json: v });
     if (path === "/notes" && method === "GET")
       return json({ folders: st.folders, notes: st.notes.filter((x) => !x.trashed).map(meta) });
+    if (path === "/notes/lock/pepper") return json({ pepper: "cGVwcGVyLW9mLXRoaXMtbmFz" });
     if (path === "/notes/lock") {
       if (method === "PUT") st.keyring = body().keyring;
-      return json({ keyring: st.keyring ?? null, pepper: "cGVwcGVyLW9mLXRoaXMtbmFz" });
+      return json({ keyring: st.keyring ?? null, pepper: st.keyring ? "cGVwcGVyLW9mLXRoaXMtbmFz" : "" });
     }
     if (path === "/notes/preview")
       return json({
@@ -468,7 +469,8 @@ for (const [width, theme, name] of [
     await page.waitForTimeout(3000);
     const locked = fake.st.notes.find((x) => x.title === "Tagebuch");
     assert.ok(locked?.locked && locked.text.startsWith("titanos-locked-note:v1\n") && !locked.text.includes("Geheimer"), "not encrypted: " + locked?.text);
-    assert.ok(JSON.stringify(fake.st.keyring).includes('"kind":"pin"') && !JSON.stringify(fake.st.keyring).includes("4711"), "keyring");
+    assert.ok(JSON.stringify(fake.st.keyring).includes('"kind":"pin"') && fake.st.keyring.kid && !JSON.stringify(fake.st.keyring).includes("4711"), "keyring");
+    assert.ok(locked.text.includes('"kid":"' + fake.st.keyring.kid + '"'), "envelope without the key id");
     assert.ok((await page.locator("[data-note-view], [data-editor]").first().innerText().catch(() => "")) !== null);
     // "Jetzt sperren": sealed.
     await page.locator("[data-lock]").click();

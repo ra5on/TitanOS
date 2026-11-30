@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"os"
+	"regexp"
 	"strings"
 )
 
@@ -48,16 +50,43 @@ func IsEnvelope(text string) bool {
 		return false
 	}
 	var e struct {
-		V  int    `json:"v"`
-		IV string `json:"iv"`
-		CT string `json:"ct"`
+		V   int    `json:"v"`
+		Kid string `json:"kid"`
+		IV  string `json:"iv"`
+		CT  string `json:"ct"`
 	}
-	if json.Unmarshal([]byte(rest), &e) != nil || e.V != 1 {
+	if json.Unmarshal([]byte(rest), &e) != nil || e.V != 1 || !kidRE.MatchString(e.Kid) {
 		return false
 	}
 	iv, err1 := base64.StdEncoding.DecodeString(e.IV)
 	_, err2 := base64.StdEncoding.DecodeString(e.CT)
 	return err1 == nil && err2 == nil && len(iv) == 12 && len(e.CT) >= 24
+}
+
+var kidRE = regexp.MustCompile(`^[A-Za-z0-9+/=_-]{8,32}$`)
+
+// envelopeKid is the key id an envelope names ("" when it is none).
+func envelopeKid(text string) string {
+	rest, ok := strings.CutPrefix(text, LockedPrefix)
+	if !ok {
+		return ""
+	}
+	var e struct {
+		Kid string `json:"kid"`
+	}
+	_ = json.Unmarshal([]byte(rest), &e)
+	return e.Kid
+}
+
+// keyringKid is the key id of a keyring ("" when it is none).
+func keyringKid(ring string) string {
+	var r struct {
+		Kid string `json:"kid"`
+	}
+	if json.Unmarshal([]byte(ring), &r) != nil || !kidRE.MatchString(r.Kid) {
+		return ""
+	}
+	return r.Kid
 }
 
 // cleanTitle is the plain title the browser sends for a locked note.
@@ -103,6 +132,10 @@ func (s *Store) SetKeyring(viewer, keyring string) error {
 	if json.Unmarshal([]byte(keyring), &obj) != nil || obj == nil {
 		return ErrInvalid
 	}
+	kid := keyringKid(keyring)
+	if kid == "" {
+		return ErrInvalid
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	root, err := s.openLocked()
@@ -119,16 +152,37 @@ func (s *Store) SetKeyring(viewer, keyring string) error {
 			return err
 		}
 	}
+	// The note key of an account is pinned once it is set: a second setup
+	// (another device at the same time) never replaces it, else the notes
+	// locked with the first one could not be opened any more.
+	if old, err := root.ReadFile(acc.name + "/" + lockFile); err == nil {
+		if k := keyringKid(string(old)); k != "" && k != kid {
+			return ErrConflict
+		}
+	}
 	return writeFile(root, acc, "", lockFile, []byte(keyring))
+}
+
+// keyKidLocked is the key id of the account's keyring ("" without one).
+func (s *Store) keyKidLocked(root *os.Root, acc *account) string {
+	data, err := root.ReadFile(acc.name + "/" + lockFile)
+	if err != nil {
+		return ""
+	}
+	return keyringKid(string(data))
 }
 
 // Pepper is a secret of this NAS (in /config, never on the volume) mixed
 // into the PIN and the password of an account's lock: a copy of the volume
 // or of a backup alone is not enough to try PINs.
-func (a *App) Pepper(account string) (string, error) {
+// Without create, "" while there is none yet (a read never writes /config).
+func (a *App) Pepper(account string, create bool) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.load()
+	if a.state.LockSecret == "" && !create {
+		return "", nil
+	}
 	if a.state.LockSecret == "" {
 		var b [32]byte
 		if _, err := rand.Read(b[:]); err != nil {

@@ -11,7 +11,7 @@ import (
 )
 
 func envelope(ct string) string {
-	return LockedPrefix + `{"v":1,"iv":"` + base64.StdEncoding.EncodeToString(make([]byte, 12)) + `","ct":"` + base64.StdEncoding.EncodeToString([]byte(ct+strings.Repeat("x", 24))) + `"}`
+	return LockedPrefix + `{"v":1,"kid":"kid-anna-1","iv":"` + base64.StdEncoding.EncodeToString(make([]byte, 12)) + `","ct":"` + base64.StdEncoding.EncodeToString([]byte(ct+strings.Repeat("x", 24))) + `"}`
 }
 
 // 1.62 (PLAN §147): a locked note keeps only its envelope; plain text is
@@ -28,12 +28,26 @@ func TestNotesLock162(t *testing.T) {
 	}
 	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 40))
 	plainAtt, _ := s.AddAttachment("anna", n.ID, "bild.png", bytes.NewReader(png))
-	encAtt, err := s.AddAttachmentAs("anna", n.ID, "bild.png", bytes.NewReader([]byte("encrypted bytes")), true)
+	encAtt, err := s.AddAttachmentAs("anna", n.ID, "bild.png", bytes.NewReader([]byte("encrypted bytes")), AttachEncrypted)
 	if err != nil || !encAtt.Encrypted || encAtt.Type != "application/octet-stream" {
 		t.Fatalf("encrypted attachment %+v %v", encAtt, err)
 	}
+	// Without the account's keyring no lock; then the keyring with its key id.
 	cur, _ := s.Get("anna", n.ID)
 	env := envelope("tagebuch")
+	if _, err := s.Update("anna", n.ID, Change{Text: &env, Rev: cur.Rev, Lock: true, Title: "Tagebuch"}); !errors.Is(err, ErrLocked) {
+		t.Fatalf("lock without keyring: %v", err)
+	}
+	if err := s.SetKeyring("anna", `{"v":1,"kid":"kid-anna-1","wraps":[{"kind":"recovery"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	// A second setup with another key (another device) is refused.
+	if err := s.SetKeyring("anna", `{"v":1,"kid":"kid-other","wraps":[]}`); !errors.Is(err, ErrConflict) {
+		t.Fatalf("second key: %v", err)
+	}
+	if err := s.SetKeyring("anna", `{"v":1,"wraps":[]}`); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("keyring without kid: %v", err)
+	}
 	// Not without Lock, not as a new note.
 	if _, err := s.Update("anna", n.ID, Change{Text: &env, Rev: cur.Rev}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("envelope without lock: %v", err)
@@ -91,10 +105,33 @@ func TestNotesLock162(t *testing.T) {
 	if v, _ := s.List("bert"); len(v.Notes) != 0 {
 		t.Fatalf("recipient sees a locked note %+v", v.Notes)
 	}
-	// The keyring beside index.json, untouched when the index is written.
-	if err := s.SetKeyring("anna", `{"v":1,"wraps":[{"kind":"recovery"}]}`); err != nil {
+	// A writer of the shared folder neither changes nor deletes it.
+	if _, err := s.SetShares("anna", "folder", f.ID, []GrantSpec{{Account: "bert", Write: true}}); err != nil {
 		t.Fatal(err)
 	}
+	grants, _ := s.Shares("anna", "folder", f.ID)
+	handle := grants[0].ID + "." + n.ID
+	cur, _ = s.Get("anna", n.ID)
+	foreign := envelope("fremd")
+	if _, err := s.Update("bert", handle, Change{Text: &foreign, Rev: cur.Rev}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("writer changed a locked note: %v", err)
+	}
+	if err := s.Delete("bert", handle); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("writer deleted a locked note: %v", err)
+	}
+	// An envelope with another key id is refused.
+	other := strings.Replace(envelope("x"), "kid-anna-1", "kid-other1", 1)
+	if _, err := s.Update("anna", n.ID, Change{Text: &other, Rev: cur.Rev}); !errors.Is(err, ErrLocked) {
+		t.Fatalf("foreign key id: %v", err)
+	}
+	// Plain attachments only on the way back.
+	if _, err := s.AddAttachment("anna", n.ID, "x.png", bytes.NewReader(png)); !errors.Is(err, ErrLocked) {
+		t.Fatalf("plain attachment into locked: %v", err)
+	}
+	if _, err := s.AddAttachmentAs("anna", n.ID, "x.png", bytes.NewReader(png), AttachUnlocking); err != nil {
+		t.Fatalf("unlocking copy: %v", err)
+	}
+	// The keyring beside index.json, untouched when the index is written.
 	_, _ = s.Create("anna", "", "# noch eine")
 	if ring, _ := s.Keyring("anna"); !strings.Contains(ring, "recovery") {
 		t.Fatalf("keyring %q", ring)
@@ -106,7 +143,7 @@ func TestNotesLock162(t *testing.T) {
 	cur, _ = s.Get("anna", n.ID)
 	back := "# Tagebuch\nwieder offen"
 	open, err := s.Update("anna", n.ID, Change{Text: &back, Rev: cur.Rev, Unlock: true})
-	if err != nil || open.Locked || len(open.Attachments) != 0 {
+	if err != nil || open.Locked || len(open.Attachments) != 1 || open.Attachments[0].Encrypted {
 		t.Fatalf("unlock %+v %v", open, err)
 	}
 	// The flag lost (an older version rewrote the index): the text still tells.
@@ -124,9 +161,12 @@ func TestNotesLock162(t *testing.T) {
 
 func TestNotesPepper162(t *testing.T) {
 	a := &App{}
-	p1, err := a.Pepper("anna")
-	p2, _ := a.Pepper("anna")
-	p3, _ := a.Pepper("bert")
+	if p, _ := a.Pepper("anna", false); p != "" {
+		t.Fatalf("a read made the secret")
+	}
+	p1, err := a.Pepper("anna", true)
+	p2, _ := a.Pepper("anna", false)
+	p3, _ := a.Pepper("bert", false)
 	if err != nil || p1 == "" || p1 != p2 || p1 == p3 {
 		t.Fatalf("pepper %q %q %q %v", p1, p2, p3, err)
 	}
