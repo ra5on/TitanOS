@@ -3,6 +3,7 @@
 // coloured, HTML and foreign links stay harmless, the app mode of /notizen.
 import { expect, test } from 'vitest';
 import { belowOf, toggleLine, treeOrder } from '#lib/notes/api.ts';
+import { changeTask } from '#lib/notes/checklist.ts';
 import { guessLanguage, noteHtml } from '#lib/notes/markdown.ts';
 import { isNotesPath, notesAppMode } from '#lib/notes-app.ts';
 
@@ -63,4 +64,25 @@ test('/notizen?app=1 is the web app of its own', () => {
 	expect(isNotesPath('/notizenx')).toBe(false);
 	expect(notesAppMode(url('/notizen?app=1'), () => false)).toBe(true);
 	expect(notesAppMode(url('/agent?app=1'), () => false)).toBe(false);
+});
+
+test('empty checklist items are interactive and items inside code stay text', () => {
+	const html = noteHtml('# Liste\n- [ ] \n- [x] Brot\n\n```\n- [ ] Code\n```', 'n1', false, {
+		...labels,
+		empty: 'Punkt eingeben',
+		actions: 'Aktionen',
+	});
+	expect(html.match(/class="n-check"/g)).toHaveLength(2);
+	expect(html).toContain('aria-label="Brot, erledigt"');
+	expect(html).toContain('aria-label="Punkt eingeben, offen"');
+});
+
+test('moving a checklist entry keeps nested text and spacing with its parent', () => {
+	const original = '- [ ] Reise\n  - [x] Pass\n\n- [ ] Milch\n\nAbsatz';
+	const first = { start: 0, end: 3 };
+	const second = { start: 3, end: 5 };
+	expect(changeTask(original, first, 'down', '', second)).toBe(
+		'- [ ] Milch\n\n- [ ] Reise\n  - [x] Pass\n\nAbsatz',
+	);
+	expect(changeTask(original, first, 'remove')).toBe('\n- [ ] Milch\n\nAbsatz');
 });

@@ -177,7 +177,7 @@ Aufnahmen vom 25. November 2026 mit Beispieldaten: [Sicherungen in der schmalen 
 </details>
 
 <details>
-<summary><b>Mail, Kontakte und Kalender</b></summary>
+<summary><b>Mail, Kontakte, Kalender und Notizen</b></summary>
 
 - **Gemeinsamer Aufbau:** Mail, Kontakte und Kalender sehen aus wie das übrige TitanOS – randlos, Seitenleiste und Liste in der Breite ziehbar und einklappbar, Ordner, Adressbücher und Kalender per Ziehen sortierbar (das NAS merkt sich die Reihenfolge je Konto). Am Handy eine Ebene zur Zeit mit „‹ Zurück“ und einer Leiste unten.
 - **Kalender:** eigener Kalender je Konto mit Monat, Woche (ab Montag, mit Kalenderwoche), Tag und Liste; mehrere Kalender mit Farbe, ausblendbar; Termine mit Ort, Notiz, Erinnerungen und Wiederholung („werktags“, „monatlich am 3. Dienstag“, Ende nach Datum oder Anzahl), bei Reihen „nur diesen“, „diesen und folgende“ oder „die ganze Reihe“. Termine lassen sich ziehen und in der Länge ändern (15-Minuten-Raster, auch per Tastatur); TitanOS zeigt Hinweise zu Erinnerungen selbst an. **Erinnerungen** (wie die Apple-App) als Listen in der Seitenleiste, fällige im Kalender. „Neuer Termin“ öffnet ein eigenes Fenster. Anzeige in der Zeitzone des NAS; Termine aus Outlook mit Windows-Zonennamen werden richtig gelesen. Import und Export als `.ics`.
@@ -187,7 +187,9 @@ Aufnahmen vom 25. November 2026 mit Beispieldaten: [Sicherungen in der schmalen 
 - **Privat:** Termine, Kontakte und Postfächer sieht nur das eigene Konto. Kein Zugriff über API-Tokens oder MCP; der KI-Agent arbeitet mit Mail, Kalender, Kontakten und Erinnerungen nur mit eigenen Rechten je Aktion (siehe unten).
 - **Persönliche Sicherung:** Kalender, Adressbuch und Erinnerungslisten lassen sich je Konto verschlüsselt exportieren oder mit einem eigenen Auftrag regelmäßig sichern. Eine Wiederherstellungsprobe prüft die Daten vor dem Einspielen. [Einrichtung und Rückholung](docs/KALENDER.md#sicherung).
 
-[Kalender und Kontakte](docs/KALENDER.md) · [Mail](docs/TMAIL.md)
+- **Notizen** speichert Markdown auf dem NAS. Einen Checklistenpunkt hakst du per Tipp auf die Zeile ab. Über „…“, Rechtsklick oder langes Drücken kannst du Punkte verschieben, duplizieren oder umbenennen. Ordner, Anhänge, geteilte Notizen und frühere Stände sind am Handy und im Desktop-Fenster erreichbar.
+
+[Kalender und Kontakte](docs/KALENDER.md) · [Mail](docs/TMAIL.md) · [Notizen](docs/NOTIZEN.md) · [Desktop-Ansicht](docs/screenshots/current/notizen-desktop.png) · [Checkliste am Handy](docs/screenshots/current/notizen-mobil.png)
 
 </details>
 

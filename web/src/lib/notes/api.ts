@@ -16,6 +16,7 @@ export type Note = {
 	id: string;
 	folder?: string;
 	title: string;
+	excerpt?: string;
 	pinned?: boolean;
 	created: string;
 	updated: string;
@@ -76,6 +77,7 @@ export function noteOf(raw: unknown): Note | null {
 		id: n.id,
 		folder: str(n.folder) || undefined,
 		title: str(n.title),
+		excerpt: n.locked === true ? undefined : str(n.excerpt),
 		pinned: n.pinned === true,
 		created: str(n.created),
 		updated: str(n.updated),

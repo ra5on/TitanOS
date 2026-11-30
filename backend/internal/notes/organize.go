@@ -50,11 +50,12 @@ func (s *Store) tagLocked(root *os.Root, acc *account, n *Meta) {
 		return
 	}
 	n.tagged = true
-	if n.Size == 0 || len(n.Tags) > 0 || n.Locked {
+	if n.Size == 0 || n.Locked || (len(n.Tags) > 0 && n.Excerpt != "") {
 		return
 	}
 	if text, err := readText(root, acc.name, n.ID); err == nil {
 		n.Tags = TagsOf(text)
+		n.Excerpt = excerptOf(text)
 	}
 }
 
