@@ -62,6 +62,8 @@ Was das Skript je Bild tut:
 - `fernansicht` und `fernansicht-mobil` kodieren das Foto „Küste“ im Browser als Video (wie `scripts/test-ui-viewer.mjs`) und beantworten die WebSocket-Verbindung der Fernansicht selbst; das Fenster bzw. die Vollbildansicht zeigt dann diese Bilder.
 - `anmeldeseite` meldet die Sitzung als abgemeldet und liefert vier Konten mit mitgelieferten Kontobildern.
 
+Die beiden Notizen-Aufnahmen vom 30.11.2026 zeigen die Werkstatt-Checkliste mit isolierten Beispieldaten in TitanOS 1.64. Das Desktopfenster und die Handyansicht werden mit Chromium aufgenommen. Bei gesetztem `SHOT_DIR` erzeugt `scripts/test-ui-notizen-156.mjs` die Originale `Desktop-Notiz.png` und `Handy-Checkliste.png`.
+
 ## Neu aufnehmen
 
 Voraussetzungen: Node.js 24, installierte Web-Abhängigkeiten und Playwright mit Chromium. Aus dem Repository-Stamm einen UI-Server starten, zum Beispiel:

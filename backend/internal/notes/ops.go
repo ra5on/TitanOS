@@ -30,6 +30,7 @@ type NoteView struct {
 	ID          string       `json:"id"`
 	Folder      string       `json:"folder,omitempty"`
 	Title       string       `json:"title"`
+	Excerpt     string       `json:"excerpt,omitempty"`
 	Pinned      bool         `json:"pinned,omitempty"`
 	Created     time.Time    `json:"created"`
 	Updated     time.Time    `json:"updated"`
@@ -56,6 +57,9 @@ type View struct {
 func (s *Store) noteView(r Ref, acc *account, n *Meta, viewer *account) NoteView {
 	v := NoteView{ID: handleIn(r, n.ID), Title: n.Title, Created: n.Created, Updated: n.Updated, Rev: n.Rev, Size: n.Size, By: n.By,
 		Attachments: slices.Clone(n.Attachments), Tags: slices.Clone(n.Tags), Template: n.Template, Trashed: n.Trashed, Locked: n.Locked}
+	if !n.Locked {
+		v.Excerpt = n.Excerpt
+	}
 	if v.Attachments == nil {
 		v.Attachments = []Attachment{}
 	}
@@ -268,7 +272,7 @@ func (s *Store) Create(viewer, folder, text string) (NoteView, error) {
 		return NoteView{}, ErrFull
 	}
 	now := s.now()
-	n := Meta{ID: newID(), Folder: in, Title: TitleOf(text), Created: now, Updated: now, Rev: 1, Size: len(text), By: viewer, Tags: TagsOf(text), tagged: true}
+	n := Meta{ID: newID(), Folder: in, Title: TitleOf(text), Excerpt: excerptOf(text), Created: now, Updated: now, Rev: 1, Size: len(text), By: viewer, Tags: TagsOf(text), tagged: true}
 	if err := writeText(root, s, acc, n.ID, text); err != nil {
 		return NoteView{}, err
 	}
@@ -420,8 +424,10 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 		}
 		n.Title, n.Size, n.By, n.Updated, n.Rev = TitleOf(*c.Text), len(*c.Text), viewer, s.now(), n.Rev+1
 		n.Tags, n.tagged = TagsOf(*c.Text), true
+		n.Excerpt = excerptOf(*c.Text)
 		if (locked && !c.Unlock) || c.Lock {
 			n.Tags, n.Locked = nil, true
+			n.Excerpt = ""
 			if t := cleanTitle(c.Title); t != "" {
 				n.Title = t
 			} else {

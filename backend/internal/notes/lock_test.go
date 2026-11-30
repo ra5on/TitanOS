@@ -23,8 +23,8 @@ func TestNotesLock162(t *testing.T) {
 	n, _ := s.Create("anna", "", "# Tagebuch\ngeheimer Inhalt #privat")
 	plain := "# Tagebuch\nmehr geheimer Inhalt"
 	n2, err := s.Update("anna", n.ID, Change{Text: &plain, Rev: n.Rev})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || n.Excerpt != "geheimer Inhalt #privat" || n2.Excerpt != "mehr geheimer Inhalt" {
+		t.Fatalf("create or update excerpt: %q, %q, %v", n.Excerpt, n2.Excerpt, err)
 	}
 	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 40))
 	plainAtt, _ := s.AddAttachment("anna", n.ID, "bild.png", bytes.NewReader(png))
@@ -56,7 +56,7 @@ func TestNotesLock162(t *testing.T) {
 		t.Fatalf("create locked: %v", err)
 	}
 	locked, err := s.Update("anna", n.ID, Change{Text: &env, Rev: cur.Rev, Lock: true, Title: "Tagebuch"})
-	if err != nil || !locked.Locked || locked.Title != "Tagebuch" || len(locked.Tags) != 0 {
+	if err != nil || !locked.Locked || locked.Title != "Tagebuch" || locked.Excerpt != "" || len(locked.Tags) != 0 {
 		t.Fatalf("lock %+v %v", locked, err)
 	}
 	got, _ := s.Get("anna", n.ID)
@@ -69,7 +69,6 @@ func TestNotesLock162(t *testing.T) {
 	if v, _ := s.Versions("anna", n.ID); len(v) != 0 {
 		t.Fatalf("plain versions left %+v", v)
 	}
-	_ = n2
 	// Plain text is refused – the Agent's append glues plain to the envelope.
 	appended := *got.Text + "\n- [ ] Butter"
 	if _, err := s.Update("anna", n.ID, Change{Text: &appended, Rev: got.Rev}); !errors.Is(err, ErrLocked) {

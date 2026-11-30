@@ -13,9 +13,10 @@ import { highlight } from '../code-highlight.ts';
 import { attachmentURL } from './api.ts';
 
 type Env = {
+	counts?: { total: number; done: number };
 	note: string;
 	readOnly: boolean;
-	labels: { open: string; done: string; code: string };
+	labels: { open: string; done: string; code: string; empty?: string; actions?: string };
 };
 
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true, typographer: false });
@@ -145,15 +146,43 @@ md.core.ruler.after('inline', 'note-tasks', (state) => {
 		)
 			continue;
 		const first = inline.children?.[0];
-		const m = first?.type === 'text' ? /^\[( |x|X)\]\s+/.exec(first.content) : null;
+		const m = first?.type === 'text' ? /^\[( |x|X)\](?:\s+|$)/.exec(first.content) : null;
 		const line = tokens[i - 2].map?.[0];
 		if (!first || !m || line === undefined) continue;
 		const done = m[1] !== ' ';
 		first.content = first.content.slice(m[0].length);
 		const box = new state.Token('html_inline', '', 0) as Token;
 		const env = state.env as Env;
-		box.content = `<input type="checkbox" class="n-check" data-line="${line}"${done ? ' checked' : ''}${env.readOnly ? ' disabled' : ''} aria-label="${escape(done ? env.labels.done : env.labels.open)}" />`;
+		if (env.counts) {
+			env.counts.total++;
+			if (done) env.counts.done++;
+		}
+		const title = inline.content.slice(m[0].length).split('\n')[0].trim();
+		const name = [title || env.labels.empty, done ? env.labels.done : env.labels.open]
+			.filter(Boolean)
+			.join(', ');
+		const item = tokens[i - 2];
+		item.attrSet('data-object', 'task');
+		item.attrSet('data-start', String(line));
+		item.attrSet('data-end', String(item.map![1]));
+		box.content = `<input type="checkbox" class="n-check" data-line="${line}"${done ? ' checked' : ''}${env.readOnly ? ' disabled' : ''} aria-label="${escape(name)}" />`;
 		inline.children!.unshift(box);
+		if (!title && !env.readOnly && env.labels.empty) {
+			const hint = new state.Token('text', '', 0);
+			hint.content = env.labels.empty;
+			inline.children!.push(hint);
+		}
+		const startLabel = new state.Token('html_inline', '', 0);
+		startLabel.content = '<span class="task-label">';
+		inline.children!.splice(1, 0, startLabel);
+		const endLabel = new state.Token('html_inline', '', 0);
+		endLabel.content = '</span>';
+		inline.children!.push(endLabel);
+		if (!env.readOnly && env.labels.actions) {
+			const more = new state.Token('html_inline', '', 0);
+			more.content = `<button type="button" class="task-more" aria-haspopup="menu" aria-label="${escape(env.labels.actions + (title ? ': ' + title : ''))}">⋯</button>`;
+			inline.children!.push(more);
+		}
 		tokens[i - 2].attrJoin('class', done ? 'n-task done' : 'n-task');
 	}
 });
@@ -239,5 +268,11 @@ export function noteHtml(
 	readOnly: boolean,
 	labels: Env['labels'],
 ): string {
-	return md.render(text ?? '', { note, readOnly, labels } satisfies Env);
+	return renderedNote(text, note, readOnly, labels).html;
+}
+
+export function renderedNote(text: string, note: string, readOnly: boolean, labels: Env['labels']) {
+	const counts = { total: 0, done: 0 };
+	const html = md.render(text ?? '', { note, readOnly, labels, counts } satisfies Env);
+	return { html, ...counts };
 }

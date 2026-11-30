@@ -436,7 +436,8 @@ for (const [width, theme, name] of [
     assert.equal(await page.locator(".lt").innerText(), "#urlaub");
     assert.equal(await page.locator(".nlist .nrow").count(), 1, "tag filter");
     if (shots) await page.screenshot({ path: `${shots}/${name}-tags.png` });
-    await page.locator("[data-sort]").selectOption("title");
+    await page.locator("[data-sort]").click();
+    await page.locator("[data-sort-option=title]").click();
     // Into the Papierkorb with Rückgängig, then for good from there.
     await page.locator(".nlist .nrow").first().click();
     await page.waitForTimeout(400);
@@ -719,6 +720,206 @@ for (const [width, theme, frame] of [
   if (shots) await page.screenshot({ path: `${shots}/rahmen-${frame}.png` });
   console.log(`ok - ${frame}: Notizen in its real frame`);
   await ctx.close();
+}
+
+// A new list, two quick taps on a slow connection, then object-specific menus.
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+  [820, 1000],
+  [1280, 860],
+]) {
+  const phone = width < 600;
+  const { ctx, page } = await fixture("owner", "graphit", width, "de", {
+    viewport: { width, height },
+    hasTouch: phone,
+    isMobile: phone,
+    nativeShell: phone,
+    serviceWorkers: "block",
+    reducedMotion: "reduce",
+  });
+  const fake = notesFake();
+  await ctx.route("**/api/v1/services/state", (r) => r.fulfill({ json: { notes: true, agent: true } }));
+  await ctx.route("**/api/v1/notes**", async (r) => {
+    if (r.request().method() === "PUT") await new Promise((resolve) => setTimeout(resolve, 550));
+    await fake.handle(r);
+  });
+  await page.goto(base + (phone ? "/settings/updates" : "/notizen"));
+  if (phone) {
+    await page.locator(".phone-bar").waitFor();
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "/notizen";
+      document.body.append(link);
+      link.click();
+    });
+    await page.waitForFunction(
+      () => document.querySelector(".phone-bar .heading b")?.textContent === "Notizen",
+    );
+  }
+  await page.locator("[data-templates]").click();
+  await page.locator("[data-template=checklist]").click();
+  const view = page.locator("[data-note-view]");
+  await view.waitFor();
+  assert.equal(await page.locator("[data-editor]").count(), 0, "template opens as a checklist");
+  await view.locator(".task-label").first().click();
+  const input = page.locator("[data-task-input]");
+  await input.fill("Milch");
+  await input.press("Enter");
+  await input.fill("Brot");
+  await input.press("Enter");
+  await input.fill("Äpfel");
+  await page.locator("[data-task-submit]").click();
+  await page.waitForFunction(
+    () => document.querySelector("[data-save-state]")?.dataset.saveState === "saved",
+  );
+  await view.locator(".task-label").nth(0).click();
+  await view.locator(".task-label").nth(1).click();
+  await page.waitForFunction(
+    () => document.querySelector("[data-save-state]")?.dataset.saveState === "saved",
+  );
+  assert.match(fake.st.notes[0].text, /- \[x\] Milch\n- \[x\] Brot\n- \[ \] Äpfel/);
+  assert.equal(await page.locator(".progress-count").innerText(), "2 von 3 erledigt");
+  if (shots && (width === 390 || width === 1280))
+    await page.screenshot({ path: shots + "/checkliste-" + width + ".png" });
+  if (phone) {
+    const r = await view.locator(".task-more").first().boundingBox();
+    assert.ok(r && r.height >= 44 && r.width >= 44);
+    const save = await page.locator("[data-save]").boundingBox(),
+      edit = await page.locator("[data-edit]").boundingBox();
+    assert.ok(save && edit && Math.abs(save.y - edit.y) < 5, "actions share one row");
+    assert.ok(
+      await page.locator("[data-edit]").evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }),
+      "system dock covers note actions",
+    );
+    await view.locator(".task-more").first().click();
+  } else {
+    await view.locator(".task-label").first().click({ button: "right" });
+  }
+  const down = page.getByRole("menuitem", { name: "Nach unten", exact: true });
+  await down.waitFor();
+  if (shots && width === 390) await page.screenshot({ path: shots + "/checkliste-aktionen-handy.png" });
+  await down.click();
+  await page.waitForFunction(
+    () => document.querySelector("[data-save-state]")?.dataset.saveState === "saved",
+  );
+  assert.match(fake.st.notes[0].text, /- \[x\] Brot\n- \[x\] Milch/);
+  await page.locator("[data-more]").click();
+  const more = page.locator(".menu.action-items");
+  await more.waitFor();
+  const last = more.locator("[data-delete]");
+  await last.scrollIntoViewIfNeeded();
+  const box = await last.boundingBox();
+  assert.ok(
+    box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1,
+    "menu action fits viewport",
+  );
+  await page.keyboard.press("Escape");
+  if (phone) await page.locator(".ncontent .back").click();
+  const row = page.locator(".nrow").filter({ hasText: "Checkliste" }).first();
+  await row.click();
+  await view.waitFor();
+  assert.equal(await view.locator("input:checked").count(), 2, "both ticks survive reopening");
+  if (width === 1280) {
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Anheften", exact: true }).waitFor();
+    if (shots) await page.screenshot({ path: shots + "/notiz-rechtsklick-desktop.png" });
+    await page.getByRole("menuitem", { name: "Anheften", exact: true }).click();
+    await page.waitForFunction(() =>
+      document.querySelector(".nlist .gh")?.textContent?.includes("Angeheftet"),
+    );
+  }
+  console.log("ok - " + width + " px: checklist template, rapid saves, task/menu actions and reopening");
+  await ctx.close();
+}
+
+// Illustrate the checklist in the real desktop window and on the phone.
+if (shots) {
+  for (const [width, height, theme, phone] of [
+    [1440, 980, "graphit", false],
+    [390, 844, "graphit", true],
+    [390, 844, "hell", true],
+  ]) {
+    const { ctx, page } = await fixture("owner", theme, width, "de", {
+      viewport: { width, height },
+      nativeShell: true,
+      hasTouch: phone,
+      isMobile: phone,
+      deviceScaleFactor: 1.5,
+      serviceWorkers: "block",
+      reducedMotion: "reduce",
+    });
+    const demo = notesFake();
+    demo.st.notes = [];
+    demo.st.folders = [
+      { id: "f1", name: "Projekte" },
+      { id: "f2", name: "Privat" },
+      { id: "f3", name: "Archiv" },
+    ];
+    const sampleNotes = [
+      "# Werkstatt planen\n\nAm Samstag richten wir die Werkbank ein.\n\n## Vorbereitung\n- [x] Werkbank ausmessen\n- [ ] Steckdosen markieren\n- [ ] Material bestellen\n\n## Material\n| Teil | Menge |\n| --- | --- |\n| Holzplatte | 1 |\n| Winkel | 4 |",
+      "# Gartenprojekt\n\nStandort für das Hochbeet ausmessen.",
+      "# Einkaufsliste\n\nBrot, Milch und Äpfel für morgen.",
+      "# Licht im Flur\n\nBewegungsmelder und Schalter gemeinsam planen.",
+    ];
+    for (let i = 0; i < sampleNotes.length; i++) {
+      const body = sampleNotes[i];
+      demo.st.notes.push({
+        id: (i + 40).toString(16).padStart(16, "0"),
+        title: body.split("\n")[0].slice(2),
+        text: body,
+        excerpt: body.split("\n")[2],
+        rev: 1,
+        by: "Alex",
+        created: "2026-11-29T09:00:00Z",
+        updated: new Date(Date.UTC(2026, 10, 30, 12 - i, 24)).toISOString(),
+        size: body.length,
+        attachments: [],
+        folder: "f1",
+        pinned: i === 0,
+      });
+    }
+    await ctx.route("**/api/v1/services/state", (r) => r.fulfill({ json: { notes: true, agent: true } }));
+    await ctx.route("**/api/v1/notes**", demo.handle);
+    await page.goto(base + "/notizen");
+    const ui = phone ? page : page.frameLocator("section.win iframe").first();
+    await ui.locator("[data-notes-list]").waitFor();
+    if (phone) await ui.locator(".nlist .back").click();
+    await ui.locator('[data-folder="Projekte"]').click();
+    if (phone && theme === "hell") {
+      await page.screenshot({ path: shots + "/Handy-Notizliste.png" });
+      await ctx.close();
+      continue;
+    }
+    const row = ui.locator('[data-note="Werkstatt planen"]').first();
+    await row.click();
+    await ui.locator("[data-note-view]").waitFor();
+    if (await ui.locator("[data-toc]").count()) {
+      await ui.locator("[data-more]").click();
+      await ui.locator("[data-toc-toggle]").click();
+    }
+    if (!phone) {
+      await page
+        .locator("section.win")
+        .first()
+        .screenshot({ path: shots + "/Desktop-Notiz.png" });
+      await row.click({ button: "right" });
+      await ui.getByRole("menuitem", { name: "Link kopieren" }).waitFor();
+      await page
+        .locator("section.win")
+        .first()
+        .screenshot({ path: shots + "/Desktop-Rechtsklick.png" });
+    } else {
+      await page.screenshot({ path: shots + "/Handy-Checkliste.png" });
+      await ui.locator(".task-more").nth(1).click();
+      await ui.getByRole("menuitem", { name: "Text bearbeiten" }).waitFor();
+      await page.screenshot({ path: shots + "/Handy-Punktmenue.png" });
+    }
+    await ctx.close();
+  }
 }
 
 await browser.close();

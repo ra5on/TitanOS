@@ -183,6 +183,28 @@
       "height": 1000,
       "bytes": 131319,
       "sha256": "0e8f0daa8b812a172f53c9693c58a580dca7133858d8835a02b3833b8523e116"
+    },
+    {
+      "file": "notizen-desktop.png",
+      "script": "scripts/test-ui-notizen-156.mjs",
+      "output": "Desktop-Notiz.png",
+      "uiVersion": "1.64.0",
+      "captured": "2026-11-30",
+      "width": 1497,
+      "height": 948,
+      "bytes": 157726,
+      "sha256": "681a2016a830ff3e115b1a19da42c2a08599bf27c027d90a676c06d84de411f3"
+    },
+    {
+      "file": "notizen-mobil.png",
+      "script": "scripts/test-ui-notizen-156.mjs",
+      "output": "Handy-Checkliste.png",
+      "uiVersion": "1.64.0",
+      "captured": "2026-11-30",
+      "width": 585,
+      "height": 1266,
+      "bytes": 90408,
+      "sha256": "efbd706d1b7eb376598f723093284d80cefe663bd508a47cff07e4dfd1dafe25"
     }
   ]
 }

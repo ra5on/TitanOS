@@ -113,6 +113,7 @@ type Meta struct {
 	ID          string       `json:"id"`
 	Folder      string       `json:"folder,omitempty"`
 	Title       string       `json:"title"`
+	Excerpt     string       `json:"excerpt,omitempty"`
 	Pinned      bool         `json:"pinned,omitempty"`
 	Created     time.Time    `json:"created"`
 	Updated     time.Time    `json:"updated"`
@@ -448,6 +449,32 @@ func TitleOf(text string) string {
 			continue
 		}
 		return limitRunes(line, 500)
+	}
+	return ""
+}
+
+// excerptOf returns the first readable line following the title for the list.
+func excerptOf(text string) string {
+	if IsEnvelope(text) {
+		return ""
+	}
+	sawTitle := false
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			continue
+		}
+		if !sawTitle {
+			sawTitle = true
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimLeft(line, "#> "))
+		for _, prefix := range []string{"- [ ]", "- [x]", "- [X]", "- ", "* "} {
+			line = strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		}
+		if line != "" {
+			return limitRunes(line, 120)
+		}
 	}
 	return ""
 }
