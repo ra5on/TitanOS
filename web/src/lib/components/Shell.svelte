@@ -26,7 +26,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { jumpToSetting } from '#lib/settings-jump.ts';
 	import { agentAppMode } from '#lib/agent-app.ts';
-	import { notesAppMode } from '#lib/notes-app.ts';
+	import { isNotesPath, notesAppMode, notesHandheld } from '#lib/notes-app.ts';
 	import { agentFull } from '#lib/agent-full.svelte.ts';
 	// PLAN 61: the desktop mode, the phone's home grid and pages in windows.
 	// The desktop and the phone's home load only where they are shown, not
@@ -90,12 +90,19 @@
 	const known = $derived(page.url.pathname === '/' || !!appForPath(page.url.pathname));
 	// 1.56: Notizen started from the home screen (/notizen?app=1) is the page alone, too.
 	const notesApp = $derived(notesAppMode(page.url));
+	const keepNotesOnPhone = $derived(
+		!inWindow && !mode.bare && isNotesPath(page.url.pathname) && notesHandheld.current,
+	);
 	const frame = $derived(
-		frameFor({
-			known,
-			agentApp: agentApp || notesApp,
-			agentAppMode: agentAppMode(page.url) || notesApp,
-		}),
+		keepNotesOnPhone
+			? notesApp
+				? 'bare'
+				: 'phone'
+			: frameFor({
+					known,
+					agentApp: agentApp || notesApp,
+					agentAppMode: agentAppMode(page.url) || notesApp,
+				}),
 	);
 	let DesktopView = $state<typeof Desktop | null>(null);
 	let PhoneHomeView = $state<typeof PhoneHome | null>(null);

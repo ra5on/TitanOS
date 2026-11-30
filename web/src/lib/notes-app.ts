@@ -4,6 +4,19 @@
 // TitanOS. Opened at /notizen in TitanOS it stays a normal program (a
 // window on the desktop, a page on the phone).
 
+import { MediaQuery } from 'svelte/reactivity';
+
+function media(query: string) {
+	return typeof matchMedia === 'function' ? new MediaQuery(query) : { current: false };
+}
+
+// Match both orientations of the same phone. The shell must keep its component
+// mounted while the independent 900px desktop query changes during rotation.
+export const notesHandheld = media(
+	'(pointer: coarse) and (max-width: 540px), (pointer: coarse) and (max-width: 1100px) and (max-height: 540px)',
+);
+export const notesLandscape = media('(orientation: landscape)');
+
 const KEY = 'titanos.notes.app';
 
 /** Whether a path belongs to Notizen. */

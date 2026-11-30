@@ -857,6 +857,30 @@ for (const [width, height] of [
       JSON.stringify(box),
     );
     await page.keyboard.press("Escape");
+    // A large phone crosses the desktop breakpoint. Keep the editor, selection
+    // and manual draft through rotation, then restore the phone navigation.
+    await page.setViewportSize({ width: 430, height: 932 });
+    await page.locator("[data-edit]").click();
+    const editor = page.locator("[data-editor]");
+    const text = (await editor.inputValue()) + "\nEntwurf beim Drehen";
+    await editor.fill(text);
+    await editor.evaluate((el) => el.setSelectionRange(3, 9));
+    for (const [w, h] of [[932, 430], [430, 932], [932, 430]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForFunction((wide) => !!document.querySelector(".ncontent.landscape") === wide, w > h);
+      assert.equal(await editor.inputValue(), text);
+      assert.deepEqual(await editor.evaluate((el) => [el.selectionStart, el.selectionEnd]), [3, 9]);
+      assert.equal(await page.locator("section.win").count(), 0);
+    }
+    assert.ok(!fake.st.notes[0].text.includes("Entwurf beim Drehen"), "manual save stays manual");
+    const back = page.locator(".ncontent .back"), tools = page.locator("[data-edit]");
+    const backBox = await back.boundingBox(), toolsBox = await tools.boundingBox();
+    assert.ok(backBox && toolsBox && Math.abs(backBox.y - toolsBox.y) < 5);
+    await page.locator("[data-save]").click();
+    await page.waitForFunction(() => document.querySelector("[data-save-state]")?.dataset.saveState === "saved");
+    await back.click();
+    await page.locator("[data-notes-list]").waitFor();
+    await page.locator(".phone-bar").waitFor();
   } else if (width === 1280) {
     const cb = view.locator("input.n-check").first();
     await cb.focus();

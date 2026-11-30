@@ -12,8 +12,10 @@
 	import { rowMenu } from './row-menu.ts';
 	import { changeTask, taskText, type Task, type TaskChange } from './checklist.ts';
 	import type { IconName } from '#lib/components/Icon.svelte';
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import ColumnFrame, { type FrameLevel } from '#lib/components/ColumnFrame.svelte';
+	import { notesHandheld, notesLandscape } from '#lib/notes-app.ts';
+	import { immersivePhone } from '#lib/desktop/immersive-phone.svelte.ts';
 	import { inWindow } from '#lib/desktop/frame.ts';
 	import { pagePath } from '#lib/page-title.svelte.ts';
 	import { compactView } from '#lib/components/compact.svelte.ts';
@@ -116,7 +118,12 @@
 		| { kind: 'trash' }
 		| { kind: 'tag'; tag: string };
 
-	const compact = $derived(compactView());
+	const handheld = $derived(!inWindow && notesHandheld.current);
+	const landscape = $derived(handheld && notesLandscape.current);
+	function hideSystemBars(node: HTMLElement) {
+		return untrack(() => immersivePhone(node)).destroy;
+	}
+	const compact = $derived(handheld || compactView());
 	let toolbarWidth = $state(0);
 	const condensedTools = $derived(compact || (toolbarWidth > 0 && toolbarWidth < 540));
 	let asideAvailable = $state(false);
@@ -2377,7 +2384,13 @@
 	list={listColumn}
 	notices={notice ? notices : undefined}
 >
-	<div class="ncontent" data-note-content use:fillDown={compact}>
+	<div
+		class="ncontent"
+		class:landscape
+		data-note-content
+		use:fillDown={compact}
+		{@attach landscape && !standalone && level === 'content' && note ? hideSystemBars : undefined}
+	>
 		{#if compact}
 			<button
 				type="button"
@@ -2768,8 +2781,7 @@
 					data-editor></textarea>
 			{:else}
 				{#if tocOn && headings.length >= 2}
-					<nav class="toc" aria-label={t('notes.toc.label')} data-toc>
-						<b>{t('notes.toc.label')}</b>
+					{#snippet outline()}
 						<ol>
 							{#each headings as h (h.id)}<li style:--lvl={h.level - 1}>
 									<a
@@ -2781,7 +2793,17 @@
 									>
 								</li>{/each}
 						</ol>
-					</nav>
+					{/snippet}
+					{#if landscape}
+						<details class="toc fold-outline" data-toc>
+							<summary>{t('notes.toc.label')}</summary>
+							<nav aria-label={t('notes.toc.label')}>{@render outline()}</nav>
+						</details>
+					{:else}
+						<nav class="toc" aria-label={t('notes.toc.label')} data-toc>
+							<b>{t('notes.toc.label')}</b>{@render outline()}
+						</nav>
+					{/if}
 				{/if}
 				<!-- The checkboxes inside are the controls; a click on one ticks its line. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -4778,5 +4800,71 @@
 		margin: 5px 0 5px 5px;
 		border-radius: 17px;
 		border: 1px solid var(--srow-line);
+	}
+	:global(main:has(.ncontent.landscape)),
+	:global(.bare main:not(.agent-app):has(.ncontent.landscape)) {
+		padding: 0;
+		min-height: 0;
+	}
+	:global(.cf.levels.notes:has(.ncontent.landscape)) {
+		margin: 0;
+	}
+	.ncontent.landscape {
+		box-sizing: border-box;
+		display: grid;
+		grid-template-columns: minmax(120px, 1fr) auto;
+		align-content: start;
+		align-items: start;
+		gap: 4px 0;
+		min-height: 0;
+		height: calc(100dvh - var(--keyboard-inset, 0px));
+		overflow-y: auto;
+		scroll-padding-block: 58px 16px;
+		padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right))
+			max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+	}
+	.ncontent.landscape > :global(*) {
+		grid-column: 1 / -1;
+	}
+	.ncontent.landscape > .back,
+	.ncontent.landscape > .tb {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		grid-row: 1;
+		align-self: stretch;
+		min-height: 46px;
+		margin: 0;
+		padding: 1px 0;
+		border: 0;
+		border-bottom: 1px solid var(--srow-line);
+		border-radius: 0;
+		background: var(--surface);
+	}
+	.ncontent.landscape > .back {
+		grid-column: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.ncontent.landscape > .tb {
+		grid-column: 2;
+		justify-content: end;
+		bottom: auto;
+		order: 0;
+	}
+	.landscape .fold-outline {
+		padding-block: 0;
+	}
+	.landscape .fold-outline summary {
+		min-height: 44px;
+		align-content: center;
+		cursor: pointer;
+		padding-block: 8px;
+	}
+	.landscape .md {
+		max-width: none;
+	}
+	.landscape .md :global(h1:first-child) {
+		margin-top: 0.2em;
 	}
 </style>
