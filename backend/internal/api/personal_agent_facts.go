@@ -411,27 +411,62 @@ func (s *Server) personalFootball(ctx context.Context, league, team string, matc
 	if err != nil {
 		return "", err
 	}
-	// The match of the team on this matchday is over: the next one too.
-	if team != "" && matchday == 0 && len(list) > 0 {
-		done := true
-		for _, m := range list {
-			if m.has(team) && !m.Finished {
-				done = false
-			}
+	zone := s.personalZone()
+	// 1.57 (PLAN §144, owner: the next Bayern match "stimmt nicht", the
+	// model took a later matchday and swapped home and away): for a club
+	// the tool works out its last and its next match itself, from the
+	// current matchday on, whatever matchday the model asked for.
+	var last, next *personalLigaMatch
+	if team != "" && season == 0 {
+		current := list
+		if matchday != 0 {
+			current, _ = get(0)
 		}
-		if done {
-			if next, err := get(list[0].Group.Order + 1); err == nil {
-				list = append(list, next...)
+		if len(current) > 0 {
+			order := current[0].Group.Order
+			day := current
+			for step := 0; step <= 3 && next == nil; step++ {
+				if step > 0 {
+					if day, err = get(order + step); err != nil {
+						break
+					}
+				}
+				for i := range day {
+					if !day[i].has(team) {
+						continue
+					}
+					if day[i].Finished {
+						m := day[i]
+						last = &m
+					} else if next == nil {
+						m := day[i]
+						next = &m
+					}
+				}
+			}
+			if last == nil && order > 1 {
+				if before, err := get(order - 1); err == nil {
+					for i := range before {
+						if before[i].has(team) && before[i].Finished {
+							m := before[i]
+							last = &m
+						}
+					}
+				}
 			}
 		}
 	}
-	zone := s.personalZone()
-	var matches []map[string]any
-	for _, m := range list {
-		if team != "" && !m.has(team) {
-			continue
-		}
+	entry := func(m personalLigaMatch) map[string]any {
 		e := map[string]any{"home": m.Team1.TeamName, "away": m.Team2.TeamName, "matchday": m.Group.Name, "finished": m.Finished}
+		if team != "" {
+			own, other := m.Team1.TeamName, m.Team2.TeamName
+			venue := pick(english, "Heim", "home")
+			if !(personalLigaMatch{Team1: m.Team1}).has(team) {
+				own, other = other, own
+				venue = pick(english, "Auswärts", "away")
+			}
+			e["team"], e["opponent"], e["venue"] = own, other, venue
+		}
 		if t, err := time.Parse(time.RFC3339, m.DateUTC); err == nil {
 			t = t.In(zone)
 			e["date"] = personalWeekday(t, english) + ", " + t.Format("02.01.2006")
@@ -447,7 +482,14 @@ func (s *Server) personalFootball(ctx context.Context, league, team string, matc
 		if m.Location != nil && m.Location.Stadium != "" {
 			e["stadium"] = strings.TrimSpace(m.Location.Stadium + ", " + m.Location.City)
 		}
-		matches = append(matches, e)
+		return e
+	}
+	var matches []map[string]any
+	for _, m := range list {
+		if team != "" && !m.has(team) {
+			continue
+		}
+		matches = append(matches, entry(m))
 	}
 	name := personalLeagues[league]
 	if name == "" && len(list) > 0 {
@@ -457,7 +499,16 @@ func (s *Server) personalFootball(ctx context.Context, league, team string, matc
 	out := map[string]any{"league": name, "today": personalWeekday(now, english) + ", " + now.Format("02.01.2006"),
 		"timezone": zone.String(), "matches": matches, "source": "OpenLigaDB (openligadb.de)",
 		"note": "Anstoßzeiten sind schon in der Zone des NAS. Nenne sie wörtlich, rechne nichts um."}
-	if len(matches) == 0 {
+	if next != nil {
+		out["next_match"] = entry(*next)
+	}
+	if last != nil {
+		out["last_match"] = entry(*last)
+	}
+	if next != nil || last != nil {
+		out["note"] = "Anstoßzeiten sind schon in der Zone des NAS. Für das nächste oder letzte Spiel next_match bzw. last_match wörtlich nehmen (Datum, Uhrzeit, Gegner, Heim/Auswärts aus Sicht von team), nichts umrechnen, keinen anderen Spieltag wählen."
+	}
+	if len(matches) == 0 && next == nil && last == nil {
 		out["note"] = "Kein passendes Spiel gefunden. Sag das, erfinde keines."
 	}
 	data, err := json.Marshal(out)
