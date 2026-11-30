@@ -1599,30 +1599,35 @@
 				}),
 			);
 	}
-	async function fromTemplate(kind: string) {
+	let creating = $state(false);
+	function fromTemplate(kind: string) {
 		tplOpen = false;
-		let text = '';
-		try {
-			if (BUILTIN.includes(kind as (typeof BUILTIN)[number]))
-				text = t(('notes.tpl.' + kind + '.text') as MessageKey);
-			else text = (await getNote(kind)).text ?? '';
-		} catch (err) {
-			notice = apiErrorText(err);
-			return;
-		}
-		await newNote(fillTemplate(text), kind !== 'checklist' && kind !== 'shopping');
+		return newNote('', kind !== 'checklist' && kind !== 'shopping', kind);
 	}
-	async function newNote(start = '', write = true) {
-		if (!(await leaveNote())) return;
+	async function newNote(start = '', write = true, template?: string) {
+		if (creating || busy) return;
+		creating = true;
 		busy = true;
 		notice = '';
+		const folder = newIn;
+		const origin = selected;
 		try {
-			const text = start || (place.kind === 'tag' ? '\n\n#' + place.tag : '');
-			const n = await createNote(newIn, text);
+			if (!(await leaveNote())) return;
+			let text = start || (place.kind === 'tag' ? '\n\n#' + place.tag : '');
+			if (template) {
+				const source = BUILTIN.includes(template as (typeof BUILTIN)[number])
+					? t(('notes.tpl.' + template + '.text') as MessageKey)
+					: ((await getNote(template)).text ?? '');
+				text = fillTemplate(source);
+			}
+			const n = await createNote(folder, text);
 			patchList(n);
+			if (selected !== origin) return;
 			query = '';
 			hits = null;
 			await open(n.id);
+			if (note?.id !== n.id) return;
+			creating = false;
 			editing = write;
 			await tick();
 			if (write && structured) await writePiece(pieces.findIndex((p) => p.kind === 'text'));
@@ -1630,6 +1635,7 @@
 		} catch (err) {
 			notice = apiErrorText(err);
 		} finally {
+			creating = false;
 			busy = false;
 		}
 	}
@@ -2916,7 +2922,9 @@
 				><Icon name="chevronLeft" size={18} />{heading}</button
 			>
 		{/if}
-		{#if noteError}
+		{#if creating}
+			<p class="muted" role="status">{t('common.loading')}</p>
+		{:else if noteError}
 			<p class="notice-error" role="alert">{noteError}</p>
 		{:else if note}
 			{@const n = note}
