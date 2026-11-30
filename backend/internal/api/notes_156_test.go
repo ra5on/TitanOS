@@ -84,7 +84,7 @@ func notesJSON[T any](t *testing.T, ts *testServer, client *http.Client, method,
 func TestNotesRouteRights(t *testing.T) {
 	ts := notesServer(t, true)
 	routes := notesRoutes(ts)
-	if len(routes) != 32 { // 1.58: versions; 1.60: trash, backlinks; 1.61: preview, export, import
+	if len(routes) != 35 { // 1.58: versions; 1.60: trash, backlinks; 1.61: preview, export, import; 1.62: lock, pepper
 		t.Fatalf("routes (%d): %v", len(routes), routes)
 	}
 	for _, r := range publicRoutes {

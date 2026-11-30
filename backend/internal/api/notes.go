@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"mime"
@@ -36,6 +37,7 @@ import (
 //	PUT    /notes/notes/{id}                {text, rev} | {folder} | {pinned}
 //	DELETE /notes/notes/{id}             into the Papierkorb; from there for good (1.60)
 //	GET    /notes/trash, DELETE /notes/trash   the Papierkorb, empty it (1.60)
+//	GET|PUT /notes/lock                     the wrapped note key and the pepper (1.62)
 //	GET    /notes/preview?url=              the card of a link, read by the NAS (1.61)
 //	GET    /notes/export                    all own notes as a ZIP of Markdown (1.61)
 //	POST   /notes/import?kind=zip|jex|md    the file as the body, into a new folder (1.61)
@@ -57,6 +59,7 @@ var notesMessages = map[string]string{
 	"notes_read_only":      "this note is shared with you to read only",
 	"notes_owner_only":     "only the owner of this note or folder may do this",
 	"notes_conflict":       "the note was changed meanwhile",
+	"notes_locked":         "the note is locked",
 	"notes_invalid":        "the name or the text is not valid",
 	"notes_too_big":        "the note or the file is too big",
 	"notes_full":           "the limit of notes, folders or files is reached",
@@ -96,6 +99,9 @@ func (a notesArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("PUT /api/v1/notes/notes/{id}", on(a.handleUpdate))
 	mux.HandleFunc("DELETE /api/v1/notes/notes/{id}", on(a.handleDelete))
 	mux.HandleFunc("GET /api/v1/notes/trash", on(a.handleTrash))
+	mux.HandleFunc("GET /api/v1/notes/lock", on(a.handleKeyring))
+	mux.HandleFunc("PUT /api/v1/notes/lock", on(a.handleKeyring))
+	mux.HandleFunc("POST /api/v1/notes/lock/pepper", on(a.handlePepper))
 	mux.HandleFunc("GET /api/v1/notes/preview", on(a.handlePreview))
 	mux.HandleFunc("GET /api/v1/notes/export", on(a.handleExport))
 	mux.HandleFunc("POST /api/v1/notes/import", on(a.handleImport))
@@ -147,6 +153,8 @@ func notesFail(w http.ResponseWriter, r *http.Request, err error) {
 		code, status = "notes_owner_only", http.StatusForbidden
 	case errors.Is(err, notes.ErrConflict):
 		code, status = "notes_conflict", http.StatusConflict
+	case errors.Is(err, notes.ErrLocked):
+		code, status = "notes_locked", http.StatusConflict
 	case errors.Is(err, notes.ErrInvalid):
 		code, status = "notes_invalid", http.StatusBadRequest
 	case errors.Is(err, notes.ErrTooBig):
@@ -365,6 +373,53 @@ func (a notesArea) handleImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// handleKeyring reads or writes the account's lock.json (1.62) and gives
+// the pepper of this NAS for the PIN and the password. Neither the PIN nor
+// the password nor the note key ever reach the NAS.
+func (a notesArea) handleKeyring(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r).Name
+	if r.Method == http.MethodPut {
+		var q struct {
+			Keyring json.RawMessage `json:"keyring"`
+		}
+		if !readNoteJSON(w, r, &q) {
+			return
+		}
+		if err := a.store.SetKeyring(u, string(q.Keyring)); err != nil {
+			notesFail(w, r, err)
+			return
+		}
+	}
+	ring, err := a.store.Keyring(u)
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	pepper, err := a.app.Pepper(u, false)
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	out := map[string]any{"pepper": pepper, "keyring": nil}
+	if ring != "" {
+		out["keyring"] = json.RawMessage(ring)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handlePepper makes the secret of this NAS for locked notes on the first
+// setup (written once into /config) and gives the account's pepper.
+func (a notesArea) handlePepper(w http.ResponseWriter, r *http.Request) {
+	pepper, err := a.app.Pepper(currentUser(r).Name, true)
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"pepper": pepper})
+}
+
 // handleTrash lists the Papierkorb (1.60), handleEmptyTrash empties it.
 func (a notesArea) handleTrash(w http.ResponseWriter, r *http.Request) {
 	list, err := a.store.Trash(currentUser(r).Name)
@@ -428,12 +483,15 @@ func (a notesArea) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		Pinned   *bool   `json:"pinned"`
 		Template *bool   `json:"template"`
 		Restore  bool    `json:"restore"`
+		Lock     bool    `json:"lock"`
+		Unlock   bool    `json:"unlock"`
+		Title    string  `json:"title"`
 	}
 	if !readNoteJSON(w, r, &q) {
 		return
 	}
 	id := r.PathValue("id")
-	n, err := a.store.Update(currentUser(r).Name, id, notes.Change{Text: q.Text, Rev: q.Rev, Folder: q.Folder, Pinned: q.Pinned, Template: q.Template, Restore: q.Restore})
+	n, err := a.store.Update(currentUser(r).Name, id, notes.Change{Text: q.Text, Rev: q.Rev, Folder: q.Folder, Pinned: q.Pinned, Template: q.Template, Restore: q.Restore, Lock: q.Lock, Unlock: q.Unlock, Title: q.Title})
 	if err != nil {
 		notesFail(w, r, err)
 		return
@@ -455,7 +513,14 @@ func (a notesArea) handleDelete(w http.ResponseWriter, r *http.Request) {
 func (a notesArea) handleAttach(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	r.Body = http.MaxBytesReader(w, r.Body, notes.MaxAttachmentBytes+1)
-	att, err := a.store.AddAttachment(currentUser(r).Name, id, r.URL.Query().Get("name"), r.Body)
+	mode := notes.AttachPlain
+	switch {
+	case r.URL.Query().Get("encrypted") == "1":
+		mode = notes.AttachEncrypted
+	case r.URL.Query().Get("unlocking") == "1":
+		mode = notes.AttachUnlocking
+	}
+	att, err := a.store.AddAttachmentAs(currentUser(r).Name, id, r.URL.Query().Get("name"), r.Body, mode)
 	if err != nil {
 		notesFail(w, r, err)
 		return

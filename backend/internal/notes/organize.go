@@ -50,7 +50,7 @@ func (s *Store) tagLocked(root *os.Root, acc *account, n *Meta) {
 		return
 	}
 	n.tagged = true
-	if n.Size == 0 || len(n.Tags) > 0 {
+	if n.Size == 0 || len(n.Tags) > 0 || n.Locked {
 		return
 	}
 	if text, err := readText(root, acc.name, n.ID); err == nil {
@@ -168,7 +168,7 @@ func (s *Store) Backlinks(viewer, handle string) ([]NoteView, error) {
 	}
 	var readErr error
 	err = s.visibleLocked(root, viewer, func(vr Ref, a *account, n *Meta) {
-		if readErr != nil || len(out) >= MaxHits || (a == acc && n.ID == target.ID) {
+		if readErr != nil || len(out) >= MaxHits || n.Locked || (a == acc && n.ID == target.ID) {
 			return
 		}
 		text, err := readText(root, a.name, n.ID)

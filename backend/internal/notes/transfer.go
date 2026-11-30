@@ -87,8 +87,15 @@ func (s *Store) Export(viewer string, w io.Writer) error {
 		used[p] = true
 		return p
 	}
+	var locked []string
 	for _, n := range v.Notes {
 		if n.SharedBy != "" {
+			continue
+		}
+		if n.Locked {
+			// A locked note leaves the NAS only encrypted, in the note itself
+			// (1.62): the ZIP names it.
+			locked = append(locked, path.Join(pathOf(n.Folder), n.Title))
 			continue
 		}
 		full, err := s.Get(viewer, n.ID)
@@ -120,6 +127,16 @@ func (s *Store) Export(viewer string, w io.Writer) error {
 			return err
 		}
 		if _, err := io.WriteString(entry, text); err != nil {
+			return err
+		}
+	}
+	if len(locked) > 0 {
+		entry, err := z.Create("Gesperrte Notizen.txt")
+		if err != nil {
+			return err
+		}
+		body := "Diese Notizen sind gesperrt und wurden nicht exportiert. Entsperre sie in Notizen und lade sie einzeln als Markdown herunter.\n\n" + strings.Join(locked, "\n") + "\n"
+		if _, err := io.WriteString(entry, body); err != nil {
 			return err
 		}
 	}

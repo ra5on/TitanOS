@@ -40,6 +40,9 @@ var (
 type appState struct {
 	Enabled bool   `json:"enabled,omitempty"`
 	Volume  string `json:"volume,omitempty"`
+	// LockSecret (1.62) is mixed into the PIN and password of locked
+	// notes (Pepper); written once, on the first lock.
+	LockSecret string `json:"lockSecret,omitempty"`
 }
 
 // App is the switch and the volume of Notizen.

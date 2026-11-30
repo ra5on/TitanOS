@@ -251,6 +251,11 @@ func (s *Store) resolveLocked(root *os.Root, viewer, handle, kind string) (Ref, 
 		if n == nil || r.Top != "" && !acc.within(n.Folder, r.Top) {
 			return Ref{}, nil, ErrNotFound
 		}
+		// A locked note is its owner's alone (1.62): for everybody else it
+		// is not there – no read, change, delete, attachment or version.
+		if n.Locked {
+			return Ref{}, nil, ErrNotFound
+		}
 	} else {
 		_, f := acc.folder(r.ID)
 		if f == nil || r.Top != "" && !acc.within(r.ID, r.Top) {
@@ -319,6 +324,11 @@ func (s *Store) SetShares(viewer, kind, id string, want []GrantSpec) ([]Grant, e
 	}
 	if r.Shared() {
 		return nil, ErrOwnerOnly
+	}
+	if kind == "note" && len(want) > 0 {
+		if _, n := acc.note(r.ID); n != nil && n.Locked {
+			return nil, ErrLocked // a locked note is its owner's alone (1.62)
+		}
 	}
 	if len(want) > MaxGrants {
 		return nil, ErrShareInvalid
