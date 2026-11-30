@@ -1,7 +1,7 @@
 // Coordinates are local to the frame containing this note.
 export type NoteSelection = { text: string; x: number; y: number };
 
-function inputRect(el: HTMLTextAreaElement): DOMRect {
+function inputRect(el: HTMLTextAreaElement | HTMLInputElement): DOMRect {
 	const box = el.getBoundingClientRect();
 	const css = getComputedStyle(el);
 	const mirror = document.createElement('div');
@@ -30,10 +30,10 @@ function inputRect(el: HTMLTextAreaElement): DOMRect {
 		pointerEvents: 'none',
 		margin: '0',
 	});
-	mirror.append(el.value.slice(0, el.selectionStart));
+	mirror.append(el.value.slice(0, el.selectionStart ?? 0));
 	const mark = document.createElement('span');
-	mark.textContent = el.value.slice(el.selectionStart, el.selectionEnd);
-	mirror.append(mark, el.value.slice(el.selectionEnd).split('\n', 1)[0]);
+	mark.textContent = el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+	mirror.append(mark, el.value.slice(el.selectionEnd ?? 0).split('\n', 1)[0]);
 	document.body.append(mirror);
 	const rect = mark.getClientRects()[0] ?? box;
 	mirror.remove();
@@ -41,9 +41,12 @@ function inputRect(el: HTMLTextAreaElement): DOMRect {
 }
 export function readSelection(node: HTMLElement): NoteSelection | null {
 	let text: string, rect: DOMRect;
-	if (node instanceof HTMLTextAreaElement) {
+	if (
+		node instanceof HTMLTextAreaElement ||
+		(node instanceof HTMLInputElement && node.type === 'text')
+	) {
 		if (document.activeElement !== node || node.selectionStart === node.selectionEnd) return null;
-		text = node.value.slice(node.selectionStart, node.selectionEnd);
+		text = node.value.slice(node.selectionStart ?? 0, node.selectionEnd ?? 0);
 		rect = inputRect(node);
 	} else {
 		const sel = window.getSelection();
