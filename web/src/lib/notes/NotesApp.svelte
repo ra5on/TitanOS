@@ -98,6 +98,8 @@
 		type Table,
 	} from './editing.ts';
 	import NavigationGuard from '#lib/operations/NavigationGuard.svelte';
+	import NotesAgent from './NotesAgent.svelte';
+	import { session } from '#lib/session.svelte.ts';
 
 	let { standalone = false }: { standalone?: boolean } = $props();
 
@@ -333,6 +335,9 @@
 	});
 	const ownTemplates = $derived((view?.notes ?? []).filter((n) => n.template && !n.sharedBy));
 	let backlinks = $state<Note[]>([]);
+	// 1.63 (PLAN §147): the Agent beside the open note (never a locked one).
+	let agentOpen = $state(false);
+	const withAgent = $derived(!!session.services?.agent);
 	// 1.61 (PLAN §147): cards of links (per device, on by default), small
 	// text files to read in the note, export, import, print as PDF.
 	let previewOn = $state(prefRead('titanos.notes.preview', '1') === '1');
@@ -2045,6 +2050,16 @@
 	>
 {/snippet}
 
+{#snippet agentAside()}
+	{#if note && agentOpen && !isLocked}
+		<NotesAgent
+			note={{ id: note.id, title: titleOf(note) }}
+			onchanged={() => void refresh()}
+			onclose={() => (agentOpen = false)}
+		/>
+	{/if}
+{/snippet}
+
 <ColumnFrame
 	storage="titanos.notes"
 	columns={!compact}
@@ -2061,6 +2076,8 @@
 	listResizeLabel={t('notes.resize.list')}
 	{side}
 	{rail}
+	aside={!compact && agentOpen && note && !isLocked ? agentAside : undefined}
+	asideResizeLabel={t('notes.agent.resize')}
 	{sideFoot}
 	list={listColumn}
 	notices={notice ? notices : undefined}
@@ -2156,6 +2173,15 @@
 								aria-label={t('notes.attach')}
 							/>
 						{/if}
+						{#if withAgent && !isLocked}<button
+								type="button"
+								class="ic"
+								aria-pressed={agentOpen}
+								title={t('notes.agent.open')}
+								aria-label={t('notes.agent.open')}
+								onclick={() => (agentOpen = !agentOpen)}
+								data-agent-open><Icon name="sparkle" size={19} /></button
+							>{/if}
 						{#if !n.sharedBy && !n.readOnly}<button
 								type="button"
 								class="ic"
@@ -3022,6 +3048,12 @@
 	</Dialog>
 {/if}
 
+{#if compact && agentOpen && note && !isLocked}
+	<Dialog title={t('notes.agent.title')} onclose={() => (agentOpen = false)}>
+		<div class="agentsheet">{@render agentAside()}</div>
+	</Dialog>
+{/if}
+
 {#if textView}
 	<Dialog title={textView.name} onclose={() => (textView = null)}>
 		{#if textView.error}<p class="notice-error" role="alert">{textView.error}</p>
@@ -3567,6 +3599,14 @@
 			width: 100%;
 			color: #000;
 		}
+	}
+	.agentsheet {
+		height: min(70vh, 560px);
+		display: flex;
+		flex-direction: column;
+	}
+	.agentsheet :global(.na) {
+		padding: 0;
 	}
 	.sealed {
 		display: flex;

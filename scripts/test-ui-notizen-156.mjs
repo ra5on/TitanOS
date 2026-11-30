@@ -235,8 +235,26 @@ for (const [width, theme, name] of [
       : { viewport: { width, height: 860 }, serviceWorkers: "block", reducedMotion: "reduce" },
   );
   const fake = notesFake();
-  await ctx.route("**/api/v1/services/state", (r) => r.fulfill({ json: { notes: true, calendar: true, contacts: true } }));
+  await ctx.route("**/api/v1/services/state", (r) => r.fulfill({ json: { notes: true, calendar: true, contacts: true, agent: true } }));
   await ctx.route("**/api/v1/notes**", fake.handle);
+  // 1.63: the personal Agent, a small fake – one answer with one card.
+  const agentCalls = [];
+  await ctx.route("**/api/v1/personal-agent/**", (route) => {
+    const req = route.request();
+    const part = new URL(req.url()).pathname.split("/personal-agent/")[1];
+    agentCalls.push(req.method() + " " + part);
+    const now = new Date().toISOString();
+    const job = (id, status, extra = {}) => ({ id, status, phase: status, request: { tool: "chat.ask", requestId: id, chatId: "c-notes" }, created: now, updated: now, seen: true, ...extra });
+    if (part === "jobs" && req.method() === "POST") {
+      agentCalls.push("PROMPT " + req.postDataJSON().prompt);
+      return route.fulfill({ json: job("j-ask", "running") });
+    }
+    if (part === "jobs/j-ask") return route.fulfill({ json: job("j-ask", "done", { result: { title: "Antwort", text: "Ich habe eine **Checkliste** vorbereitet." } }) });
+    if (part === "state") return route.fulfill({ json: { chats: [], capabilities: [], settings: {}, jobs: [job("p-1", "waiting", { parent: "j-ask", token: "tok", preview: { title: "Notiz „Einkauf“ ändern", text: "Hinzufügen am Ende:\n- [ ] Butter" } })] } });
+    if (part === "jobs/p-1/approve") return route.fulfill({ json: job("p-1", "running") });
+    if (part === "jobs/p-1") return route.fulfill({ json: job("p-1", "done") });
+    return route.fulfill({ json: {} });
+  });
   await page.goto(base + "/notizen");
   await page.locator("[data-notes-list]").waitFor({ timeout: 15000 });
   await page.waitForTimeout(600);
@@ -445,6 +463,23 @@ for (const [width, theme, name] of [
     assert.ok(!fake.st.notes.some((x) => x.title === "Reise"), "not deleted for good");
     await page.locator("[data-place='all']").click();
     await page.waitForTimeout(300);
+
+    // 1.63: the Agent beside the note – a quick action, its answer and its
+    // card, approved here.
+    await page.locator(".nlist .nrow").filter({ hasText: "Einkauf" }).first().click();
+    await page.waitForTimeout(300);
+    await page.locator("[data-agent-open]").click();
+    await page.locator("[data-notes-agent]").waitFor();
+    await page.locator("[data-agent-action='checklist']").click();
+    await page.locator("[data-agent-card]").waitFor({ timeout: 8000 });
+    assert.ok(agentCalls.some((c) => c.startsWith("PROMPT ") && c.includes("notes_read") && c.includes("Einkauf")), "prompt without the note");
+    assert.ok((await page.locator("[data-notes-agent]").innerText()).includes("Checkliste"), "answer not shown");
+    await check(page, name + " agent");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-agent.png` });
+    await page.locator("[data-agent-approve]").click();
+    await page.waitForTimeout(1200);
+    assert.ok(agentCalls.includes("POST jobs/p-1/approve"), "card not approved");
+    await page.locator("[data-agent-open]").click();
 
     // 1.62: lock a note (set up PIN and recovery key), it is sealed, a wrong
     // PIN is refused, the right one and the recovery key open it; the NAS
