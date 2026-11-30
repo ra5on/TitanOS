@@ -115,6 +115,8 @@ func personalOwnStep(tool string) bool {
 	switch area {
 	case "calendar", "contacts", "reminders":
 		return tool != "calendar.invite" && tool != "calendar.cancelInvite"
+	case "notes":
+		return true
 	}
 	return false
 }
@@ -447,19 +449,21 @@ var personalAgentWords = map[string]*regexp.Regexp{
 	"reminders": regexp.MustCompile(`(?i)erinner|aufgabe|todo|reminder|task`),
 	"contacts":  regexp.MustCompile(`(?i)kontakt|adresse|telefon|nummer|contact|phone`),
 	"mail":      regexp.MustCompile(`(?i)mail|nachricht|posteingang|postfach|inbox|antwort`),
-	"files":     regexp.MustCompile(`(?i)datei|ordner|dokument|pdf|word|excel|file|folder`),
-	"docker":    regexp.MustCompile(`(?i)docker|container|\bapps?\b`),
-	"vms":       regexp.MustCompile(`(?i)\bvms?\b|virtuell|lxc|maschine`),
-	"storage":   regexp.MustCompile(`(?i)platte|volume|speicher|raid|smart|disk|storage`),
-	"shares":    regexp.MustCompile(`(?i)freigabe|share|smb|nfs`),
-	"backups":   regexp.MustCompile(`(?i)sicherung|backup`),
-	"updates":   regexp.MustCompile(`(?i)update|aktualisier|neu ?start|herunterfahr|ausschalt|reboot|shut ?down`),
-	"network":   regexp.MustCompile(`(?i)netzwerk|firewall|\bip\b|dns|network|ping|erreichbar|online|speed ?test|geschwindigkeit|bandbreite|latenz|internet.{0,30}schnell|schnell.{0,30}internet|reachable|bandwidth|latency|internet speed`),
-	"home":      regexp.MustCompile(`(?i)home ?assistant|licht|lampe|heizung|thermostat|schalt|steckdose|sensor|temperatur|rollladen|light`),
-	"accounts":  regexp.MustCompile(`(?i)konto|konten|benutzer|account`),
-	"plugins":   regexp.MustCompile(`(?i)plugin`),
-	"system":    regexp.MustCompile(`(?i)zustand|status|cpu|meldung|protokoll|\blogs?\b|usv|ups|hardware`),
-	"help":      regexp.MustCompile(`(?i)handbuch|anleitung|einricht|wie geht|how to|manual`),
+	// 1.56: Notizen; whole words at their start ("Notizbuch", "notes").
+	"notes":    regexp.MustCompile(`(?i)\b(notiz|merkzettel|checkliste|einkaufsliste|notes?\b)`),
+	"files":    regexp.MustCompile(`(?i)datei|ordner|dokument|pdf|word|excel|file|folder`),
+	"docker":   regexp.MustCompile(`(?i)docker|container|\bapps?\b`),
+	"vms":      regexp.MustCompile(`(?i)\bvms?\b|virtuell|lxc|maschine`),
+	"storage":  regexp.MustCompile(`(?i)platte|volume|speicher|raid|smart|disk|storage`),
+	"shares":   regexp.MustCompile(`(?i)freigabe|share|smb|nfs`),
+	"backups":  regexp.MustCompile(`(?i)sicherung|backup`),
+	"updates":  regexp.MustCompile(`(?i)update|aktualisier|neu ?start|herunterfahr|ausschalt|reboot|shut ?down`),
+	"network":  regexp.MustCompile(`(?i)netzwerk|firewall|\bip\b|dns|network|ping|erreichbar|online|speed ?test|geschwindigkeit|bandbreite|latenz|internet.{0,30}schnell|schnell.{0,30}internet|reachable|bandwidth|latency|internet speed`),
+	"home":     regexp.MustCompile(`(?i)home ?assistant|licht|lampe|heizung|thermostat|schalt|steckdose|sensor|temperatur|rollladen|light`),
+	"accounts": regexp.MustCompile(`(?i)konto|konten|benutzer|account`),
+	"plugins":  regexp.MustCompile(`(?i)plugin`),
+	"system":   regexp.MustCompile(`(?i)zustand|status|cpu|meldung|protokoll|\blogs?\b|usv|ups|hardware`),
+	"help":     regexp.MustCompile(`(?i)handbuch|anleitung|einricht|wie geht|how to|manual`),
 	// 1.54: the services of weather and football come with the question.
 	// Whole words at their start: "Beispiel", "Monitor", "Windows" or
 	// "Upgrade" bring nothing.
@@ -469,7 +473,7 @@ var personalAgentWords = map[string]*regexp.Regexp{
 
 // personalAgentAreaWords name the areas for tools_load.
 var personalAgentAreaWords = map[string]string{
-	"calendar": "Kalender", "reminders": "Erinnerungen", "contacts": "Kontakte", "mail": "E-Mail", "files": "Dateien", "docker": "Apps und Container",
+	"calendar": "Kalender", "reminders": "Erinnerungen", "notes": "Notizen", "contacts": "Kontakte", "mail": "E-Mail", "files": "Dateien", "docker": "Apps und Container",
 	"vms": "VMs und Systemcontainer", "storage": "Speicher und Platten", "shares": "Freigaben", "backups": "Sicherungen",
 	"updates": "Updates, Neustart, Ausschalten", "network": "Netzwerk, Firewall, Ping, Speedtest", "home": "Home Assistant", "accounts": "Konten",
 	"plugins": "Plugins", "system": "Zustand, Meldungen, Protokolle, USV", "help": "Handbuch", "web": "Internet",
@@ -906,6 +910,8 @@ func (s *Server) personalOwnRead(u auth.User, tool string) bool {
 		kind = pimstore.Contacts
 	case "reminders.search":
 		kind = pimstore.Tasks
+	case personalNotesRead:
+		return s.personalNotesOwn(u)
 	default:
 		return false
 	}

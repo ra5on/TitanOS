@@ -45,6 +45,9 @@ export function iconFor(kind: string): IconName {
 			return 'drives';
 		case 'home':
 			return 'home';
+		case 'notes':
+		case 'note':
+			return 'note';
 		default:
 			return 'sparkle';
 	}

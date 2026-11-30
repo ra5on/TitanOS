@@ -135,6 +135,9 @@ export const ICONS = {
 	heartbeat: 'heartbeat',
 	warning: 'warning',
 	drives: 'hard-drives',
+	// 1.56: Notizen.
+	checklist: 'list-checks',
+	code: 'code',
 };
 
 /** Program symbols of the desktop (DesktopIcon glyph → Phosphor, fill). */
@@ -162,6 +165,7 @@ export const GLYPHS = {
 	overview: 'squares-four',
 	screen: 'monitor-play',
 	updates: 'arrows-clockwise',
+	notes: 'notepad',
 };
 
 function inner(weight, name) {

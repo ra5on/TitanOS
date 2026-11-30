@@ -1,0 +1,92 @@
+# Notizen (seit 1.56)
+
+Inhaber 29.11.2026 (PLAN §140): „eine eigene Notiz-App mit Ordnern, mit allem drum und dran, was man da so braucht, Code-Schnipselerkennung und die Möglichkeit, unter TitanOS, unter den Benutzern, auch Notizen teilen zu können.“ Entscheidungen der Fragerunde und der Nachträge: eigene App auf dem NAS, Markdown, Ordner und Unterordner, Anheften, Suche, Checklisten, Bilder und Anhänge, Code-Blöcke erkannt und farbig, Teilen je Person mit „Ansehen“ oder „Bearbeiten“ wie bei den Kalendern (§133), Handy und Desktop, kein iPhone-Abgleich; Agent mit eigenen Rechten; Name „Notizen“; Daten auf dem Volume der Web-Apps; Eintrag im App-Center; zusätzlich eigene Web-App unter `/notizen`. Am 30.11.2026 ohne Entwurfsrunde gebaut.
+
+## Installieren und entfernen
+
+- **App-Center › Programme für den Browser › Notizen.** Notizen ist in TitanOS eingebaut, es wird nichts heruntergeladen. „Installieren“ (Besitzer und Administratoren) schaltet das Programm für alle Konten ein, die nicht gesperrt sind; danach steht es im Startmenü und auf dem Handy wie die anderen Programme (`/services/state` meldet `notes`).
+- **„Entfernen“** fragt mit einem einfachen Dialog und schaltet das Programm aus. Es wird nichts gelöscht: Nach dem erneuten Installieren sind alle Notizen wieder da.
+- Schalter: `/config/system/notes.json` `{enabled, volume}` (beide Felder optional, geschrieben nur beim Installieren und Entfernen, nie bei einer lesenden Anfrage). Ältere Versionen kennen die Datei nicht.
+
+## Speicherort
+
+- `<volume>/.titanos/notes/<konto>/` mit `index.json` (Besitzer mit Anlegezeit, Ordner, Notizen, Freigaben, eigene Anheftungen geteilter Notizen), `n/<id>.md` (der Text) und `a/<id>` (Anhänge). Alles gehört root (Ordner 0700, Dateien 0600), wird atomar geschrieben (temporäre Datei, fsync, Umbenennen) und liegt nie auf dem Stick oder im RAM.
+- **Das Volume wird beim ersten Installieren einmal gewählt** nach der Regel von WordCraft: das Volume der installierten Web-Apps, sonst das von Docker, sonst das erste eingebundene. Danach bleibt es fest, auch wenn die Web-Apps umziehen. Ist es nicht eingebunden, antwortet jede Route `503 notes_unavailable` („Das Volume der Notizen ist gerade nicht erreichbar“); TitanOS weicht nie auf ein anderes Volume aus. Ist das gewählte Volume gar nicht mehr eingerichtet, wählt das nächste Installieren neu.
+- Im Entwicklungsmodus (`titand -dev`) liegen die Notizen in einem temporären Ordner.
+- **Pro Konto getrennt.** Der Ordner nennt sein Konto mit dessen Anlegezeit: Ein neues Konto gleichen Namens sieht nichts davon, der alte Ordner geht mit dem ersten Schreiben weg. Wird ein Konto gelöscht oder neu angelegt, entfernt TitanOS seinen Ordner und jede Freigabe an es (wie bei den Kalendern, `pimForgetUser`).
+
+## Bedienung
+
+- **Drei Spalten** (am Desktop und in breiten Fenstern): links „Alle Notizen“, „Mit mir geteilt“, „Meine Ordner“ als Baum (Unterordner bis 8 Ebenen) und „Geteilte Ordner“; in der Mitte die Notizen des Ortes (Angeheftete zuerst, dann nach letzter Änderung) mit Suche; rechts die Notiz. Am Handy und unter 620 px eine Ebene nach der anderen mit „Zurück“. Die Spalten lassen sich breiter ziehen und einklappen (gemeinsamer Rahmen von Mail, Kontakte und Kalender).
+- **Notiz:** Markdown. Die erste Zeile mit Text ist der Titel. „Bearbeiten“ zeigt den Text, „Fertig“ die gestaltete Ansicht. Gespeichert wird von selbst einen Moment nach dem Tippen; der Zustand steht in Worten daneben („Gespeichert“, „Wird gespeichert …“, „Noch nicht gespeichert“). Hat jemand anderes die Notiz inzwischen geändert, überschreibt TitanOS nichts („Nicht gespeichert: Die Notiz wurde inzwischen anderswo geändert.“ mit „Neu laden“; jede Notiz hat eine Revision, `409 notes_conflict`).
+- **Checklisten:** „Checkliste“ setzt `- [ ] ` an den Zeilenanfang; in der Ansicht sind die Kästchen anklickbar und haken genau ihre Zeile ab (auch hinter einem Code-Block, in dem `[ ]` steht). Erledigte Punkte sind durchgestrichen und für Vorleseprogramme als „erledigt“ benannt.
+- **Code-Blöcke:** „Code-Block“ setzt einen Block mit drei Backticks ein. Ohne Sprache erkennt TitanOS Shell, JSON, Go, Python, SQL, Dockerfile, JavaScript, INI und YAML am Inhalt und schreibt über den Block z. B. „Shell · erkannt“; mit Sprache im Block (` ```go `) steht nur ihr Name. Gefärbt mit dem eigenen kleinen Tokenizer von TitanOS (`lib/code-highlight.ts`, keine neue Bibliothek). Lange Zeilen scrollen im Block seitwärts.
+- **Bilder und Anhänge:** „Bild oder Datei“ lädt Dateien hoch (je Datei bis 25 MiB, je Notiz bis 50). Bilder (PNG, JPEG, GIF, WebP – der Typ wird am Inhalt erkannt, nie vom Browser übernommen) erscheinen im Text als `![name](att:<id>)`, andere Dateien als Link. Unter der Notiz stehen alle Anhänge mit Größe zum Herunterladen und Löschen.
+- **Anheften, Ordner, Suche:** „Anheften“ stellt eine Notiz nach oben (bei geteilten Notizen nur in der eigenen Ansicht). „Ordner“ verschiebt eine eigene Notiz. Die Suche findet Notizen, die alle Wörter enthalten (Titel und Text, ohne Rücksicht auf Groß- und Kleinschreibung), und zeigt die ganze erste passende Zeile.
+- **Löschen** einer Notiz oder eines Ordners (mit allen Notizen und Unterordnern darin, die Zahlen stehen im Dialog) fragt mit einem einfachen Bestätigungsdialog; „Abbrechen“ steht vorn, nichts ist vorausgewählt, nie muss ein Name eingetippt werden. Gelöscht ist gelöscht: Notizen haben keinen Papierkorb.
+- **Menüleiste** (Desktop): Ablage › Neue Notiz, Neuer Ordner.
+- Text wird nie abgeschnitten (Titel und Ordnernamen brechen zwischen ganzen Wörtern um), Felder tragen den Glaston (`color-mix(in srgb, Textfarbe 9 %, transparent)`), Zustände stehen in Worten, nicht nur in Farbe.
+
+## Eigene Web-App unter /notizen
+
+- Das Programm hat die Adresse `/notizen`. Im Arbeitsplatz öffnet es sich als Fenster, am Handy als Seite – wie jedes Programm.
+- Für den iPhone-Home-Bildschirm hat `/notizen` ein eigenes Manifest (`/notizen.webmanifest`: Name „TitanOS Notizen“, Kurzname „Notizen“, `id` und `scope` `/notizen`, Start `/notizen?app=1`) und ein eigenes Symbol (`/icons/notes-180|192|512.png`, Notizblock auf Gelb), genau wie der Agent unter `/agent`. In Safari `https://<nas>/notizen` öffnen, „Zum Home-Bildschirm“: Die App startet ohne Arbeitsplatz, nur mit den Notizen (`lib/notes-app.ts`, wie `agent-app.ts`). Nicht auf einem echten iPhone geprüft.
+
+## Teilen zwischen Konten
+
+Wie bei Kalendern, Erinnerungs-Listen und Adressbüchern (§133, `docs/KALENDER.md` „Teilen zwischen Konten“):
+
+- **Was:** eine einzelne Notiz oder ein Ordner mit allem darin („Teilen“ an der Notiz bzw. „⋯ › Teilen“ am Ordner). Je Konto „Nicht geteilt“, „Ansehen“ oder „Bearbeiten“; „Speichern“ setzt die Liste, „Teilen beenden …“ fragt schlicht.
+- **Rechte:** „Ansehen“ liest Notizen und Anhänge. „Bearbeiten“ ändert Notizen und fügt Anhänge hinzu; in einem geteilten Ordner legt es auch Notizen an und löscht sie. Ordner anlegen, umbenennen, verschieben und löschen, Notizen zwischen Ordnern verschieben und Teilen bleiben beim Besitzer. Eine einzeln geteilte Notiz löscht nur der Besitzer; die andere Person kann sie nur aus ihrer Ansicht „Entfernen“ (nichts wird gelöscht).
+- **Einmal gespeichert, beim Besitzer.** Die Person sieht geteilte Notizen unter „Mit mir geteilt“ bzw. „Geteilte Ordner“ mit „geteilt von <Konto>“ und „nur ansehen“ in Worten. Sie kennt sie unter einer eigenen Kennung (UUID der Freigabe, `<freigabe>` oder `<freigabe>.<id>`); die Kennungen des Besitzers führen für andere zu `404`.
+- **Serverseitig je Anfrage geprüft:** Jede Route löst die Kennung für das fragende Konto neu auf; die Freigabe trägt die Anlegezeit des Empfängers (ein neues Konto gleichen Namens erbt nichts). Teilen beenden, Verschieben einer Notiz aus dem geteilten Ordner, Löschen oder ein gelöschtes Konto wirken bei der nächsten Anfrage. Geschrieben wird unter der Sperre der Notizen nach erneuter Prüfung.
+- **Kontoliste:** `GET /api/v1/notes/share-accounts` nennt nur Namen, ohne das eigene Konto.
+
+## Agent
+
+Eigene Fähigkeiten des persönlichen Agenten (`docs/AGENT-PERSOENLICH.md` „Notizen (seit 1.56)“): „Notizen lesen“ ab Werk Auto, „Notizen anlegen und ändern“ ab Werk Nachfragen; geteilte Notizen nur mit den Rechten der Person. Nicht über MCP, API-Tokens oder den Cluster.
+
+## Schnittstelle
+
+Alle Routen sind `user` + `clusterLocal` + `browserOnly` (eine Web-Sitzung dieses Knotens; keine Tokens, kein MCP, keine In-Process-Aufrufe, nicht über den Cluster), keine steht in `publicRoutes` oder im Werkzeugkatalog (`TestNotesRouteRights`). Installieren und Entfernen nur Besitzer/Administratoren. Ohne Installation antwortet jede Route außer `/notes/app` `404 notes_off`.
+
+```
+GET    /api/v1/notes/app                     Zustand (Volume nur für Besitzer/Administratoren)
+POST   /api/v1/notes/app                     installieren
+DELETE /api/v1/notes/app                     entfernen (löscht nichts)
+GET    /api/v1/notes                         Ordner und Notizen (eigene und geteilte)
+GET    /api/v1/notes/search?q=               Suche
+GET    /api/v1/notes/share-accounts          andere Konten (nur Namen)
+POST   /api/v1/notes/notes                   {folder, text}
+GET    /api/v1/notes/notes/{id}              mit Text
+PUT    /api/v1/notes/notes/{id}              {text, rev} | {folder} | {pinned}
+DELETE /api/v1/notes/notes/{id}
+POST   /api/v1/notes/notes/{id}/attachments?name=   Datei als Körper
+GET    /api/v1/notes/notes/{id}/attachments/{att}   Bilder inline, sonst Download (?download=1 immer)
+DELETE /api/v1/notes/notes/{id}/attachments/{att}
+POST   /api/v1/notes/folders                 {name, parent}
+PUT    /api/v1/notes/folders/{id}            {name} | {parent}
+GET    /api/v1/notes/folders/{id}/content    was Löschen mitnimmt
+DELETE /api/v1/notes/folders/{id}
+GET|PUT|DELETE /api/v1/notes/notes/{id}/shares, /api/v1/notes/folders/{id}/shares
+DELETE /api/v1/notes/shared/{id}             Empfänger entfernt eine Freigabe aus seiner Ansicht
+```
+
+Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `notes_read_only`, `notes_owner_only`, `notes_conflict`, `notes_invalid`, `notes_too_big`, `notes_full`, `notes_share_invalid`, `notes_no_volume`, `notes_volume_missing`), Texte in `web/src/lib/i18n/features/notes156.*.json`.
+
+**Anhänge anderer Konten laufen nie in der Seite:** Nur am Inhalt erkannte PNG-, JPEG-, GIF- und WebP-Bilder kommen inline; alles andere (auch SVG und HTML) als `application/octet-stream` mit `Content-Disposition: attachment`, immer mit `X-Content-Type-Options: nosniff` und `Content-Security-Policy: default-src 'none'; sandbox`. HTML im Markdown bleibt Text (`html: false`), Links nur zu http(s), mailto, Seiten von TitanOS und eigenen Anhängen; Bilder fremder Hosts werden nicht geladen, sondern als Link gezeigt.
+
+## Grenzen
+
+- Kein Abgleich mit dem iPhone (keine Notizen-App von Apple, kein CalDAV/WebDAV-Weg) – bewusst so entschieden.
+- Kein Papierkorb und keine Versionsgeschichte; Löschen ist endgültig (mit Bestätigung). Die persönliche Sicherung und das Archiv der Kalender nehmen Notizen nicht mit; Datensicherungen des Volumes erfassen `.titanos/notes` nur, wenn sie `.titanos` sichern.
+- Kein gleichzeitiges Bearbeiten in Echtzeit: Ändern zwei Personen dieselbe Notiz, gewinnt die erste, die zweite bekommt den Hinweis und lädt neu. Andere Fenster aktualisieren die Liste beim nächsten Laden.
+- Je Notiz höchstens 1 MiB Text, je Konto 10 000 Notizen und 1 000 Ordner, je Notiz oder Ordner höchstens 100 Konten.
+- Die Suche liest die Texte bei jeder Anfrage (kein Index); für sehr viele große Notizen ist sie langsamer.
+- Nicht geprüft: ein echtes NAS mit Volume, ein echtes iPhone (Home-Bildschirm, Tastatur), Safari.
+
+## Geprüft (1.56)
+
+- Go: `backend/internal/notes/notes_test.go` (Speichern, Revision, Ordner mit Tiefe und Verschieben, Teilen von Notiz und Ordner mit Lesen/Schreiben, Ende sofort, Kennungen, Bindung an das Konto, Neustart, Konto löschen, Anhänge mit Typerkennung, Suche, Titel, ohne Volume, Volume fest beim Installieren) und `backend/internal/api/notes_156_test.go` (jede Route nur Web-Sitzung, Installieren/Entfernen nur Admin ohne Datenverlust, Teilen und Anhänge über HTTP mit Kopfzeilen, Agent-Rechte, Karte vor dem Schreiben, kein Überschreiben nach Änderung, nur-lesend geteilte Notiz).
+- Web: `web/tests/lib/notes-156.test.ts` (Kästchen je Zeile, Spracherkennung, sichere Links, Baum, App-Modus), Svelte-Prüfung, alle Webtests.
+- Oberfläche: `scripts/test-ui-notizen-156.mjs` (isolierte Testdaten über `ctx.route`): Ordner, Notiz mit Checkliste und Code-Block, Abhaken, Teilen-Dialog, nur-lesend geteilte Notiz, App-Center; bei 1280 px und 390 px, hell und dunkel, ohne abgeschnittenen Text und ohne deckend dunkle Felder. Bilder unter `Entwuerfe/156-notizen/`.

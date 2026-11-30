@@ -45,7 +45,7 @@
 		loading = true;
 		error = '';
 		try {
-			const [list, grants] = await Promise.all([loadShareAccounts(), loadGrants(kind, id)]);
+			const [list, grants] = await Promise.all([loadShareAccounts(kind), loadGrants(kind, id)]);
 			accounts = list;
 			rights = rightsOf(list, grants);
 			stored = grants.length;
@@ -108,14 +108,20 @@
 			? t('pimshare.intro.tasks')
 			: kind === 'contacts'
 				? t('pimshare.intro.contacts')
-				: t('pimshare.intro.calendar'),
+				: kind === 'notes-note'
+					? t('notes.shareIntro.note')
+					: kind === 'notes-folder'
+						? t('notes.shareIntro.folder')
+						: t('pimshare.intro.calendar'),
 	);
 	const rightLabel = (r: ShareRight) =>
-		r === 'write'
-			? t('pimshare.right.write')
-			: r === 'read'
-				? t('pimshare.right.read')
-				: t('pimshare.right.none');
+		r === 'write' && kind.startsWith('notes-')
+			? t('notes.right.write')
+			: r === 'write'
+				? t('pimshare.right.write')
+				: r === 'read'
+					? t('pimshare.right.read')
+					: t('pimshare.right.none');
 </script>
 
 {#if confirmEnd}
@@ -124,7 +130,9 @@
 		locked={busy}
 		onclose={() => (confirmEnd = false)}
 	>
-		<p class="lead">{t('pimshare.endText', { name })}</p>
+		<p class="lead">
+			{kind.startsWith('notes-') ? t('notes.endText', { name }) : t('pimshare.endText', { name })}
+		</p>
 		<div class="dialog-actions">
 			<button type="button" class="btn" disabled={busy} onclick={() => (confirmEnd = false)}
 				>{t('common.cancel')}</button
@@ -174,7 +182,9 @@
 						</li>
 					{/each}
 				</ul>
-				<p class="note">{t('pimshare.rightsNote')}</p>
+				<p class="note">
+					{kind.startsWith('notes-') ? t('notes.rightsNote') : t('pimshare.rightsNote')}
+				</p>
 			{/if}
 			{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 			{#if saved}<p class="saved" role="status">{t('pimshare.saved')}</p>{/if}
@@ -282,6 +292,10 @@
 		flex: 0 1 auto;
 		max-width: 100%;
 		min-height: 40px;
+		/* 1.56 (owner 30.11.2026, "schwarze Balken"): the choice in the glass
+		   tone of the dialog, not the page's opaque background. */
+		background: color-mix(in srgb, var(--text) 9%, transparent);
+		border-color: color-mix(in srgb, var(--text) 14%, transparent);
 	}
 	.saved {
 		color: var(--text);

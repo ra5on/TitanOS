@@ -8,10 +8,11 @@
 	import DesktopIcon from '#lib/desktop/DesktopIcon.svelte';
 	import { formatBytes, formatPercent } from '#lib/format.ts';
 	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
-	import { session } from '#lib/session.svelte.ts';
+	import { loadServices, session } from '#lib/session.svelte.ts';
 	import { letterGradient, type WebApp } from './protocol.ts';
 	import VolumeChoice from './VolumeChoice.svelte';
 	import { loadWebApps, webapps } from './webapps.svelte.ts';
+	import { installApp, loadApp, removeApp, type AppState } from '../notes/api.ts';
 
 	// Craft apps whose web version does not start yet (PLAN 75-9: visible,
 	// installing locked). PhotoCraft: storytold's web zip lacks a file the
@@ -69,7 +70,62 @@
 
 	$effect(() => {
 		void loadWebApps();
+		void loadNotesApp();
 	});
+
+	// 1.56 (PLAN §140): Notizen is built into TitanOS. Installing switches it
+	// on (its notes go to the volume of these programs), removing switches
+	// it off and deletes nothing.
+	let notesApp = $state<AppState | null>(null);
+	let notesRemoving = $state(false);
+	async function loadNotesApp() {
+		try {
+			notesApp = await loadApp();
+		} catch {
+			notesApp = null;
+		}
+	}
+	const notesShown = $derived(
+		!!notesApp && include && (!onlyInstalled || notesApp.enabled) && matches(t('notes.title')),
+	);
+	async function notesInstall() {
+		busy = 'notes';
+		error = '';
+		try {
+			await installApp();
+			await loadNotesApp();
+			await loadServices();
+		} catch (e) {
+			error = apiErrorText(e);
+		} finally {
+			busy = '';
+		}
+	}
+	async function notesRemove() {
+		busy = 'notes';
+		error = '';
+		try {
+			await removeApp();
+			notesRemoving = false;
+			await loadNotesApp();
+			await loadServices();
+		} catch (e) {
+			error = apiErrorText(e);
+		} finally {
+			busy = '';
+		}
+	}
+	const notesStatus = $derived(
+		!notesApp
+			? ''
+			: notesApp.enabled && !notesApp.available
+				? t('notes.center.volumeMissing')
+				: notesApp.enabled
+					? notesApp.volume
+						? t('notes.center.installedOn', { volume: notesApp.volume })
+						: t('webapps.state.ready')
+					: t('webapps.state.missing'),
+	);
 	// While an app installs, its progress is asked for every 1.5 s.
 	const installing = $derived(webapps.apps.some((a) => a.state === 'downloading'));
 	$effect(() => {
@@ -169,7 +225,7 @@
 	}
 </script>
 
-{#if webapps.loaded && !webapps.unavailable && webapps.apps.length && (shown.length || notYet.length)}
+{#if (webapps.loaded && !webapps.unavailable && webapps.apps.length && (shown.length || notYet.length)) || notesShown}
 	<!-- PLAN 78-5: no tile around the programs: a plain heading, where they
 	     are stored as a row, the programs themselves stay cards. -->
 	<div class="browser-apps">
@@ -178,7 +234,10 @@
 			id="browser-apps"
 			desc={t('webapps.center.intro')}
 		>
-			{#if !webapps.volume}<p class="notice-warn" role="status">
+			{#if webapps.loaded && !webapps.unavailable && webapps.apps.length && !webapps.volume}<p
+					class="notice-warn"
+					role="status"
+				>
 					{t('webapps.center.noVolume')}
 				</p>{/if}
 			{#if admin && webapps.volume && webapps.volumes.length > 1 && installedCount > 0}
@@ -199,6 +258,47 @@
 				</SettingRow>
 			{/if}
 			<ul class="list">
+				{#if notesShown && notesApp}
+					<li class="app" data-builtin="notes">
+						<DesktopIcon glyph="notes" gradient="yellow" name={t('notes.title')} size={40} />
+						<div class="text">
+							<b>{t('notes.title')}</b>
+							<span class="small">{t('notes.center.desc')}</span>
+							<span
+								class="status small"
+								class:err={notesApp.enabled && !notesApp.available}
+								role="status"
+							>
+								<span
+									class="dot"
+									class:on={notesApp.enabled && notesApp.available}
+									aria-hidden="true"
+								></span>{notesStatus}
+							</span>
+						</div>
+						{#if admin}
+							<div class="actions">
+								{#if notesApp.enabled}
+									<button
+										type="button"
+										class="btn"
+										disabled={!!busy}
+										onclick={() => (notesRemoving = true)}
+										data-notes-remove>{t('webapps.center.remove')}</button
+									>
+								{:else}
+									<button
+										type="button"
+										class="btn btn-primary"
+										disabled={!!busy}
+										onclick={notesInstall}
+										data-notes-install>{t('webapps.center.install')}</button
+									>
+								{/if}
+							</div>
+						{/if}
+					</li>
+				{/if}
 				{#each shown as a (a.id)}
 					<li class="app">
 						<DesktopIcon
@@ -318,6 +418,28 @@
 				class="btn"
 				disabled={busy === 'volume'}
 				onclick={() => (volumeDialog = null)}>{t('common.cancel')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
+{#if notesRemoving}
+	<Dialog
+		title={t('notes.center.removeTitle')}
+		locked={busy === 'notes'}
+		onclose={() => (notesRemoving = false)}
+	>
+		<p>{t('notes.center.removeText')}</p>
+		<div class="dialog-actions">
+			<button type="button" class="btn" disabled={!!busy} onclick={() => (notesRemoving = false)}
+				>{t('common.cancel')}</button
+			>
+			<button
+				type="button"
+				class="btn btn-danger"
+				disabled={!!busy}
+				onclick={notesRemove}
+				data-notes-remove-confirm>{t('webapps.center.remove')}</button
 			>
 		</div>
 	</Dialog>

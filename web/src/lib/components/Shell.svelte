@@ -26,6 +26,7 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { jumpToSetting } from '#lib/settings-jump.ts';
 	import { agentAppMode } from '#lib/agent-app.ts';
+	import { notesAppMode } from '#lib/notes-app.ts';
 	import { agentFull } from '#lib/agent-full.svelte.ts';
 	// PLAN 61: the desktop mode, the phone's home grid and pages in windows.
 	// The desktop and the phone's home load only where they are shown, not
@@ -87,7 +88,15 @@
 	// PLAN 61/65: a page in a window, the desktop, the phone, or the page
 	// alone (pages of no program such as /welcome, the agent app, test scripts).
 	const known = $derived(page.url.pathname === '/' || !!appForPath(page.url.pathname));
-	const frame = $derived(frameFor({ known, agentApp, agentAppMode: agentAppMode(page.url) }));
+	// 1.56: Notizen started from the home screen (/notizen?app=1) is the page alone, too.
+	const notesApp = $derived(notesAppMode(page.url));
+	const frame = $derived(
+		frameFor({
+			known,
+			agentApp: agentApp || notesApp,
+			agentAppMode: agentAppMode(page.url) || notesApp,
+		}),
+	);
 	let DesktopView = $state<typeof Desktop | null>(null);
 	let PhoneHomeView = $state<typeof PhoneHome | null>(null);
 	// Durchsicht 102: after an app update the old file names are gone; the
@@ -341,13 +350,17 @@
 	<!-- The page alone; the page ends above the open terminal, so that all of it can be scrolled into view. -->
 	<div
 		class="bare"
-		class:agent-app={agentApp}
+		class:agent-app={agentApp || notesApp}
 		style:padding-bottom={admin && terminal.open && !terminal.full
 			? `${terminal.height}px`
 			: undefined}
 	>
 		<!-- The test scripts' page alone looks as in a window (lib/desktop/mode.svelte.ts). -->
-		<main class:readable={!dockerPage} class:agent-app={agentApp} class:in-window={mode.bare}>
+		<main
+			class:readable={!dockerPage}
+			class:agent-app={agentApp || notesApp}
+			class:in-window={mode.bare}
+		>
 			<ClusterBanner />
 			{#if !dockerPage}<ConnectionBanner />{/if}
 			{@render children()}

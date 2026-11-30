@@ -72,6 +72,8 @@ func (w *titand) wireAPI() error {
 		AppPhotos:          w.appPhotos,
 		HTTPSPort:          webPorts(w.opts).HTTPS,
 		Webapps:            w.webApps,
+		Notes:              w.notes,
+		NotesApp:           w.notesApp,
 		VMs:                w.machines,
 		LXC:                w.systemContainers,
 		Hardware:           w.devices,

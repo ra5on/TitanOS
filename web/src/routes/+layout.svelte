@@ -18,6 +18,7 @@
 	import { savedStart } from '#lib/pwa-start.ts';
 	import { standalone } from '#lib/web-push.ts';
 	import { isAgentPath } from '#lib/agent-app.ts';
+	import { isNotesPath, notesAppMode } from '#lib/notes-app.ts';
 	import Backdrop from '#lib/components/Backdrop.svelte';
 	import Shell from '#lib/components/Shell.svelte';
 	import LockScreen from '#lib/components/LockScreen.svelte';
@@ -48,6 +49,8 @@
 	import { clearAgentNotifications, registerServiceWorker } from '#lib/web-push.ts';
 
 	const agentRoute = $derived(isAgentPath(page.url.pathname));
+	// 1.56: Notizen has a manifest and a symbol of its own (/notizen).
+	const notesRoute = $derived(isNotesPath(page.url.pathname));
 	// PLAN 64: the login page shows the wallpaper of the account last logged in here.
 	$effect(() => {
 		if (session.data?.user && !inWindow)
@@ -192,8 +195,8 @@
 	const pageFrame = $derived(
 		frameFor({
 			known: page.url.pathname === '/' || !!appForPath(page.url.pathname),
-			agentApp: false,
-			agentAppMode: false,
+			agentApp: notesAppMode(page.url),
+			agentAppMode: notesAppMode(page.url),
 		}),
 	);
 	const ownBackground = $derived(
@@ -269,6 +272,11 @@
 		     showing the old sign on the home screen. -->
 		<link rel="apple-touch-icon" href="/icons/agent2-180.png" />
 		<meta name="apple-mobile-web-app-title" content="TitanOS Agent" />
+	{:else if notesRoute}
+		<!-- 1.56 (PLAN §140): Notizen on the home screen, started without the workplace. -->
+		<link rel="manifest" href="/notizen.webmanifest" />
+		<link rel="apple-touch-icon" href="/icons/notes-180.png" />
+		<meta name="apple-mobile-web-app-title" content="Notizen" />
 	{:else}
 		<!-- The manifest in the language of the page (1.03): the shortcuts
 		     and the description; /manifest.webmanifest stays the German one

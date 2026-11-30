@@ -138,6 +138,7 @@ func personalAgentFixture(t *testing.T) (*testServer, *pimstore.Store) {
 		}
 		pim.ReadMark = func(account string) ([]byte, error) { return store.Read("users/" + account + "/pim.json") }
 		pim.WriteMark = func(account string, data []byte) error { return store.Write("users/"+account+"/pim.json", data) }
+		notesTestOptions(t, o) // 1.56: Notizen installed
 	})
 	ts.setup()
 	if _, err := pim.CreateCollection(pimstore.Calendar, "alex", "privat", pimstore.Meta{Name: "Privat"}); err != nil {

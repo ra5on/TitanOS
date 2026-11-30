@@ -226,4 +226,5 @@ func (s *Server) pimForgetUser(name string) {
 	if s.opts.PIM != nil {
 		_ = s.opts.PIM.ForgetUser(name) // logged by the package
 	}
+	s.notesForget(name) // 1.56: the notes and the grants with the account
 }
