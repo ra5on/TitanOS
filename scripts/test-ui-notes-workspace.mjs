@@ -357,6 +357,29 @@ try {
       await p.locator("[data-note-view]").getByText("Kopie Einkauf", { exact: true }).click();
     await copyEditor.fill("Kopie Einkauf aktualisiert");
     await p.locator("[data-save-state=saved]").waitFor();
+    const downloadPromise = page.waitForEvent("download");
+    await menu("[data-download-md]");
+    const markdown = await downloadPromise;
+    assert.match(markdown.suggestedFilename(), /^Kopie[ _]Einkauf[ _]aktualisiert\.md$/);
+    const downloaded = await markdown.createReadStream();
+    let contents = "";
+    for await (const chunk of downloaded) contents += chunk.toString();
+    assert.equal(contents, "Kopie Einkauf aktualisiert");
+    await p.evaluate(() => {
+      window.print = () => {
+        document.documentElement.dataset.notePrint =
+          document.querySelector("[data-note-view]")?.innerText ?? "";
+      };
+    });
+    await menu("[data-print]");
+    await p.waitForFunction(() =>
+      document.documentElement.dataset.notePrint?.includes("Kopie Einkauf aktualisiert"),
+    );
+    console.log(
+      engine,
+      mode,
+      "Markdown-Datei mit vollständigem Inhalt und Übergabe der Leseansicht an den Druckdialog",
+    );
     const previous = copy.rev - 1;
     await menu("[data-versions]");
     await p.locator('[data-version="' + previous + '"]').click();

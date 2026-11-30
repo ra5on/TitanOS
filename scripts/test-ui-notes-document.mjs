@@ -123,6 +123,12 @@ try {
       await app.locator("[data-save]").click();
       await app.locator("[data-save-state=saved]").waitFor();
       assert.equal(fake.st.notes.find((n) => n.id === id).text, text);
+      // The released phone tab bar occasionally redelivers its dimensions. Keep
+      // baseline diagnostics separate; any candidate page error still fails the test.
+      for (const error of errors.splice(0)) {
+        console.log(engine, mode, "1.66.0 before upgrade:", error);
+        assert.equal(error, "ResizeObserver loop completed with undelivered notifications.");
+      }
       root = candidateRoot;
       await page.reload({ waitUntil: "domcontentloaded", timeout: 30000 });
       console.log(engine, mode, "1.66.0: Altbestand bearbeitet, gespeichert, auf Prüfstand gewechselt");
@@ -199,6 +205,9 @@ try {
     await draw.getByRole("button", { name: "Verbinden", exact: true }).click();
     await draw.getByRole("button", { name: "Server", exact: true }).click();
     assert.equal(await draw.locator("svg line").count(), 2);
+    const snap = draw.getByRole("button", { name: "Rasterfang" });
+    await snap.click();
+    assert.equal(await snap.getAttribute("aria-pressed"), "true");
     await node.scrollIntoViewIfNeeded();
     const box = await node.boundingBox();
     const line = draw.locator("svg line").last(),
@@ -213,6 +222,7 @@ try {
     const connectorX = Number(await line.getAttribute("x1"));
     const symbolX = await node.evaluate((el) => parseFloat(el.style.left));
     assert.ok(Math.abs(connectorX - symbolX) < 0.001, "connector meets the moved symbol");
+    assert.equal(symbolX % 5, 0, "drag snaps to the grid");
     await node.focus();
     await node.press("ArrowRight");
     await draw.getByRole("button", { name: "Symbolbibliothek" }).click();
@@ -342,6 +352,24 @@ try {
       await palette.locator("[data-library-done]").click();
     }
 
+    if (!phone) {
+      await draw.locator("button.surface").click();
+      await draw.locator("[data-edit-drawing]").click();
+    }
+    await draw.getByRole("button", { name: "Steckdose", exact: true }).click();
+    const label = draw.getByRole("textbox", { name: "Beschriftung" });
+    await label.fill("Steckdose Nordwand");
+    await label.press("Tab");
+    await draw.getByRole("button", { name: "Steckdose Nordwand" }).waitFor();
+    await draw.getByRole("button", { name: "Symbol entfernen" }).click();
+    assert.equal(await draw.locator(".node").count(), 2);
+    assert.equal(await draw.locator("svg line").count(), 1);
+    await draw.locator("[data-finish-drawing]").click();
+    console.log(
+      engine,
+      mode,
+      "Rasterfang, Favoriten, Verlauf, Beschriftung und Entfernen mit zugehöriger Verbindung geprüft",
+    );
     assert.deepEqual(errors, []);
     await ctx.close();
   }
