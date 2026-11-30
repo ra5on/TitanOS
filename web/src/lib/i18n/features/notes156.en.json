@@ -189,5 +189,6 @@
 	"notes.import.label": "Import …",
 	"notes.import.hint": "A ZIP of Markdown files (also from Obsidian or other programs), a Joplin export (.jex) or a Markdown file. Everything goes into a new folder “Import …”.",
 	"notes.import.done": "Imported: {notes} notes, {folders} folders, {files} attachments.",
-	"notes.import.skipped": "{n} skipped (too big or not readable)."
+	"notes.import.skipped": "{n} skipped (too big or not readable).",
+	"error.notes_preview": "The page could not be read for a preview."
 }

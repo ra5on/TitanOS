@@ -62,6 +62,18 @@ function notesFake() {
     const json = (v, status = 200) => route.fulfill({ status, json: v });
     if (path === "/notes" && method === "GET")
       return json({ folders: st.folders, notes: st.notes.filter((x) => !x.trashed).map(meta) });
+    if (path === "/notes/preview")
+      return json({
+        url: url.searchParams.get("url"),
+        site: "Beispiel-Seite",
+        title: "Home Assistant: Automationen Schritt für Schritt erklärt",
+        description: "Eine Anleitung mit Beispielen für Bewegungsmelder, Licht und Zeitpläne.",
+        image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqDOrBwADqQGVf3JD+QAAAABJRU5ErkJggg==",
+      });
+    if (path === "/notes/import" && method === "POST")
+      return json({ folder: "f-import", notes: 3, folders: 1, attachments: 2 });
+    if (/\/attachments\/a-yaml$/.test(path))
+      return route.fulfill({ status: 200, contentType: "application/octet-stream", body: "trigger:\n  - platform: state\n    entity_id: binary_sensor.flur\n" });
     if (path === "/notes/trash" && method === "GET")
       return json({ notes: st.notes.filter((x) => x.trashed).map(meta), days: 30 });
     if (path === "/notes/trash" && method === "DELETE") {
@@ -423,6 +435,42 @@ for (const [width, theme, name] of [
     await page.getByRole("button", { name: "Löschen", exact: true }).click();
     await page.waitForTimeout(400);
     assert.ok(!fake.st.notes.some((x) => x.title === "Reise"), "not deleted for good");
+    await page.locator("[data-place='all']").click();
+    await page.waitForTimeout(300);
+
+    // 1.61: a link alone becomes a card, a YAML file is read in the note,
+    // export and import in the settings.
+    await page.locator("[data-new-note]").click();
+    await page.locator("[data-editor]").fill("# Links\n\nhttps://example.test/anleitung\n\nText mit [einem Link](https://example.test/x) bleibt ein Link.");
+    await page.locator("[data-save]").click();
+    await page.waitForTimeout(300);
+    const linksNote = fake.st.notes.find((x) => x.title === "Links");
+    linksNote.attachments = [{ id: "a-yaml", name: "automation.yaml", type: "application/octet-stream", size: 60, created: "2026-11-30T10:00:00Z" }];
+    await page.locator("[data-edit]").click();
+    const card = page.locator("[data-note-view] a.n-card");
+    await card.waitFor({ timeout: 5000 });
+    assert.ok((await card.innerText()).includes("Automationen Schritt"), "card without title");
+    assert.equal(await page.locator("[data-note-view] a.n-card").count(), 1, "a link in a sentence became a card");
+    await check(page, name + " card");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-linkkarte.png` });
+    // The file: reload the note so that its attachment shows.
+    await page.locator(".nlist .nrow").filter({ hasText: "Einkauf" }).first().click();
+    await page.waitForTimeout(300);
+    await page.locator(".nlist .nrow").filter({ hasText: "Links" }).first().click();
+    await page.locator("[data-view-file]").click();
+    await page.locator("[data-file-text]").waitFor();
+    assert.ok((await page.locator("[data-file-text]").innerText()).includes("binary_sensor.flur"), "file not shown");
+    await check(page, name + " file");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-datei.png` });
+    await page.keyboard.press("Escape");
+    await page.locator("[data-notes-settings]").click();
+    assert.ok((await page.locator("[data-export]").getAttribute("href")).endsWith("/api/v1/notes/export"), "export");
+    await page.locator("[data-import]").setInputFiles({ name: "joplin.jex", mimeType: "application/x-tar", buffer: Buffer.from("x") });
+    await page.locator("[data-imported]").waitFor();
+    assert.ok((await page.locator("[data-imported]").innerText()).includes("3 Notizen"), "import result");
+    await check(page, name + " settings 1.61");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-import.png` });
+    await page.keyboard.press("Escape");
     await page.locator("[data-place='all']").click();
     await page.waitForTimeout(300);
   }

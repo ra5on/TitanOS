@@ -35,6 +35,9 @@ Inhaber 29.11.2026 (PLAN §140): „eine eigene Notiz-App mit Ordnern, mit allem
 - **Sortieren (seit 1.60):** Zuletzt geändert, Zuletzt erstellt oder Titel A–Z (je Gerät); Angeheftete bleiben oben.
 - **Verknüpfungen (seit 1.60):** `[[Titel]]` (auch `[[Titel|andere Worte]]`) verlinkt eine andere Notiz; ein Klick öffnet sie oder fragt, ob sie angelegt werden soll. Unter einer Notiz stehen die „Verweise auf diese Notiz“ (alle Notizen, die sie mit ihrem Titel verlinken).
 - **Inhaltsverzeichnis (seit 1.60):** ab zwei Überschriften über der Ansicht, Klick springt hin; „… › Inhaltsverzeichnis ausblenden“ (je Gerät).
+- **Link-Karten (seit 1.61, PLAN §147):** Ein Link allein in seinem Absatz wird zur Karte mit Titel, Seite, Beschreibung und Bild; ein Link im Satz bleibt ein Link. Die Seite holt das NAS mit dem abgesicherten Web-Abruf des Agenten (nur öffentliches Internet, auch nach Weiterleitungen, höchstens 768 KiB), das Bild (PNG, JPEG, WebP, GIF bis 320 KiB) kommt als `data:`-Adresse mit – der Browser fragt keinen fremden Host, auch nicht beim Ansehen einer geteilten Notiz. Karten bleiben einen Tag im RAM (höchstens 500). Abschaltbar unter „Einstellungen“ › „Link-Vorschau“ (je Gerät).
+- **Dateien ansehen (seit 1.61):** kleine Textdateien unter den Anhängen (YAML, JSON, Text, Markdown, Log, INI/conf/TOML, Shell, Python, JavaScript, Go, SQL, CSV, XML, .env; bis 256 KiB) öffnet „Ansehen“ farbig wie einen Code-Block.
+- **Export und Import (seit 1.61):** „… › Als Markdown herunterladen“ (die Notiz als .md), „… › Drucken oder als PDF sichern“ (nur die Notiz). Unter „Einstellungen“: „Alle Notizen exportieren (ZIP)“ – eigene Notizen außerhalb des Papierkorbs als `<Ordner>/<Titel>.md`, Anhänge in `<Titel>.dateien/`, Verweise im Text zeigen dorthin – und „Importieren …“: ein ZIP mit Markdown-Dateien (Ordner werden Ordner, Bilder und Dateien neben den Notizen werden Anhänge), ein Joplin-Export (.jex; Notizbücher, Notizen, Ressourcen; verschlüsselte Joplin-Notizen werden übersprungen) oder eine Markdown-Datei. Alles kommt in einen neuen Ordner „Import <Datum>“; bis 256 MiB je Datei, die Grenzen für Notizen, Ordner und Anhänge gelten wie beim Anlegen von Hand.
 - **Tabellen (seit 1.60):** „… › Tabelle“ (auch im Rechtsklick-Menü) öffnet die Tabelle an der Schreibmarke als Raster zum Ausfüllen, mit Zeile/Spalte hinzufügen und entfernen; ohne Tabelle dort entsteht eine neue (3 × 3). „Übernehmen“ schreibt sie als Markdown-Tabelle zurück (ausgerichtet, `|` in Zellen geschützt).
 - **Menüleiste** (Desktop): Ablage › Neue Notiz, Neuer Ordner.
 - Text wird nie abgeschnitten (Titel und Ordnernamen brechen zwischen ganzen Wörtern um), Felder tragen den Glaston (`color-mix(in srgb, Textfarbe 9 %, transparent)`), Zustände stehen in Worten, nicht nur in Farbe.
@@ -72,6 +75,9 @@ GET    /api/v1/notes/share-accounts          andere Konten (nur Namen)
 POST   /api/v1/notes/notes                   {folder, text}
 GET    /api/v1/notes/notes/{id}              mit Text
 PUT    /api/v1/notes/notes/{id}              {text, rev} | {folder} | {pinned} | {template} | {restore: true}
+GET    /api/v1/notes/preview?url=            Karte eines Links, vom NAS gelesen (1.61; 404 notes_preview, wenn nicht lesbar)
+GET    /api/v1/notes/export                  alle eigenen Notizen als ZIP (1.61)
+POST   /api/v1/notes/import?kind=zip|jex|md  die Datei als Körper, in einen neuen Ordner (1.61)
 GET    /api/v1/notes/trash                   der Papierkorb mit {notes, days} (1.60)
 DELETE /api/v1/notes/trash                   Papierkorb leeren (1.60)
 GET    /api/v1/notes/notes/{id}/backlinks    Notizen, die mit [[Titel]] hierher verweisen (1.60)
@@ -102,6 +108,12 @@ Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `not
 - Die Suche liest die Texte bei jeder Anfrage (kein Index); für sehr viele große Notizen ist sie langsamer.
 - Rückgängig gilt nur, solange die Notiz offen ist; danach helfen die Versionen. „Automatisch speichern“ gilt je Gerät.
 - Nicht geprüft: ein echtes NAS mit Volume, ein echtes iPhone (Home-Bildschirm, Tastatur), Safari.
+
+## Geprüft (1.61)
+
+- Go: `backend/internal/notes/transfer_test.go` (Export mit Ordnern und Anhang, Import desselben ZIP für ein anderes Konto mit umgeschriebenem Bildverweis, kein ZIP abgelehnt; Joplin-Export mit Notizbuch, Notiz und Bild) und `backend/internal/api/notes_161_test.go` (Karte mit Titel, Seite, Beschreibung und Bild als `data:`, Heimnetz-Adresse nicht gelesen, `file:` abgelehnt, Export und Import über HTTP).
+- Oberfläche: `scripts/test-ui-notizen-156.mjs` erweitert (Link-Karte nur für den Link allein, YAML-Anhang ansehen, Export-Link, Import mit Ergebnis; Bilder `Entwuerfe/161-notizen/`).
+- Nicht geprüft: echte Seiten aus dem Internet, ein echter Joplin- oder Obsidian-Export, Drucken in Safari.
 
 ## Geprüft (1.60)
 
