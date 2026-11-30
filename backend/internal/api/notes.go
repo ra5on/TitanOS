@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"mime"
@@ -8,8 +10,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/ra5on/TitanOS/backend/internal/agent"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/notes"
 )
@@ -32,6 +36,9 @@ import (
 //	PUT    /notes/notes/{id}                {text, rev} | {folder} | {pinned}
 //	DELETE /notes/notes/{id}             into the Papierkorb; from there for good (1.60)
 //	GET    /notes/trash, DELETE /notes/trash   the Papierkorb, empty it (1.60)
+//	GET    /notes/preview?url=              the card of a link, read by the NAS (1.61)
+//	GET    /notes/export                    all own notes as a ZIP of Markdown (1.61)
+//	POST   /notes/import?kind=zip|jex|md    the file as the body, into a new folder (1.61)
 //	GET    /notes/notes/{id}/backlinks      notes linking here with [[Titel]] (1.60)
 //	POST   /notes/notes/{id}/attachments?name=   the file as the body
 //	GET    /notes/notes/{id}/attachments/{att}
@@ -62,10 +69,16 @@ type notesArea struct {
 	store *notes.Store
 	app   *notes.App
 	users *auth.Users
+	// preview reads the card of a link (1.61): the guarded web client of
+	// the agent, public internet only.
+	preview func(ctx context.Context, address string) (agent.Preview, error)
 }
 
 func (s *Server) notesArea() notesArea {
-	return notesArea{store: s.opts.Notes, app: s.opts.NotesApp, users: s.opts.Users}
+	return notesArea{store: s.opts.Notes, app: s.opts.NotesApp, users: s.opts.Users,
+		preview: func(ctx context.Context, address string) (agent.Preview, error) {
+			return s.agentWeb().Preview(ctx, s.opts.Version, address)
+		}}
 }
 
 func (a notesArea) register(mux *routeMux, g guards) {
@@ -83,6 +96,9 @@ func (a notesArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("PUT /api/v1/notes/notes/{id}", on(a.handleUpdate))
 	mux.HandleFunc("DELETE /api/v1/notes/notes/{id}", on(a.handleDelete))
 	mux.HandleFunc("GET /api/v1/notes/trash", on(a.handleTrash))
+	mux.HandleFunc("GET /api/v1/notes/preview", on(a.handlePreview))
+	mux.HandleFunc("GET /api/v1/notes/export", on(a.handleExport))
+	mux.HandleFunc("POST /api/v1/notes/import", on(a.handleImport))
 	mux.HandleFunc("DELETE /api/v1/notes/trash", on(a.handleEmptyTrash))
 	mux.HandleFunc("GET /api/v1/notes/notes/{id}/backlinks", on(a.handleBacklinks))
 	mux.HandleFunc("GET /api/v1/notes/notes/{id}/versions", on(a.handleVersions))
@@ -269,6 +285,84 @@ func (a notesArea) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, n)
+}
+
+// notesPreviews keeps the cards of links for a day (RAM, at most 500).
+var notesPreviews = struct {
+	sync.Mutex
+	m map[string]notesPreviewEntry
+}{m: map[string]notesPreviewEntry{}}
+
+type notesPreviewEntry struct {
+	at time.Time
+	p  agent.Preview
+	ok bool
+}
+
+// handlePreview answers the card of a link (1.61). A page that cannot be
+// read answers 404 notes_preview; the note shows the plain link then.
+func (a notesArea) handlePreview(w http.ResponseWriter, r *http.Request) {
+	address := strings.TrimSpace(r.URL.Query().Get("url"))
+	if len(address) > 2048 || !(strings.HasPrefix(address, "https://") || strings.HasPrefix(address, "http://")) {
+		notesFail(w, r, notes.ErrInvalid)
+		return
+	}
+	notesPreviews.Lock()
+	e, hit := notesPreviews.m[address]
+	notesPreviews.Unlock()
+	if !hit || time.Since(e.at) > 24*time.Hour {
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		p, err := a.preview(ctx, address)
+		cancel()
+		e = notesPreviewEntry{at: time.Now(), p: p, ok: err == nil}
+		notesPreviews.Lock()
+		if len(notesPreviews.m) >= 500 {
+			for k, old := range notesPreviews.m {
+				if time.Since(old.at) > time.Hour || len(notesPreviews.m) >= 500 {
+					delete(notesPreviews.m, k)
+				}
+			}
+		}
+		notesPreviews.m[address] = e
+		notesPreviews.Unlock()
+	}
+	if !e.ok {
+		writeError(w, http.StatusNotFound, "notes_preview", "the page could not be read")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	writeJSON(w, http.StatusOK, e.p)
+}
+
+// handleExport sends all own notes as a ZIP of Markdown files (1.61).
+func (a notesArea) handleExport(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	if err := a.store.Export(currentUser(r).Name, &buf); err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/zip")
+	h.Set("Content-Disposition", `attachment; filename="notizen-`+time.Now().Format("2006-01-02")+`.zip"`)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	_, _ = w.Write(buf.Bytes())
+}
+
+// handleImport reads a ZIP of Markdown files, a Joplin export (.jex) or
+// one Markdown file into a new folder (1.61).
+func (a notesArea) handleImport(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, notes.MaxImportBytes+1)
+	res, err := a.store.Import(currentUser(r).Name, r.URL.Query().Get("kind"), r.Body)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			err = notes.ErrTooBig
+		}
+		notesFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // handleTrash lists the Papierkorb (1.60), handleEmptyTrash empties it.

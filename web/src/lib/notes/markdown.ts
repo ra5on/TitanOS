@@ -186,6 +186,22 @@ md.inline.ruler.before('text', 'note-tag', (state, silent) => {
 	state.pos += m[0].length;
 	return true;
 });
+// 1.61 (PLAN §147): a link that stands alone in its paragraph becomes a
+// card (NotesApp fills it from /notes/preview, read by the NAS).
+md.core.ruler.push('note-link-cards', (state) => {
+	const tokens = state.tokens;
+	for (let i = 1; i < tokens.length - 1; i++) {
+		const inline = tokens[i];
+		if (inline.type !== 'inline' || tokens[i - 1].type !== 'paragraph_open') continue;
+		const kids = (inline.children ?? []).filter(
+			(k) => !(k.type === 'text' && !k.content.trim()) && k.type !== 'softbreak',
+		);
+		if (kids.length !== 3 || kids[0].type !== 'link_open' || kids[2].type !== 'link_close')
+			continue;
+		const href = kids[0].attrGet('href') ?? '';
+		if (/^https?:\/\//i.test(href)) kids[0].attrSet('data-card', '1');
+	}
+});
 md.core.ruler.push('note-heading-ids', (state) => {
 	let n = 0;
 	for (const token of state.tokens)
@@ -194,7 +210,11 @@ md.core.ruler.push('note-heading-ids', (state) => {
 
 /** The headings of a note for its table of contents (level, text, id as in noteHtml). */
 export function headingsOf(text: string): { level: number; text: string; id: string }[] {
-	const tokens = md.parse(text ?? '', { note: '', readOnly: true, labels: { open: '', done: '', code: '' } } satisfies Env);
+	const tokens = md.parse(text ?? '', {
+		note: '',
+		readOnly: true,
+		labels: { open: '', done: '', code: '' },
+	} satisfies Env);
 	const out: { level: number; text: string; id: string }[] = [];
 	let n = 0;
 	for (let i = 0; i < tokens.length; i++) {

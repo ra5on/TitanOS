@@ -31,6 +31,9 @@
 		folderContent,
 		getNote,
 		getVersion,
+		getPreview,
+		exportURL,
+		importNotes,
 		loadBacklinks,
 		loadTrash,
 		emptyTrash,
@@ -52,7 +55,9 @@
 		type Note,
 		type NotesView,
 	} from './api.ts';
-	import { headingsOf, noteHtml } from './markdown.ts';
+	import { guessLanguage, headingsOf, noteHtml } from './markdown.ts';
+	import { highlight } from '#lib/code-highlight.ts';
+	import { saveBlob } from '#lib/api.ts';
 	import {
 		codeEdit,
 		enterEdit,
@@ -300,6 +305,124 @@
 	});
 	const ownTemplates = $derived((view?.notes ?? []).filter((n) => n.template && !n.sharedBy));
 	let backlinks = $state<Note[]>([]);
+	// 1.61 (PLAN §147): cards of links (per device, on by default), small
+	// text files to read in the note, export, import, print as PDF.
+	let previewOn = $state(prefRead('titanos.notes.preview', '1') === '1');
+	function setPreview(on: boolean) {
+		previewOn = on;
+		prefWrite('titanos.notes.preview', on ? '1' : '0');
+	}
+	/** Fills the cards of the links that stand alone (markdown.ts marks them). */
+	function linkCards(el: HTMLElement, _html: string) {
+		const fill = () => {
+			if (!previewOn) return;
+			for (const a of el.querySelectorAll<HTMLAnchorElement>('a[data-card="1"]')) {
+				a.dataset.card = 'loading';
+				const href = a.href;
+				void getPreview(href).then((p) => {
+					if (!p || !a.isConnected) {
+						a.dataset.card = 'none';
+						return;
+					}
+					const card = document.createElement('a');
+					card.className = 'n-card';
+					card.href = href;
+					card.target = '_blank';
+					card.rel = 'noopener noreferrer';
+					if (p.image) {
+						const img = document.createElement('img');
+						img.src = p.image;
+						img.alt = '';
+						card.append(img);
+					}
+					const text = document.createElement('span');
+					const title = document.createElement('b');
+					title.textContent = p.title;
+					const site = document.createElement('small');
+					site.textContent = p.site;
+					text.append(title, site);
+					if (p.description) {
+						const d = document.createElement('span');
+						d.textContent = p.description;
+						text.append(d);
+					}
+					card.append(text);
+					a.replaceWith(card);
+				});
+			}
+		};
+		fill();
+		return { update: () => void tick().then(fill) };
+	}
+	const TEXT_EXT = /\.(ya?ml|json|txt|md|log|conf|cfg|ini|toml|sh|py|js|ts|go|sql|csv|xml|env)$/i;
+	const textLang: Record<string, string> = {
+		yml: 'yaml',
+		yaml: 'yaml',
+		json: 'json',
+		sh: 'shell',
+		py: 'python',
+		js: 'javascript',
+		ts: 'javascript',
+		go: 'go',
+		sql: 'sql',
+		ini: 'ini',
+		conf: 'ini',
+		cfg: 'ini',
+		toml: 'ini',
+	};
+	let textView = $state<{ name: string; html: string; lang: string; error: string } | null>(null);
+	async function viewText(noteID: string, att: { id: string; name: string }) {
+		textView = { name: att.name, html: '', lang: '', error: '' };
+		try {
+			const res = await fetch(attachmentURL(noteID, att.id, true), { credentials: 'same-origin' });
+			if (!res.ok) throw new Error(String(res.status));
+			const body = await res.text();
+			const ext = (att.name.split('.').pop() ?? '').toLowerCase();
+			const lang = textLang[ext] ?? guessLanguage(body);
+			textView = { name: att.name, html: highlight(body, lang), lang, error: '' };
+		} catch {
+			textView = { name: att.name, html: '', lang: '', error: t('notes.file.error') };
+		}
+	}
+	function downloadMarkdown(n: Note) {
+		moreOpen = false;
+		const name =
+			(titleOf(n)
+				.replace(/[\\/:*?"<>|]+/g, '-')
+				.trim() || 'Notiz') + '.md';
+		saveBlob(new Blob([draft], { type: 'text/markdown;charset=utf-8' }), name);
+	}
+	async function printNote() {
+		moreOpen = false;
+		if (editing) await toggleEdit();
+		await tick();
+		window.print();
+	}
+	let importing = $state(false);
+	let imported = $state('');
+	async function importFile(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		importing = true;
+		imported = '';
+		try {
+			const r = await importNotes(file);
+			imported = t('notes.import.done', {
+				notes: r.notes,
+				folders: r.folders,
+				files: r.attachments,
+			});
+			if (r.skipped?.length) imported += ' ' + t('notes.import.skipped', { n: r.skipped.length });
+			await reload();
+			pick({ kind: 'folder', id: r.folder });
+		} catch (err) {
+			imported = apiErrorText(err);
+		} finally {
+			importing = false;
+		}
+	}
 	const headings = $derived(note && !editing ? headingsOf(draft) : []);
 	function sorted(list: Note[]): Note[] {
 		const out = [...list];
@@ -1677,6 +1800,16 @@
 									>
 									<button
 										type="button"
+										role="menuitem"
+										onclick={() => downloadMarkdown(n)}
+										data-download-md
+										><Icon name="download" size={17} />{t('notes.export.md')}</button
+									>
+									<button type="button" role="menuitem" onclick={() => void printNote()} data-print
+										><Icon name="fileText" size={17} />{t('notes.export.print')}</button
+									>
+									<button
+										type="button"
 										role="menuitemcheckbox"
 										aria-checked={tocOn}
 										onclick={() => ((moreOpen = false), setToc(!tocOn))}
@@ -1812,6 +1945,7 @@
 				<!-- The checkboxes inside are the controls; a click on one ticks its line. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<article
+					use:linkCards={shownHtml}
 					class="md"
 					onclick={clickedNote}
 					oncontextmenu={(e) => contextMenu(e, true)}
@@ -1844,6 +1978,12 @@
 							<Icon name={a.type.startsWith('image/') ? 'photo' : 'file'} size={18} />
 							<a href={attachmentURL(n.id, a.id, true)} download={a.name} class="aname">{a.name}</a>
 							<span class="muted small">{formatBytes(a.size)}</span>
+							{#if TEXT_EXT.test(a.name) && a.size <= 256 * 1024}<button
+									type="button"
+									class="btn small-btn"
+									onclick={() => void viewText(n.id, a)}
+									data-view-file>{t('notes.file.view')}</button
+								>{/if}
 							{#if !n.readOnly}
 								<button
 									type="button"
@@ -2171,9 +2311,57 @@
 			/>
 			<span><b>{t('notes.autosave')}</b><small>{t('notes.autosaveHint')}</small></span>
 		</label>
+		<label class="setting">
+			<input
+				type="checkbox"
+				checked={previewOn}
+				onchange={(e) => setPreview((e.currentTarget as HTMLInputElement).checked)}
+				data-preview-toggle
+			/>
+			<span><b>{t('notes.preview.label')}</b><small>{t('notes.preview.hint')}</small></span>
+		</label>
 		<p class="muted small">{t('notes.settingsDevice')}</p>
+		<h3 class="gh">{t('notes.transfer.title')}</h3>
+		<div class="tactions">
+			<a class="btn small-btn" href={exportURL} download data-export
+				><Icon name="download" size={15} />{t('notes.export.all')}</a
+			>
+			<label class="btn small-btn" class:disabled={importing}
+				><Icon name="upload" size={15} />{t('notes.import.label')}<input
+					type="file"
+					accept=".zip,.jex,.md,.markdown,.txt"
+					hidden
+					disabled={importing}
+					onchange={importFile}
+					data-import
+				/></label
+			>
+		</div>
+		<p class="muted small">{t('notes.import.hint')}</p>
+		{#if imported}<p role="status" data-imported>{imported}</p>{/if}
 		<div class="dialog-actions">
 			<button type="button" class="btn btn-primary" onclick={() => (settingsOpen = false)}
+				>{t('common.close')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
+{#if textView}
+	<Dialog title={textView.name} onclose={() => (textView = null)}>
+		{#if textView.error}<p class="notice-error" role="alert">{textView.error}</p>
+		{:else if !textView.html}<p class="muted" role="status">{t('common.loading')}</p>
+		{:else}
+			<div class="md">
+				<div class="n-code" data-lang={textView.lang}>
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex (a long file scrolls with the keys) -->
+					<pre tabindex="0" data-file-text><code>{@html textView.html}</code></pre>
+				</div>
+			</div>
+		{/if}
+		<div class="dialog-actions">
+			<button type="button" class="btn btn-primary" onclick={() => (textView = null)}
 				>{t('common.close')}</button
 			>
 		</div>
@@ -2653,6 +2841,57 @@
 		gap: var(--space-2);
 		margin: 0;
 		font-size: var(--text-sm);
+	}
+	.md :global(a.n-card) {
+		display: flex;
+		gap: var(--space-3);
+		align-items: stretch;
+		max-width: 560px;
+		margin: 0 0 0.8em;
+		border-radius: 14px;
+		overflow: hidden;
+		background: var(--srow-bg);
+		border: 1px solid var(--srow-line);
+		color: var(--text);
+		text-decoration: none;
+	}
+	.md :global(a.n-card img) {
+		width: 132px;
+		flex: none;
+		object-fit: cover;
+		border-radius: 0;
+	}
+	.md :global(a.n-card > span) {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: var(--space-2) var(--space-3);
+		min-width: 0;
+		overflow-wrap: break-word;
+	}
+	.md :global(a.n-card small) {
+		color: var(--accent-text, var(--accent));
+	}
+	.md :global(a.n-card > span > span) {
+		font-size: var(--text-sm);
+	}
+	label.btn.disabled {
+		opacity: 0.5;
+	}
+	@media print {
+		:global(body *) {
+			visibility: hidden !important;
+		}
+		.md,
+		.md :global(*) {
+			visibility: visible !important;
+		}
+		.md {
+			position: absolute;
+			inset: 0 auto auto 0;
+			width: 100%;
+			color: #000;
+		}
 	}
 	.newwrap {
 		position: relative;

@@ -1,0 +1,98 @@
+package notes
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"strings"
+	"testing"
+)
+
+// 1.61 (PLAN §147): everything out as a ZIP of Markdown files and back in;
+// a Joplin export comes in with its folders and pictures.
+func TestNotesExportImport161(t *testing.T) {
+	s, _ := testStore(t, accounts())
+	f, _ := s.CreateFolder("anna", "", "Reise")
+	n, _ := s.Create("anna", f.ID, "# Urlaub 2027\n- [ ] Koffer\n")
+	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 64))
+	a, err := s.AddAttachment("anna", n.ID, "karte.png", bytes.NewReader(png))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "# Urlaub 2027\n- [ ] Koffer\n![karte.png](att:" + a.ID + ")\n"
+	if _, err := s.Update("anna", n.ID, Change{Text: &text, Rev: 1}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.Create("anna", "", "# Oben")
+	var out bytes.Buffer
+	if err := s.Export("anna", &out); err != nil {
+		t.Fatal(err)
+	}
+	z, _ := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	names := map[string]bool{}
+	for _, e := range z.File {
+		names[e.Name] = true
+	}
+	if !names["Reise/Urlaub 2027.md"] || !names["Reise/Urlaub 2027.dateien/karte.png"] || !names["Oben.md"] {
+		t.Fatalf("zip %v", names)
+	}
+	// Back in, for another account.
+	res, err := s.Import("bert", "zip", bytes.NewReader(out.Bytes()))
+	if err != nil || res.Notes != 2 || res.Folders != 1 || res.Attachments != 1 {
+		t.Fatalf("import %+v %v", res, err)
+	}
+	v, _ := s.List("bert")
+	var got NoteView
+	for _, x := range v.Notes {
+		if x.Title == "Urlaub 2027" {
+			got = x
+		}
+	}
+	full, _ := s.Get("bert", got.ID)
+	if len(full.Attachments) != 1 || !strings.Contains(*full.Text, "](att:"+full.Attachments[0].ID+")") {
+		t.Fatalf("picture link %q %+v", *full.Text, full.Attachments)
+	}
+	if _, err := s.Import("bert", "zip", strings.NewReader("kein zip")); err == nil {
+		t.Fatal("not a zip")
+	}
+}
+
+func TestNotesJoplin161(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	add := func(name, body string) {
+		_ = tw.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		_, _ = tw.Write([]byte(body))
+	}
+	folder := strings.Repeat("a", 32)
+	note := strings.Repeat("b", 32)
+	res := strings.Repeat("c", 32)
+	add(folder+".md", "Haushalt\n\nid: "+folder+"\nparent_id: \ntype_: 2")
+	add(note+".md", "Einkauf\n\n- [ ] Milch\n![bild](:/"+res+")\n\nid: "+note+"\nparent_id: "+folder+"\nis_todo: 0\ntype_: 1")
+	add(res+".md", "bild.png\n\nid: "+res+"\nmime: image/png\ntype_: 4")
+	add("resources/"+res+".png", "\x89PNG\r\n\x1a\n"+strings.Repeat("y", 40))
+	_ = tw.Close()
+	s, _ := testStore(t, accounts())
+	r, err := s.Import("anna", "jex", bytes.NewReader(buf.Bytes()))
+	if err != nil || r.Notes != 1 || r.Folders != 1 || r.Attachments != 1 {
+		t.Fatalf("joplin %+v %v", r, err)
+	}
+	v, _ := s.List("anna")
+	var n NoteView
+	for _, x := range v.Notes {
+		if x.Title == "Einkauf" {
+			n = x
+		}
+	}
+	full, _ := s.Get("anna", n.ID)
+	if !strings.Contains(*full.Text, "- [ ] Milch") || !strings.Contains(*full.Text, "(att:") {
+		t.Fatalf("text %q", *full.Text)
+	}
+	names := map[string]string{}
+	for _, f := range v.Folders {
+		names[f.ID] = f.Name
+	}
+	if names[n.Folder] != "Haushalt" {
+		t.Fatalf("folder %v %s", names, n.Folder)
+	}
+}

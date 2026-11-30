@@ -66,29 +66,45 @@ test('menu edits: code block, checklist, heading, bold', () => {
 // 1.60 (PLAN §147): the table editor, [[links]], #tags and headings.
 
 test('the table at the caret and back', () => {
-	const text = 'Vorher\n\n| Name | IP |\n| --- | --- |\n| homeassistant | 192.168.10.10 |\n| Router | a\\|b |\n\nNachher';
+	const text =
+		'Vorher\n\n| Name | IP |\n| --- | --- |\n| homeassistant | 192.168.10.10 |\n| Router | a\\|b |\n\nNachher';
 	const t = tableAt(text, text.indexOf('homeassistant'));
-	expect(t?.rows).toEqual([['Name', 'IP'], ['homeassistant', '192.168.10.10'], ['Router', 'a|b']]);
+	expect(t?.rows).toEqual([
+		['Name', 'IP'],
+		['homeassistant', '192.168.10.10'],
+		['Router', 'a|b'],
+	]);
 	expect(tableAt(text, 2)).toBeNull();
 	const ed = tableEdit(text, t, 0, [...t!.rows, ['NAS', '192.168.10.2']]);
 	expect(ed.text).toContain('| NAS           | 192.168.10.2  |');
 	expect(ed.text.startsWith('Vorher\n\n| Name')).toBe(true);
 	expect(ed.text.endsWith('\n\nNachher')).toBe(true);
 	expect(tableText([['A'], ['b']])).toBe('| A   |\n| --- |\n| b   |');
-	const fresh = tableEdit('Text', null, 4, [['A', 'B'], ['', '']]);
+	const fresh = tableEdit('Text', null, 4, [
+		['A', 'B'],
+		['', ''],
+	]);
 	expect(fresh.text.startsWith('Text\n\n| A')).toBe(true);
 });
 
 test('links, tags and the headings of the contents', () => {
-	const html = noteHtml('# Plan\nSiehe [[Urlaub 2027|den Urlaub]] #reise, nicht #1 und a#b\n## Packen', 'n', false, {
-		open: 'o',
-		done: 'd',
-		code: 'c',
-	});
+	const html = noteHtml(
+		'# Plan\nSiehe [[Urlaub 2027|den Urlaub]] #reise, nicht #1 und a#b\n## Packen',
+		'n',
+		false,
+		{
+			open: 'o',
+			done: 'd',
+			code: 'c',
+		},
+	);
 	expect(html).toContain('<a href="#" class="n-wiki" data-wiki="Urlaub 2027">den Urlaub</a>');
 	expect(html).toContain('data-tag="reise"');
 	expect(html).not.toContain('data-tag="1"');
 	expect(html).not.toContain('data-tag="b"');
 	expect(html).toContain('<h2 id="n-h-1">');
-	expect(headingsOf('# A\n## B [[C|D]]\n- [ ] eine Checkliste').map((h) => h.text)).toEqual(['A', 'B D']);
+	expect(headingsOf('# A\n## B [[C|D]]\n- [ ] eine Checkliste').map((h) => h.text)).toEqual([
+		'A',
+		'B D',
+	]);
 });
