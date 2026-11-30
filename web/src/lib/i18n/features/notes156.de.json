@@ -177,5 +177,18 @@
 	"notes.table.addCol": "Spalte",
 	"notes.table.delRow": "Letzte Zeile",
 	"notes.table.delCol": "Letzte Spalte",
-	"notes.table.apply": "Übernehmen"
+	"notes.table.apply": "Übernehmen",
+	"notes.preview.label": "Link-Vorschau",
+	"notes.preview.hint": "Ein Link allein in einer Zeile wird zur Karte mit Titel, Seite, Beschreibung und Bild. Das NAS holt die Seite aus dem Internet, nicht dein Browser.",
+	"notes.file.view": "Ansehen",
+	"notes.file.error": "Die Datei ließ sich nicht lesen.",
+	"notes.export.md": "Als Markdown herunterladen",
+	"notes.export.print": "Drucken oder als PDF sichern",
+	"notes.export.all": "Alle Notizen exportieren (ZIP)",
+	"notes.transfer.title": "Export und Import",
+	"notes.import.label": "Importieren …",
+	"notes.import.hint": "ZIP mit Markdown-Dateien (auch aus Obsidian oder anderen Programmen), Joplin-Export (.jex) oder eine Markdown-Datei. Alles kommt in einen neuen Ordner „Import …“.",
+	"notes.import.done": "Importiert: {notes} Notizen, {folders} Ordner, {files} Anhänge.",
+	"notes.import.skipped": "{n} übersprungen (zu groß oder nicht lesbar).",
+	"error.notes_preview": "Die Seite ließ sich nicht für eine Vorschau lesen."
 }

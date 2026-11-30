@@ -177,5 +177,18 @@
 	"notes.table.addCol": "Column",
 	"notes.table.delRow": "Last row",
 	"notes.table.delCol": "Last column",
-	"notes.table.apply": "Apply"
+	"notes.table.apply": "Apply",
+	"notes.preview.label": "Link preview",
+	"notes.preview.hint": "A link alone on its line becomes a card with title, site, description and picture. The NAS fetches the page from the internet, not your browser.",
+	"notes.file.view": "View",
+	"notes.file.error": "The file could not be read.",
+	"notes.export.md": "Download as Markdown",
+	"notes.export.print": "Print or save as PDF",
+	"notes.export.all": "Export all notes (ZIP)",
+	"notes.transfer.title": "Export and import",
+	"notes.import.label": "Import …",
+	"notes.import.hint": "A ZIP of Markdown files (also from Obsidian or other programs), a Joplin export (.jex) or a Markdown file. Everything goes into a new folder “Import …”.",
+	"notes.import.done": "Imported: {notes} notes, {folders} folders, {files} attachments.",
+	"notes.import.skipped": "{n} skipped (too big or not readable).",
+	"error.notes_preview": "The page could not be read for a preview."
 }

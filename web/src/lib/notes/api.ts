@@ -166,6 +166,54 @@ export async function getVersion(id: string, rev: number): Promise<Version> {
 	if (!v) throw bad();
 	return v;
 }
+// 1.61 (PLAN §147): the card of a link, export and import.
+export type LinkPreview = {
+	url: string;
+	site: string;
+	title: string;
+	description?: string;
+	image?: string;
+};
+const previews = new Map<string, Promise<LinkPreview | null>>();
+export function getPreview(url: string): Promise<LinkPreview | null> {
+	let p = previews.get(url);
+	if (!p) {
+		p = api
+			.get<unknown>('/notes/preview?url=' + encodeURIComponent(url))
+			.then((raw) => {
+				const v = raw as Record<string, unknown> | null;
+				if (!v || typeof v.title !== 'string') return null;
+				const image =
+					typeof v.image === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(v.image)
+						? v.image
+						: undefined;
+				return {
+					url: typeof v.url === 'string' ? v.url : url,
+					site: typeof v.site === 'string' ? v.site : '',
+					title: v.title,
+					description: typeof v.description === 'string' ? v.description : undefined,
+					image,
+				};
+			})
+			.catch(() => null);
+		previews.set(url, p);
+	}
+	return p;
+}
+export const exportURL = '/api/v1/notes/export';
+export type ImportResult = {
+	folder: string;
+	notes: number;
+	folders: number;
+	attachments: number;
+	skipped?: string[];
+};
+export async function importNotes(file: File): Promise<ImportResult> {
+	const name = file.name.toLowerCase();
+	const kind = name.endsWith('.jex') ? 'jex' : name.endsWith('.zip') ? 'zip' : 'md';
+	return api.post<ImportResult>('/notes/import?kind=' + kind, file);
+}
+
 // 1.60 (PLAN §147): the Papierkorb, templates and backlinks.
 export async function loadTrash(): Promise<{ notes: Note[]; days: number }> {
 	const raw = (await api.get<unknown>('/notes/trash')) as { notes?: unknown; days?: unknown };
