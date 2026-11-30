@@ -117,6 +117,14 @@ type Meta struct {
 	Size        int          `json:"size"`
 	By          string       `json:"by,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// 1.60 (PLAN §147): the #tags of the text, when it went to the
+	// Papierkorb, and whether it is a template ("Als Vorlage").
+	Tags     []string  `json:"tags,omitempty"`
+	Trashed  time.Time `json:"trashed,omitzero"`
+	Template bool      `json:"template,omitempty"`
+	// tagged: Tags were worked out (notes of 1.59 and before get them on
+	// the first look).
+	tagged bool
 }
 
 // Grant is one account a note or a folder is shared with.

@@ -29,7 +29,13 @@ Inhaber 29.11.2026 (PLAN §140): „eine eigene Notiz-App mit Ordnern, mit allem
 - **Code-Blöcke:** „Code-Block“ setzt einen Block mit drei Backticks ein. Ohne Sprache erkennt TitanOS Shell, JSON, Go, Python, SQL, Dockerfile, JavaScript, INI und YAML am Inhalt und schreibt über den Block z. B. „Shell · erkannt“; mit Sprache im Block (` ```go `) steht nur ihr Name. Gefärbt mit dem eigenen kleinen Tokenizer von TitanOS (`lib/code-highlight.ts`, keine neue Bibliothek). Lange Zeilen scrollen im Block seitwärts.
 - **Bilder und Anhänge:** „Bild oder Datei“, Ziehen in die Notiz oder Einfügen (Strg/⌘+V, seit 1.58) lädt Dateien hoch (je Datei bis 25 MiB, je Notiz bis 50). Bilder (PNG, JPEG, GIF, WebP – der Typ wird am Inhalt erkannt, nie vom Browser übernommen) erscheinen im Text als `![name](att:<id>)`, andere Dateien als Link. Unter der Notiz stehen alle Anhänge mit Größe zum Herunterladen und Löschen.
 - **Anheften, Ordner, Suche:** „Anheften“ stellt eine Notiz nach oben (bei geteilten Notizen nur in der eigenen Ansicht). „In Ordner verschieben“ verschiebt eine eigene Notiz. Eingeklappt zeigt die linke Leiste „Alle Notizen“, „Mit mir geteilt“ und jeden Ordner als Symbol mit dem Anfangsbuchstaben, der Name steht im Tooltip und für Vorleseprogramme (seit 1.58). Die Suche findet Notizen, die alle Wörter enthalten (Titel und Text, ohne Rücksicht auf Groß- und Kleinschreibung), und zeigt die ganze erste passende Zeile.
-- **Löschen** einer Notiz oder eines Ordners (mit allen Notizen und Unterordnern darin, die Zahlen stehen im Dialog) fragt mit einem einfachen Bestätigungsdialog; „Abbrechen“ steht vorn, nichts ist vorausgewählt, nie muss ein Name eingetippt werden. Gelöscht ist gelöscht: Notizen haben noch keinen Papierkorb (geplant, PLAN §147).
+- **Papierkorb (seit 1.60, PLAN §147):** „… › Löschen“ legt eine eigene Notiz ohne Nachfrage in den Papierkorb, mit „Rückgängig“ in der Liste. Dort bleibt sie 30 Tage und wird dann beim nächsten Blick endgültig gelöscht; „Wiederherstellen“ holt sie zurück (in ihren Ordner, wenn es ihn noch gibt, sonst nach oben), „Endgültig löschen“ und „Papierkorb leeren“ fragen mit einem schlichten Dialog („Abbrechen“ vorn, nie ein Name zum Eintippen). Im Papierkorb ist eine Notiz nur anzusehen; Suche, Agent und Empfänger einer Freigabe sehen sie nicht. Ein gelöschter Ordner legt seine Notizen in den Papierkorb. Eine in einem geteilten Ordner mit „Bearbeiten“ gelöschte Notiz liegt im Papierkorb des Besitzers.
+- **Tags (seit 1.60):** `#wort` im Text (mit mindestens einem Buchstaben, nicht in Code; „# Titel“ bleibt eine Überschrift) ist ein Tag. Tags stehen links unter „Tags“ mit ihrer Zahl und filtern die Liste; ein Tag in der Ansicht ist anklickbar. „Neue Notiz“ in einem Tag setzt ihn in die neue Notiz.
+- **Vorlagen (seit 1.60):** Der Pfeil neben „Neue Notiz“ bietet Besprechung, Einkaufsliste, Projekt, Tagebuch und Checkliste ({date} und {time} werden eingesetzt) und eigene Vorlagen: „… › Als Vorlage speichern“ an einer eigenen Notiz.
+- **Sortieren (seit 1.60):** Zuletzt geändert, Zuletzt erstellt oder Titel A–Z (je Gerät); Angeheftete bleiben oben.
+- **Verknüpfungen (seit 1.60):** `[[Titel]]` (auch `[[Titel|andere Worte]]`) verlinkt eine andere Notiz; ein Klick öffnet sie oder fragt, ob sie angelegt werden soll. Unter einer Notiz stehen die „Verweise auf diese Notiz“ (alle Notizen, die sie mit ihrem Titel verlinken).
+- **Inhaltsverzeichnis (seit 1.60):** ab zwei Überschriften über der Ansicht, Klick springt hin; „… › Inhaltsverzeichnis ausblenden“ (je Gerät).
+- **Tabellen (seit 1.60):** „… › Tabelle“ (auch im Rechtsklick-Menü) öffnet die Tabelle an der Schreibmarke als Raster zum Ausfüllen, mit Zeile/Spalte hinzufügen und entfernen; ohne Tabelle dort entsteht eine neue (3 × 3). „Übernehmen“ schreibt sie als Markdown-Tabelle zurück (ausgerichtet, `|` in Zellen geschützt).
 - **Menüleiste** (Desktop): Ablage › Neue Notiz, Neuer Ordner.
 - Text wird nie abgeschnitten (Titel und Ordnernamen brechen zwischen ganzen Wörtern um), Felder tragen den Glaston (`color-mix(in srgb, Textfarbe 9 %, transparent)`), Zustände stehen in Worten, nicht nur in Farbe.
 
@@ -65,10 +71,13 @@ GET    /api/v1/notes/search?q=               Suche
 GET    /api/v1/notes/share-accounts          andere Konten (nur Namen)
 POST   /api/v1/notes/notes                   {folder, text}
 GET    /api/v1/notes/notes/{id}              mit Text
-PUT    /api/v1/notes/notes/{id}              {text, rev} | {folder} | {pinned}
+PUT    /api/v1/notes/notes/{id}              {text, rev} | {folder} | {pinned} | {template} | {restore: true}
+GET    /api/v1/notes/trash                   der Papierkorb mit {notes, days} (1.60)
+DELETE /api/v1/notes/trash                   Papierkorb leeren (1.60)
+GET    /api/v1/notes/notes/{id}/backlinks    Notizen, die mit [[Titel]] hierher verweisen (1.60)
 GET    /api/v1/notes/notes/{id}/versions     frühere Versionen ohne Text, neueste zuerst (1.58)
 GET    /api/v1/notes/notes/{id}/versions/{rev}   eine Version mit Text (1.58)
-DELETE /api/v1/notes/notes/{id}
+DELETE /api/v1/notes/notes/{id}              in den Papierkorb; aus dem Papierkorb endgültig (1.60)
 POST   /api/v1/notes/notes/{id}/attachments?name=   Datei als Körper
 GET    /api/v1/notes/notes/{id}/attachments/{att}   Bilder inline, sonst Download (?download=1 immer)
 DELETE /api/v1/notes/notes/{id}/attachments/{att}
@@ -87,12 +96,18 @@ Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `not
 ## Grenzen
 
 - Kein Abgleich mit dem iPhone (keine Notizen-App von Apple, kein CalDAV/WebDAV-Weg) – bewusst so entschieden.
-- Kein Papierkorb; Löschen ist endgültig (mit Bestätigung) und nimmt die Versionen mit. Die persönliche Sicherung und das Archiv der Kalender nehmen Notizen nicht mit; Datensicherungen des Volumes erfassen `.titanos/notes` nur, wenn sie `.titanos` sichern.
+- Eine ältere Version (1.59 und davor) kennt den Papierkorb nicht: Speichert sie die Notizen, erscheinen Notizen aus dem Papierkorb wieder in der Liste (es geht nichts verloren). Tags, Vorlagen und Verknüpfungen zeigt sie nicht. Die persönliche Sicherung und das Archiv der Kalender nehmen Notizen nicht mit; Datensicherungen des Volumes erfassen `.titanos/notes` nur, wenn sie `.titanos` sichern.
 - Kein gleichzeitiges Bearbeiten in Echtzeit: Ändern zwei Personen dieselbe Notiz, gewinnt die erste, die zweite bekommt den Hinweis und lädt neu. Andere Fenster laden alle 20 Sekunden nach.
 - Je Notiz höchstens 1 MiB Text, je Konto 10 000 Notizen und 1 000 Ordner, je Notiz oder Ordner höchstens 100 Konten.
 - Die Suche liest die Texte bei jeder Anfrage (kein Index); für sehr viele große Notizen ist sie langsamer.
 - Rückgängig gilt nur, solange die Notiz offen ist; danach helfen die Versionen. „Automatisch speichern“ gilt je Gerät.
 - Nicht geprüft: ein echtes NAS mit Volume, ein echtes iPhone (Home-Bildschirm, Tastatur), Safari.
+
+## Geprüft (1.60)
+
+- Go: `backend/internal/notes/organize_test.go` (Tags ohne Code und Überschriften, Verknüpfungen, Papierkorb: weg aus Liste, Suche und Freigabe, kein Bearbeiten darin, Wiederherstellen, Rückverweise, Ordner löschen legt Notizen in den Papierkorb, nach 31 Tagen endgültig, Leeren, Vorlage).
+- Web: `web/tests/lib/notes-158.test.ts` erweitert (Tabelle an der Schreibmarke lesen und zurückschreiben, neue Tabelle, `[[…]]`, `#tag`, Überschriften für das Inhaltsverzeichnis auch mit Checkliste).
+- Oberfläche: `scripts/test-ui-notizen-156.mjs` erweitert (Vorlage, Tabellen-Editor, Inhaltsverzeichnis, Verknüpfung mit Rückverweis, Tag-Filter, Sortierung, Papierkorb mit Rückgängig, Endgültig löschen; Bilder `Entwuerfe/160-notizen/`).
 
 ## Geprüft (1.58)
 

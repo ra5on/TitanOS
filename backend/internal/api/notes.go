@@ -30,7 +30,9 @@ import (
 //	POST   /notes/notes                     {folder, text}
 //	GET    /notes/notes/{id}                with its text
 //	PUT    /notes/notes/{id}                {text, rev} | {folder} | {pinned}
-//	DELETE /notes/notes/{id}
+//	DELETE /notes/notes/{id}             into the Papierkorb; from there for good (1.60)
+//	GET    /notes/trash, DELETE /notes/trash   the Papierkorb, empty it (1.60)
+//	GET    /notes/notes/{id}/backlinks      notes linking here with [[Titel]] (1.60)
 //	POST   /notes/notes/{id}/attachments?name=   the file as the body
 //	GET    /notes/notes/{id}/attachments/{att}
 //	DELETE /notes/notes/{id}/attachments/{att}
@@ -80,6 +82,9 @@ func (a notesArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("GET /api/v1/notes/notes/{id}", on(a.handleGet))
 	mux.HandleFunc("PUT /api/v1/notes/notes/{id}", on(a.handleUpdate))
 	mux.HandleFunc("DELETE /api/v1/notes/notes/{id}", on(a.handleDelete))
+	mux.HandleFunc("GET /api/v1/notes/trash", on(a.handleTrash))
+	mux.HandleFunc("DELETE /api/v1/notes/trash", on(a.handleEmptyTrash))
+	mux.HandleFunc("GET /api/v1/notes/notes/{id}/backlinks", on(a.handleBacklinks))
 	mux.HandleFunc("GET /api/v1/notes/notes/{id}/versions", on(a.handleVersions))
 	mux.HandleFunc("GET /api/v1/notes/notes/{id}/versions/{rev}", on(a.handleVersion))
 	mux.HandleFunc("POST /api/v1/notes/notes/{id}/attachments", on(a.handleAttach))
@@ -266,6 +271,35 @@ func (a notesArea) handleGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, n)
 }
 
+// handleTrash lists the Papierkorb (1.60), handleEmptyTrash empties it.
+func (a notesArea) handleTrash(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.Trash(currentUser(r).Name)
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notes": list, "days": notes.TrashDays})
+}
+
+func (a notesArea) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
+	n, err := a.store.EmptyTrash(currentUser(r).Name)
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": n})
+}
+
+// handleBacklinks lists the notes that link here with [[Titel]] (1.60).
+func (a notesArea) handleBacklinks(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.Backlinks(currentUser(r).Name, r.PathValue("id"))
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notes": list})
+}
+
 // handleVersions lists the earlier versions of a note (1.58), newest first.
 func (a notesArea) handleVersions(w http.ResponseWriter, r *http.Request) {
 	list, err := a.store.Versions(currentUser(r).Name, r.PathValue("id"))
@@ -294,16 +328,18 @@ func (a notesArea) handleVersion(w http.ResponseWriter, r *http.Request) {
 
 func (a notesArea) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	var q struct {
-		Text   *string `json:"text"`
-		Rev    int64   `json:"rev"`
-		Folder *string `json:"folder"`
-		Pinned *bool   `json:"pinned"`
+		Text     *string `json:"text"`
+		Rev      int64   `json:"rev"`
+		Folder   *string `json:"folder"`
+		Pinned   *bool   `json:"pinned"`
+		Template *bool   `json:"template"`
+		Restore  bool    `json:"restore"`
 	}
 	if !readNoteJSON(w, r, &q) {
 		return
 	}
 	id := r.PathValue("id")
-	n, err := a.store.Update(currentUser(r).Name, id, notes.Change{Text: q.Text, Rev: q.Rev, Folder: q.Folder, Pinned: q.Pinned})
+	n, err := a.store.Update(currentUser(r).Name, id, notes.Change{Text: q.Text, Rev: q.Rev, Folder: q.Folder, Pinned: q.Pinned, Template: q.Template, Restore: q.Restore})
 	if err != nil {
 		notesFail(w, r, err)
 		return

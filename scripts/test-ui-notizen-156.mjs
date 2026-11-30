@@ -61,7 +61,13 @@ function notesFake() {
     const body = () => req.postDataJSON() || {};
     const json = (v, status = 200) => route.fulfill({ status, json: v });
     if (path === "/notes" && method === "GET")
-      return json({ folders: st.folders, notes: st.notes.map(meta) });
+      return json({ folders: st.folders, notes: st.notes.filter((x) => !x.trashed).map(meta) });
+    if (path === "/notes/trash" && method === "GET")
+      return json({ notes: st.notes.filter((x) => x.trashed).map(meta), days: 30 });
+    if (path === "/notes/trash" && method === "DELETE") {
+      st.notes = st.notes.filter((x) => !x.trashed);
+      return json({ deleted: 1 });
+    }
     if (path === "/notes/app") return json({ enabled: true, available: true, volume: "Data" });
     if (path === "/notes/share-accounts") return json([{ name: "bea" }, { name: "carl-mit-langem-namen" }]);
     if (path === "/notes/search") {
@@ -91,6 +97,7 @@ function notesFake() {
         by: "alex",
         attachments: [],
         text: b.text,
+        tags: [...b.text.matchAll(/(?:^|\s)#([\p{L}][\p{L}\p{N}_-]*)/gu)].map((m) => m[1].toLowerCase()),
       };
       st.notes.unshift(x);
       return json(x, 201);
@@ -106,20 +113,32 @@ function notesFake() {
       if (m[2]) return json(list.find((v) => v.rev === Number(m[2])));
       return json({ versions: list.map(({ text: _x, ...v }) => v) });
     }
+    m = /^\/notes\/notes\/([^/]+)\/backlinks$/.exec(path);
+    if (m) {
+      const target = st.notes.find((y) => y.id === decodeURIComponent(m[1]));
+      return json({ notes: st.notes.filter((y) => !y.trashed && target && y.id !== target.id && y.text.toLowerCase().includes("[[" + target.title.toLowerCase() + "]]")).map(meta) });
+    }
     m = /^\/notes\/notes\/([^/]+)$/.exec(path);
     if (m) {
       const x = st.notes.find((y) => y.id === decodeURIComponent(m[1]));
       if (!x) return json({ error: { code: "notes_not_found", message: "x" } }, 404);
       if (method === "GET") return json(x);
+      if (method === "DELETE") {
+        if (x.trashed) st.notes = st.notes.filter((y) => y !== x);
+        else x.trashed = now();
+        return route.fulfill({ status: 204, body: "" });
+      }
       if (method === "PUT") {
         const b = body();
         if (b.text !== undefined) {
           if (b.rev !== x.rev) return json({ error: { code: "notes_conflict", message: "x" } }, 409);
           (st.versions[x.id] ||= []).unshift({ rev: x.rev, saved: x.updated, by: "alex", title: x.title, size: x.text.length, text: x.text });
-          Object.assign(x, { text: b.text, title: title(b.text), rev: x.rev + 1, updated: now(), size: b.text.length });
+          Object.assign(x, { text: b.text, title: title(b.text), rev: x.rev + 1, updated: now(), size: b.text.length, tags: [...b.text.matchAll(/(?:^|\s)#([\p{L}][\p{L}\p{N}_-]*)/gu)].map((m) => m[1].toLowerCase()) });
           st.puts.push(b.text);
         }
         if (b.pinned !== undefined) x.pinned = b.pinned;
+        if (b.template !== undefined) x.template = b.template;
+        if (b.restore) delete x.trashed;
         if (b.folder !== undefined) x.folder = b.folder || undefined;
         return json(x);
       }
@@ -339,6 +358,74 @@ for (const [width, theme, name] of [
   assert.deepEqual(shared, [{ account: "bea", write: true }], "share not saved");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
+
+  // 1.60: a template, [[links]] with backlinks, #tags, the contents, a
+  // table, the order, the Papierkorb with Rückgängig (desktop; the phone
+  // reaches the same functions one level at a time).
+  if (!phone) {
+    await page.locator("[data-templates]").click();
+    await page.locator("[data-template='meeting']").click();
+    await page.locator("[data-editor]").waitFor();
+    assert.ok((await page.locator("[data-editor]").inputValue()).startsWith("# Besprechung "), "template not used");
+    await page.locator("[data-editor]").fill("# Reise\n## Packen\nKoffer #urlaub\n## Wege\nSiehe [[Einkauf]]");
+    await page.locator("[data-save]").click();
+    await page.waitForTimeout(400);
+    await page.locator("[data-more]").click();
+    await page.locator("[data-table]").click();
+    await page.locator("[data-table-grid]").waitFor();
+    await page.locator("[data-table-grid] input").nth(3).fill("Koffer");
+    await page.locator("[data-table-row]").click();
+    await check(page, name + " table");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-tabelle.png` });
+    await page.locator("[data-table-apply]").click();
+    assert.ok((await page.locator("[data-editor]").inputValue()).includes("| Koffer"), "table not put in");
+    await page.locator("[data-save]").click();
+    await page.waitForTimeout(400);
+    await page.locator("[data-edit]").click();
+    const v2 = page.locator("[data-note-view]");
+    await v2.waitFor();
+    assert.ok(await page.locator("[data-toc]").isVisible(), "no contents");
+    assert.equal(await v2.locator("table").count(), 1, "table not shown");
+    await check(page, name + " contents");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-inhalt.png` });
+    // [[Einkauf]] opens that note; it lists the Reise note as linking here.
+    await v2.locator("a.n-wiki").click();
+    await page.waitForTimeout(600);
+    assert.ok((await page.locator("[data-backlinks]").innerText()).includes("Reise"), "no backlinks");
+    // #urlaub in the side bar filters.
+    await page.locator("[data-tag-filter='urlaub']").click();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".lt").innerText(), "#urlaub");
+    assert.equal(await page.locator(".nlist .nrow").count(), 1, "tag filter");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-tags.png` });
+    await page.locator("[data-sort]").selectOption("title");
+    // Into the Papierkorb with Rückgängig, then for good from there.
+    await page.locator(".nlist .nrow").first().click();
+    await page.waitForTimeout(400);
+    await page.locator("[data-more]").click();
+    await page.locator("[data-delete]").click();
+    await page.locator("[data-trash-undo]").waitFor();
+    assert.ok(fake.st.notes.some((x) => x.title === "Reise" && x.trashed), "not in the trash");
+    await page.locator("[data-trash-undo]").click();
+    await page.waitForTimeout(400);
+    assert.ok(fake.st.notes.some((x) => x.title === "Reise" && !x.trashed), "undo did not restore");
+    await page.locator(".nlist .nrow").first().click();
+    await page.locator("[data-more]").click();
+    await page.locator("[data-delete]").click();
+    await page.waitForTimeout(300);
+    await page.locator("[data-place='trash']").click();
+    await page.waitForTimeout(400);
+    await page.locator(".nlist .nrow").first().click();
+    await page.locator("[data-restore-note]").waitFor();
+    await check(page, name + " trash");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-papierkorb.png` });
+    await page.locator("[data-forever]").click();
+    await page.getByRole("button", { name: "Löschen", exact: true }).click();
+    await page.waitForTimeout(400);
+    assert.ok(!fake.st.notes.some((x) => x.title === "Reise"), "not deleted for good");
+    await page.locator("[data-place='all']").click();
+    await page.waitForTimeout(300);
+  }
 
   // 5. A note shared to read only: said in words, no edit.
   if (phone) {
