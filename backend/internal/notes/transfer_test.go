@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -126,5 +127,70 @@ func TestNotesJoplin161(t *testing.T) {
 	}
 	if names[n.Folder] != "Haushalt" {
 		t.Fatalf("folder %v %s", names, n.Folder)
+	}
+}
+
+// A file uploaded without a saved Markdown link still belongs to the page.
+// Native exports can also distinguish a Markdown attachment from its own page.
+func TestNotesTransferUnlinkedFilesAndPlainText(t *testing.T) {
+	s, _ := testStore(t, accounts())
+	folder, err := s.CreateFolder("anna", "", "Leer")
+	if err != nil || folder.ID == "" {
+		t.Fatal(folder, err)
+	}
+	const text = "Anschluss prüfen\nZweite Zeile"
+	n, err := s.Create("anna", "", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Messung.yaml", "Hinweis.md"} {
+		if _, err := s.AddAttachment("anna", n.ID, name, strings.NewReader("Text "+name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out bytes.Buffer
+	if err := s.Export("anna", &out); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.Import("bert", "zip", bytes.NewReader(out.Bytes()))
+	if err != nil || r.Notes != 1 || r.Attachments != 2 || r.Folders != 1 {
+		t.Fatalf("native import %+v %v", r, err)
+	}
+	v, err := s.List("bert")
+	if err != nil || len(v.Notes) != 1 {
+		t.Fatal(v, err)
+	}
+	n, err = s.Get("bert", v.Notes[0].ID)
+	if err != nil || *n.Text != text {
+		t.Fatal(n, err)
+	}
+	for _, a := range n.Attachments {
+		_, file, err := s.OpenAttachment("bert", n.ID, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(file)
+		file.Close()
+		if err != nil || string(data) != "Text "+a.Name {
+			t.Fatal(a.Name, err)
+		}
+	}
+	var old bytes.Buffer
+	w := zip.NewWriter(&old)
+	for name, data := range map[string]string{"Werkstatt.md": "# Werkstatt", "Werkstatt.dateien/Messung.yaml": "alter Anhang"} {
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.WriteString(f, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err = s.Import("cleo", "zip", bytes.NewReader(old.Bytes()))
+	if err != nil || r.Notes != 1 || r.Attachments != 1 {
+		t.Fatalf("legacy import %+v %v", r, err)
 	}
 }

@@ -23,6 +23,14 @@ import (
 // MaxImportBytes is the largest file that is imported.
 const MaxImportBytes = 256 << 20
 
+// ZIP entry comments distinguish native pages, attachment files and empty
+// notebooks without adding extra entries visible to other Markdown tools.
+const (
+	zipPage       = "TitanOS Notes: page"
+	zipAttachment = "TitanOS Notes: attachment"
+	zipFolder     = "TitanOS Notes: folder"
+)
+
 // ImportResult says what an import made.
 type ImportResult struct {
 	Folder      string   `json:"folder"`
@@ -88,6 +96,13 @@ func (s *Store) Export(viewer string, w io.Writer) error {
 		used[p] = true
 		return p
 	}
+	for _, f := range v.Folders {
+		if f.SharedBy == "" {
+			if _, err := z.CreateHeader(&zip.FileHeader{Name: pathOf(f.ID) + "/", Comment: zipFolder}); err != nil {
+				return err
+			}
+		}
+	}
 	var locked []string
 	for _, n := range v.Notes {
 		if n.SharedBy != "" {
@@ -114,7 +129,7 @@ func (s *Store) Export(viewer string, w io.Writer) error {
 			}
 			entryName := unique(path.Join(dir, files, fileName(att.Name, a.ID)))
 			rel := strings.TrimPrefix(entryName, dir+"/")
-			entry, err := z.CreateHeader(&zip.FileHeader{Name: entryName, Method: zip.Deflate, Modified: att.Created})
+			entry, err := z.CreateHeader(&zip.FileHeader{Name: entryName, Comment: zipAttachment, Method: zip.Deflate, Modified: att.Created})
 			if err == nil {
 				_, err = io.Copy(entry, f)
 			}
@@ -130,7 +145,7 @@ func (s *Store) Export(viewer string, w io.Writer) error {
 				return ref
 			})
 		}
-		entry, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: n.Updated})
+		entry, err := z.CreateHeader(&zip.FileHeader{Name: name, Comment: zipPage, Method: zip.Deflate, Modified: n.Updated})
 		if err != nil {
 			return err
 		}
@@ -223,7 +238,7 @@ func (s *Store) Import(viewer, kind string, body io.Reader) (ImportResult, error
 	if err != nil {
 		return ImportResult{}, err
 	}
-	if len(notes) == 0 {
+	if len(notes) == 0 && len(dirs) == 0 {
 		return ImportResult{}, ErrInvalid
 	}
 	top, err := s.CreateFolder(viewer, "", "Import "+s.now().Format("02.01.2006 15:04"))
@@ -323,9 +338,16 @@ func readMarkdownZip(data []byte) ([]importNote, []string, []string, error) {
 		return nil, nil, nil, ErrInvalid
 	}
 	files := map[string]*zip.File{}
+	var dirs []string
 	for _, f := range z.File {
 		name := path.Clean("/" + strings.ReplaceAll(f.Name, "\\", "/"))[1:]
-		if f.FileInfo().IsDir() || name == "" || strings.HasPrefix(path.Base(name), ".") || strings.Contains(name, "__MACOSX") {
+		if name == "" || strings.HasPrefix(path.Base(name), ".") || strings.Contains(name, "__MACOSX") {
+			continue
+		}
+		if f.FileInfo().IsDir() {
+			if f.Comment == zipFolder {
+				dirs = append(dirs, name)
+			}
 			continue
 		}
 		files[name] = f
@@ -346,14 +368,26 @@ func readMarkdownZip(data []byte) ([]importNote, []string, []string, error) {
 		return io.ReadAll(io.LimitReader(rc, limit))
 	}
 	var notes []importNote
-	var dirs []string
 	var skipped []string
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
 	}
 	slices.Sort(names)
+	sidecars := map[string][]string{}
 	for _, name := range names {
+		dir := path.Dir(name)
+		if strings.HasSuffix(dir, ".dateien") && files[name].Comment != zipPage {
+			owner := strings.TrimSuffix(dir, ".dateien") + ".md"
+			if files[owner] != nil {
+				sidecars[owner] = append(sidecars[owner], path.Join(path.Base(dir), path.Base(name)))
+			}
+		}
+	}
+	for _, name := range names {
+		if files[name].Comment == zipAttachment {
+			continue
+		}
 		ext := strings.ToLower(path.Ext(name))
 		if ext != ".md" && ext != ".markdown" && ext != ".txt" {
 			continue
@@ -363,12 +397,16 @@ func readMarkdownZip(data []byte) ([]importNote, []string, []string, error) {
 			skipped = append(skipped, name)
 			continue
 		}
-		text := string(bytes.TrimPrefix(body, []byte("\xef\xbb\xbf")))
+		text := string(body)
+		nativePage := files[name].Comment == zipPage
+		if !nativePage {
+			text = strings.TrimPrefix(text, "\ufeff")
+		}
 		dir := path.Dir(name)
 		if dir == "." {
 			dir = ""
 		}
-		if TitleOf(text) == "" || !strings.HasPrefix(strings.TrimSpace(text), "#") {
+		if !nativePage && (TitleOf(text) == "" || !strings.HasPrefix(strings.TrimSpace(text), "#")) {
 			// The file name is the title, as in most programs.
 			text = "# " + strings.TrimSuffix(path.Base(name), path.Ext(name)) + "\n\n" + text
 		}
@@ -378,6 +416,17 @@ func readMarkdownZip(data []byte) ([]importNote, []string, []string, error) {
 			refs = append(refs, linkTarget(m))
 		}
 		pdfReferences(text, func(ref string) string { refs = append(refs, ref); return ref })
+		// 1.66 and earlier already placed every attachment in the sibling
+		// <page>.dateien directory, including files with no link in the text.
+		linked := map[string]bool{}
+		for _, ref := range refs {
+			linked[strings.ReplaceAll(ref, "%20", " ")] = true
+		}
+		for _, ref := range sidecars[name] {
+			if !linked[ref] {
+				refs = append(refs, ref)
+			}
+		}
 		for _, ref := range refs {
 			if _, ok := n.files[ref]; ok {
 				continue
@@ -389,6 +438,8 @@ func readMarkdownZip(data []byte) ([]importNote, []string, []string, error) {
 			if f, ok := files[target]; ok {
 				if content, err := read(f, MaxAttachmentBytes); err == nil {
 					n.files[ref] = content
+				} else {
+					skipped = append(skipped, target)
 				}
 			}
 		}

@@ -1287,7 +1287,7 @@
 		if (!n || !key) return;
 		try {
 			const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
-			if (plain) saveBlob(new Blob([plain]), a.name);
+			if (plain) saveBlob(new Blob([plain]), a.name, window.frameElement?.ownerDocument);
 		} catch (err) {
 			notice = apiErrorText(err);
 		}
@@ -1352,7 +1352,11 @@
 			(titleOf(n)
 				.replace(/[\\/:*?"<>|]+/g, '-')
 				.trim() || 'Notiz') + '.md';
-		saveBlob(new Blob([draft], { type: 'text/markdown;charset=utf-8' }), name);
+		saveBlob(
+			new Blob([draft], { type: 'text/markdown;charset=utf-8' }),
+			name,
+			window.frameElement?.ownerDocument,
+		);
 	}
 	async function printNote() {
 		moreOpen = false;

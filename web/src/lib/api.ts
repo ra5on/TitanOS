@@ -103,11 +103,14 @@ export function dispositionName(header: string | null): string {
 }
 
 /** Hands a blob to the browser to save under a name. */
-export function saveBlob(blob: Blob, name: string) {
-	const link = document.createElement('a');
+export function saveBlob(blob: Blob, name: string, host?: Document) {
+	const link = (host ?? document).createElement('a');
 	link.href = URL.createObjectURL(blob);
 	link.download = name;
+	// WebKit can lose a blob download started inside a desktop app iframe.
+	host?.body.append(link);
 	link.click();
+	if (host) link.remove();
 	setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
 
