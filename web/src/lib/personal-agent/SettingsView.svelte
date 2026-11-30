@@ -14,19 +14,11 @@
 	import { onMount, tick } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { apiErrorText } from '#lib/i18n/index.svelte.ts';
-	import {
-		getMemory,
-		saveMemory,
-		levels,
-		type Settings,
-		type State,
-		type Job,
-		type Source,
-		type Level,
-	} from './api.ts';
+	import { levels, type Settings, type State, type Job, type Source, type Level } from './api.ts';
 	import { reason, msg, capTitle, appTitle, preferredLevel } from './labels.ts';
 	import Appearance from './Appearance.svelte';
 	import Skills from './Skills.svelte';
+	import MemoryList from './MemoryList.svelte';
 	import ReadingRights from './ReadingRights.svelte';
 	import { isRead } from './reading.ts';
 	import ModelSettings from './ModelSettings.svelte';
@@ -55,11 +47,7 @@
 		onsave: (s: Partial<Settings>) => Promise<void>;
 		pending: boolean;
 	} = $props();
-	let memory = $state(''),
-		memoryReady = $state(false),
-		savingMemory = $state(false),
-		error = $state(''),
-		saved = $state(false);
+	let error = $state('');
 	let section = $state<HTMLElement>();
 	// A link to a group (model, permissions) opens it; the others stay as left.
 	$effect.pre(() => {
@@ -91,39 +79,6 @@
 	// 1.45: reading has its own group at the top (ReadingRights).
 	const others = $derived(snapshot.capabilities.filter((c) => !isRead(c)));
 	const groups = $derived([...new Set(others.map((c) => c.app))]);
-	onMount(() => {
-		let alive = true;
-		void getMemory()
-			.then((v) => {
-				if (alive) {
-					memory = (v.items ?? []).join('\n');
-					memoryReady = true;
-				}
-			})
-			.catch((e) => {
-				if (alive) error = apiErrorText(e);
-			});
-		return () => {
-			alive = false;
-		};
-	});
-	async function keep() {
-		savingMemory = true;
-		error = '';
-		try {
-			await saveMemory(
-				memory
-					.split('\n')
-					.map((s) => s.trim())
-					.filter(Boolean),
-			);
-			saved = true;
-		} catch (e) {
-			error = apiErrorText(e);
-		} finally {
-			savingMemory = false;
-		}
-	}
 	async function choose(id: string, v: Level) {
 		try {
 			await onsave({ rights: { ...snapshot.settings.rights, [id]: v } });
@@ -209,17 +164,8 @@
 		     only from a tap in the app on the home screen. -->
 		<div class="pa-push"><PushDevices personal bare /></div>
 	</details>
-	<details class="pa-settings-card" bind:open={opened.memory}>
-		<summary><Icon name="book" />{msg('memory')}</summary><label class="pa-field"
-			>{msg('memoryHint')}<textarea
-				rows="4"
-				bind:value={memory}
-				oninput={() => (saved = false)}
-				disabled={!memoryReady}></textarea></label
-		>
-		<button class="pa-button" disabled={!memoryReady || savingMemory} onclick={keep}
-			>{msg('save')}</button
-		>{#if saved}<small role="status">{msg('saved')}</small>{/if}
+	<details class="pa-settings-card" data-section="memory" bind:open={opened.memory}>
+		<summary><Icon name="book" />{msg('memory')}</summary>{#if opened.memory}<MemoryList />{/if}
 	</details>
 	<details class="pa-settings-card" bind:open={opened.extra}>
 		<summary><Icon name="grid" />{msg('skills')}</summary><Skills

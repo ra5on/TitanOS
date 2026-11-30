@@ -215,6 +215,16 @@ type Repeat struct {
 	EndCount int      `json:"endCount,omitempty"`
 }
 
+// MemoryEntry is one thing the Agent remembers of the person (1.59, PLAN
+// §145): written by the person ("you") or by the Agent itself ("agent").
+type MemoryEntry struct {
+	ID      string    `json:"id"`
+	Text    string    `json:"text"`
+	From    string    `json:"from"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+}
+
 // Profile are fixed facts of the person the Agent uses when a question
 // names nothing else (1.54, "Was der Agent über dich weiß").
 type Profile struct {

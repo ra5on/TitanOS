@@ -95,6 +95,8 @@ type personalTurnState struct {
 	// many calls the model wrote as text.
 	rounds    []int
 	textCalls int
+	// 1.59 (§145): what memory_save kept in this answer.
+	remembered []personalRemembered
 }
 
 func (st *personalTurnState) note(read string) {
@@ -298,7 +300,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	nudged := 0
 	ctx = context.WithValue(ctx, personalFocusKey{}, r.Prompt)
 	// 1.57 (§144): calls the model wrote as text, and those already run.
-	known := map[string]bool{"plan": planOn, "tools_load": true}
+	known := map[string]bool{"plan": planOn, "tools_load": true, "memory_save": true}
 	for name := range offered {
 		known[name] = true
 	}
@@ -307,6 +309,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		req.Tools = personalAgentSpecs(offered, active, core, planOn)
 		if round >= personalAgentRounds || st.calls >= personalAgentCalls || st.budget >= personalAgentBudget {
 			req.Tools = nil
+		}
+		if req.Tools != nil {
+			req.Tools = append(req.Tools, personalMemorySpec())
 		}
 		began := time.Now()
 		msg, err := s.personalAgentRound(ctx, client, req)
@@ -357,6 +362,8 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				text = personalAgentLoad(offered, active, call.Function.Arguments)
 			case name == "plan":
 				text = st.notePlan(call.Function.Arguments)
+			case name == "memory_save":
+				text = s.personalRemember(u, st, call.Function.Arguments)
 			default:
 				text, stop = s.personalAgentCall(ctx, u, r, caps, offered, st, name, call.Function.Arguments)
 				step, ok := personalStepOf(name, call.Function.Arguments, text, stop != "")
@@ -388,7 +395,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	}
 	// 1.58 (§146: "Die Berechnung wurde der Notiz hinzugefügt" without any
 	// call): an answer that changed nothing does not get to say it did.
-	if len(st.proposals) == 0 && r.PreviousText == "" && personalClaimsChange(answer) {
+	if len(st.proposals) == 0 && len(st.remembered) == 0 && r.PreviousText == "" && personalClaimsChange(answer) {
 		answer += "\n\n" + pick(st.english, "_Nicht ausgeführt: In dieser Antwort wurde nichts geändert. Bitte noch einmal ausdrücklich darum bitten._",
 			"_Not done: nothing was changed in this answer. Please ask for it once more._")
 	}
@@ -437,6 +444,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	}
 	if len(st.rounds) > 0 {
 		data["rounds"] = st.rounds
+	}
+	if len(st.remembered) > 0 {
+		data["remembered"] = st.remembered
 	}
 	if level, ok := req.Think.(string); ok && level != "" {
 		data["think"] = level

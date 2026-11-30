@@ -172,8 +172,27 @@ export function webSettings() {
 export function saveWebSettings(v: Partial<WebSettings>) {
 	return api.put<WebSettings>(base + '/web', v);
 }
+// 1.59 (PLAN §145): the entries of the memory with who wrote them.
+export type MemoryEntry = {
+	id: string;
+	text: string;
+	from: 'you' | 'agent';
+	created: string;
+	updated: string;
+};
 export function getMemory() {
-	return api.get<{ items: string[] }>(base + '/memory');
+	return api.get<{ items: string[]; entries?: MemoryEntry[] }>(base + '/memory');
+}
+export function addMemory(text: string) {
+	return api.post<{ entries: MemoryEntry[] }>(base + '/memory/entries', { text });
+}
+export function changeMemory(id: string, text: string) {
+	return api.put<{ entries: MemoryEntry[] }>(base + '/memory/entries/' + encodeURIComponent(id), {
+		text,
+	});
+}
+export function deleteMemory(id: string) {
+	return api.delete<{ entries: MemoryEntry[] }>(base + '/memory/entries/' + encodeURIComponent(id));
 }
 export function saveMemory(items: string[]) {
 	return api.put<{ items: string[] }>(base + '/memory', { items });
