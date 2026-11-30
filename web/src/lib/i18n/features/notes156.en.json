@@ -131,6 +131,7 @@
 	"notes.display.opacity": "Opacity",
 	"notes.display.transparency": "{value}% transparency",
 	"notes.display.values": "{opacity}% opacity, {transparency}% transparency",
+	"notes.block.source": "Edit Markdown source",
 	"notes.block.calc": "Calculator",
 	"notes.block.draw": "Drawing",
 	"notes.block.slides": "Presentation",

@@ -16,6 +16,12 @@ class FakeContext {
 	createAnalyser() {
 		return {
 			fftSize: 1024,
+			get frequencyBinCount() {
+				return this.fftSize / 2;
+			},
+			getByteFrequencyData(samples: Uint8Array) {
+				samples.fill(Math.round(loud * 255));
+			},
 			getFloatTimeDomainData(samples: Float32Array) {
 				samples.fill(loud);
 			},
@@ -54,7 +60,9 @@ afterEach(() => vi.unstubAllGlobals());
 test('speech after a pause is sent, the answer shown, then it listens again', async () => {
 	vi.stubGlobal('AudioContext', FakeContext);
 	vi.stubGlobal('MediaRecorder', FakeRecorder);
-	vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 10));
+	vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) =>
+		setTimeout(() => f(performance.now()), 10),
+	);
 	vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
 	Object.defineProperty(navigator, 'mediaDevices', {
 		configurable: true,
@@ -121,7 +129,9 @@ test('speech after a pause is sent, the answer shown, then it listens again', as
 test('with a wake word only a sentence that begins with it is sent', async () => {
 	vi.stubGlobal('AudioContext', FakeContext);
 	vi.stubGlobal('MediaRecorder', FakeRecorder);
-	vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 10));
+	vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) =>
+		setTimeout(() => f(performance.now()), 10),
+	);
 	vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
 	Object.defineProperty(navigator, 'mediaDevices', {
 		configurable: true,

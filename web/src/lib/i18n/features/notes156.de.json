@@ -131,6 +131,7 @@
 	"notes.display.opacity": "Deckkraft",
 	"notes.display.transparency": "{value} % Transparenz",
 	"notes.display.values": "{opacity} % Deckkraft, {transparency} % Transparenz",
+	"notes.block.source": "Markdown-Quelle bearbeiten",
 	"notes.block.calc": "Rechner",
 	"notes.block.draw": "Zeichnung",
 	"notes.block.slides": "Präsentation",

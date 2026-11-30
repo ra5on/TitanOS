@@ -791,10 +791,11 @@
 	let agentOpen = $state(false);
 	const withAgent = $derived(!!session.services?.agent);
 	let readingSurface = $state<HTMLElement>();
+	let partEditor = $state<HTMLTextAreaElement>();
 	let passage = $state<NoteSelection | null>(null);
 	let agentQuote = $state('');
 	$effect(() => {
-		const surface = editing ? editor : readingSurface;
+		const surface = editing ? editor : (partEditor ?? readingSurface);
 		if (withAgent && note?.id && !isLocked && !note.trashed && !agentOpen && surface) {
 			return watchSelection(surface, (s) => (passage = s));
 		}
@@ -2846,7 +2847,10 @@
 								aria-pressed={editing}
 								title={editing ? t('notes.view') : t('notes.edit')}
 								aria-label={editing ? t('notes.view') : t('notes.edit')}
-								onclick={() => void toggleEdit()}
+								onclick={() => {
+									if (!editing && rendered.blocks.length) writePart(0);
+									else void toggleEdit();
+								}}
 								data-edit><Icon name={editing ? 'eye' : 'edit'} size={19} /></button
 							>
 							<button
@@ -3053,6 +3057,14 @@
 												onclick={() => void openTable()}
 												data-table><Icon name="grid" size={17} />{t('notes.table.menu')}</button
 											>
+											{#if rendered.blocks.length && !editing}<button
+													type="button"
+													role="menuitem"
+													onclick={() => {
+														moreOpen = false;
+														void toggleEdit();
+													}}><Icon name="code" size={17} />{t('notes.block.source')}</button
+												>{/if}
 											{#each blockTypes as kind}
 												<button
 													type="button"
@@ -3333,6 +3345,7 @@
 									{@const range = textRange(i)}
 									<textarea
 										class="part-editor nf"
+										bind:this={partEditor}
 										data-block-writing
 										aria-label={t('notes.text')}
 										placeholder={t('notes.placeholder')}
