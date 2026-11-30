@@ -164,6 +164,14 @@ Entscheidungen des Inhabers vom 29.11.2026 (PLAN §142/§143). 1.54 ist der Prü
 - **Breite der Chatliste:** am Rand ziehbar, mit den Pfeiltasten änderbar; ein Doppelklick oder Pos1 stellt sie zurück. Die Breite gilt nur auf diesem Gerät (Browserspeicher).
 - Alle neuen Felder sind optional. 1.53 liest die Dateien weiter und lässt die Felder beim nächsten Speichern fallen.
 
+### Korrekturen nach dem gemeinsamen Test (seit 1.57)
+
+Test des Inhabers vom 30.11.2026 (PLAN §144): Wetter, VM-Ping und Termin stimmten; das nächste Bayern-Spiel war falsch (13. statt 12. Spieltag, Heim und Auswärts vertauscht), die VM-Antwort dauerte lange und zeigte die Aufrufe als Text.
+
+- **Fußball:** Mit einem Verein liefert `football` immer `next_match` und `last_match`: das erste nicht beendete Spiel ab dem aktuellen Spieltag (bis zu 3 Spieltage voraus) und das letzte beendete, je mit Gegner und „Heim“/„Auswärts“ aus Sicht des Vereins. Das gilt auch, wenn das Modell einen Spieltag geraten hat. Jedes Spiel der Liste trägt dieselben Angaben. Der Ablauf Fußball sagt, beide wörtlich zu nehmen und keinen Spieltag selbst zu wählen.
+- **Aufrufe als Text:** Schreibt das Modell einen Aufruf in die Antwort statt über die Schnittstelle (`functions: {…}`, `<tool_call>…</tool_call>`, ein JSON-Block mit `name` und `arguments`), führt TitanOS ihn aus wie einen echten, wenn das Werkzeug zu dieser Antwort gehört und der Aufruf neu ist. In der Antwort steht er nie. Eine `functions:`-Zeile oder ein `<tool_call>` mit fremdem Namen wird entfernt, aber nicht ausgeführt; ein JSON-Beispiel mit anderem Inhalt bleibt stehen. Die Rechte prüft der Aufruf wie jeder andere.
+- **Dauer unter „Details“:** die Zeit jeder Runde mit dem Modell und die Summe samt Denkstufe. Bei „Hoch“ und mehr als einer Minute steht dort, dass „Mittel“ für einfache Fragen reicht; unter Einstellungen › „Modell“ warnt „Hoch“, dass es deutlich länger dauert.
+
 ## Geplante Aufgaben (seit 1.55)
 
 Entscheidungen des Inhabers vom 29.11.2026 (PLAN §139); am 30.11.2026 ohne Entwurfsrunde gebaut. Die Aufgaben stehen auf der Seite **Aufträge** mit dem Knopf „Neue geplante Aufgabe“.

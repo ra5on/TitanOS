@@ -115,6 +115,9 @@
 					max: tokens(m.maxContext),
 				})}
 			</p>{/if}
+		{#if (draft[m.name]?.think || m.default) === 'high'}<p class="pa-tuning-warn" role="note">
+				<Icon name="warning" size={15} /><span>{msg('tuning.highSlow')}</span>
+			</p>{/if}
 		{#if m.suggest && windowOf(m) > m.suggest}<p class="pa-tuning-warn" role="note">
 				<Icon name="warning" size={15} /><span
 					>{t('pa.tuning.warn' as MessageKey, { suggest: tokens(m.suggest) })}</span

@@ -91,6 +91,10 @@ type personalTurnState struct {
 	searched bool
 	facts    bool
 	profile  *pa.Profile
+	// 1.57 (§144): how long each round with the model took (ms) and how
+	// many calls the model wrote as text.
+	rounds    []int
+	textCalls int
 }
 
 func (st *personalTurnState) note(read string) {
@@ -287,14 +291,38 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	answer := ""
 	nudged := 0
 	ctx = context.WithValue(ctx, personalFocusKey{}, r.Prompt)
+	// 1.57 (§144): calls the model wrote as text, and those already run.
+	known := map[string]bool{"plan": planOn, "tools_load": true}
+	for name := range offered {
+		known[name] = true
+	}
+	ran := map[string]bool{}
 	for round := 0; ; round++ {
 		req.Tools = personalAgentSpecs(offered, active, core, planOn)
 		if round >= personalAgentRounds || st.calls >= personalAgentCalls || st.budget >= personalAgentBudget {
 			req.Tools = nil
 		}
+		began := time.Now()
 		msg, err := s.personalAgentRound(ctx, client, req)
+		if len(st.rounds) < 32 {
+			st.rounds = append(st.rounds, int(time.Since(began)/time.Millisecond))
+		}
 		if err != nil {
 			return pa.Preview{}, err
+		}
+		if len(msg.ToolCalls) == 0 {
+			calls, rest := personalTextCalls(msg.Content, known)
+			msg.Content = rest
+			var fresh []agent.ToolCall
+			for _, c := range calls {
+				if !ran[personalCallKey(c)] {
+					fresh = append(fresh, c)
+				}
+			}
+			if req.Tools != nil && len(fresh) > 0 {
+				msg.ToolCalls = fresh
+				st.textCalls += len(fresh)
+			}
 		}
 		if len(msg.ToolCalls) == 0 || req.Tools == nil {
 			answer = strings.TrimSpace(msg.Content)
@@ -314,6 +342,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		stop := ""
 		for _, call := range msg.ToolCalls {
 			name := call.Function.Name
+			ran[personalCallKey(call)] = true
 			text := ""
 			switch {
 			case stop != "":
@@ -393,6 +422,12 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	}
 	if len(st.plan) > 0 {
 		data["plan"] = st.plan
+	}
+	if len(st.rounds) > 0 {
+		data["rounds"] = st.rounds
+	}
+	if level, ok := req.Think.(string); ok && level != "" {
+		data["think"] = level
 	}
 	if len(unproven) > 0 {
 		data["unproven"] = unproven

@@ -54,6 +54,9 @@ const job = {
         { tool: "football", detail: "Leverkusen", hits: -1 },
       ],
       unproven: ["18 Uhr"],
+      // 1.57 (§144): the time of each round and the thinking level.
+      rounds: [12400, 48000, 9300],
+      think: "high",
     },
   },
 };
@@ -173,6 +176,11 @@ for (const want of [
   "nicht gelungen: die Seite antwortete mit 403",
   "Fußball (OpenLigaDB)",
   "Nicht belegt: 18 Uhr",
+  "Dauer",
+  "Runde 1: 12 s",
+  "Runde 3: 9,3 s",
+  "zusammen 70 s, Denkstufe Hoch",
+  "Für einfache Fragen reicht „Mittel“",
 ])
   assert.ok(text.includes(want), "missing in Details: " + want + "\n" + text);
 const overflow = await steps.evaluate((el) =>

@@ -24,6 +24,21 @@
 			? (data.unproven as unknown[]).filter((x) => typeof x === 'string')
 			: [],
 	);
+	// 1.57 (PLAN §144, owner: "sehr lange gebraucht"): how long each round
+	// with the model took and at which thinking level.
+	const rounds = $derived(
+		Array.isArray(data.rounds)
+			? (data.rounds as unknown[]).filter((x): x is number => typeof x === 'number' && x >= 0)
+			: [],
+	);
+	const think = $derived(typeof data.think === 'string' ? data.think : '');
+	function secs(ms: number): string {
+		const n = ms < 10000 ? Math.round(ms / 100) / 10 : Math.round(ms / 1000);
+		return t('pa.answer.seconds' as MessageKey, {
+			n: n.toLocaleString(document.documentElement.lang || undefined),
+		});
+	}
+	const total = $derived(rounds.reduce((a, b) => a + b, 0));
 	function toolName(tool: string): string {
 		return tOr('pa.tool.' + tool, tool);
 	}
@@ -41,7 +56,7 @@
 	}
 </script>
 
-{#if plan.length || steps.length || unproven.length}
+{#if plan.length || steps.length || unproven.length || rounds.length > 1}
 	<section class="pa-answer-steps" aria-label={msg('answer.steps')}>
 		{#if plan.length}<h3>{msg('answer.plan')}</h3>
 			<ol class="pa-answer-plan">
@@ -57,6 +72,19 @@
 						>
 					</li>{/each}
 			</ol>{/if}
+		{#if rounds.length > 1 || (rounds.length && steps.length)}<h3>{msg('answer.time')}</h3>
+			<p class="pa-answer-time">
+				{#each rounds as r, i (i)}<span
+						>{t('pa.answer.round' as MessageKey, { n: i + 1, s: secs(r) })}</span
+					>{/each}<span
+					>{think
+						? t('pa.answer.total' as MessageKey, { s: secs(total), level: msg('think.' + think) })
+						: t('pa.answer.totalNoThink' as MessageKey, { s: secs(total) })}</span
+				>
+			</p>
+			{#if think === 'high' && total > 60000}<p class="pa-answer-unproven" role="note">
+					<Icon name="clock" size={15} /><span>{msg('answer.slowThink')}</span>
+				</p>{/if}{/if}
 		{#if unproven.length}<p class="pa-answer-unproven" role="note">
 				<Icon name="warning" size={15} /><span>{msg('answer.unproven')} {unproven.join(', ')}</span>
 			</p>{/if}
@@ -68,6 +96,13 @@
 		display: grid;
 		gap: 8px;
 		margin-top: 12px;
+	}
+	.pa-answer-time {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 12px;
+		margin: 0;
+		font-size: 0.9em;
 	}
 	.pa-answer-steps h3 {
 		margin: 4px 0 0;
