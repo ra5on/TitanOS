@@ -1632,14 +1632,14 @@
 	<Dialog title={t('notes.ask.title')} onclose={() => void answerSave('stay')}>
 		<p>{t('notes.ask.text', { name: askSave.title })}</p>
 		<div class="dialog-actions">
+			<button type="button" class="btn" onclick={() => void answerSave('stay')}
+				>{t('common.cancel')}</button
+			>
 			<button
 				type="button"
 				class="btn btn-danger"
 				onclick={() => void answerSave('drop')}
 				data-ask-drop>{t('notes.ask.drop')}</button
-			>
-			<button type="button" class="btn" onclick={() => void answerSave('stay')}
-				>{t('common.cancel')}</button
 			>
 			<button
 				type="button"
@@ -2036,8 +2036,8 @@
 		border-bottom: 0;
 		border-top: 1px solid var(--srow-line);
 		background: color-mix(in srgb, var(--bg, var(--surface)) 82%, transparent);
-		backdrop-filter: blur(18px) saturate(1.4);
 		-webkit-backdrop-filter: blur(18px) saturate(1.4);
+		backdrop-filter: blur(18px) saturate(1.4);
 	}
 	.tb-tools,
 	.tb-save {
@@ -2086,8 +2086,8 @@
 		padding: 6px;
 		border-radius: 14px;
 		background: color-mix(in srgb, var(--surface, var(--bg)) 92%, transparent);
-		backdrop-filter: blur(24px) saturate(1.5);
 		-webkit-backdrop-filter: blur(24px) saturate(1.5);
+		backdrop-filter: blur(24px) saturate(1.5);
 		border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
 		box-shadow: 0 12px 34px rgb(0 0 0 / 0.28);
 	}
