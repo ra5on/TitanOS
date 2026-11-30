@@ -352,8 +352,8 @@
 	/* 1.15: also under 760 px, where the shell gives pages their padding
 	   back (.bare main:not(.agent-app)); a frame with columns stays edge to
 	   edge in every size of a window. */
-	:global(main:has(> .cf.columns)),
-	:global(.bare main:not(.agent-app):has(> .cf.columns)) {
+	:global(main:has(> .cf.columns, > .notes-appearance > .cf.columns)),
+	:global(.bare main:not(.agent-app):has(> .cf.columns, > .notes-appearance > .cf.columns)) {
 		display: flex;
 		flex-direction: column;
 		gap: 0;
@@ -362,7 +362,9 @@
 		min-height: 0;
 		overflow: hidden;
 	}
-	:global(main:has(> .cf.columns) > :is(.notice-warn, .notice-error)) {
+	:global(
+		main:has(> .cf.columns, > .notes-appearance > .cf.columns) > :is(.notice-warn, .notice-error)
+	) {
 		margin: var(--space-2) var(--space-3);
 	}
 	.cf.columns {

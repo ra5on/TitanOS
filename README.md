@@ -187,7 +187,7 @@ Aufnahmen vom 25. November 2026 mit Beispieldaten: [Sicherungen in der schmalen 
 - **Privat:** Termine, Kontakte und Postfächer sieht nur das eigene Konto. Kein Zugriff über API-Tokens oder MCP; der KI-Agent arbeitet mit Mail, Kalender, Kontakten und Erinnerungen nur mit eigenen Rechten je Aktion (siehe unten).
 - **Persönliche Sicherung:** Kalender, Adressbuch und Erinnerungslisten lassen sich je Konto verschlüsselt exportieren oder mit einem eigenen Auftrag regelmäßig sichern. Eine Wiederherstellungsprobe prüft die Daten vor dem Einspielen. [Einrichtung und Rückholung](docs/KALENDER.md#sicherung).
 
-- **Notizen** speichert Markdown auf dem NAS. Einen Checklistenpunkt hakst du per Tipp auf die Zeile ab. Über „…“, Rechtsklick oder langes Drücken kannst du Punkte verschieben, duplizieren oder umbenennen. Ordner, Anhänge, geteilte Notizen und frühere Stände sind am Handy und im Desktop-Fenster erreichbar.
+- **Notizen** speichert Markdown auf dem NAS. Einen Checklistenpunkt hakst du per Tipp auf die Zeile ab. Über „…“, Rechtsklick oder langes Drücken kannst du Punkte verschieben, duplizieren oder umbenennen. Notizbücher mit Abschnittsregistern, offene Aufgaben, Lesezeichen und gespeicherte Filter helfen beim Wiederfinden. Direkt in der Seite kannst du Tabellen, Rechnungen, Diagramme, Folien und markierte PDF-Quellen bearbeiten. Der persönliche Agent lässt sich zu einer markierten Textstelle fragen.
 
 [Kalender und Kontakte](docs/KALENDER.md) · [Mail](docs/TMAIL.md) · [Notizen](docs/NOTIZEN.md) · [Desktop-Ansicht](docs/screenshots/current/notizen-desktop.png) · [Checkliste am Handy](docs/screenshots/current/notizen-mobil.png)
 

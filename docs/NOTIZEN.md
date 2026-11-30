@@ -160,6 +160,18 @@ Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `not
 
 Rechtsklick oder Umschalt+F10 auf einer Notiz, einem Ordner, Anhang oder Aufgabenpunkt öffnet die passenden Aktionen. Am Touchscreen sind sie über „…“ und langes Drücken auf dem Eintrag erreichbar. Die Textauswahl im Schreibfeld bleibt beim System. Die Notizliste zeigt einen kurzen Auszug unter dem Titel. Bei gesperrten Notizen bleibt der Auszug leer. Der Notizbereich verwendet die TitanOS-Oberflächenfarbe, gerundete Gruppen und Menüs. Auf schmalen Geräten fasst das Aktionsmenü die selteneren Werkzeuge zusammen. Der Agent erscheint bei knappen Platzverhältnissen als Dialog.
 
+## Schreiben, Werkzeuge und Navigation
+
+Neue Notizen öffnen ein leeres Schreibfeld. Im Desktopfenster stehen Tabelle, Rechner, Zeichnung, Präsentation und PDF-Quelle als beschriftete Werkzeuge über der Seite. Auf dem Handy sind sie über „…“ erreichbar. „Aa“ öffnet beim Schreiben die Textformatierung. Bei genügend Platz sind Schriftgröße, Fett und Kursiv auch direkt erreichbar. Über „Weiterschreiben“ lässt sich normaler Text zwischen den Werkzeugen einfügen. Beim Markieren von Text erscheint die Aktion für den eingeschalteten persönlichen Agenten. Im Seitenfeld bleibt sichtbar, auf welche Passage sich die Frage bezieht.
+
+Der freie Rechner akzeptiert Klammern, Dezimalzahlen, Prozent sowie die vier Grundrechenarten. Die Gehaltsvorlage berechnet das durchschnittliche monatliche Brutto aus Stundenlohn, Wochenstunden und bezahlten Wochen im Jahr. Die Ausgabenvorlage summiert drei Beträge. Die Planung berechnet Menge × Stückpreis einschließlich einer prozentualen Reserve.
+
+In der Zeichnung ein Symbol einfügen und beschriften. Verschieben geht mit Finger, Maus oder Pfeiltasten. „Verbinden“ und das zweite Symbol erzeugen eine gerade Linie. Sie folgt beiden Symbolen. Unter „Verbindungen“ lässt sie sich einzeln lösen. Eine Präsentation enthält Folien mit Titel und Text sowie Vor- und Zurück-Schaltflächen. „PDF-Quelle“ öffnet einen PDF-Anhang auf einer bestimmten Seite. Den gewünschten Bereich kann man aufziehen oder mit der Tastatur anpassen. Seitenzahl, Markierung und Beschriftung bleiben in der Notiz.
+
+Die oberste Ordnerebene dient als Notizbuch, seine direkten Unterordner erscheinen als Abschnittsregister. Gespeicherte Filter können Wörter mit `#tag`, `is:pinned`, `has:files` und `has:pdf` kombinieren. Lesezeichen führen zu einer Seite oder einem Werkzeug, weitere Ablageorte verweisen auf dieselbe Seite. Lesezeichen, Ablageorte und Filter gehören zum Konto. „Zuletzt geöffnet“ wird pro Konto und Browser geführt. Die Übersicht „Offene Aufgaben“ führt zur Quellzeile und erlaubt das Abhaken bei Schreibrecht.
+
+Die Notizen-Einstellungen übernehmen standardmäßig das globale Erscheinungsbild von TitanOS. Die Auswahl „Hell“ oder „Dunkel“ überschreibt die Helligkeit. Der Deckkraftregler beginnt bei 90 % (10 % Transparenz). Die Auswahl gilt für diesen Browser. Die Systemeinstellungen für reduzierte Transparenz und reduzierte Bewegung werden berücksichtigt.
+
 ## Handy im Querformat ab 1.65
 
 Beim Drehen bleibt die Notiz geöffnet, auch wenn ein breites Smartphone 900 CSS-Pixel überschreitet. In einer geöffneten Notiz stehen „Zurück“ und die Werkzeuge nebeneinander. Die Systemleisten erscheinen wieder in der Notizliste. Das Inhaltsverzeichnis lässt sich bei Bedarf öffnen. Die Darstellung gilt auch für die vom Home-Bildschirm gestartete Notizen-App.

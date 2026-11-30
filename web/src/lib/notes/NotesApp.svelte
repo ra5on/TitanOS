@@ -9,6 +9,30 @@
 	// at a time. Every state is said in words, never only by colour; no
 	// text is cut, titles wrap between whole words.
 	import ActionMenu from './ActionMenu.svelte';
+	import type { NotesDisplay } from './display.ts';
+	import NoteTool from './NoteBlock.svelte';
+	import QuickWorkspace from './QuickWorkspace.svelte';
+	import { remapNoteAttachment } from './markdown.ts';
+	import {
+		loadShortcuts,
+		updateShortcut,
+		matchesFilter,
+		type OpenTask,
+		type Shortcut,
+		type QuickView,
+	} from './workspace.ts';
+	import {
+		newBlock,
+		replaceBlock,
+		asFence,
+		blockTypes,
+		blockIcons,
+		type NoteBlock,
+		type BlockRange,
+	} from './blocks.ts';
+	import { readSelection, watchSelection, type NoteSelection } from './selection.ts';
+	import FormatSheet, { type Format } from './FormatSheet.svelte';
+	import NoteSwitcher from './NoteSwitcher.svelte';
 	import { rowMenu } from './row-menu.ts';
 	import { changeTask, taskText, type Task, type TaskChange } from './checklist.ts';
 	import type { IconName } from '#lib/components/Icon.svelte';
@@ -96,9 +120,13 @@
 	import { saveBlob } from '#lib/api.ts';
 	import {
 		codeEdit,
+		typeEdit,
+		textSizes,
+		type TextFont,
 		enterEdit,
 		lineEdit,
 		pasteEdit,
+		paragraphEdit,
 		tableAt,
 		tableEdit,
 		wrapEdit,
@@ -109,12 +137,21 @@
 	import NotesAgent from './NotesAgent.svelte';
 	import { session } from '#lib/session.svelte.ts';
 
-	let { standalone = false }: { standalone?: boolean } = $props();
+	let {
+		standalone = false,
+		display,
+		changeDisplay,
+	}: {
+		standalone?: boolean;
+		display: NotesDisplay;
+		changeDisplay: (next: NotesDisplay) => void;
+	} = $props();
 
 	type Place =
 		| { kind: 'all' }
 		| { kind: 'shared' }
 		| { kind: 'folder'; id: string }
+		| { kind: 'filter'; query: string }
 		| { kind: 'trash' }
 		| { kind: 'tag'; tag: string };
 
@@ -182,7 +219,61 @@
 	}
 	let settingsOpen = $state(false);
 	let moreOpen = $state(false);
-	let ctx = $state<{ x: number; y: number; view: boolean } | null>(null);
+	let switcherOpen = $state(false);
+	let formatSelection = $state<{ id: string; start: number; end: number } | null>(null);
+
+	function showSwitcher() {
+		moreOpen = false;
+		ctx = null;
+		switcherOpen = true;
+	}
+	async function switchTo(id: string) {
+		switcherOpen = false;
+		await tick();
+		await open(id);
+		if (note?.id !== id) return;
+		if (!listed.some((n) => n.id === id) || query) {
+			pick(note.folder ? { kind: 'folder', id: note.folder } : { kind: 'all' });
+		}
+		if (compact) level = 'content';
+	}
+	function showFormats() {
+		if (note && editor && editing) formatSelection = { id: note.id, ...caret() };
+	}
+	function applyType(font: TextFont, size: number) {
+		const range = formatSelection ?? (note ? { id: note.id, ...caret() } : null);
+		formatSelection = null;
+		if (
+			!range ||
+			range.id !== note?.id ||
+			!editing ||
+			sealed ||
+			note?.readOnly ||
+			saveState === 'conflict'
+		)
+			return;
+		applyEdit(typeEdit(draft, range.start, range.end, font, size));
+	}
+	function applyFormat(f: Format) {
+		const sel = formatSelection;
+		formatSelection = null;
+		if (
+			!sel ||
+			sel.id !== note?.id ||
+			!editing ||
+			sealed ||
+			note?.readOnly ||
+			saveState === 'conflict'
+		)
+			return;
+		const inline = f.id === 'bold' || f.id === 'italic' || f.id === 'strike';
+		applyEdit(
+			inline
+				? wrapEdit(draft, sel.start, sel.end, f.mark)
+				: paragraphEdit(draft, sel.start, sel.end, f.mark),
+		);
+	}
+	let ctx = $state<{ x: number; y: number; view: boolean; quote?: string } | null>(null);
 	let askSave = $state<{ title: string; done: (go: boolean) => void } | null>(null);
 	let moveDialog = $state<string | null>(null);
 	let versions = $state<{ list: Version[] | null; shown: Version | null; error: string } | null>(
@@ -538,6 +629,17 @@
 	const hasShared = $derived(sharedFolders.length > 0 || sharedNotes.length > 0);
 	const folderOf = (id?: string) => (id ? folders.find((f) => f.id === id) : undefined);
 	const current = $derived(place.kind === 'folder' ? folderOf(place.id) : undefined);
+	const folderPath = $derived.by(() => {
+		const path: Folder[] = [];
+		let folder = current;
+		while (folder && !path.some((f) => f.id === folder?.id)) {
+			path.unshift(folder);
+			folder = folderOf(folder.parent);
+		}
+		return path;
+	});
+	const notebook = $derived(folderPath[0]);
+	const sections = $derived(notebook ? folders.filter((f) => f.parent === notebook.id) : []);
 
 	// 1.60 (PLAN §147): the Papierkorb, #tags, the order of the list, the
 	// table of contents and the notes that link here.
@@ -563,6 +665,110 @@
 			// a private window: holds until the page is left
 		}
 	};
+	let quickView = $state<QuickView | null>(null),
+		shortcuts = $state<Shortcut[]>([]),
+		recentIDs = $state<string[]>([]);
+	const quickViews = ['tasks', 'marks', 'recent', 'filters'] as const;
+	const quickIcons = {
+		tasks: 'checklist',
+		marks: 'star',
+		recent: 'clock',
+		filters: 'filter',
+	} as const;
+	const recentKey = () => 'titanos.notes.recent.' + (session.data?.user?.name ?? '');
+	let workspaceWrite = 0;
+	let workspaceQueue: Promise<void> = Promise.resolve();
+	async function refreshWorkspace() {
+		const at = workspaceWrite;
+		try {
+			const entries = await loadShortcuts();
+			if (workspaceWrite === at) shortcuts = entries;
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
+	onMount(() => {
+		try {
+			const ids: unknown = JSON.parse(prefRead(recentKey(), '[]'));
+			if (Array.isArray(ids))
+				recentIDs = ids.filter((x): x is string => typeof x === 'string').slice(0, 30);
+		} catch {
+			/* No saved history. */
+		}
+		void refreshWorkspace();
+	});
+	function rememberNote(id: string) {
+		recentIDs = [id, ...recentIDs.filter((n) => n !== id)].slice(0, 30);
+		prefWrite(recentKey(), JSON.stringify(recentIDs));
+	}
+	async function modifyShortcut(e: Shortcut, remove = false) {
+		++workspaceWrite;
+		const write = workspaceQueue.then(async () => {
+			shortcuts = await updateShortcut(e, remove);
+		});
+		workspaceQueue = write.catch(() => {});
+		await write;
+	}
+	function isMarked(id: string, target = '') {
+		return shortcuts.some(
+			(e) => e.kind === 'bookmark' && e.note === id && (e.target ?? '') === target,
+		);
+	}
+	async function mark(id: string, target = '') {
+		moreOpen = false;
+		try {
+			await modifyShortcut(
+				{ kind: 'bookmark', note: id, ...(target ? { target } : {}) },
+				isMarked(id, target),
+			);
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
+	function showQuick(v: QuickView) {
+		quickView = v;
+		moreOpen = false;
+		ctx = null;
+		void refreshWorkspace();
+	}
+	async function jumpQuick(id: string, target = '') {
+		quickView = null;
+		await tick();
+		await switchTo(id);
+		if (note?.id !== id || !target) return;
+		editing = false;
+		await tick();
+		const item = target.startsWith('line:')
+			? document.querySelector<HTMLElement>(
+					'[data-note-view] .n-task[data-start="' + Number(target.slice(5)) + '"]',
+				)
+			: Array.from(document.querySelectorAll<HTMLElement>('[data-block-ref]')).find(
+					(el) => el.dataset.blockRef === target,
+				);
+		if (item) {
+			item.scrollIntoView({ block: 'center' });
+			item.focus({ preventScroll: true });
+		}
+	}
+	async function completeQuick(row: OpenTask) {
+		if (row.note.readOnly || row.note.locked) return;
+		const n = await getNote(row.note.id);
+		if (n.readOnly || n.locked || n.trashed || n.rev !== row.note.rev)
+			throw new ApiError(409, 'conflict', 'note changed');
+		if (note?.id === n.id) {
+			if (draft.split('\n')[row.line] !== row.raw || note.rev !== n.rev)
+				throw new ApiError(409, 'conflict', 'note changed');
+			taskChanged(toggleLine(draft, row.line));
+			// A user's manual draft must be saved together with its other edits.
+			if (pendingWrite) await pendingWrite;
+			if (saveState === 'conflict' || saveState === 'error')
+				throw new ApiError(409, 'conflict', 'note changed');
+		} else {
+			if (!n.text || n.text.split('\n')[row.line] !== row.raw)
+				throw new ApiError(409, 'conflict', 'note changed');
+			patchList(await saveNote(n.id, toggleLine(n.text, row.line), n.rev));
+		}
+	}
 	let sortBy = $state(prefRead('titanos.notes.sort', 'updated'));
 	let tocOn = $state(prefRead('titanos.notes.toc', '1') === '1');
 	function setSort(v: string) {
@@ -584,6 +790,26 @@
 	// 1.63 (PLAN §147): the Agent beside the open note (never a locked one).
 	let agentOpen = $state(false);
 	const withAgent = $derived(!!session.services?.agent);
+	let readingSurface = $state<HTMLElement>();
+	let passage = $state<NoteSelection | null>(null);
+	let agentQuote = $state('');
+	$effect(() => {
+		const surface = editing ? editor : readingSurface;
+		if (withAgent && note?.id && !isLocked && !note.trashed && !agentOpen && surface) {
+			return watchSelection(surface, (s) => (passage = s));
+		}
+	});
+	function askPassage(text: string) {
+		if (!withAgent || !note || isLocked || note.trashed || !text.trim()) return;
+		ctx = null;
+		passage = null;
+		agentQuote = text;
+		agentOpen = true;
+	}
+	function closeAgent() {
+		agentOpen = false;
+		agentQuote = '';
+	}
 	// 1.61 (PLAN §147): cards of links (per device, on by default), small
 	// text files to read in the note, export, import, print as PDF.
 	let previewOn = $state(prefRead('titanos.notes.preview', '1') === '1');
@@ -898,7 +1124,7 @@
 				const blob = await encryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
 				const na = await attachEncrypted(n.id, a.name, blob);
 				kept.push(na);
-				text = text.replaceAll(`(att:${a.id})`, `(att:${na.id})`);
+				text = remapNoteAttachment(text, a.id, na.id);
 			}
 			const env = await encryptText(key, n.id, text);
 			const saved = await lockNote(n.id, env, n.rev, plainTitle(text));
@@ -930,7 +1156,7 @@
 				const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
 				if (!plain) throw new Error(t('notes.lock.damaged'));
 				const na = await attach(n.id, new File([plain], a.name), true);
-				text = text.replaceAll(`(att:${a.id})`, `(att:${na.id})`);
+				text = remapNoteAttachment(text, a.id, na.id);
 			}
 			const saved = await unlockNote(n.id, text, n.rev);
 			noteKey = null;
@@ -976,6 +1202,19 @@
 		for (const u of blobs) URL.revokeObjectURL(u);
 		clearTimeout(idleTimer);
 	});
+	async function loadPdf(id: string): Promise<ArrayBuffer> {
+		const n = note,
+			key = noteKey;
+		const att = n?.attachments?.find(
+			(a) => a.id === id && (a.type === 'application/pdf' || a.name.toLowerCase().endsWith('.pdf')),
+		);
+		if (!n || !att || (n.locked && !key)) throw new Error('Unavailable');
+		const bytes = await attachmentBytes(n.id, att.id);
+		const clear = att.encrypted && key ? await decryptBytes(key, n.id, bytes) : bytes;
+		if (!clear || note?.id !== n.id || (n.locked && noteKey !== key))
+			throw new Error('Unavailable');
+		return clear;
+	}
 	async function downloadEncrypted(a: Attachment) {
 		const n = note;
 		const key = noteKey;
@@ -1090,6 +1329,10 @@
 	const listed = $derived.by((): Note[] => {
 		if (place.kind === 'trash') return trash?.notes ?? [];
 		const all = view?.notes ?? [];
+		if (place.kind === 'filter') {
+			const q = place.query;
+			return all.filter((n) => matchesFilter(n, q));
+		}
 		if (place.kind === 'tag') {
 			const tag = place.tag;
 			return all.filter((n) => n.tags?.includes(tag));
@@ -1097,22 +1340,27 @@
 		if (place.kind === 'shared') return all.filter((n) => n.sharedBy && !n.folder);
 		if (place.kind === 'folder') {
 			const inside = belowOf(folders, place.id);
-			return all.filter((n) => n.folder && inside.has(n.folder));
+			const extra = new Set(
+				shortcuts.flatMap((e) => (e.kind === 'location' && inside.has(e.folder) ? [e.note] : [])),
+			);
+			return all.filter((n) => (n.folder && inside.has(n.folder)) || extra.has(n.id));
 		}
 		return all;
 	});
 	const pinned = $derived(place.kind === 'trash' ? [] : sorted(listed.filter((n) => n.pinned)));
 	const rest = $derived(place.kind === 'trash' ? listed : sorted(listed.filter((n) => !n.pinned)));
 	const heading = $derived(
-		place.kind === 'shared'
-			? t('notes.side.shared')
-			: place.kind === 'trash'
-				? t('notes.side.trash')
-				: place.kind === 'tag'
-					? '#' + place.tag
-					: current
-						? current.name
-						: t('notes.side.all'),
+		place.kind === 'filter'
+			? place.query
+			: place.kind === 'shared'
+				? t('notes.side.shared')
+				: place.kind === 'trash'
+					? t('notes.side.trash')
+					: place.kind === 'tag'
+						? '#' + place.tag
+						: current
+							? current.name
+							: t('notes.side.all'),
 	);
 	$effect(() => {
 		pagePath.value = inWindow ? [{ label: heading }] : [];
@@ -1153,8 +1401,14 @@
 		void flush();
 	});
 
-	async function open(id: string) {
+	async function open(id: string, reloadCurrent = false) {
+		if (!reloadCurrent && id === selected && note?.id === id) {
+			if (compact) level = 'content';
+			return;
+		}
 		if (id !== selected && !(await leaveNote())) return;
+		formatSelection = null;
+		closeAgent();
 		taskForm = null;
 		objectMenu = null;
 		manualDraft = false;
@@ -1171,6 +1425,7 @@
 			const n = await getNote(id);
 			if (selected !== id) return;
 			note = n;
+			rememberNote(n.id);
 			// A locked note opens sealed: its envelope never goes into the editor.
 			draft = n.locked ? '' : (n.text ?? '');
 			savedPlain = draft;
@@ -1255,7 +1510,7 @@
 		if (!note) return;
 		const id = note.id;
 		saveState = 'saved';
-		await open(id);
+		await open(id, true);
 	}
 
 	let tplOpen = $state(false);
@@ -1320,6 +1575,7 @@
 	/** A click on a checkbox of the shown note ticks its line and saves. */
 	async function clickedNote(e: MouseEvent) {
 		const target = e.target as HTMLElement | null;
+		if (target?.closest?.('[data-tool], [data-block-writing]')) return;
 		const wiki = target?.closest?.('a.n-wiki') as HTMLElement | null;
 		const tagLink = target?.closest?.('a.n-tag') as HTMLElement | null;
 		if (wiki || tagLink) {
@@ -1344,6 +1600,17 @@
 			return;
 		}
 		if (task) return;
+		const part = target?.closest<HTMLElement>('[data-note-part]');
+		if (
+			part &&
+			compact &&
+			rendered.blocks.length &&
+			!target?.closest('a,button') &&
+			!window.getSelection()?.toString()
+		) {
+			writePart(Number(part.dataset.notePart));
+			return;
+		}
 		// 1.58 (owner: "wenn ich in das Feld tippe zum Bearbeiten, dass ich da
 		// dann direkt schreiben kann"): on the phone a tap on the text writes.
 		if (
@@ -1520,7 +1787,10 @@
 		moreOpen = false;
 		const x = Math.min(e.clientX, window.innerWidth - 248);
 		const y = Math.min(e.clientY, window.innerHeight - 380);
-		ctx = { x: Math.max(8, x), y: Math.max(8, y), view };
+		const surface = view ? readingSurface : editor;
+		const quote =
+			withAgent && !isLocked && !note.trashed && surface ? readSelection(surface)?.text : undefined;
+		ctx = { x: Math.max(8, x), y: Math.max(8, y), view, quote };
 	}
 	const canPaste =
 		typeof navigator !== 'undefined' && !!navigator.clipboard?.readText && isSecureContext;
@@ -1567,6 +1837,18 @@
 		else if (kind === 'redo') redo();
 	}
 	function closeMenus(e: KeyboardEvent) {
+		if (
+			(e.ctrlKey || e.metaKey) &&
+			!e.altKey &&
+			!e.shiftKey &&
+			!e.isComposing &&
+			e.key.toLowerCase() === 'o' &&
+			view &&
+			!document.querySelector('dialog[open]')
+		) {
+			e.preventDefault();
+			showSwitcher();
+		}
 		if (e.key === 'Escape' && (ctx || moreOpen)) {
 			ctx = null;
 			moreOpen = false;
@@ -1744,7 +2026,7 @@
 		try {
 			await restoreNote(n.id);
 			if (trashedNote?.id === n.id) trashedNote = null;
-			if (selected === n.id) await open(n.id);
+			if (selected === n.id) await open(n.id, true);
 			await reload();
 			if (place.kind === 'trash') await loadTrashNow();
 		} catch (err) {
@@ -1845,6 +2127,8 @@
 
 	// ---- folders ----
 	function pick(p: Place) {
+		clearTimeout(searchTimer);
+		searchCtl?.abort();
 		place = p;
 		query = '';
 		hits = null;
@@ -1930,16 +2214,70 @@
 
 	const rendered = $derived(
 		note
-			? renderedNote(draft, note.id, !!note.readOnly || !!note.trashed, {
-					open: t('notes.check.open'),
-					done: t('notes.check.done'),
-					code: t('notes.code.recognised'),
-					empty: t('notes.task.empty'),
-					actions: t('notes.task.actions'),
-				})
-			: { html: '', total: 0, done: 0 },
+			? renderedNote(
+					draft,
+					note.id,
+					!!note.readOnly || !!note.trashed,
+					{
+						open: t('notes.check.open'),
+						done: t('notes.check.done'),
+						code: t('notes.code.recognised'),
+						empty: t('notes.task.empty'),
+						actions: t('notes.task.actions'),
+					},
+					true,
+				)
+			: { html: '', total: 0, done: 0, blocks: [] as BlockRange[] },
 	);
 	const shownHtml = $derived(rendered.html);
+	const parts = $derived(shownHtml.split('<!--titanos-note-block-->'));
+	let writingPart = $state<{ id: string; index: number } | null>(null);
+	function textRange(index: number) {
+		const lines = draft.split('\n');
+		return {
+			lines,
+			from: index === 0 ? 0 : rendered.blocks[index - 1].to,
+			to: rendered.blocks[index]?.from ?? lines.length,
+		};
+	}
+	function writePart(index: number) {
+		if (!note || note.readOnly || note.trashed || sealed) return;
+		writingPart = { id: note.id, index };
+		void tick().then(() =>
+			document.querySelector<HTMLTextAreaElement>('[data-block-writing]')?.focus(),
+		);
+	}
+	function updatePart(index: number, value: string) {
+		const { lines, from, to } = textRange(index);
+		lines.splice(from, to - from, ...value.split('\n'));
+		taskChanged(lines.join('\n'));
+	}
+	function addTool(kind: NoteBlock['kind']) {
+		moreOpen = false;
+		if (!note || note.readOnly || note.trashed || sealed || saveState === 'conflict') return;
+		const at = editing && editor ? editor.selectionStart : draft.length;
+		const insert = asFence(newBlock(kind));
+		const start = draft.slice(0, at),
+			end = draft.slice(at);
+		const before = start && !start.endsWith('\n') ? '\n' : '';
+		const after = end.startsWith('\n') ? '' : '\n';
+		taskChanged(start + before + insert + after + end);
+		editing = false;
+		writingPart = null;
+		const line = start.split('\n').length - 1 + (before ? 1 : 0);
+		void tick().then(() =>
+			document
+				.querySelector<HTMLElement>('[data-block-line="' + line + '"] [data-tool]')
+				?.scrollIntoView({ block: 'nearest' }),
+		);
+	}
+	function removeTool(range: BlockRange) {
+		const lines = draft.split('\n');
+		lines.splice(range.from, range.to - range.from);
+		writingPart = null;
+		taskChanged(lines.join('\n'));
+	}
+
 	const saveText = $derived(
 		{
 			saved: t('notes.save.saved'),
@@ -2039,6 +2377,18 @@
 					<Icon name="trash" size={18} /><span class="label">{t('notes.side.trash')}</span>
 				</button>
 			</li>
+		</ul>
+		<h2 class="gh">{t('notes.quick.title')}</h2>
+		<ul class="group">
+			{#each quickViews as v}
+				<li>
+					<button type="button" class="side-item" onclick={() => showQuick(v)} data-quick={v}
+						><Icon name={quickIcons[v]} size={18} /><span class="label"
+							>{t(`notes.quick.${v}`)}</span
+						></button
+					>
+				</li>
+			{/each}
 		</ul>
 		<div class="ghead">
 			<h2>{t('notes.side.folders')}</h2>
@@ -2192,6 +2542,43 @@
 		{#if place.kind === 'trash'}
 			<p class="muted small">{t('notes.trash.hint', { days: trash?.days ?? 30 })}</p>
 		{/if}
+		{#if notebook}
+			<nav class="sections" aria-label={t('notes.sections.of', { name: notebook.name })}>
+				{#if sections.length}
+					<button
+						type="button"
+						data-section={notebook.id}
+						aria-current={current?.id === notebook.id ? 'page' : undefined}
+						onclick={() => pick({ kind: 'folder', id: notebook.id })}
+						>{t('notes.sections.overview')}</button
+					>
+					{#each sections as section (section.id)}
+						<button
+							type="button"
+							data-object="folder"
+							data-id={section.id}
+							data-section={section.id}
+							use:rowMenu={openObject}
+							aria-current={folderPath[1]?.id === section.id ? 'page' : undefined}
+							onclick={() => pick({ kind: 'folder', id: section.id })}>{section.name}</button
+						>
+					{/each}
+				{/if}
+				{#if !notebook.sharedBy && !notebook.readOnly}
+					<button
+						type="button"
+						class="add-section"
+						data-section-new
+						title={t('notes.sections.new')}
+						aria-label={t('notes.sections.new')}
+						onclick={() => newFolder(notebook.id)}
+						><Icon name="plus" size={16} />{#if !sections.length}{t(
+								'notes.sections.new',
+							)}{/if}</button
+					>
+				{/if}
+			</nav>
+		{/if}
 		<div class="find-row">
 			<label class="search">
 				<Icon name="search" size={17} />
@@ -2233,6 +2620,15 @@
 							>
 						{/each}
 					</ActionMenu>{/if}{/if}
+			<button
+				type="button"
+				class="ic sortrow"
+				aria-label={t('notes.switch.title')}
+				title={t('notes.switch.keys')}
+				aria-haspopup="dialog"
+				onclick={showSwitcher}
+				data-switcher><Icon name="columns" size={19} /></button
+			>
 		</div>
 		{#if trashedNote}
 			<p class="pasted" role="status">
@@ -2314,6 +2710,14 @@
 			onclick={() => pick({ kind: 'trash' })}
 			data-rail="trash"><Icon name="trash" size={19} /></button
 		>
+		{#each quickViews as v}<button
+				type="button"
+				class="rentry"
+				aria-label={t(`notes.quick.${v}`)}
+				title={t(`notes.quick.${v}`)}
+				onclick={() => showQuick(v)}
+				data-quick={v}><Icon name={quickIcons[v]} size={17} /></button
+			>{/each}
 		{#each [...own, ...sharedFolders] as f (f.id)}
 			<button
 				type="button"
@@ -2355,8 +2759,10 @@
 	{#if note && agentOpen && !isLocked}
 		<NotesAgent
 			note={{ id: note.id, title: titleOf(note) }}
+			quote={agentQuote}
+			onclearquote={() => (agentQuote = '')}
 			onchanged={() => void refresh()}
-			onclose={() => (agentOpen = false)}
+			onclose={closeAgent}
 		/>
 	{/if}
 {/snippet}
@@ -2461,6 +2867,41 @@
 								onclick={redo}
 								data-redo><Icon name="redo" size={19} /></button
 							>
+							{#if editing}<button
+									type="button"
+									class="ic format-trigger"
+									title={t('notes.format.title')}
+									aria-label={t('notes.format.title')}
+									aria-haspopup="dialog"
+									onclick={showFormats}
+									data-format>Aa</button
+								>{/if}
+							{#if editing && !compact && toolbarWidth >= 660}
+								<select
+									class="nf direct-size"
+									aria-label={t('notes.type.size')}
+									onchange={(e) => applyType('system', Number(e.currentTarget.value))}
+								>
+									{#each textSizes as px}<option value={px} selected={px === 16}>{px} px</option
+										>{/each}
+								</select>
+								<button
+									type="button"
+									class="ic direct-type"
+									aria-label={t('notes.bold')}
+									onclick={() => void addBold()}><b>B</b></button
+								>
+								<button
+									type="button"
+									class="ic direct-type"
+									aria-label={t('notes.format.italic')}
+									onclick={() => {
+										const r = caret();
+										applyEdit(wrapEdit(draft, r.start, r.end, '*'));
+									}}><i>I</i></button
+								>
+							{/if}
+
 							<span class="tb-sep" aria-hidden="true"></span>
 							<button
 								type="button"
@@ -2494,7 +2935,7 @@
 								aria-pressed={agentOpen}
 								title={t('notes.agent.open')}
 								aria-label={t('notes.agent.open')}
-								onclick={() => (agentOpen = !agentOpen)}
+								onclick={() => (agentOpen ? closeAgent() : (agentOpen = true))}
 								data-agent-open><Icon name="sparkle" size={19} /></button
 							>{/if}
 						{#if !n.sharedBy && !n.readOnly}<button
@@ -2530,6 +2971,25 @@
 									onclose={() => (moreOpen = false)}
 								>
 									<div class="menu action-items">
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => void mark(n.id)}
+											data-note-bookmark
+											><Icon name="star" size={17} />{t(
+												isMarked(n.id) ? 'notes.quick.unmark' : 'notes.quick.mark',
+											)}</button
+										>
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => showQuick('location')}
+											data-note-location
+											><Icon name="folder" size={17} />{t('notes.quick.location')}</button
+										>
+										<button type="button" role="menuitem" onclick={showSwitcher} data-switcher-menu
+											><Icon name="columns" size={17} />{t('notes.switch.title')}</button
+										>
 										{#if condensedTools}
 											{#if !n.readOnly}
 												<button
@@ -2593,6 +3053,17 @@
 												onclick={() => void openTable()}
 												data-table><Icon name="grid" size={17} />{t('notes.table.menu')}</button
 											>
+											{#each blockTypes as kind}
+												<button
+													type="button"
+													role="menuitem"
+													onclick={() => addTool(kind)}
+													data-insert-tool={kind}
+													><Icon name={blockIcons[kind]} size={17} />{t(
+														`notes.block.${kind}`,
+													)}</button
+												>
+											{/each}
 											<hr />
 										{/if}
 										<button
@@ -2717,6 +3188,23 @@
 							{/if}
 						</div>
 					{/if}
+					{#if !n.readOnly && !condensedTools}
+						<div class="insert-ribbon">
+							<button type="button" class="insert-button" onclick={() => void openTable()}>
+								<Icon name="grid" size={17} />{t('notes.table.menu')}
+							</button>
+							{#each blockTypes as kind}
+								<button
+									type="button"
+									class="insert-button"
+									onclick={() => addTool(kind)}
+									data-insert-tool={kind}
+								>
+									<Icon name={blockIcons[kind]} size={17} />{t(`notes.block.${kind}`)}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			{/if}
 			<p class="state">
@@ -2808,22 +3296,71 @@
 				<!-- The checkboxes inside are the controls; a click on one ticks its line. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<article
+					bind:this={readingSurface}
 					use:linkCards={shownHtml}
 					use:lockedImages={shownHtml}
 					class="md"
 					use:rowMenu={openObject}
 					onclick={clickedNote}
 					oncontextmenu={(e) => contextMenu(e, true)}
-					ondblclick={(e) =>
+					ondblclick={(e) => {
+						const node = e.target as Element;
+						if (node.closest('[data-tool],[data-block-writing]')) return;
+						const part = node.closest<HTMLElement>('[data-note-part]');
+						if (
+							part &&
+							rendered.blocks.length &&
+							!node.closest('a,button') &&
+							!window.getSelection()?.toString()
+						) {
+							writePart(Number(part.dataset.notePart));
+							return;
+						}
 						!n.readOnly &&
-						!n.trashed &&
-						!(e.target as Element).closest('.n-task, a, button') &&
-						void ensureEditing()}
+							!n.trashed &&
+							!(withAgent && !isLocked && window.getSelection()?.toString()) &&
+							!(e.target as Element).closest('.n-task, a, button') &&
+							void ensureEditing();
+					}}
 					data-note-view
 				>
 					{#if draft.trim()}
-						<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-						{@html shownHtml}
+						{#if rendered.blocks.length === 0}
+							{@html shownHtml}
+						{:else}
+							{#each parts as part, i}
+								{#if !n.readOnly && writingPart?.id === n.id && writingPart.index === i}
+									{@const range = textRange(i)}
+									<textarea
+										class="part-editor nf"
+										data-block-writing
+										aria-label={t('notes.text')}
+										placeholder={t('notes.placeholder')}
+										value={range.lines.slice(range.from, range.to).join('\n')}
+										oninput={(e) => updatePart(i, e.currentTarget.value)}
+										onblur={() => (writingPart = null)}></textarea>
+								{:else if part.trim()}
+									<div data-note-part={i}>{@html part}</div>
+								{/if}
+								{@const range = rendered.blocks[i]}
+								{#if range}
+									{@const ref = range.block.kind + ':' + (range.block.key ?? range.from)}
+									<div data-block-line={range.from} data-block-ref={ref} tabindex="-1">
+										<NoteTool
+											block={range.block}
+											files={n.attachments ?? []}
+											{loadPdf}
+											marked={isMarked(n.id, ref)}
+											onmark={() => void mark(n.id, ref)}
+											readOnly={!!n.readOnly || !!n.trashed || saveState === 'conflict'}
+											onchange={(block) => taskChanged(replaceBlock(draft, range, block))}
+											onwrite={() => writePart(i + 1)}
+											onremove={() => removeTool(range)}
+										/>
+									</div>
+								{/if}
+							{/each}
+						{/if}
 					{:else}
 						<p class="muted">{t('notes.emptyNote')}</p>
 					{/if}
@@ -2896,6 +3433,18 @@
 		>
 	</p>
 {/snippet}
+
+{#if switcherOpen && view}<NoteSwitcher
+		notes={view.notes}
+		folders={view.folders}
+		onopen={(id) => void switchTo(id)}
+		onclose={() => (switcherOpen = false)}
+	/>{/if}
+{#if formatSelection && editing && !sealed}<FormatSheet
+		onapply={applyFormat}
+		ontype={applyType}
+		onclose={() => (formatSelection = null)}
+	/>{/if}
 
 {#if objectMenu}
 	<ActionMenu
@@ -3158,6 +3707,17 @@
 <NavigationGuard dirty={dirty && !autosave} />
 <svelte:window onkeydown={closeMenus} />
 
+{#if passage && withAgent && !agentOpen && !isLocked && !note?.trashed && !ctx && !objectMenu && !formatSelection && !switcherOpen}
+	<button
+		type="button"
+		class="passage-action"
+		style:left={passage.x + 'px'}
+		style:top={passage.y + 'px'}
+		onmousedown={(e) => e.preventDefault()}
+		onclick={() => passage && askPassage(passage.text)}
+		data-ask-passage><Icon name="sparkle" size={16} />{t('notes.agent.askPassage')}</button
+	>
+{/if}
 {#if ctx}
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div
@@ -3172,6 +3732,14 @@
 		style:left="{ctx.x}px"
 		style:top="{ctx.y}px"
 	>
+		{#if ctx.quote && withAgent && !isLocked}
+			<button
+				type="button"
+				role="menuitem"
+				onclick={() => ctx?.quote && askPassage(ctx.quote)}
+				data-ask-passage-menu><Icon name="sparkle" size={17} />{t('notes.agent.askPassage')}</button
+			>
+		{/if}
 		{#if ctx.view}
 			<button type="button" role="menuitem" onclick={() => void ctxRun('copy')}
 				><Icon name="copy" size={17} />{t('notes.ctx.copy')}</button
@@ -3250,8 +3818,69 @@
 	</Dialog>
 {/if}
 
+{#if quickView && view}
+	<QuickWorkspace
+		view={quickView}
+		notes={view.notes}
+		{folders}
+		entries={shortcuts}
+		recent={recentIDs}
+		active={note}
+		modify={modifyShortcut}
+		onopen={jumpQuick}
+		ontoggle={completeQuick}
+		activeDraft={note && !sealed && !note.locked ? draft : null}
+		onfilter={(q) => {
+			quickView = null;
+			pick({ kind: 'filter', query: q });
+		}}
+		onclose={() => (quickView = null)}
+	/>
+{/if}
 {#if settingsOpen}
 	<Dialog title={t('notes.settings')} onclose={() => (settingsOpen = false)}>
+		<fieldset class="notes-display">
+			<legend>{t('notes.display.heading')}</legend>
+			<label class="display-row">
+				<span>{t('notes.display.mode')}</span>
+				<select
+					class="nf"
+					value={display.mode}
+					onchange={(e) => {
+						const mode = e.currentTarget.value;
+						if (mode === 'auto' || mode === 'light' || mode === 'dark')
+							changeDisplay({ ...display, mode });
+					}}
+					data-notes-mode
+				>
+					<option value="auto">{t('notes.display.auto')}</option>
+					<option value="light">{t('notes.display.light')}</option>
+					<option value="dark">{t('notes.display.dark')}</option>
+				</select>
+			</label>
+			<label class="display-slider">
+				<span class="display-row"
+					><span>{t('notes.display.opacity')}</span><span>{display.opacity} %</span></span
+				>
+				<input
+					type="range"
+					min="0"
+					max="100"
+					step="1"
+					value={display.opacity}
+					aria-label={t('notes.display.opacity')}
+					aria-valuetext={t('notes.display.values', {
+						opacity: display.opacity,
+						transparency: 100 - display.opacity,
+					})}
+					oninput={(e) => changeDisplay({ ...display, opacity: e.currentTarget.valueAsNumber })}
+					data-notes-opacity
+				/>
+				<small class="muted"
+					>{t('notes.display.transparency', { value: 100 - display.opacity })}</small
+				>
+			</label>
+		</fieldset>
 		<label class="setting">
 			<input
 				type="checkbox"
@@ -3505,7 +4134,7 @@
 {/if}
 
 {#if (compact || !asideAvailable) && agentOpen && note && !isLocked}
-	<Dialog title={t('notes.agent.title')} onclose={() => (agentOpen = false)}>
+	<Dialog title={t('notes.agent.title')} onclose={closeAgent}>
 		<div class="agentsheet">{@render agentAside()}</div>
 	</Dialog>
 {/if}
@@ -3618,6 +4247,25 @@
 {/if}
 
 <style>
+	.md :global(.n-font-system) {
+		font-family: var(--font-sans);
+	}
+	.md :global(.n-font-serif) {
+		font-family: Georgia, serif;
+	}
+	.md :global(.n-font-mono) {
+		font-family: var(--font-mono);
+	}
+
+	.part-editor {
+		width: 100%;
+		min-height: 6rem;
+		resize: vertical;
+		font: inherit;
+		color: var(--text);
+		padding: 10px;
+	}
+
 	/* Fields in the glass tone: a quiet tint of the text colour, never an
 	   opaque dark bar (owner 30.11.2026, "schwarze Balken"). */
 	.nf,
@@ -4251,6 +4899,39 @@
 	.sfoot:focus-visible {
 		background: color-mix(in srgb, var(--text) 10%, transparent);
 	}
+	.notes-display {
+		display: grid;
+		gap: var(--space-3);
+		margin: 0 0 var(--space-3);
+		padding: 0 0 var(--space-3);
+		min-width: 0;
+		border: 0;
+		border-bottom: 1px solid var(--srow-line);
+	}
+	.notes-display legend {
+		padding: 0 0 var(--space-2);
+		font-weight: 600;
+	}
+	.display-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-2);
+		flex-wrap: wrap;
+	}
+	.display-slider {
+		display: grid;
+		gap: 2px;
+	}
+	.display-slider input {
+		width: 100%;
+		margin: 0;
+		min-height: 44px;
+		accent-color: var(--accent);
+	}
+	.display-row select.nf {
+		min-height: 44px;
+	}
 	.setting {
 		display: flex;
 		align-items: flex-start;
@@ -4550,6 +5231,51 @@
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 	}
+	.sections {
+		display: flex;
+		gap: 4px;
+		overflow-x: auto;
+		min-width: 0;
+		max-width: 100%;
+		padding: 3px 2px 5px;
+		scrollbar-width: thin;
+		overscroll-behavior-x: contain;
+	}
+	.sections:empty {
+		display: none;
+	}
+	.sections button {
+		flex: none;
+		max-width: 100%;
+		overflow-wrap: anywhere;
+		border: 1px solid var(--border);
+		border-radius: 12px;
+		background: var(--chip);
+		color: var(--text);
+		font: inherit;
+		font-size: var(--text-sm);
+		padding: 4px 11px;
+		min-height: 32px;
+		cursor: pointer;
+	}
+	.sections button[aria-current='page'] {
+		border-color: var(--accent);
+		color: var(--accent-text, var(--accent));
+		font-weight: 650;
+		background: var(--surface);
+	}
+	.sections .add-section {
+		display: flex;
+		gap: 5px;
+		align-items: center;
+		justify-content: center;
+	}
+	@media (pointer: coarse), (max-width: 619px) {
+		.sections button {
+			min-height: 44px;
+			min-width: 44px;
+		}
+	}
 	.find-row {
 		display: flex;
 		align-items: center;
@@ -4740,6 +5466,89 @@
 		padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
 		margin-inline: calc(-1 * clamp(14px, 2vw, 28px));
 		background: color-mix(in srgb, var(--surface) 96%, transparent);
+	}
+	.passage-action {
+		position: fixed;
+		z-index: 28;
+		min-width: 104px;
+		min-height: 44px;
+		padding: 6px 12px;
+		border-radius: 999px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		font: inherit;
+		font-size: var(--text-sm);
+		font-weight: 650;
+		color: var(--text);
+		background: var(--menu-bg, var(--surface));
+		border: 1px solid color-mix(in srgb, var(--accent) 48%, var(--border));
+		box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+		-webkit-backdrop-filter: var(--menu-backdrop);
+		backdrop-filter: var(--menu-backdrop);
+		cursor: pointer;
+	}
+	.passage-action :global(svg) {
+		color: var(--accent-text, var(--accent));
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.passage-action {
+			animation: passage-in 140ms ease-out both;
+		}
+		.sections button,
+		.md :global(.n-check) {
+			transition:
+				background-color 120ms ease-out,
+				border-color 120ms ease-out;
+		}
+	}
+	@keyframes passage-in {
+		from {
+			opacity: 0;
+			transform: translateY(3px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+	.insert-ribbon {
+		display: flex;
+		flex: 1 1 100%;
+		gap: 2px;
+		flex-wrap: wrap;
+		border-top: 1px solid var(--srow-line);
+		padding-top: 3px;
+	}
+	.insert-button {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 6px 9px;
+		min-height: 34px;
+		border: 0;
+		border-radius: 9px;
+		color: var(--text);
+		background: transparent;
+		font: inherit;
+		font-size: var(--text-sm);
+		cursor: pointer;
+	}
+	.insert-button:hover,
+	.insert-button:focus-visible {
+		background: var(--srow-bg);
+		color: var(--accent-text, var(--accent));
+	}
+	@media (pointer: coarse) {
+		.insert-button {
+			min-height: 44px;
+		}
+	}
+	.tb .format-trigger {
+		font-size: 1.08rem;
+		font-weight: 650;
+		letter-spacing: -0.045em;
 	}
 	.tb.bottom .tb-tools {
 		flex-wrap: nowrap;

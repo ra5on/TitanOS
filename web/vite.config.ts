@@ -59,6 +59,18 @@ function manual(): Plugin {
 export default defineConfig(({ mode }) => ({
 	plugins: [
 		manual(),
+		{
+			name: 'notes-pdf-assets',
+			buildStart() {
+				for (const dir of ['cmaps', 'standard_fonts', 'iccs', 'wasm']) {
+					cpSync('node_modules/pdfjs-dist/' + dir, 'static/notes-pdf/' + dir, {
+						recursive: true,
+						filter: (file: string) =>
+							!file.endsWith('quickjs-eval.js') && !file.endsWith('quickjs-eval.wasm'),
+					});
+				}
+			},
+		},
 		sveltekit({
 			// Single-page app: titand answers every unknown path with index.html.
 			adapter: adapter({ pages: out, assets: out, fallback: 'index.html' }),
