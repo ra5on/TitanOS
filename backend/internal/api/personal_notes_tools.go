@@ -48,6 +48,8 @@ func personalNotesError(err error) error {
 		return toolcatalog.Errorf("this note is shared with the person to read only; it cannot be changed")
 	case errors.Is(err, notes.ErrOwnerOnly):
 		return toolcatalog.Errorf("only the owner of this note may do this")
+	case errors.Is(err, notes.ErrLocked):
+		return toolcatalog.Errorf("this note is locked: only the person reads and changes it in Notizen after unlocking; say so")
 	case errors.Is(err, notes.ErrConflict):
 		return toolcatalog.Errorf("the note was changed meanwhile; read it again with notes_read")
 	case errors.Is(err, notes.ErrTooBig):
@@ -71,6 +73,8 @@ type personalNoteItem struct {
 	ReadOnly bool   `json:"readOnly,omitempty"`
 	Pinned   bool   `json:"pinned,omitempty"`
 	Line     string `json:"line,omitempty"`
+	// Locked (1.62): the person locked it; its text is not readable.
+	Locked bool `json:"locked,omitempty"`
 }
 
 func personalNoteOf(n notes.NoteView, folders map[string]string) personalNoteItem {
@@ -79,7 +83,7 @@ func personalNoteOf(n notes.NoteView, folders map[string]string) personalNoteIte
 		title = "(ohne Titel)"
 	}
 	return personalNoteItem{ID: n.ID, Title: title, Folder: folders[n.Folder], Updated: n.Updated.Format(time.RFC3339),
-		SharedBy: n.SharedBy, ReadOnly: n.ReadOnly, Pinned: n.Pinned}
+		SharedBy: n.SharedBy, ReadOnly: n.ReadOnly, Pinned: n.Pinned, Locked: n.Locked}
 }
 
 // personalFolderNames maps the folder handles of a viewer to "Ober/Unter".
@@ -208,6 +212,9 @@ func (s *Server) personalNotesModelTools(u auth.User) []*personalModelTool {
 				if err != nil {
 					return "", personalNotesError(err)
 				}
+				if n.Locked {
+					return "", personalNotesError(notes.ErrLocked)
+				}
 				files := []string{}
 				for _, at := range n.Attachments {
 					files = append(files, at.Name)
@@ -288,6 +295,9 @@ func (s *Server) personalNotesModelTools(u auth.User) []*personalModelTool {
 				}
 				if n.ReadOnly {
 					return personalPlanned{}, personalNotesError(notes.ErrReadOnly)
+				}
+				if n.Locked {
+					return personalPlanned{}, personalNotesError(notes.ErrLocked)
 				}
 				next := ""
 				if a.Text != nil {

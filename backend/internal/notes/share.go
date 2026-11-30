@@ -320,6 +320,11 @@ func (s *Store) SetShares(viewer, kind, id string, want []GrantSpec) ([]Grant, e
 	if r.Shared() {
 		return nil, ErrOwnerOnly
 	}
+	if kind == "note" && len(want) > 0 {
+		if _, n := acc.note(r.ID); n != nil && n.Locked {
+			return nil, ErrLocked // a locked note is its owner's alone (1.62)
+		}
+	}
 	if len(want) > MaxGrants {
 		return nil, ErrShareInvalid
 	}

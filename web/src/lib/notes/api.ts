@@ -3,7 +3,15 @@
 // the grant's id, never the owner's).
 import { api, ApiError } from '../api.ts';
 
-export type Attachment = { id: string; name: string; type: string; size: number; created: string };
+export type Attachment = {
+	id: string;
+	name: string;
+	type: string;
+	size: number;
+	created: string;
+	/** 1.62: encrypted in the browser (a locked note) */
+	encrypted?: boolean;
+};
 export type Note = {
 	id: string;
 	folder?: string;
@@ -23,6 +31,8 @@ export type Note = {
 	tags?: string[];
 	template?: boolean;
 	trashed?: string;
+	/** 1.62: the text is an envelope; the title is the plain one */
+	locked?: boolean;
 };
 export type Folder = {
 	id: string;
@@ -55,6 +65,7 @@ function attachmentOf(raw: unknown): Attachment | null {
 		type: str(a.type),
 		size: typeof a.size === 'number' ? a.size : 0,
 		created: str(a.created),
+		encrypted: a.encrypted === true,
 	};
 }
 
@@ -81,6 +92,7 @@ export function noteOf(raw: unknown): Note | null {
 		tags: Array.isArray(n.tags) ? n.tags.filter((x): x is string => typeof x === 'string') : [],
 		template: n.template === true,
 		trashed: str(n.trashed) || undefined,
+		locked: n.locked === true,
 	};
 }
 
@@ -254,6 +266,26 @@ export async function attach(id: string, file: File): Promise<Attachment> {
 			await api.post(`/notes/notes/${enc(id)}/attachments?name=${enc(file.name)}`, file),
 		),
 	);
+}
+// 1.62 (PLAN §147): a locked note – its envelope with the plain title,
+// lock and unlock, encrypted attachments.
+export const saveLockedNote = async (id: string, text: string, rev: number, title: string) =>
+	must(noteOf(await api.put(`/notes/notes/${enc(id)}`, { text, rev, title })));
+export const lockNote = async (id: string, text: string, rev: number, title: string) =>
+	must(noteOf(await api.put(`/notes/notes/${enc(id)}`, { text, rev, title, lock: true })));
+export const unlockNote = async (id: string, text: string, rev: number) =>
+	must(noteOf(await api.put(`/notes/notes/${enc(id)}`, { text, rev, unlock: true })));
+export async function attachEncrypted(id: string, name: string, blob: Blob): Promise<Attachment> {
+	return must(
+		attachmentOf(
+			await api.post(`/notes/notes/${enc(id)}/attachments?name=${enc(name)}&encrypted=1`, blob),
+		),
+	);
+}
+export async function attachmentBytes(note: string, att: string): Promise<ArrayBuffer> {
+	const res = await fetch(attachmentURL(note, att, true), { credentials: 'same-origin' });
+	if (!res.ok) throw new Error(String(res.status));
+	return res.arrayBuffer();
 }
 export const detach = (id: string, att: string) =>
 	api.delete(`/notes/notes/${enc(id)}/attachments/${enc(att)}`);

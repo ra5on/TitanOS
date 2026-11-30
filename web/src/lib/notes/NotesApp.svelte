@@ -31,6 +31,12 @@
 		folderContent,
 		getNote,
 		getVersion,
+		attachEncrypted,
+		attachmentBytes,
+		lockNote,
+		saveLockedNote,
+		unlockNote,
+		type Attachment,
 		getPreview,
 		exportURL,
 		importNotes,
@@ -57,6 +63,26 @@
 	} from './api.ts';
 	import { guessLanguage, headingsOf, noteHtml } from './markdown.ts';
 	import { highlight } from '#lib/code-highlight.ts';
+	import {
+		b64,
+		decryptBytes,
+		decryptText,
+		encryptBytes,
+		encryptText,
+		loadKeyring,
+		lockPossible,
+		newNoteKey,
+		newPrfSalt,
+		newRecoveryKey,
+		passkeyPRF,
+		saveKeyring,
+		unb64,
+		unwrapKey,
+		wrapKey,
+		type Keyring,
+		type Wrap,
+		type WrapKind,
+	} from './lock.ts';
 	import { saveBlob } from '#lib/api.ts';
 	import {
 		codeEdit,
@@ -249,7 +275,7 @@
 			a.done(saveState === 'saved');
 		} else if (kind === 'drop') {
 			saveState = 'saved';
-			if (note) draft = note.text ?? '';
+			if (note) draft = savedPlain;
 			a.done(true);
 		} else a.done(false);
 	}
@@ -315,7 +341,7 @@
 	/** Fills the cards of the links that stand alone (markdown.ts marks them). */
 	function linkCards(el: HTMLElement, _html: string) {
 		const fill = () => {
-			if (!previewOn) return;
+			if (!previewOn || note?.locked) return;
 			for (const a of el.querySelectorAll<HTMLAnchorElement>('a[data-card="1"]')) {
 				a.dataset.card = 'loading';
 				const href = a.href;
@@ -354,6 +380,361 @@
 		fill();
 		return { update: () => void tick().then(fill) };
 	}
+	// ---- locked notes (1.62, PLAN §147; lock.ts) ----
+	// The note key lives only here, only while one locked note is open: it
+	// goes when the note is left, after 5 minutes without input and with
+	// the page. The plain text of a locked note never goes to the NAS.
+	let noteKey = $state<Uint8Array<ArrayBuffer> | null>(null);
+	const isLocked = $derived(!!note?.locked);
+	const sealed = $derived(isLocked && !noteKey);
+	let savedPlain = '';
+	let idleTimer: ReturnType<typeof setTimeout> | undefined;
+	function touchIdle() {
+		clearTimeout(idleTimer);
+		if (noteKey) idleTimer = setTimeout(() => void relock(), 5 * 60_000);
+	}
+	function forgetPlain() {
+		noteKey = null;
+		clearTimeout(idleTimer);
+		draft = '';
+		savedPlain = '';
+		resetHistory();
+		textView = null;
+		versions = null;
+		editing = false;
+	}
+	/** "Jetzt sperren", leaving the note, 5 minutes without input. */
+	async function relock() {
+		if (!noteKey) return;
+		if (dirty) await flush(true);
+		forgetPlain();
+	}
+	const plainTitle = (text: string) =>
+		(text.split('\n').find((l) => l.trim()) ?? '').replace(/^[#\s>*+-]*(\[[ xX]\]\s*)?/, '').trim();
+
+	type UnlockState = {
+		purpose: 'open' | 'lock' | 'manage';
+		ring: Keyring;
+		pepper: string;
+		pin: string;
+		password: string;
+		recovery: string;
+		showRecovery: boolean;
+		error: string;
+		busy: boolean;
+	};
+	let unlockDlg = $state<UnlockState | null>(null);
+	type SetupState = {
+		key: Uint8Array<ArrayBuffer>;
+		pepper: string;
+		pin: string;
+		pin2: string;
+		usePassword: boolean;
+		password: string;
+		passkey: { id: string; output: ArrayBuffer; salt: Uint8Array<ArrayBuffer> } | null;
+		passkeyNote: string;
+		recovery: string;
+		step: 'choose' | 'recovery';
+		stored: boolean;
+		error: string;
+		busy: boolean;
+		then: ((key: Uint8Array<ArrayBuffer>) => Promise<void>) | null;
+	};
+	let setupDlg = $state<SetupState | null>(null);
+	const has = (ring: Keyring | undefined, kind: WrapKind) =>
+		!!ring?.wraps.some((w) => w.kind === kind);
+
+	async function askKey(purpose: UnlockState['purpose']) {
+		const { keyring, pepper } = await loadKeyring();
+		if (!keyring) return null;
+		unlockDlg = {
+			purpose,
+			ring: keyring,
+			pepper,
+			pin: '',
+			password: '',
+			recovery: '',
+			showRecovery: false,
+			error: '',
+			busy: false,
+		};
+		return keyring;
+	}
+	async function tryUnlock(kind: WrapKind) {
+		const d = unlockDlg;
+		if (!d) return;
+		d.busy = true;
+		d.error = '';
+		let key: Uint8Array<ArrayBuffer> | null = null;
+		try {
+			for (const w of d.ring.wraps.filter((x) => x.kind === kind)) {
+				if (kind === 'passkey') {
+					const r = await passkeyPRF(unb64(w.prf ?? ''), w.cred);
+					if (!r) {
+						d.error = t('notes.lock.passkeyNo');
+						continue;
+					}
+					key = await unwrapKey(w, r.output, d.pepper);
+				} else {
+					const secret = kind === 'pin' ? d.pin : kind === 'password' ? d.password : d.recovery;
+					key = await unwrapKey(w, secret, d.pepper);
+				}
+				if (key) break;
+			}
+		} catch {
+			key = null;
+		}
+		d.busy = false;
+		if (!key) {
+			if (!d.error)
+				d.error = t(
+					kind === 'password' && has(d.ring, 'pin')
+						? 'notes.lock.wrongPassword'
+						: 'notes.lock.wrong',
+				);
+			return;
+		}
+		const purpose = d.purpose;
+		unlockDlg = null;
+		if (purpose === 'open') await openWith(key);
+		else if (purpose === 'lock') await doLock(key);
+		else openSetup(key, d.pepper, null);
+	}
+	async function openWith(key: Uint8Array<ArrayBuffer>) {
+		const n = note;
+		if (!n?.text) return;
+		const plain = await decryptText(key, n.id, n.text);
+		if (plain === null) {
+			notice = t('notes.lock.damaged');
+			return;
+		}
+		noteKey = key;
+		draft = plain;
+		savedPlain = plain;
+		resetHistory();
+		touchIdle();
+	}
+	async function unlockOpen() {
+		if (!lockPossible()) {
+			notice = t('notes.lock.https');
+			return;
+		}
+		try {
+			if (!(await askKey('open'))) notice = t('notes.lock.noKeyring');
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
+	/** The lock button: lock this note (set up the lock the first time). */
+	async function lockCurrent() {
+		moreOpen = false;
+		if (!note || note.sharedBy) return;
+		if (noteKey) return void relock();
+		if (!lockPossible()) {
+			notice = t('notes.lock.https');
+			return;
+		}
+		if ((note.shares ?? 0) > 0) {
+			notice = t('notes.lock.shared');
+			return;
+		}
+		try {
+			const { keyring, pepper } = await loadKeyring();
+			if (keyring) await askKey('lock');
+			else openSetup(newNoteKey(), pepper, doLock);
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
+	function openSetup(key: Uint8Array<ArrayBuffer>, pepper: string, then: SetupState['then']) {
+		setupDlg = {
+			key,
+			pepper,
+			pin: '',
+			pin2: '',
+			usePassword: false,
+			password: '',
+			passkey: null,
+			passkeyNote: '',
+			recovery: newRecoveryKey(),
+			step: 'choose',
+			stored: false,
+			error: '',
+			busy: false,
+			then,
+		};
+	}
+	async function setupPasskey() {
+		const d = setupDlg;
+		if (!d) return;
+		d.passkeyNote = '';
+		try {
+			const salt = newPrfSalt();
+			const r = await passkeyPRF(salt);
+			if (!r) d.passkeyNote = t('notes.lock.passkeyNo');
+			else d.passkey = { ...r, salt };
+		} catch {
+			d.passkeyNote = t('notes.lock.passkeyNo');
+		}
+	}
+	async function setupNext() {
+		const d = setupDlg;
+		if (!d) return;
+		d.error = '';
+		const pinOK = !d.pin || /^\d{4,12}$/.test(d.pin);
+		if (!pinOK) return void (d.error = t('notes.lock.pinRule'));
+		if (d.pin && d.pin !== d.pin2) return void (d.error = t('notes.lock.pinTwice'));
+		if (d.usePassword && !d.password) return void (d.error = t('notes.lock.passwordNeeded'));
+		if (!d.pin && !(d.usePassword && d.password) && !d.passkey)
+			return void (d.error = t('notes.lock.oneWay'));
+		d.step = 'recovery';
+	}
+	async function setupFinish() {
+		const d = setupDlg;
+		if (!d || !d.stored) return;
+		d.busy = true;
+		try {
+			const wraps: Wrap[] = [];
+			if (d.pin) wraps.push(await wrapKey(d.key, 'pin', d.pin, d.pepper));
+			if (d.usePassword && d.password)
+				wraps.push(await wrapKey(d.key, 'password', d.password, d.pepper));
+			if (d.passkey)
+				wraps.push(
+					await wrapKey(d.key, 'passkey', d.passkey.output, d.pepper, {
+						cred: d.passkey.id,
+						prf: b64(d.passkey.salt),
+					}),
+				);
+			wraps.push(await wrapKey(d.key, 'recovery', d.recovery, d.pepper));
+			await saveKeyring({ v: 1, wraps });
+			const then = d.then;
+			const key = d.key;
+			setupDlg = null;
+			if (then) await then(key);
+			else notice = t('notes.lock.saved');
+		} catch (err) {
+			d.error = apiErrorText(err);
+		} finally {
+			if (setupDlg) setupDlg.busy = false;
+		}
+	}
+	/** Encrypts the note (attachments first: new encrypted copies, then the text). */
+	async function doLock(key: Uint8Array<ArrayBuffer>) {
+		const n = note;
+		if (!n) return;
+		busy = true;
+		try {
+			let text = draft;
+			const kept: Attachment[] = [];
+			for (const a of n.attachments) {
+				if (a.encrypted) continue;
+				const blob = await encryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
+				const na = await attachEncrypted(n.id, a.name, blob);
+				kept.push(na);
+				text = text.replaceAll(`(att:${a.id})`, `(att:${na.id})`);
+			}
+			const env = await encryptText(key, n.id, text);
+			const saved = await lockNote(n.id, env, n.rev, plainTitle(text));
+			note = { ...saved, text: env };
+			noteKey = key;
+			draft = text;
+			savedPlain = text;
+			saveState = 'saved';
+			resetHistory();
+			patchList(saved);
+			touchIdle();
+		} catch (err) {
+			notice = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+	/** "Sperre entfernen": the plain attachments first, then the plain text. */
+	async function removeLock() {
+		moreOpen = false;
+		const n = note;
+		const key = noteKey;
+		if (!n || !key) return;
+		busy = true;
+		try {
+			let text = draft;
+			for (const a of n.attachments) {
+				if (!a.encrypted) continue;
+				const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
+				if (!plain) throw new Error(t('notes.lock.damaged'));
+				const na = await attach(n.id, new File([plain], a.name));
+				text = text.replaceAll(`(att:${a.id})`, `(att:${na.id})`);
+			}
+			const saved = await unlockNote(n.id, text, n.rev);
+			noteKey = null;
+			clearTimeout(idleTimer);
+			note = { ...saved, text };
+			draft = text;
+			savedPlain = text;
+			saveState = 'saved';
+			patchList(saved);
+		} catch (err) {
+			notice = err instanceof Error && !(err instanceof ApiError) ? err.message : apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+	/** Pictures and files of a locked note: fetched, decrypted, shown as blob URLs. */
+	const blobs: string[] = [];
+	function lockedImages(el: HTMLElement, _html: string) {
+		const fill = () => {
+			const n = note;
+			const key = noteKey;
+			if (!n?.locked || !key) return;
+			for (const img of el.querySelectorAll<HTMLImageElement>('img')) {
+				const m = /\/attachments\/([0-9a-f]{16})/.exec(img.getAttribute('src') ?? '');
+				if (!m || img.dataset.dec) continue;
+				img.dataset.dec = '1';
+				img.removeAttribute('src');
+				void attachmentBytes(n.id, m[1])
+					.then((data) => decryptBytes(key, n.id, data))
+					.then((plain) => {
+						if (!plain) return;
+						const url = URL.createObjectURL(new Blob([plain]));
+						blobs.push(url);
+						img.src = url;
+					})
+					.catch(() => {});
+			}
+		};
+		fill();
+		return { update: () => void tick().then(fill) };
+	}
+	onDestroy(() => {
+		for (const u of blobs) URL.revokeObjectURL(u);
+		clearTimeout(idleTimer);
+	});
+	async function downloadEncrypted(a: Attachment) {
+		const n = note;
+		const key = noteKey;
+		if (!n || !key) return;
+		try {
+			const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
+			if (plain) saveBlob(new Blob([plain]), a.name);
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
+	async function manageLock() {
+		if (!lockPossible()) {
+			notice = t('notes.lock.https');
+			return;
+		}
+		try {
+			const ring = await askKey('manage');
+			if (!ring) {
+				const { pepper } = await loadKeyring();
+				openSetup(newNoteKey(), pepper, null);
+			}
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
 	const TEXT_EXT = /\.(ya?ml|json|txt|md|log|conf|cfg|ini|toml|sh|py|js|ts|go|sql|csv|xml|env)$/i;
 	const textLang: Record<string, string> = {
 		yml: 'yaml',
@@ -374,9 +755,18 @@
 	async function viewText(noteID: string, att: { id: string; name: string }) {
 		textView = { name: att.name, html: '', lang: '', error: '' };
 		try {
-			const res = await fetch(attachmentURL(noteID, att.id, true), { credentials: 'same-origin' });
-			if (!res.ok) throw new Error(String(res.status));
-			const body = await res.text();
+			let body: string;
+			if (note?.locked && noteKey) {
+				const plain = await decryptBytes(noteKey, noteID, await attachmentBytes(noteID, att.id));
+				if (!plain) throw new Error('damaged');
+				body = new TextDecoder().decode(plain);
+			} else {
+				const res = await fetch(attachmentURL(noteID, att.id, true), {
+					credentials: 'same-origin',
+				});
+				if (!res.ok) throw new Error(String(res.status));
+				body = await res.text();
+			}
 			const ext = (att.name.split('.').pop() ?? '').toLowerCase();
 			const lang = textLang[ext] ?? guessLanguage(body);
 			textView = { name: att.name, html: highlight(body, lang), lang, error: '' };
@@ -492,6 +882,7 @@
 
 	async function open(id: string) {
 		if (id !== selected && !(await leaveNote())) return;
+		if (noteKey) forgetPlain();
 		pasted = null;
 		moreOpen = false;
 		selected = id;
@@ -504,7 +895,9 @@
 			const n = await getNote(id);
 			if (selected !== id) return;
 			note = n;
-			draft = n.text ?? '';
+			// A locked note opens sealed: its envelope never goes into the editor.
+			draft = n.locked ? '' : (n.text ?? '');
+			savedPlain = draft;
 			resetHistory();
 			backlinks = [];
 			if (!n.trashed)
@@ -529,6 +922,7 @@
 	/** After typing (snap: the text before goes onto the undo stack). */
 	function typed(snap = true) {
 		if (!note || note.readOnly) return;
+		touchIdle();
 		if (snap && prevDraft !== draft) snapshot(prevDraft);
 		prevDraft = draft;
 		saveState = 'dirty';
@@ -543,11 +937,17 @@
 		if (!autosave && !force) return;
 		const n = note;
 		const text = draft;
+		if (n.locked && !noteKey) return;
 		saveState = 'saving';
 		try {
-			const saved = await saveNote(n.id, text, n.rev);
+			// 1.62: a locked note goes to the NAS only encrypted.
+			const body = n.locked && noteKey ? await encryptText(noteKey, n.id, text) : text;
+			const saved = n.locked
+				? await saveLockedNote(n.id, body, n.rev, plainTitle(text))
+				: await saveNote(n.id, text, n.rev);
+			savedPlain = text;
 			if (note?.id === n.id) {
-				note = { ...saved, text };
+				note = { ...saved, text: body };
 				saveState = draft === text ? 'saved' : 'dirty';
 				if (saveState === 'dirty' && autosave) typed(false);
 			}
@@ -900,8 +1300,14 @@
 		try {
 			const fresh = await getNote(n.id);
 			if (note?.id === n.id && fresh.rev !== note.rev && !dirty) {
-				note = fresh;
-				draft = fresh.text ?? '';
+				if (fresh.locked) {
+					const plain = noteKey && fresh.text ? await decryptText(noteKey, n.id, fresh.text) : null;
+					note = fresh;
+					if (plain !== null) draft = savedPlain = plain;
+				} else {
+					note = fresh;
+					draft = savedPlain = fresh.text ?? '';
+				}
 				resetHistory();
 			}
 		} catch {
@@ -936,9 +1342,18 @@
 		notice = '';
 		try {
 			for (const file of files) {
-				const a = await attach(note.id, file);
+				const a =
+					note.locked && noteKey
+						? await attachEncrypted(
+								note.id,
+								file.name,
+								await encryptBytes(noteKey, note.id, await file.arrayBuffer()),
+							)
+						: await attach(note.id, file);
 				note.attachments = [...note.attachments, a];
-				const image = /^image\/(png|jpeg|gif|webp)$/.test(a.type);
+				const image =
+					/^image\/(png|jpeg|gif|webp)$/.test(a.type) ||
+					(!!a.encrypted && /\.(png|jpe?g|gif|webp)$/i.test(a.name));
 				insertAt(`${image ? '!' : ''}[${a.name.replace(/[[\]]/g, '')}](att:${a.id})\n`);
 			}
 			await flush();
@@ -1394,6 +1809,8 @@
 						><Icon name="folder" size={13} />{folderOf(n.folder)?.name}</span
 					>{/if}
 				{#if n.pinned}<span class="tag"><Icon name="pin" size={13} />{t('notes.pinned')}</span>{/if}
+				{#if n.locked}<span class="tag"><Icon name="lock" size={13} />{t('notes.lock.tag')}</span
+					>{/if}
 				{#if n.sharedBy}<span class="tag"
 						><Icon name="users" size={13} />{t('notes.sharedBy', { name: n.sharedBy })}</span
 					>{:else if n.shares}<span class="tag"
@@ -1668,7 +2085,7 @@
 						data-forever>{t('notes.trash.forever')}</button
 					>
 				</p>
-			{:else}
+			{:else if !sealed}
 				<div class="tb" class:bottom={compact} role="toolbar" aria-label={t('notes.toolbar')}>
 					<div class="tb-tools">
 						{#if !n.readOnly}
@@ -1726,6 +2143,16 @@
 								aria-label={t('notes.attach')}
 							/>
 						{/if}
+						{#if !n.sharedBy && !n.readOnly}<button
+								type="button"
+								class="ic"
+								aria-pressed={isLocked}
+								title={isLocked ? t('notes.lock.now') : t('notes.lock.lock')}
+								aria-label={isLocked ? t('notes.lock.now') : t('notes.lock.lock')}
+								disabled={busy}
+								onclick={() => void lockCurrent()}
+								data-lock><Icon name={isLocked ? 'lock' : 'unlock'} size={19} /></button
+							>{/if}
 						<div class="more-wrap">
 							<button
 								type="button"
@@ -1783,6 +2210,7 @@
 												(moreOpen = false),
 												(share = { kind: 'note', id: n.id, name: titleOf(n) })
 											)}
+											hidden={isLocked}
 											data-share><Icon name="users" size={17} />{t('notes.share')}</button
 										>
 										<button
@@ -1796,8 +2224,16 @@
 										type="button"
 										role="menuitem"
 										onclick={() => void openVersions()}
+										hidden={isLocked}
 										data-versions><Icon name="clock" size={17} />{t('notes.versions')}</button
 									>
+									{#if isLocked && noteKey}<button
+											type="button"
+											role="menuitem"
+											onclick={() => void removeLock()}
+											data-remove-lock
+											><Icon name="unlock" size={17} />{t('notes.lock.remove')}</button
+										>{/if}
 									<button
 										type="button"
 										role="menuitem"
@@ -1818,7 +2254,7 @@
 											? t('notes.toc.hide')
 											: t('notes.toc.show')}</button
 									>
-									{#if !n.sharedBy}<button
+									{#if !n.sharedBy && !isLocked}<button
 											type="button"
 											role="menuitemcheckbox"
 											aria-checked={!!n.template}
@@ -1910,7 +2346,19 @@
 					<button type="button" class="btn small-btn" onclick={undoPaste}>{t('notes.undo')}</button>
 				</p>
 			{/if}
-			{#if editing && !n.readOnly}
+			{#if sealed}
+				<div class="sealed" data-sealed>
+					<Icon name="lock" size={36} />
+					<h2>{titleOf(n)}</h2>
+					<p>{t('notes.lock.sealed')}</p>
+					<button
+						type="button"
+						class="btn btn-primary"
+						onclick={() => void unlockOpen()}
+						data-unlock>{t('notes.lock.unlock')}</button
+					>
+				</div>
+			{:else if editing && !n.readOnly}
 				<textarea
 					class="editor"
 					bind:this={editor}
@@ -1946,6 +2394,7 @@
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<article
 					use:linkCards={shownHtml}
+					use:lockedImages={shownHtml}
 					class="md"
 					onclick={clickedNote}
 					oncontextmenu={(e) => contextMenu(e, true)}
@@ -1960,7 +2409,7 @@
 					{/if}
 				</article>
 			{/if}
-			{#if !editing && backlinks.length}
+			{#if !sealed && !editing && backlinks.length}
 				<h3 class="gh"><Icon name="link" size={14} />{t('notes.backlinks')}</h3>
 				<ul class="group" data-backlinks>
 					{#each backlinks as b (b.id)}<li>
@@ -1970,13 +2419,19 @@
 						</li>{/each}
 				</ul>
 			{/if}
-			{#if n.attachments.length}
+			{#if !sealed && n.attachments.length}
 				<h3 class="gh">{t('notes.attachments')}</h3>
 				<ul class="group atts">
 					{#each n.attachments as a (a.id)}
 						<li class="att">
 							<Icon name={a.type.startsWith('image/') ? 'photo' : 'file'} size={18} />
-							<a href={attachmentURL(n.id, a.id, true)} download={a.name} class="aname">{a.name}</a>
+							{#if a.encrypted}<button
+									type="button"
+									class="aname linklike"
+									onclick={() => void downloadEncrypted(a)}>{a.name}</button
+								>{:else}<a href={attachmentURL(n.id, a.id, true)} download={a.name} class="aname"
+									>{a.name}</a
+								>{/if}
 							<span class="muted small">{formatBytes(a.size)}</span>
 							{#if TEXT_EXT.test(a.name) && a.size <= 256 * 1024}<button
 									type="button"
@@ -2321,6 +2776,16 @@
 			<span><b>{t('notes.preview.label')}</b><small>{t('notes.preview.hint')}</small></span>
 		</label>
 		<p class="muted small">{t('notes.settingsDevice')}</p>
+		<h3 class="gh">{t('notes.lock.title')}</h3>
+		<p class="muted small">{t('notes.lock.manageHint')}</p>
+		<div class="tactions">
+			<button
+				type="button"
+				class="btn small-btn"
+				onclick={() => ((settingsOpen = false), void manageLock())}
+				data-manage-lock><Icon name="lock" size={15} />{t('notes.lock.manage')}</button
+			>
+		</div>
 		<h3 class="gh">{t('notes.transfer.title')}</h3>
 		<div class="tactions">
 			<a class="btn small-btn" href={exportURL} download data-export
@@ -2344,6 +2809,195 @@
 				>{t('common.close')}</button
 			>
 		</div>
+	</Dialog>
+{/if}
+
+{#if unlockDlg}
+	<Dialog
+		title={t('notes.lock.unlockTitle')}
+		locked={unlockDlg.busy}
+		onclose={() => (unlockDlg = null)}
+	>
+		<div class="lockform" data-unlock-dialog>
+			{#if has(unlockDlg.ring, 'passkey')}
+				<button
+					type="button"
+					class="btn"
+					disabled={unlockDlg.busy}
+					onclick={() => void tryUnlock('passkey')}
+					data-unlock-passkey><Icon name="key" size={16} />{t('notes.lock.withPasskey')}</button
+				>
+			{/if}
+			{#if has(unlockDlg.ring, 'pin')}
+				<form class="row" onsubmit={(e) => (e.preventDefault(), void tryUnlock('pin'))}>
+					<input
+						class="nf"
+						type="password"
+						inputmode="numeric"
+						autocomplete="off"
+						bind:value={unlockDlg.pin}
+						aria-label={t('notes.lock.pin')}
+						placeholder={t('notes.lock.pin')}
+						data-unlock-pin
+					/>
+					<button type="submit" class="btn btn-primary" disabled={unlockDlg.busy || !unlockDlg.pin}
+						>{t('notes.lock.unlock')}</button
+					>
+				</form>
+			{/if}
+			{#if has(unlockDlg.ring, 'password')}
+				<form class="row" onsubmit={(e) => (e.preventDefault(), void tryUnlock('password'))}>
+					<input
+						class="nf"
+						type="password"
+						autocomplete="current-password"
+						bind:value={unlockDlg.password}
+						aria-label={t('notes.lock.password')}
+						placeholder={t('notes.lock.password')}
+						data-unlock-password
+					/>
+					<button
+						type="submit"
+						class="btn btn-primary"
+						disabled={unlockDlg.busy || !unlockDlg.password}>{t('notes.lock.unlock')}</button
+					>
+				</form>
+			{/if}
+			{#if unlockDlg.showRecovery}
+				<form class="row" onsubmit={(e) => (e.preventDefault(), void tryUnlock('recovery'))}>
+					<input
+						class="nf"
+						autocomplete="off"
+						bind:value={unlockDlg.recovery}
+						aria-label={t('notes.lock.recovery')}
+						placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+						data-unlock-recovery
+					/>
+					<button
+						type="submit"
+						class="btn btn-primary"
+						disabled={unlockDlg.busy || !unlockDlg.recovery}>{t('notes.lock.unlock')}</button
+					>
+				</form>
+			{:else}
+				<button
+					type="button"
+					class="linklike"
+					onclick={() => unlockDlg && (unlockDlg.showRecovery = true)}
+					data-show-recovery>{t('notes.lock.useRecovery')}</button
+				>
+			{/if}
+			{#if unlockDlg.busy}<p class="muted small" role="status">{t('notes.lock.working')}</p>{/if}
+			{#if unlockDlg.error}<p class="notice-error" role="alert">{unlockDlg.error}</p>{/if}
+		</div>
+		<div class="dialog-actions">
+			<button type="button" class="btn" onclick={() => (unlockDlg = null)}
+				>{t('common.cancel')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
+{#if setupDlg}
+	<Dialog
+		title={t('notes.lock.setupTitle')}
+		locked={setupDlg.busy}
+		onclose={() => (setupDlg = null)}
+	>
+		{#if setupDlg.step === 'choose'}
+			<div class="lockform" data-setup>
+				<p>{t('notes.lock.setupIntro')}</p>
+				<label class="stack"
+					><span>{t('notes.lock.newPin')}</span><input
+						class="nf"
+						type="password"
+						inputmode="numeric"
+						autocomplete="off"
+						bind:value={setupDlg.pin}
+						data-setup-pin
+					/></label
+				>
+				<label class="stack"
+					><span>{t('notes.lock.pinAgain')}</span><input
+						class="nf"
+						type="password"
+						inputmode="numeric"
+						autocomplete="off"
+						bind:value={setupDlg.pin2}
+						data-setup-pin2
+					/></label
+				>
+				<label class="setting">
+					<input type="checkbox" bind:checked={setupDlg.usePassword} data-setup-use-password />
+					<span
+						><b>{t('notes.lock.usePassword')}</b><small>{t('notes.lock.usePasswordHint')}</small
+						></span
+					>
+				</label>
+				{#if setupDlg.usePassword}<input
+						class="nf"
+						type="password"
+						autocomplete="current-password"
+						bind:value={setupDlg.password}
+						aria-label={t('notes.lock.password')}
+						placeholder={t('notes.lock.password')}
+						data-setup-password
+					/>{/if}
+				<div class="row">
+					<button type="button" class="btn" onclick={() => void setupPasskey()} data-setup-passkey
+						><Icon name="key" size={16} />{setupDlg.passkey
+							? t('notes.lock.passkeyAdded')
+							: t('notes.lock.addPasskey')}</button
+					>
+				</div>
+				{#if setupDlg.passkeyNote}<p class="muted small" role="status">
+						{setupDlg.passkeyNote}
+					</p>{/if}
+				{#if setupDlg.error}<p class="notice-error" role="alert">{setupDlg.error}</p>{/if}
+			</div>
+			<div class="dialog-actions">
+				<button type="button" class="btn" onclick={() => (setupDlg = null)}
+					>{t('common.cancel')}</button
+				>
+				<button
+					type="button"
+					class="btn btn-primary"
+					onclick={() => void setupNext()}
+					data-setup-next>{t('notes.lock.next')}</button
+				>
+			</div>
+		{:else}
+			<div class="lockform" data-setup-recovery>
+				<p>{t('notes.lock.recoveryIntro')}</p>
+				<p class="reckey" data-recovery-key>{setupDlg.recovery}</p>
+				<div class="row">
+					<button
+						type="button"
+						class="btn small-btn"
+						onclick={() =>
+							setupDlg && void navigator.clipboard?.writeText(setupDlg.recovery).catch(() => {})}
+						><Icon name="copy" size={15} />{t('notes.ctx.copy')}</button
+					>
+				</div>
+				<label class="setting">
+					<input type="checkbox" bind:checked={setupDlg.stored} data-recovery-stored />
+					<span><b>{t('notes.lock.stored')}</b></span>
+				</label>
+				{#if setupDlg.error}<p class="notice-error" role="alert">{setupDlg.error}</p>{/if}
+			</div>
+			<div class="dialog-actions">
+				<button type="button" class="btn" onclick={() => setupDlg && (setupDlg.step = 'choose')}
+					>{t('notes.lock.back')}</button
+				>
+				<button
+					type="button"
+					class="btn btn-primary"
+					disabled={!setupDlg.stored || setupDlg.busy}
+					onclick={() => void setupFinish()}
+					data-setup-finish>{t('notes.lock.finish')}</button
+				>
+			</div>
+		{/if}
 	</Dialog>
 {/if}
 
@@ -2892,6 +3546,59 @@
 			width: 100%;
 			color: #000;
 		}
+	}
+	.sealed {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: var(--space-2);
+		margin: var(--space-6, 48px) auto;
+		max-width: 28rem;
+		text-align: center;
+	}
+	.sealed h2 {
+		margin: 0;
+		overflow-wrap: break-word;
+	}
+	.sealed p {
+		margin: 0;
+	}
+	.linklike {
+		border: 0;
+		background: none;
+		padding: 0;
+		font: inherit;
+		text-align: start;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+	.lockform {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+	}
+	.lockform .row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		align-items: center;
+	}
+	.lockform .row input.nf {
+		flex: 1 1 12rem;
+	}
+	.lockform input.nf {
+		min-height: var(--control-height, 40px);
+		padding: 0 var(--space-3);
+	}
+	.reckey {
+		font-family: var(--font-mono, ui-monospace, monospace);
+		font-size: 1.15rem;
+		letter-spacing: 0.04em;
+		padding: var(--space-3);
+		border-radius: 12px;
+		background: var(--srow-bg);
+		overflow-wrap: anywhere;
+		user-select: all;
 	}
 	.newwrap {
 		position: relative;

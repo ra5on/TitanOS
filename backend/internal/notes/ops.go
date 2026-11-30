@@ -44,6 +44,7 @@ type NoteView struct {
 	Tags        []string     `json:"tags,omitempty"`
 	Template    bool         `json:"template,omitempty"`
 	Trashed     time.Time    `json:"trashed,omitzero"`
+	Locked      bool         `json:"locked,omitempty"`
 }
 
 // View is everything a viewer reaches: own and shared folders and notes.
@@ -54,7 +55,7 @@ type View struct {
 
 func (s *Store) noteView(r Ref, acc *account, n *Meta, viewer *account) NoteView {
 	v := NoteView{ID: handleIn(r, n.ID), Title: n.Title, Created: n.Created, Updated: n.Updated, Rev: n.Rev, Size: n.Size, By: n.By,
-		Attachments: slices.Clone(n.Attachments), Tags: slices.Clone(n.Tags), Template: n.Template, Trashed: n.Trashed}
+		Attachments: slices.Clone(n.Attachments), Tags: slices.Clone(n.Tags), Template: n.Template, Trashed: n.Trashed, Locked: n.Locked}
 	if v.Attachments == nil {
 		v.Attachments = []Attachment{}
 	}
@@ -89,7 +90,8 @@ func (s *Store) folderView(r Ref, acc *account, f *Folder) FolderView {
 // never one in the Papierkorb (trashLocked lists those).
 func (s *Store) visibleLocked(root *os.Root, viewer string, fn func(Ref, *account, *Meta)) error {
 	return s.reachLocked(root, viewer, func(r Ref, acc *account, n *Meta) {
-		if n.Trashed.IsZero() {
+		// A locked note is its owner's alone (1.62).
+		if n.Trashed.IsZero() && !(n.Locked && r.Shared()) {
 			s.tagLocked(root, acc, n)
 			fn(r, acc, n)
 		}
@@ -217,8 +219,8 @@ func (s *Store) Get(viewer, handle string) (NoteView, error) {
 		return NoteView{}, err
 	}
 	_, n := acc.note(r.ID)
-	if !n.Trashed.IsZero() && r.Shared() {
-		return NoteView{}, ErrNotFound // in the owner's Papierkorb
+	if (!n.Trashed.IsZero() || n.Locked) && r.Shared() {
+		return NoteView{}, ErrNotFound // in the owner's Papierkorb, or locked
 	}
 	text, err := readText(root, acc.name, n.ID)
 	if err != nil {
@@ -235,6 +237,9 @@ func (s *Store) Get(viewer, handle string) (NoteView, error) {
 func (s *Store) Create(viewer, folder, text string) (NoteView, error) {
 	if err := checkText(text); err != nil {
 		return NoteView{}, err
+	}
+	if IsEnvelope(text) { // a note is locked by Update (Lock), never made so
+		return NoteView{}, ErrInvalid
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -305,6 +310,13 @@ type Change struct {
 	// out of the Papierkorb (the owner).
 	Template *bool
 	Restore  bool
+	// 1.62: Lock locks the note with Text as its envelope and Title as its
+	// plain title; Unlock takes the lock off with the plain Text. Both are
+	// the owner's; plain attachments go on Lock, encrypted ones on Unlock
+	// (the browser uploaded their new copies before).
+	Lock   bool
+	Unlock bool
+	Title  string
 }
 
 // Update changes a note's text (with its revision), its folder (the
@@ -353,6 +365,31 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 			return NoteView{}, ErrConflict
 		}
 	}
+	// 1.62 (PLAN §147): the guard of locked notes. The state comes from the
+	// index and from the text itself (an older version may have dropped the
+	// flag); plain text never goes into a locked note, also not from the
+	// Agent's "append".
+	envelope := c.Text != nil && IsEnvelope(*c.Text)
+	locked := n.Locked
+	if !locked && c.Text != nil {
+		if old, err := readText(root, acc.name, n.ID); err == nil && IsEnvelope(old) {
+			locked = true
+		}
+	}
+	switch {
+	case (c.Lock || c.Unlock) && r.Shared():
+		return NoteView{}, ErrOwnerOnly
+	case c.Lock && c.Unlock, (c.Lock || c.Unlock) && c.Text == nil:
+		return NoteView{}, ErrInvalid
+	case c.Lock && (!envelope || s.shareCount(acc, "note", n.ID) > 0):
+		return NoteView{}, ErrLocked
+	case c.Unlock && (!locked || envelope):
+		return NoteView{}, ErrInvalid
+	case locked && !c.Unlock && c.Text != nil && !envelope:
+		return NoteView{}, ErrLocked
+	case !locked && !c.Lock && envelope:
+		return NoteView{}, ErrInvalid
+	}
 	me := s.accounts[viewer]
 	if c.Pinned != nil && r.Shared() {
 		pins := slices.DeleteFunc(slices.Clone(me.ix.Pins), func(p string) bool { return p == handle })
@@ -368,8 +405,9 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 	}
 	changed := false
 	if c.Text != nil {
-		// 1.58 (PLAN §146): the text before goes into the versions first.
-		if old, err := readText(root, acc.name, n.ID); err == nil && old != *c.Text {
+		// 1.58 (PLAN §146): the text before goes into the versions first –
+		// never of a locked note, before or after (1.62).
+		if old, err := readText(root, acc.name, n.ID); err == nil && old != *c.Text && !locked && !c.Lock {
 			s.keepVersionLocked(root, acc, *n, old, viewer)
 		}
 		if err := writeText(root, s, acc, n.ID, *c.Text); err != nil {
@@ -377,6 +415,17 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 		}
 		n.Title, n.Size, n.By, n.Updated, n.Rev = TitleOf(*c.Text), len(*c.Text), viewer, s.now(), n.Rev+1
 		n.Tags, n.tagged = TagsOf(*c.Text), true
+		if (locked && !c.Unlock) || c.Lock {
+			n.Tags, n.Locked = nil, true
+			if t := cleanTitle(c.Title); t != "" {
+				n.Title = t
+			} else {
+				n.Title = before.Title
+			}
+		}
+		if c.Unlock {
+			n.Locked = false
+		}
 		changed = true
 	}
 	if c.Folder != nil && *c.Folder != n.Folder {
@@ -396,11 +445,32 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 			}
 		}
 	}
+	// Lock: the plain attachments go (their encrypted copies are there);
+	// Unlock: the encrypted ones go (their plain copies are there).
+	var dropped []string
+	if c.Lock || c.Unlock {
+		keep := n.Attachments[:0:0]
+		for _, a := range n.Attachments {
+			if a.Encrypted == c.Lock {
+				keep = append(keep, a)
+			} else {
+				dropped = append(dropped, a.ID)
+			}
+		}
+		n.Attachments = keep
+	}
 	if changed {
 		if err := s.saveLocked(root, acc); err != nil {
 			acc.ix.Notes[i] = before
 			return NoteView{}, err
 		}
+	}
+	for _, id := range dropped {
+		_ = root.Remove(acc.name + "/" + attachDir + "/" + id)
+	}
+	if c.Lock {
+		// No plain history of a locked note stays behind.
+		_ = root.Remove(acc.name + "/" + versionsDir + "/" + n.ID + ".json")
 	}
 	_, n = acc.note(r.ID)
 	v := s.noteView(r, acc, n, me)
@@ -658,6 +728,13 @@ func Inline(typ string) bool { return inlineTypes[typ] }
 // AddAttachment stores a file for a note the viewer may write; the type is
 // sniffed from its first bytes, never taken from the browser.
 func (s *Store) AddAttachment(viewer, handle, name string, body io.Reader) (Attachment, error) {
+	return s.AddAttachmentAs(viewer, handle, name, body, false)
+}
+
+// AddAttachmentAs adds an attachment; encrypted (1.62) is one the browser
+// encrypted for a locked note: the owner's, always a download. A plain
+// one is refused for a locked note.
+func (s *Store) AddAttachmentAs(viewer, handle, name string, body io.Reader, encrypted bool) (Attachment, error) {
 	name, err := CleanName(cleanFileName(name))
 	if err != nil {
 		return Attachment{}, err
@@ -676,6 +753,12 @@ func (s *Store) AddAttachment(viewer, handle, name string, body io.Reader) (Atta
 	if err == nil {
 		if _, n := acc.note(r.ID); len(n.Attachments) >= MaxAttachments {
 			err = ErrFull
+		} else if encrypted && r.Shared() {
+			err = ErrOwnerOnly
+		} else if n.Locked && !encrypted && r.Shared() {
+			// Plain into a locked note only from its owner, for the way back
+			// ("Sperre entfernen": the plain copies first, then Unlock).
+			err = ErrLocked
 		}
 	}
 	if err == nil && (acc.stale || !dirExists(root, acc.name+"/"+attachDir)) {
@@ -740,7 +823,10 @@ func (s *Store) AddAttachment(viewer, handle, name string, body io.Reader) (Atta
 	if i := strings.IndexByte(typ, ';'); i >= 0 {
 		typ = typ[:i]
 	}
-	a := Attachment{ID: id, Name: name, Type: typ, Size: int64(size), Created: s.now()}
+	if encrypted {
+		typ = "application/octet-stream"
+	}
+	a := Attachment{ID: id, Name: name, Type: typ, Size: int64(size), Created: s.now(), Encrypted: encrypted}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	root2, err := s.openLocked()
@@ -886,10 +972,14 @@ func (s *Store) Search(viewer, query string) ([]Hit, error) {
 		if readErr != nil {
 			return
 		}
-		text, err := readText(root, acc.name, n.ID)
-		if err != nil {
-			readErr = err
-			return
+		var text string
+		if !n.Locked { // a locked note is found by its title only (1.62)
+			t, err := readText(root, acc.name, n.ID)
+			if err != nil {
+				readErr = err
+				return
+			}
+			text = t
 		}
 		hay := strings.ToLower(n.Title + "\n" + text)
 		for _, w := range words {

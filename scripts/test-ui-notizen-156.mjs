@@ -62,6 +62,10 @@ function notesFake() {
     const json = (v, status = 200) => route.fulfill({ status, json: v });
     if (path === "/notes" && method === "GET")
       return json({ folders: st.folders, notes: st.notes.filter((x) => !x.trashed).map(meta) });
+    if (path === "/notes/lock") {
+      if (method === "PUT") st.keyring = body().keyring;
+      return json({ keyring: st.keyring ?? null, pepper: "cGVwcGVyLW9mLXRoaXMtbmFz" });
+    }
     if (path === "/notes/preview")
       return json({
         url: url.searchParams.get("url"),
@@ -145,7 +149,10 @@ function notesFake() {
         if (b.text !== undefined) {
           if (b.rev !== x.rev) return json({ error: { code: "notes_conflict", message: "x" } }, 409);
           (st.versions[x.id] ||= []).unshift({ rev: x.rev, saved: x.updated, by: "alex", title: x.title, size: x.text.length, text: x.text });
-          Object.assign(x, { text: b.text, title: title(b.text), rev: x.rev + 1, updated: now(), size: b.text.length, tags: [...b.text.matchAll(/(?:^|\s)#([\p{L}][\p{L}\p{N}_-]*)/gu)].map((m) => m[1].toLowerCase()) });
+          if (b.lock) x.locked = true;
+          if (b.unlock) x.locked = false;
+          if (x.locked && !b.text.startsWith("titanos-locked-note:v1\n")) return json({ error: { code: "notes_locked", message: "x" } }, 409);
+          Object.assign(x, { text: b.text, title: x.locked ? b.title || x.title : title(b.text), rev: x.rev + 1, updated: now(), size: b.text.length, tags: [...b.text.matchAll(/(?:^|\s)#([\p{L}][\p{L}\p{N}_-]*)/gu)].map((m) => m[1].toLowerCase()) });
           st.puts.push(b.text);
         }
         if (b.pinned !== undefined) x.pinned = b.pinned;
@@ -435,6 +442,66 @@ for (const [width, theme, name] of [
     await page.getByRole("button", { name: "Löschen", exact: true }).click();
     await page.waitForTimeout(400);
     assert.ok(!fake.st.notes.some((x) => x.title === "Reise"), "not deleted for good");
+    await page.locator("[data-place='all']").click();
+    await page.waitForTimeout(300);
+
+    // 1.62: lock a note (set up PIN and recovery key), it is sealed, a wrong
+    // PIN is refused, the right one and the recovery key open it; the NAS
+    // only ever gets the envelope.
+    await page.locator("[data-new-note]").click();
+    await page.locator("[data-editor]").fill("# Tagebuch\nGeheimer Inhalt über den Urlaub");
+    await page.locator("[data-save]").click();
+    await page.waitForTimeout(300);
+    await page.locator("[data-lock]").click();
+    await page.locator("[data-setup]").waitFor();
+    await page.locator("[data-setup-pin]").fill("4711");
+    await page.locator("[data-setup-pin2]").fill("4711");
+    await check(page, name + " lock setup");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-sperre-einrichten.png` });
+    await page.locator("[data-setup-next]").click();
+    const recKey = await page.locator("[data-recovery-key]").innerText();
+    assert.match(recKey, /^[A-Z2-9]{4}(-[A-Z2-9]{4}){5}$/, "recovery key");
+    assert.ok(await page.locator("[data-setup-finish]").isDisabled(), "finish before stored");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-wiederherstellung.png` });
+    await page.locator("[data-recovery-stored]").check();
+    await page.locator("[data-setup-finish]").click();
+    await page.waitForTimeout(3000);
+    const locked = fake.st.notes.find((x) => x.title === "Tagebuch");
+    assert.ok(locked?.locked && locked.text.startsWith("titanos-locked-note:v1\n") && !locked.text.includes("Geheimer"), "not encrypted: " + locked?.text);
+    assert.ok(JSON.stringify(fake.st.keyring).includes('"kind":"pin"') && !JSON.stringify(fake.st.keyring).includes("4711"), "keyring");
+    assert.ok((await page.locator("[data-note-view], [data-editor]").first().innerText().catch(() => "")) !== null);
+    // "Jetzt sperren": sealed.
+    await page.locator("[data-lock]").click();
+    await page.locator("[data-sealed]").waitFor();
+    assert.ok(!(await page.locator("[data-note-content]").innerText()).includes("Geheimer"), "plain text after relock");
+    await check(page, name + " sealed");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-gesperrt.png` });
+    await page.locator("[data-unlock]").click();
+    await page.locator("[data-unlock-pin]").fill("1234");
+    await page.locator("[data-unlock-pin]").press("Enter");
+    await page.locator("[data-unlock-dialog] .notice-error").waitFor({ timeout: 10000 });
+    if (shots) await page.screenshot({ path: `${shots}/${name}-entsperren.png` });
+    await page.locator("[data-unlock-pin]").fill("4711");
+    await page.locator("[data-unlock-pin]").press("Enter");
+    await page.locator("[data-sealed]").waitFor({ state: "detached", timeout: 10000 });
+    assert.ok((await page.locator("[data-note-content]").innerText()).includes("Geheimer Inhalt"), "not opened with the PIN");
+    // An edit goes encrypted.
+    await page.locator("[data-edit]").click();
+    await page.locator("[data-editor]").press("Control+End");
+    await page.locator("[data-editor]").type(" und mehr");
+    await page.locator("[data-save]").click();
+    await page.waitForTimeout(800);
+    const after = fake.st.notes.find((x) => x.title === "Tagebuch");
+    assert.ok(after.text.startsWith("titanos-locked-note:v1\n") && !after.text.includes("mehr"), "edit sent in plain");
+    // Relock and open with the recovery key.
+    await page.locator("[data-lock]").click();
+    await page.locator("[data-unlock]").click();
+    await page.locator("[data-show-recovery]").click();
+    await page.locator("[data-unlock-recovery]").fill(recKey.toLowerCase());
+    await page.locator("[data-unlock-recovery]").press("Enter");
+    await page.locator("[data-sealed]").waitFor({ state: "detached", timeout: 10000 });
+    await page.locator("[data-lock]").click();
+    await page.locator("[data-sealed]").waitFor();
     await page.locator("[data-place='all']").click();
     await page.waitForTimeout(300);
 

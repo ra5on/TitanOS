@@ -103,6 +103,9 @@ type Attachment struct {
 	Type    string    `json:"type"`
 	Size    int64     `json:"size"`
 	Created time.Time `json:"created"`
+	// Encrypted (1.62): encrypted in the browser for a locked note; always
+	// a download, never shown inline.
+	Encrypted bool `json:"encrypted,omitempty"`
 }
 
 // Meta is what the index knows of a note (its text is a file of its own).
@@ -122,6 +125,9 @@ type Meta struct {
 	Tags     []string  `json:"tags,omitempty"`
 	Trashed  time.Time `json:"trashed,omitzero"`
 	Template bool      `json:"template,omitempty"`
+	// Locked (1.62): the text is an envelope (lock.go); the title is the
+	// plain one the browser sent.
+	Locked bool `json:"locked,omitempty"`
 	// tagged: Tags were worked out (notes of 1.59 and before get them on
 	// the first look).
 	tagged bool
