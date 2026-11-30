@@ -194,7 +194,11 @@ md.core.ruler.push('note-heading-ids', (state) => {
 
 /** The headings of a note for its table of contents (level, text, id as in noteHtml). */
 export function headingsOf(text: string): { level: number; text: string; id: string }[] {
-	const tokens = md.parse(text ?? '', { note: '', readOnly: true, labels: { open: '', done: '', code: '' } } satisfies Env);
+	const tokens = md.parse(text ?? '', {
+		note: '',
+		readOnly: true,
+		labels: { open: '', done: '', code: '' },
+	} satisfies Env);
 	const out: { level: number; text: string; id: string }[] = [];
 	let n = 0;
 	for (let i = 0; i < tokens.length; i++) {
