@@ -19,12 +19,35 @@
 		onclose: () => void;
 		children: Snippet;
 	} = $props();
+	/** The iOS keyboard shortens the visual viewport while the layout viewport
+	 * and its fixed-position sheet can stay full-height. */
+	function fitSheet(node: HTMLElement) {
+		const sheet = node.closest('dialog'),
+			view = window.visualViewport;
+		if (!sheet || !view) return;
+		function fit() {
+			if (!sheet || !view) return;
+			const inset = view.scale === 1 ? Math.max(0, innerHeight - view.offsetTop - view.height) : 0;
+			sheet.style.marginBottom = inset + 'px';
+			sheet.style.maxHeight = view.scale === 1 ? Math.max(0, view.height - 12) + 'px' : '';
+		}
+		fit();
+		view.addEventListener('resize', fit);
+		view.addEventListener('scroll', fit);
+		return {
+			destroy() {
+				view.removeEventListener('resize', fit);
+				view.removeEventListener('scroll', fit);
+			},
+		};
+	}
 </script>
 
 {#if compact}
 	<Dialog title={label} surface="menu" dismiss {onclose}>
 		<div
 			class="actions"
+			use:fitSheet
 			role="menu"
 			aria-label={label}
 			onfocus={(e) => {
