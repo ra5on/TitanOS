@@ -328,7 +328,7 @@
 	"notes.lock.pepper": "The NAS could not make its secret for PIN and password. Try again.",
 	"notes.lock.otherDevice": "The lock was set up on another device meanwhile. Reload the page and unlock with the way set up there.",
 	"notes.lock.unreadable": "The keyring of the locked notes cannot be read here. Reload the page or update TitanOS.",
-	"notes.agent.open": "With the Agent",
+	"notes.agent.open": "Agent",
 	"notes.agent.title": "Agent",
 	"notes.agent.resize": "Change the width of the Agent",
 	"notes.agent.hint": "The Agent reads “{title}” and changes it only after your approval.",

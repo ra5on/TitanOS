@@ -861,6 +861,11 @@ for (const [width, height] of [
     assert.equal(await view.locator("input:checked").count(), 2);
     await page.setViewportSize({ width: 844, height: 390 });
     await page.locator("[data-more]").click();
+    const actions = page.locator('dialog[open] [role=menu]');
+    await actions.focus();
+    assert.equal(await actions.evaluate(el => getComputedStyle(el).outlineStyle), 'none', 'no outline around the whole action sheet');
+    await page.keyboard.press('Home');
+    assert.equal(await actions.evaluate(el => el.contains(document.activeElement) && document.activeElement.getAttribute('role') === 'menuitem'), true, 'keyboard focus is on an action');
     const last = page.locator("[data-delete]");
     await last.scrollIntoViewIfNeeded();
     const box = await last.boundingBox();
