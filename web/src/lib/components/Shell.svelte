@@ -350,17 +350,13 @@
 	<!-- The page alone; the page ends above the open terminal, so that all of it can be scrolled into view. -->
 	<div
 		class="bare"
-		class:agent-app={agentApp || notesApp}
+		class:agent-app={agentApp}
 		style:padding-bottom={admin && terminal.open && !terminal.full
 			? `${terminal.height}px`
 			: undefined}
 	>
 		<!-- The test scripts' page alone looks as in a window (lib/desktop/mode.svelte.ts). -->
-		<main
-			class:readable={!dockerPage}
-			class:agent-app={agentApp || notesApp}
-			class:in-window={mode.bare}
-		>
+		<main class:readable={!dockerPage} class:agent-app={agentApp} class:in-window={mode.bare}>
 			<ClusterBanner />
 			{#if !dockerPage}<ConnectionBanner />{/if}
 			{@render children()}

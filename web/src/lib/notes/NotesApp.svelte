@@ -1086,13 +1086,11 @@
 	}
 	.sub {
 		color: var(--text);
-		opacity: 0.85;
 		font-size: var(--text-sm);
 		font-weight: 400;
 	}
 	.count {
 		color: var(--text);
-		opacity: 0.8;
 		font-size: var(--text-sm);
 	}
 	.fmenu {
@@ -1173,6 +1171,10 @@
 		padding: 0 var(--space-3);
 		min-height: 40px;
 	}
+	.search input::placeholder {
+		color: var(--text);
+		opacity: 0.75;
+	}
 	.search input {
 		flex: 1;
 		min-width: 0;
@@ -1225,7 +1227,6 @@
 		gap: 2px var(--space-2);
 		font-size: var(--text-sm);
 		color: var(--text);
-		opacity: 0.85;
 	}
 	.tag {
 		display: inline-flex;
@@ -1287,7 +1288,6 @@
 	.hint {
 		margin: 0;
 		color: var(--text);
-		opacity: 0.85;
 	}
 	.md {
 		line-height: 1.6;
@@ -1364,7 +1364,6 @@
 		padding: 4px var(--space-3) 0;
 		font-size: var(--text-sm);
 		color: var(--text);
-		opacity: 0.85;
 	}
 	.md :global(.n-code pre) {
 		margin: 0;
@@ -1387,7 +1386,7 @@
 	/* The colours of the code (lib/code-highlight.ts), mixed with the text
 	   colour so they hold on a light and a dark theme. */
 	.md :global(.t-c) {
-		color: color-mix(in srgb, var(--text) 70%, transparent);
+		color: var(--text);
 		font-style: italic;
 	}
 	.md :global(.t-a) {
@@ -1438,7 +1437,6 @@
 	}
 	.muted {
 		color: var(--text);
-		opacity: 0.85;
 	}
 	.notice {
 		display: flex;

@@ -44,6 +44,7 @@ test('links: attachments of the note, never javascript:', () => {
 	expect(html).toContain('rel="noopener noreferrer"');
 	// Pictures of other hosts are no request of the page.
 	expect(noteHtml('![a](https://evil.example/x.png)', 'n', false, labels)).not.toContain('<img');
+	expect(noteHtml('![a](/api/v1/system/reboot)', 'n', false, labels)).not.toContain('<img');
 });
 
 test('folders in tree order and below', () => {

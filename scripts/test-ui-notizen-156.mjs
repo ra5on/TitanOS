@@ -131,6 +131,34 @@ function blackFields() {
   return out;
 }
 
+/** The contrast of an element's text on the first painted background behind it (as test-ui-teilen-149). */
+function contrastOf(el) {
+  const rgb = (c) => (c.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number);
+  const lum = ([r, g, b]) => {
+    const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const fg = rgb(getComputedStyle(el).color);
+  let bg = null;
+  for (let n = el; n && !bg; n = n.parentElement) {
+    const c = rgb(getComputedStyle(n).backgroundColor);
+    if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) bg = c;
+  }
+  if (!bg)
+    bg = getComputedStyle(document.documentElement).colorScheme.includes("dark") ? [0, 0, 0] : [255, 255, 255];
+  const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+async function contrast(page, what) {
+  for (const sel of [".nrow .ntitle", ".nrow .meta", ".side-item .label", ".side-item .count", ".state", ".n-lang", ".ghead h2", ".lt"]) {
+    const el = page.locator(sel).first();
+    if (!(await el.count()) || !(await el.isVisible())) continue;
+    const c = await el.evaluate(contrastOf);
+    assert.ok(c >= 4.5, `${what}: contrast of ${sel} ${c.toFixed(2)}`);
+  }
+}
+
 async function check(page, what) {
   const cut = await page.evaluate(cutTextIn);
   assert.deepEqual(cut, [], `${what}: cut text`);
@@ -193,6 +221,7 @@ for (const [width, theme, name] of [
   await page.waitForTimeout(600);
   assert.ok(fake.st.puts.at(-1).includes("- [x] Milch") && fake.st.puts.at(-1).includes("- [ ] Brot"), "box not ticked: " + fake.st.puts.at(-1));
   await check(page, name + " note");
+  await contrast(page, name + " note");
   if (shots) await page.screenshot({ path: `${shots}/${name}-notiz.png`, fullPage: false });
 
   // 4. The share dialog: per person "Ansehen" or "Bearbeiten".
@@ -225,6 +254,7 @@ for (const [width, theme, name] of [
   assert.ok(content.includes("geteilt von bea") && content.includes("du kannst sie nur ansehen"), "read-only not in words");
   assert.equal(await page.locator("[data-edit]").count(), 0, "read-only note can be edited");
   await check(page, name + " shared");
+  await contrast(page, name + " shared");
   if (shots) await page.screenshot({ path: `${shots}/${name}-geteilt.png` });
   if (!phone) {
     await page.locator("[data-place='all']").click();
@@ -271,6 +301,55 @@ for (const [width, theme, name] of [
   await row.scrollIntoViewIfNeeded();
   if (shots) await row.screenshot({ path: `${shots}/app-center.png` });
   console.log("ok - App-Center installs and removes Notizen");
+  await ctx.close();
+}
+
+// The real frames: the web app of its own, a window on the desktop, the phone.
+for (const [width, theme, frame] of [
+  [390, "graphit", "app"],
+  [1280, "hell", "desktop"],
+  [390, "hell", "phone"],
+]) {
+  const phone = width < 600;
+  const { ctx, page } = await fixture("owner", theme, width, "de", {
+    nativeShell: true,
+    serviceWorkers: "block",
+    reducedMotion: "reduce",
+    viewport: { width, height: phone ? 844 : 860 },
+    ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}),
+  });
+  const fake = notesFake();
+  await ctx.route("**/api/v1/services/state", (r) => r.fulfill({ json: { notes: true, calendar: true, contacts: true, agent: true } }));
+  await ctx.route("**/api/v1/notes**", fake.handle);
+  await page.goto(base + (frame === "app" ? "/notizen?app=1" : "/notizen"));
+  await page.waitForTimeout(3000);
+  if (frame === "app") {
+    await page.locator("[data-notes-list]").waitFor({ timeout: 15000 });
+    assert.ok((await page.locator("link[rel=manifest]").getAttribute("href")).endsWith("/notizen.webmanifest"), "manifest");
+    assert.ok((await page.locator("link[rel=apple-touch-icon]").getAttribute("href")).endsWith("/icons/notes-180.png"), "symbol");
+    assert.equal(await page.locator("meta[name=apple-mobile-web-app-title]").getAttribute("content"), "Notizen", "name");
+    assert.equal(await page.locator(".tabbar").count(), 0, "tab bar of the workplace in the app");
+    assert.ok(await page.locator("div.bare").count(), "not the page alone");
+    const manifest = await (await page.request.get(base + "/notizen.webmanifest")).json();
+    assert.equal(manifest.start_url, "/notizen?app=1");
+    assert.equal(manifest.scope, "/notizen");
+    await check(page, "web app");
+  } else if (frame === "desktop") {
+    const win = page.frameLocator("section.win iframe").first();
+    await win.locator("[data-notes-list]").waitFor({ timeout: 15000 });
+    assert.ok(await page.locator("section.win").count(), "no window on the desktop");
+    const cut = await page.frames().find((f) => f.url().includes("/notizen"))?.evaluate(cutTextIn);
+    assert.deepEqual(cut ?? [], [], "desktop window: cut text");
+  } else {
+    await page.locator("[data-notes-list]").waitFor({ timeout: 15000 });
+    await check(page, "phone frame");
+    // The page's bars cover nothing of the list's heading.
+    const head = await page.locator(".lt").boundingBox();
+    const hits = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest(".lt") !== null, [head.x + 4, head.y + head.height / 2]);
+    assert.ok(hits, "the heading of the list is covered");
+  }
+  if (shots) await page.screenshot({ path: `${shots}/rahmen-${frame}.png` });
+  console.log(`ok - ${frame}: Notizen in its real frame`);
   await ctx.close();
 }
 

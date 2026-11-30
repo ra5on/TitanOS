@@ -74,7 +74,7 @@ DELETE /api/v1/notes/shared/{id}             Empfänger entfernt eine Freigabe a
 
 Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `notes_read_only`, `notes_owner_only`, `notes_conflict`, `notes_invalid`, `notes_too_big`, `notes_full`, `notes_share_invalid`, `notes_no_volume`, `notes_volume_missing`), Texte in `web/src/lib/i18n/features/notes156.*.json`.
 
-**Anhänge anderer Konten laufen nie in der Seite:** Nur am Inhalt erkannte PNG-, JPEG-, GIF- und WebP-Bilder kommen inline; alles andere (auch SVG und HTML) als `application/octet-stream` mit `Content-Disposition: attachment`, immer mit `X-Content-Type-Options: nosniff` und `Content-Security-Policy: default-src 'none'; sandbox`. HTML im Markdown bleibt Text (`html: false`), Links nur zu http(s), mailto, Seiten von TitanOS und eigenen Anhängen; Bilder fremder Hosts werden nicht geladen, sondern als Link gezeigt.
+**Anhänge anderer Konten laufen nie in der Seite:** Nur am Inhalt erkannte PNG-, JPEG-, GIF- und WebP-Bilder kommen inline; alles andere (auch SVG und HTML) als `application/octet-stream` mit `Content-Disposition: attachment`, immer mit `X-Content-Type-Options: nosniff` und `Content-Security-Policy: default-src 'none'; sandbox`. HTML im Markdown bleibt Text (`html: false`), Links nur zu http(s), mailto, Seiten von TitanOS und eigenen Anhängen; Bilder lädt die Seite nur aus den Anhängen der Notiz; jede andere Bildadresse (fremder Host oder eine Seite von TitanOS) bleibt ein Link, damit eine geteilte Notiz beim Ansehen keine Anfragen im Namen der lesenden Person auslöst.
 
 ## Grenzen
 
@@ -83,10 +83,12 @@ Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `not
 - Kein gleichzeitiges Bearbeiten in Echtzeit: Ändern zwei Personen dieselbe Notiz, gewinnt die erste, die zweite bekommt den Hinweis und lädt neu. Andere Fenster aktualisieren die Liste beim nächsten Laden.
 - Je Notiz höchstens 1 MiB Text, je Konto 10 000 Notizen und 1 000 Ordner, je Notiz oder Ordner höchstens 100 Konten.
 - Die Suche liest die Texte bei jeder Anfrage (kein Index); für sehr viele große Notizen ist sie langsamer.
+- Am Handy nimmt die Werkzeugleiste der Notiz (acht Knöpfe) etwa die halbe Höhe ein; eine Leiste unten wie bei Mail und Kontakte ist offen.
 - Nicht geprüft: ein echtes NAS mit Volume, ein echtes iPhone (Home-Bildschirm, Tastatur), Safari.
 
 ## Geprüft (1.56)
 
 - Go: `backend/internal/notes/notes_test.go` (Speichern, Revision, Ordner mit Tiefe und Verschieben, Teilen von Notiz und Ordner mit Lesen/Schreiben, Ende sofort, Kennungen, Bindung an das Konto, Neustart, Konto löschen, Anhänge mit Typerkennung, Suche, Titel, ohne Volume, Volume fest beim Installieren) und `backend/internal/api/notes_156_test.go` (jede Route nur Web-Sitzung, Installieren/Entfernen nur Admin ohne Datenverlust, Teilen und Anhänge über HTTP mit Kopfzeilen, Agent-Rechte, Karte vor dem Schreiben, kein Überschreiben nach Änderung, nur-lesend geteilte Notiz).
 - Web: `web/tests/lib/notes-156.test.ts` (Kästchen je Zeile, Spracherkennung, sichere Links, Baum, App-Modus), Svelte-Prüfung, alle Webtests.
-- Oberfläche: `scripts/test-ui-notizen-156.mjs` (isolierte Testdaten über `ctx.route`): Ordner, Notiz mit Checkliste und Code-Block, Abhaken, Teilen-Dialog, nur-lesend geteilte Notiz, App-Center; bei 1280 px und 390 px, hell und dunkel, ohne abgeschnittenen Text und ohne deckend dunkle Felder. Bilder unter `Entwuerfe/156-notizen/`.
+- Oberfläche: `scripts/test-ui-notizen-156.mjs` (isolierte Testdaten über `ctx.route`): Ordner, Notiz mit Checkliste und Code-Block, Abhaken, Teilen-Dialog, nur-lesend geteilte Notiz, App-Center; bei 1280 px und 390 px, hell und dunkel, ohne abgeschnittenen Text, ohne deckend dunkle Felder und mit Kontrast ab 4,5:1 der Titel, Zeilen, Zustände und Überschriften; dazu die echten Rahmen: `/notizen?app=1` als Seite allein mit eigenem Manifest, Symbol und Namen, das Fenster am Arbeitsplatz (1280 px) und die Seite im Handy-Rahmen (390 px). Bilder unter `Entwuerfe/156-notizen/`.
+- Bestehende Oberflächenprüfungen nach den Änderungen an gemeinsamen Teilen: `test-ui-teilen-149` (Teilen-Dialog), `test-ui-personal-agent` und `test-ui-desktop` grün; `test-ui-webapps` scheitert im Schritt 4 (Handy-Startraster `.home .app`, das es seit dem Nordlicht-Start 1.37 nicht mehr gibt) – unabhängig von 1.56.

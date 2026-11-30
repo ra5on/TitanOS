@@ -121,9 +121,11 @@ md.renderer.rules.image = (tokens, idx, options, env: Env, self) => {
 	const token = tokens[idx];
 	const src = token.attrGet('src') ?? '';
 	if (/^att:/i.test(src)) token.attrSet('src', attachmentHref(env, src, false));
-	else if (!/^\//.test(src)) {
-		// Pictures of other hosts are not loaded (the page's CSP refuses them
-		// anyway): their name stays as a link.
+	else {
+		// Only the note's own attachments are loaded: a picture of another
+		// host, or any other address of TitanOS (a shared note must not make
+		// the reader's browser ask for pages just by being shown), stays a
+		// link with its name.
 		const alt = self.renderInlineAsText(token.children ?? [], options, env);
 		return `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer">${escape(alt || src)}</a>`;
 	}
