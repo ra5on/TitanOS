@@ -1,0 +1,7 @@
+Verbatim LICENSE from @napi-rs/canvas@1.2.1, the parent package which declares
+@napi-rs/canvas-linux-x64-gnu@1.2.1 as its optional Linux binding. Both npm
+packages identify the same repository and MIT license. The parent notice also
+includes the Chromium attribution for the bundled broken-image icon.
+
+https://registry.npmjs.org/@napi-rs/canvas/-/canvas-1.2.1.tgz (package/LICENSE)
+https://github.com/Brooooooklyn/canvas/blob/040880ce4d72e7353319657d816536878fd478f8/LICENSE
