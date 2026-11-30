@@ -832,6 +832,66 @@ for (const [width, height] of [
       document.querySelector(".nlist .gh")?.textContent?.includes("Angeheftet"),
     );
   }
+  if (width === 390) {
+    // Release the finger over the newly opened sheet. The synthetic click must not dismiss it.
+    const item = view.locator(".task-label").first();
+    await item.scrollIntoViewIfNeeded();
+    const cdp = await ctx.newCDPSession(page);
+    const r = await item.boundingBox();
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }],
+    });
+    await page.waitForTimeout(700);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.getByRole("menuitem", { name: "Text bearbeiten", exact: true }).waitFor({ timeout: 2500 });
+    await page.keyboard.press("Escape");
+    assert.equal(await view.locator("input:checked").count(), 2);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.locator("[data-more]").click();
+    const last = page.locator("[data-delete]");
+    await last.scrollIntoViewIfNeeded();
+    const box = await last.boundingBox();
+    assert.ok(
+      box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 845 && box.y + box.height <= 391,
+      JSON.stringify(box),
+    );
+    await page.keyboard.press("Escape");
+  } else if (width === 1280) {
+    const cb = view.locator("input.n-check").first();
+    await cb.focus();
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Text bearbeiten", exact: true }).waitFor({ timeout: 2500 });
+    await page.keyboard.press("Escape");
+    await cb.focus();
+    await page.keyboard.press("Space");
+    await page.waitForFunction(
+      () => document.querySelector("[data-save-state]")?.dataset.saveState === "saved",
+    );
+    assert.equal(await view.locator("input:checked").count(), 1);
+    // Manual text and a subsequent tick form one draft until Save.
+    await page.locator("[data-edit]").click();
+    const editor = page.locator("[data-editor]");
+    await editor.fill((await editor.inputValue()) + "\nManueller Entwurf");
+    await page.locator("[data-edit]").click();
+    await view.waitFor();
+    const before = fake.st.notes[0].text;
+    await view.locator(".task-label").first().click();
+    await page.waitForTimeout(800);
+    assert.equal(fake.st.notes[0].text, before);
+    await page.locator("[data-save]").click();
+    await page.waitForFunction(
+      () => document.querySelector("[data-save-state]")?.dataset.saveState === "saved",
+    );
+    assert.match(fake.st.notes[0].text, /Manueller Entwurf/);
+    fake.st.notes[0].rev++;
+    fake.st.notes[0].text += "\nAndere Sitzung";
+    await view.locator(".task-label").first().click();
+    await page.waitForFunction(
+      () => document.querySelector("[data-save-state]")?.dataset.saveState === "conflict",
+    );
+    assert.match(fake.st.notes[0].text, /Andere Sitzung/);
+  }
   console.log("ok - " + width + " px: checklist template, rapid saves, task/menu actions and reopening");
   await ctx.close();
 }

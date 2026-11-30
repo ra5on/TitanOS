@@ -13,6 +13,26 @@ export function rowMenu(node: HTMLElement, open: Open) {
 		clearTimeout(timer);
 		finger = undefined;
 	}
+	function endContact(e: PointerEvent) {
+		if (e.pointerId === finger) cancel();
+	}
+	// Lifting the finger after showModal() can target the new backdrop.
+	// Capture that generated click, even when its target is outside the row.
+	function disarm() {
+		document.removeEventListener('click', releaseClick, true);
+		document.removeEventListener('pointerdown', disarm, true);
+	}
+	function releaseClick(e: MouseEvent) {
+		disarm();
+		if (!e.detail) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	}
+	function arm() {
+		disarm();
+		document.addEventListener('click', releaseClick, true);
+		document.addEventListener('pointerdown', disarm, true);
+	}
 	function down(e: PointerEvent) {
 		cancel();
 		held = false;
@@ -23,6 +43,7 @@ export function rowMenu(node: HTMLElement, open: Open) {
 		finger = e.pointerId;
 		timer = setTimeout(() => {
 			held = true;
+			arm();
 			open(row, x, y);
 		}, 530);
 	}
@@ -33,15 +54,9 @@ export function rowMenu(node: HTMLElement, open: Open) {
 		const row = target(e);
 		if (!row || e.shiftKey) return;
 		e.preventDefault();
+		if (finger !== undefined) arm();
 		cancel();
 		if (!held) open(row, e.clientX, e.clientY);
-	}
-	function click(e: MouseEvent) {
-		if (held) {
-			e.preventDefault();
-			e.stopImmediatePropagation();
-			held = false;
-		}
 	}
 	function key(e: KeyboardEvent) {
 		const row = target(e);
@@ -53,22 +68,21 @@ export function rowMenu(node: HTMLElement, open: Open) {
 	}
 	node.addEventListener('pointerdown', down);
 	node.addEventListener('pointermove', move);
-	node.addEventListener('pointerup', cancel);
-	node.addEventListener('pointercancel', cancel);
-	node.addEventListener('pointerleave', cancel);
+	node.addEventListener('pointerup', endContact);
+	node.addEventListener('pointercancel', endContact);
+	node.addEventListener('pointerleave', endContact);
 	node.addEventListener('contextmenu', context, true);
-	node.addEventListener('click', click, true);
 	node.addEventListener('keydown', key);
 	return {
 		destroy() {
 			cancel();
 			node.removeEventListener('pointerdown', down);
 			node.removeEventListener('pointermove', move);
-			node.removeEventListener('pointerup', cancel);
-			node.removeEventListener('pointercancel', cancel);
-			node.removeEventListener('pointerleave', cancel);
+			node.removeEventListener('pointerup', endContact);
+			node.removeEventListener('pointercancel', endContact);
+			node.removeEventListener('pointerleave', endContact);
 			node.removeEventListener('contextmenu', context, true);
-			node.removeEventListener('click', click, true);
+			disarm();
 			node.removeEventListener('keydown', key);
 		},
 	};
