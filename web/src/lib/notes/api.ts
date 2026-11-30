@@ -19,6 +19,10 @@ export type Note = {
 	shares?: number;
 	attachments: Attachment[];
 	text?: string;
+	// 1.60 (PLAN §147)
+	tags?: string[];
+	template?: boolean;
+	trashed?: string;
 };
 export type Folder = {
 	id: string;
@@ -74,6 +78,9 @@ export function noteOf(raw: unknown): Note | null {
 			? n.attachments.map(attachmentOf).filter((a): a is Attachment => !!a)
 			: [],
 		text: typeof n.text === 'string' ? n.text : undefined,
+		tags: Array.isArray(n.tags) ? n.tags.filter((x): x is string => typeof x === 'string') : [],
+		template: n.template === true,
+		trashed: str(n.trashed) || undefined,
 	};
 }
 
@@ -158,6 +165,23 @@ export async function getVersion(id: string, rev: number): Promise<Version> {
 	const v = versionOf(await api.get(`/notes/notes/${enc(id)}/versions/${rev}`));
 	if (!v) throw bad();
 	return v;
+}
+// 1.60 (PLAN §147): the Papierkorb, templates and backlinks.
+export async function loadTrash(): Promise<{ notes: Note[]; days: number }> {
+	const raw = (await api.get<unknown>('/notes/trash')) as { notes?: unknown; days?: unknown };
+	const notes = Array.isArray(raw?.notes)
+		? raw.notes.map(noteOf).filter((n): n is Note => !!n)
+		: [];
+	return { notes, days: typeof raw?.days === 'number' ? raw.days : 30 };
+}
+export const emptyTrash = () => api.delete('/notes/trash');
+export const restoreNote = async (id: string) =>
+	must(noteOf(await api.put(`/notes/notes/${enc(id)}`, { restore: true })));
+export const setTemplate = async (id: string, template: boolean) =>
+	must(noteOf(await api.put(`/notes/notes/${enc(id)}`, { template })));
+export async function loadBacklinks(id: string): Promise<Note[]> {
+	const raw = (await api.get<unknown>(`/notes/notes/${enc(id)}/backlinks`)) as { notes?: unknown };
+	return Array.isArray(raw?.notes) ? raw.notes.map(noteOf).filter((n): n is Note => !!n) : [];
 }
 export const deleteNote = (id: string) => api.delete(`/notes/notes/${enc(id)}`);
 export const leaveShared = (id: string) => api.delete(`/notes/shared/${enc(id)}`);

@@ -41,6 +41,9 @@ type NoteView struct {
 	Shares      int          `json:"shares,omitempty"`
 	Attachments []Attachment `json:"attachments"`
 	Text        *string      `json:"text,omitempty"`
+	Tags        []string     `json:"tags,omitempty"`
+	Template    bool         `json:"template,omitempty"`
+	Trashed     time.Time    `json:"trashed,omitzero"`
 }
 
 // View is everything a viewer reaches: own and shared folders and notes.
@@ -51,7 +54,7 @@ type View struct {
 
 func (s *Store) noteView(r Ref, acc *account, n *Meta, viewer *account) NoteView {
 	v := NoteView{ID: handleIn(r, n.ID), Title: n.Title, Created: n.Created, Updated: n.Updated, Rev: n.Rev, Size: n.Size, By: n.By,
-		Attachments: slices.Clone(n.Attachments)}
+		Attachments: slices.Clone(n.Attachments), Tags: slices.Clone(n.Tags), Template: n.Template, Trashed: n.Trashed}
 	if v.Attachments == nil {
 		v.Attachments = []Attachment{}
 	}
@@ -82,8 +85,19 @@ func (s *Store) folderView(r Ref, acc *account, f *Folder) FolderView {
 	return v
 }
 
-// visibleLocked calls fn for every note a viewer reaches (s.mu held).
+// visibleLocked calls fn for every note a viewer reaches (s.mu held),
+// never one in the Papierkorb (trashLocked lists those).
 func (s *Store) visibleLocked(root *os.Root, viewer string, fn func(Ref, *account, *Meta)) error {
+	return s.reachLocked(root, viewer, func(r Ref, acc *account, n *Meta) {
+		if n.Trashed.IsZero() {
+			s.tagLocked(root, acc, n)
+			fn(r, acc, n)
+		}
+	})
+}
+
+// reachLocked calls fn for every note a viewer reaches, also trashed ones.
+func (s *Store) reachLocked(root *os.Root, viewer string, fn func(Ref, *account, *Meta)) error {
 	me, err := s.accountLocked(root, viewer)
 	if err != nil {
 		return err
@@ -141,6 +155,7 @@ func (s *Store) List(viewer string) (View, error) {
 		return View{}, err
 	}
 	if !me.stale {
+		s.purgeLocked(root, me)
 		for i := range me.ix.Folders {
 			out.Folders = append(out.Folders, s.folderView(Ref{Viewer: viewer, Owner: viewer, Rights: RightOwner}, me, &me.ix.Folders[i]))
 		}
@@ -202,10 +217,14 @@ func (s *Store) Get(viewer, handle string) (NoteView, error) {
 		return NoteView{}, err
 	}
 	_, n := acc.note(r.ID)
+	if !n.Trashed.IsZero() && r.Shared() {
+		return NoteView{}, ErrNotFound // in the owner's Papierkorb
+	}
 	text, err := readText(root, acc.name, n.ID)
 	if err != nil {
 		return NoteView{}, err
 	}
+	s.tagLocked(root, acc, n)
 	v := s.noteView(r, acc, n, s.accounts[viewer])
 	v.Text = &text
 	return v, nil
@@ -244,7 +263,7 @@ func (s *Store) Create(viewer, folder, text string) (NoteView, error) {
 		return NoteView{}, ErrFull
 	}
 	now := s.now()
-	n := Meta{ID: newID(), Folder: in, Title: TitleOf(text), Created: now, Updated: now, Rev: 1, Size: len(text), By: viewer}
+	n := Meta{ID: newID(), Folder: in, Title: TitleOf(text), Created: now, Updated: now, Rev: 1, Size: len(text), By: viewer, Tags: TagsOf(text), tagged: true}
 	if err := writeText(root, s, acc, n.ID, text); err != nil {
 		return NoteView{}, err
 	}
@@ -282,6 +301,10 @@ type Change struct {
 	Rev    int64
 	Folder *string
 	Pinned *bool
+	// 1.60: Template marks a template (the owner); Restore takes a note
+	// out of the Papierkorb (the owner).
+	Template *bool
+	Restore  bool
 }
 
 // Update changes a note's text (with its revision), its folder (the
@@ -306,6 +329,12 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 	}
 	i, n := acc.note(r.ID)
 	before := *n
+	if !n.Trashed.IsZero() && (c.Text != nil || c.Folder != nil || c.Pinned != nil || c.Template != nil) {
+		return NoteView{}, ErrInvalid
+	}
+	if (c.Restore || c.Template != nil) && r.Shared() {
+		return NoteView{}, ErrOwnerOnly
+	}
 	if c.Folder != nil {
 		if r.Shared() {
 			return NoteView{}, ErrOwnerOnly
@@ -347,6 +376,7 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 			return NoteView{}, err
 		}
 		n.Title, n.Size, n.By, n.Updated, n.Rev = TitleOf(*c.Text), len(*c.Text), viewer, s.now(), n.Rev+1
+		n.Tags, n.tagged = TagsOf(*c.Text), true
 		changed = true
 	}
 	if c.Folder != nil && *c.Folder != n.Folder {
@@ -354,6 +384,17 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 	}
 	if c.Pinned != nil && !r.Shared() && *c.Pinned != n.Pinned {
 		n.Pinned, changed = *c.Pinned, true
+	}
+	if c.Template != nil && *c.Template != n.Template {
+		n.Template, changed = *c.Template, true
+	}
+	if c.Restore && !n.Trashed.IsZero() {
+		n.Trashed, changed = time.Time{}, true
+		if n.Folder != "" {
+			if _, f := acc.folder(n.Folder); f == nil {
+				n.Folder = ""
+			}
+		}
 	}
 	if changed {
 		if err := s.saveLocked(root, acc); err != nil {
@@ -390,7 +431,22 @@ func (s *Store) Delete(viewer, handle string) error {
 		}
 		return ErrOwnerOnly
 	}
-	return s.deleteNotesLocked(root, acc, []string{r.ID})
+	// 1.60 (PLAN §147): into the Papierkorb first; gone for good only from
+	// there (Purge) or after TrashDays.
+	i, n := acc.note(r.ID)
+	if !n.Trashed.IsZero() {
+		if r.Shared() {
+			return ErrOwnerOnly
+		}
+		return s.deleteNotesLocked(root, acc, []string{r.ID})
+	}
+	before := *n
+	acc.ix.Notes[i].Trashed = s.now()
+	if err := s.saveLocked(root, acc); err != nil {
+		acc.ix.Notes[i] = before
+		return err
+	}
+	return nil
 }
 
 func (s *Store) deleteNotesLocked(root *os.Root, acc *account, ids []string) error {
@@ -568,11 +624,22 @@ func (s *Store) DeleteFolder(viewer, id string) error {
 			ids = append(ids, n.ID)
 		}
 	}
-	beforeFolders, beforeShares := slices.Clone(acc.ix.Folders), slices.Clone(acc.ix.Shares)
+	beforeFolders, beforeShares, beforeNotes := slices.Clone(acc.ix.Folders), slices.Clone(acc.ix.Shares), slices.Clone(acc.ix.Notes)
 	acc.ix.Folders = slices.DeleteFunc(acc.ix.Folders, func(f Folder) bool { return slices.Contains(all, f.ID) })
 	acc.ix.Shares = slices.DeleteFunc(acc.ix.Shares, func(sh Share) bool { return sh.Kind == "folder" && slices.Contains(all, sh.Target) })
-	if err := s.deleteNotesLocked(root, acc, ids); err != nil {
-		acc.ix.Folders, acc.ix.Shares = beforeFolders, beforeShares
+	// 1.60: the notes of the folder go into the Papierkorb (without their
+	// folder); restored, they stand at the top level.
+	now := s.now()
+	for i := range acc.ix.Notes {
+		if slices.Contains(ids, acc.ix.Notes[i].ID) {
+			acc.ix.Notes[i].Folder = ""
+			if acc.ix.Notes[i].Trashed.IsZero() {
+				acc.ix.Notes[i].Trashed = now
+			}
+		}
+	}
+	if err := s.saveLocked(root, acc); err != nil {
+		acc.ix.Folders, acc.ix.Shares, acc.ix.Notes = beforeFolders, beforeShares, beforeNotes
 		return err
 	}
 	return nil

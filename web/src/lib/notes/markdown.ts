@@ -158,6 +158,60 @@ md.core.ruler.after('inline', 'note-tasks', (state) => {
 	}
 });
 
+// 1.60 (PLAN §147): [[Titel]] links to another note, #tag filters by a
+// tag, headings get an id for the table of contents.
+md.inline.ruler.before('link', 'note-wiki', (state, silent) => {
+	const src = state.src.slice(state.pos);
+	const m = /^\[\[([^[\]|\n]{1,200})(?:\|([^[\]\n]{0,200}))?\]\]/.exec(src);
+	if (!m) return false;
+	if (!silent) {
+		const token = state.push('html_inline', '', 0);
+		const title = m[1].trim();
+		token.content = `<a href="#" class="n-wiki" data-wiki="${escape(title)}">${escape((m[2] ?? '').trim() || title)}</a>`;
+	}
+	state.pos += m[0].length;
+	return true;
+});
+md.inline.ruler.before('text', 'note-tag', (state, silent) => {
+	if (state.src.charCodeAt(state.pos) !== 0x23 /* # */) return false;
+	const prev = state.pos > 0 ? state.src[state.pos - 1] : ' ';
+	if (!/[\s(\[,;]/.test(prev)) return false;
+	const m = /^#([\p{L}\p{N}][\p{L}\p{N}_/-]{0,39})/u.exec(state.src.slice(state.pos));
+	if (!m || !/\p{L}/u.test(m[1])) return false;
+	const tag = m[1].replace(/[/_-]+$/, '').toLowerCase();
+	if (!silent) {
+		const token = state.push('html_inline', '', 0);
+		token.content = `<a href="#" class="n-tag" data-tag="${escape(tag)}">#${escape(m[1])}</a>`;
+	}
+	state.pos += m[0].length;
+	return true;
+});
+md.core.ruler.push('note-heading-ids', (state) => {
+	let n = 0;
+	for (const token of state.tokens)
+		if (token.type === 'heading_open') token.attrSet('id', `n-h-${n++}`);
+});
+
+/** The headings of a note for its table of contents (level, text, id as in noteHtml). */
+export function headingsOf(text: string): { level: number; text: string; id: string }[] {
+	const tokens = md.parse(text ?? '', { note: '', readOnly: true, labels: { open: '', done: '', code: '' } } satisfies Env);
+	const out: { level: number; text: string; id: string }[] = [];
+	let n = 0;
+	for (let i = 0; i < tokens.length; i++) {
+		if (tokens[i].type !== 'heading_open') continue;
+		const inline = tokens[i + 1];
+		out.push({
+			level: Number(tokens[i].tag.slice(1)),
+			text: (inline?.content ?? '').replace(
+				/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g,
+				(_, a, b) => b || a,
+			),
+			id: `n-h-${n++}`,
+		});
+	}
+	return out;
+}
+
 /** The note as HTML; `note` is the viewer's id (for its attachments). */
 export function noteHtml(
 	text: string,

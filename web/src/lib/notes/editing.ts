@@ -132,3 +132,88 @@ export function wrapEdit(text: string, start: number, end: number, mark: string)
 	const next = text.slice(0, start) + mark + sel + mark + text.slice(end);
 	return { text: next, start: start + mark.length, end: end + mark.length };
 }
+
+// 1.60 (PLAN §147): the table editor – the Markdown table at the caret as
+// rows of cells and back; a new one at the caret when there is none.
+export type Table = { start: number; end: number; rows: string[][] };
+
+const isRow = (line: string) => /^\s*\|.*\|\s*$/.test(line);
+const isRule = (line: string) => /^\s*\|(\s*:?-{1,}:?\s*\|)+\s*$/.test(line);
+
+function cells(line: string): string[] {
+	const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+	const out: string[] = [];
+	let cur = '';
+	for (let i = 0; i < inner.length; i++) {
+		if (inner[i] === '\\' && inner[i + 1] === '|') {
+			cur += '|';
+			i++;
+		} else if (inner[i] === '|') {
+			out.push(cur.trim());
+			cur = '';
+		} else cur += inner[i];
+	}
+	out.push(cur.trim());
+	return out;
+}
+
+/** The table the caret stands in (its lines and cells), or null. */
+export function tableAt(text: string, pos: number): Table | null {
+	const lines = text.split('\n');
+	let offset = 0;
+	let at = 0;
+	for (let i = 0; i < lines.length; i++) {
+		if (pos <= offset + lines[i].length) {
+			at = i;
+			break;
+		}
+		offset += lines[i].length + 1;
+		at = i;
+	}
+	if (!isRow(lines[at] ?? '')) return null;
+	let first = at;
+	while (first > 0 && isRow(lines[first - 1])) first--;
+	let last = at;
+	while (last + 1 < lines.length && isRow(lines[last + 1])) last++;
+	const block = lines.slice(first, last + 1);
+	if (block.length < 2 || !isRule(block[1])) return null;
+	const start = lines.slice(0, first).join('\n').length + (first > 0 ? 1 : 0);
+	const end = start + block.join('\n').length;
+	const rows = block.filter((_, i) => i !== 1).map(cells);
+	const width = Math.max(...rows.map((r) => r.length));
+	return { start, end, rows: rows.map((r) => [...r, ...Array(width - r.length).fill('')]) };
+}
+
+/** Rows of cells as a Markdown table (the first row is the head). */
+export function tableText(rows: string[][]): string {
+	const width = Math.max(1, ...rows.map((r) => r.length));
+	const clean = rows.map((r) =>
+		Array.from({ length: width }, (_, i) =>
+			(r[i] ?? '').replace(/\n/g, ' ').replace(/\|/g, '\\|').trim(),
+		),
+	);
+	const sizes = Array.from({ length: width }, (_, i) =>
+		Math.max(3, ...clean.map((r) => [...r[i]].length)),
+	);
+	const line = (r: string[]) =>
+		'| ' + r.map((c, i) => c + ' '.repeat(sizes[i] - [...c].length)).join(' | ') + ' |';
+	return [
+		line(clean[0] ?? []),
+		'| ' + sizes.map((n) => '-'.repeat(n)).join(' | ') + ' |',
+		...clean.slice(1).map(line),
+	].join('\n');
+}
+
+/** The table put back into the text (or a new one at pos). */
+export function tableEdit(text: string, table: Table | null, pos: number, rows: string[][]): Edit {
+	const body = tableText(rows);
+	if (table) {
+		const next = text.slice(0, table.start) + body + text.slice(table.end);
+		return { text: next, start: table.start + body.length, end: table.start + body.length };
+	}
+	const before = text.slice(0, pos);
+	const lead = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+	const next = before + lead + body + '\n' + text.slice(pos);
+	const caret = before.length + lead.length + body.length + 1;
+	return { text: next, start: caret, end: caret };
+}

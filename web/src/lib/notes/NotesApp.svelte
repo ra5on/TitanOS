@@ -14,7 +14,7 @@
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { formatBytes, formatDateTime } from '#lib/format.ts';
-	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
+	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import { ApiError } from '#lib/api.ts';
 	import ShareSheet from '#lib/pim/ShareSheet.svelte';
 	import { registerMenuCommands } from '#lib/menu-commands.svelte.ts';
@@ -31,6 +31,11 @@
 		folderContent,
 		getNote,
 		getVersion,
+		loadBacklinks,
+		loadTrash,
+		emptyTrash,
+		restoreNote,
+		setTemplate,
 		listVersions,
 		type Version,
 		leaveShared,
@@ -47,13 +52,28 @@
 		type Note,
 		type NotesView,
 	} from './api.ts';
-	import { noteHtml } from './markdown.ts';
-	import { codeEdit, enterEdit, lineEdit, pasteEdit, wrapEdit, type Edit } from './editing.ts';
+	import { headingsOf, noteHtml } from './markdown.ts';
+	import {
+		codeEdit,
+		enterEdit,
+		lineEdit,
+		pasteEdit,
+		tableAt,
+		tableEdit,
+		wrapEdit,
+		type Edit,
+		type Table,
+	} from './editing.ts';
 	import NavigationGuard from '#lib/operations/NavigationGuard.svelte';
 
 	let { standalone = false }: { standalone?: boolean } = $props();
 
-	type Place = { kind: 'all' } | { kind: 'shared' } | { kind: 'folder'; id: string };
+	type Place =
+		| { kind: 'all' }
+		| { kind: 'shared' }
+		| { kind: 'folder'; id: string }
+		| { kind: 'trash' }
+		| { kind: 'tag'; tag: string };
 
 	const compact = $derived(compactView());
 	let view = $state<NotesView | null>(null);
@@ -238,8 +258,62 @@
 	const folderOf = (id?: string) => (id ? folders.find((f) => f.id === id) : undefined);
 	const current = $derived(place.kind === 'folder' ? folderOf(place.id) : undefined);
 
+	// 1.60 (PLAN §147): the Papierkorb, #tags, the order of the list, the
+	// table of contents and the notes that link here.
+	let trash = $state<{ notes: Note[]; days: number } | null>(null);
+	async function loadTrashNow() {
+		try {
+			trash = await loadTrash();
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
+	const prefRead = (key: string, fallback: string) => {
+		try {
+			return localStorage.getItem(key) ?? fallback;
+		} catch {
+			return fallback;
+		}
+	};
+	const prefWrite = (key: string, value: string) => {
+		try {
+			localStorage.setItem(key, value);
+		} catch {
+			// a private window: holds until the page is left
+		}
+	};
+	let sortBy = $state(prefRead('titanos.notes.sort', 'updated'));
+	let tocOn = $state(prefRead('titanos.notes.toc', '1') === '1');
+	function setSort(v: string) {
+		sortBy = v;
+		prefWrite('titanos.notes.sort', v);
+	}
+	function setToc(on: boolean) {
+		tocOn = on;
+		prefWrite('titanos.notes.toc', on ? '1' : '0');
+	}
+	const allTags = $derived.by(() => {
+		const count = new Map<string, number>();
+		for (const n of view?.notes ?? [])
+			for (const tag of n.tags ?? []) count.set(tag, (count.get(tag) ?? 0) + 1);
+		return [...count].sort((a, b) => a[0].localeCompare(b[0])).map(([tag, n]) => ({ tag, n }));
+	});
+	const ownTemplates = $derived((view?.notes ?? []).filter((n) => n.template && !n.sharedBy));
+	let backlinks = $state<Note[]>([]);
+	const headings = $derived(note && !editing ? headingsOf(draft) : []);
+	function sorted(list: Note[]): Note[] {
+		const out = [...list];
+		if (sortBy === 'title') out.sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+		else if (sortBy === 'created') out.sort((a, b) => b.created.localeCompare(a.created));
+		return out;
+	}
 	const listed = $derived.by((): Note[] => {
+		if (place.kind === 'trash') return trash?.notes ?? [];
 		const all = view?.notes ?? [];
+		if (place.kind === 'tag') {
+			const tag = place.tag;
+			return all.filter((n) => n.tags?.includes(tag));
+		}
 		if (place.kind === 'shared') return all.filter((n) => n.sharedBy && !n.folder);
 		if (place.kind === 'folder') {
 			const inside = belowOf(folders, place.id);
@@ -247,14 +321,24 @@
 		}
 		return all;
 	});
-	const pinned = $derived(listed.filter((n) => n.pinned));
-	const rest = $derived(listed.filter((n) => !n.pinned));
+	const pinned = $derived(place.kind === 'trash' ? [] : sorted(listed.filter((n) => n.pinned)));
+	const rest = $derived(place.kind === 'trash' ? listed : sorted(listed.filter((n) => !n.pinned)));
 	const heading = $derived(
-		place.kind === 'shared' ? t('notes.side.shared') : current ? current.name : t('notes.side.all'),
+		place.kind === 'shared'
+			? t('notes.side.shared')
+			: place.kind === 'trash'
+				? t('notes.side.trash')
+				: place.kind === 'tag'
+					? '#' + place.tag
+					: current
+						? current.name
+						: t('notes.side.all'),
 	);
 	/** Where "Neue Notiz" puts a note: the open folder when the account may write there. */
 	const newIn = $derived(current && !current.readOnly ? current.id : '');
-	const canNew = $derived(place.kind !== 'shared' && !(current && current.readOnly));
+	const canNew = $derived(
+		place.kind !== 'shared' && place.kind !== 'trash' && !(current && current.readOnly),
+	);
 
 	const titleOf = (n: Pick<Note, 'title'>) => n.title || t('notes.untitled');
 	const when = (iso: string) => (iso ? formatDateTime(new Date(iso)) : '');
@@ -299,6 +383,13 @@
 			note = n;
 			draft = n.text ?? '';
 			resetHistory();
+			backlinks = [];
+			if (!n.trashed)
+				void loadBacklinks(id)
+					.then((list) => {
+						if (selected === id) backlinks = list;
+					})
+					.catch(() => {});
 		} catch (err) {
 			noteError = apiErrorText(err);
 		}
@@ -355,12 +446,40 @@
 		await open(id);
 	}
 
-	async function newNote() {
+	let tplOpen = $state(false);
+	const BUILTIN = ['meeting', 'shopping', 'project', 'diary', 'checklist'] as const;
+	function fillTemplate(text: string): string {
+		const now = new Date();
+		return text
+			.replaceAll('{date}', now.toLocaleDateString(document.documentElement.lang || undefined))
+			.replaceAll(
+				'{time}',
+				now.toLocaleTimeString(document.documentElement.lang || undefined, {
+					hour: '2-digit',
+					minute: '2-digit',
+				}),
+			);
+	}
+	async function fromTemplate(kind: string) {
+		tplOpen = false;
+		let text = '';
+		try {
+			if (BUILTIN.includes(kind as (typeof BUILTIN)[number]))
+				text = t(('notes.tpl.' + kind + '.text') as MessageKey);
+			else text = (await getNote(kind)).text ?? '';
+		} catch (err) {
+			notice = apiErrorText(err);
+			return;
+		}
+		await newNote(fillTemplate(text));
+	}
+	async function newNote(start = '') {
 		if (!(await leaveNote())) return;
 		busy = true;
 		notice = '';
 		try {
-			const n = await createNote(newIn, '');
+			const text = start || (place.kind === 'tag' ? '\n\n#' + place.tag : '');
+			const n = await createNote(newIn, text);
 			patchList(n);
 			query = '';
 			hits = null;
@@ -389,6 +508,14 @@
 	/** A click on a checkbox of the shown note ticks its line and saves. */
 	async function clickedNote(e: MouseEvent) {
 		const target = e.target as HTMLElement | null;
+		const wiki = target?.closest?.('a.n-wiki') as HTMLElement | null;
+		const tagLink = target?.closest?.('a.n-tag') as HTMLElement | null;
+		if (wiki || tagLink) {
+			e.preventDefault();
+			if (tagLink?.dataset.tag) pick({ kind: 'tag', tag: tagLink.dataset.tag });
+			else if (wiki?.dataset.wiki) await followLink(wiki.dataset.wiki);
+			return;
+		}
 		const box = target?.closest?.('input.n-check') as HTMLInputElement | null;
 		// 1.58 (owner: "wenn ich in das Feld tippe zum Bearbeiten, dass ich da
 		// dann direkt schreiben kann"): on the phone a tap on the text writes.
@@ -459,6 +586,20 @@
 	async function addBold() {
 		const el = await ensureEditing();
 		if (el) applyEdit(wrapEdit(draft, el.selectionStart, el.selectionEnd, '**'));
+	}
+
+	let askCreate = $state('');
+	/** [[Titel]]: the note of that title, or the question to make it. */
+	async function followLink(title: string) {
+		const want = title.trim().toLowerCase();
+		const hit = (view?.notes ?? []).find((n) => n.title.trim().toLowerCase() === want);
+		if (hit) await open(hit.id);
+		else askCreate = title.trim();
+	}
+	async function createLinked() {
+		const title = askCreate;
+		askCreate = '';
+		if (title) await newNote('# ' + title + '\n');
 	}
 
 	/** On the phone the note reaches the bottom of the screen (the toolbar sits there). */
@@ -722,6 +863,88 @@
 		}
 	}
 
+	let trashedNote = $state<Note | null>(null);
+	/** "Löschen": into the Papierkorb at once, with "Rückgängig" (1.60). */
+	async function toTrash(n: Note) {
+		if (n.sharedBy || n.trashed) {
+			askDelete = n;
+			return;
+		}
+		busy = true;
+		try {
+			await deleteNote(n.id);
+			trashedNote = n;
+			if (selected === n.id) {
+				selected = '';
+				note = null;
+				if (compact) level = 'list';
+			}
+			await reload();
+		} catch (err) {
+			notice = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+	async function restore(n: Note) {
+		busy = true;
+		try {
+			await restoreNote(n.id);
+			if (trashedNote?.id === n.id) trashedNote = null;
+			if (selected === n.id) await open(n.id);
+			await reload();
+			if (place.kind === 'trash') await loadTrashNow();
+		} catch (err) {
+			notice = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+	let askEmpty = $state(false);
+	async function confirmEmpty() {
+		askEmpty = false;
+		busy = true;
+		try {
+			await emptyTrash();
+			selected = '';
+			note = null;
+			await loadTrashNow();
+		} catch (err) {
+			notice = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+	async function toggleTemplate(n: Note) {
+		moreOpen = false;
+		try {
+			const saved = await setTemplate(n.id, !n.template);
+			patchList(saved);
+			if (note?.id === n.id) note = { ...note, template: saved.template };
+		} catch (err) {
+			notice = apiErrorText(err);
+		}
+	}
+	// The table editor (… › Tabelle): the table at the caret, or a new one.
+	let tableDialog = $state<{ table: Table | null; pos: number; rows: string[][] } | null>(null);
+	async function openTable() {
+		moreOpen = false;
+		ctx = null;
+		const el = await ensureEditing();
+		const pos = el?.selectionStart ?? draft.length;
+		const table = tableAt(draft, pos);
+		const head = [1, 2, 3].map((i) => t('notes.table.column', { n: i }));
+		tableDialog = {
+			table,
+			pos,
+			rows: table ? table.rows.map((r) => [...r]) : [head, ['', '', ''], ['', '', '']],
+		};
+	}
+	function tableApply() {
+		const d = tableDialog;
+		tableDialog = null;
+		if (d) applyEdit(tableEdit(draft, d.table, d.pos, d.rows));
+	}
 	async function confirmDelete() {
 		const n = askDelete;
 		if (!n) return;
@@ -729,6 +952,7 @@
 		try {
 			await deleteNote(n.id);
 			askDelete = null;
+			if (place.kind === 'trash') await loadTrashNow();
 			if (selected === n.id) {
 				selected = '';
 				note = null;
@@ -771,6 +995,10 @@
 		place = p;
 		query = '';
 		hits = null;
+		if (p.kind === 'trash') {
+			trashedNote = null;
+			void loadTrashNow();
+		}
 		if (compact) level = 'list';
 	}
 	function newFolder(parent = '') {
@@ -977,6 +1205,18 @@
 					</button>
 				</li>
 			{/if}
+			<li class="frow">
+				<button
+					type="button"
+					class="side-item"
+					class:active={place.kind === 'trash'}
+					aria-current={place.kind === 'trash' ? 'true' : undefined}
+					onclick={() => pick({ kind: 'trash' })}
+					data-place="trash"
+				>
+					<Icon name="trash" size={18} /><span class="label">{t('notes.side.trash')}</span>
+				</button>
+			</li>
 		</ul>
 		<div class="ghead">
 			<h2>{t('notes.side.folders')}</h2>
@@ -996,6 +1236,19 @@
 			<ul class="group">
 				{#each sharedFolders as f (f.id)}{@render folderRow(f, depthOf(folders, f.id))}{/each}
 			</ul>
+		{/if}
+		{#if allTags.length}
+			<h2 class="gh">{t('notes.side.tags')}</h2>
+			<div class="tags" data-tags>
+				{#each allTags as tg (tg.tag)}<button
+						type="button"
+						class="tagchip"
+						class:active={place.kind === 'tag' && place.tag === tg.tag}
+						aria-current={place.kind === 'tag' && place.tag === tg.tag ? 'true' : undefined}
+						onclick={() => pick({ kind: 'tag', tag: tg.tag })}
+						data-tag-filter={tg.tag}>#{tg.tag}<small>{tg.n}</small></button
+					>{/each}
+			</div>
 		{/if}
 	</nav>
 {/snippet}
@@ -1046,15 +1299,71 @@
 		<div class="lhead">
 			<h2 class="lt">{heading}</h2>
 			{#if canNew}
+				<div class="newwrap">
+					<button
+						type="button"
+						class="btn btn-primary"
+						disabled={busy}
+						onclick={() => void newNote()}
+						data-new-note><Icon name="newChat" size={16} />{t('notes.new')}</button
+					><button
+						type="button"
+						class="ic"
+						aria-expanded={tplOpen}
+						aria-haspopup="menu"
+						title={t('notes.tpl.choose')}
+						aria-label={t('notes.tpl.choose')}
+						onclick={() => (tplOpen = !tplOpen)}
+						data-templates><Icon name="chevronDown" size={18} /></button
+					>
+					{#if tplOpen}
+						<div class="menu tplmenu" role="menu" aria-label={t('notes.tpl.choose')}>
+							{#each BUILTIN as k (k)}<button
+									type="button"
+									role="menuitem"
+									onclick={() => void fromTemplate(k)}
+									data-template={k}
+									><Icon name="fileText" size={17} />{t(
+										('notes.tpl.' + k + '.name') as MessageKey,
+									)}</button
+								>{/each}
+							{#if ownTemplates.length}<hr />
+								{#each ownTemplates as tn (tn.id)}<button
+										type="button"
+										role="menuitem"
+										onclick={() => void fromTemplate(tn.id)}
+										><Icon name="star" size={17} />{titleOf(tn)}</button
+									>{/each}{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
+			{#if place.kind === 'trash' && listed.length}
 				<button
 					type="button"
-					class="btn btn-primary"
-					disabled={busy}
-					onclick={() => void newNote()}
-					data-new-note><Icon name="newChat" size={16} />{t('notes.new')}</button
+					class="btn small-btn btn-danger"
+					onclick={() => (askEmpty = true)}
+					data-empty-trash><Icon name="trash" size={15} />{t('notes.trash.empty')}</button
 				>
 			{/if}
 		</div>
+		{#if place.kind === 'trash'}
+			<p class="muted small">{t('notes.trash.hint', { days: trash?.days ?? 30 })}</p>
+		{:else}
+			<label class="sortrow">
+				<span>{t('notes.sort.label')}</span>
+				<select
+					class="nf"
+					value={sortBy}
+					onchange={(e) => setSort((e.currentTarget as HTMLSelectElement).value)}
+					data-sort
+				>
+					<option value="updated">{t('notes.sort.updated')}</option>
+					<option value="created">{t('notes.sort.created')}</option>
+					<option value="title">{t('notes.sort.title')}</option>
+				</select>
+			</label>
+		{/if}
 		<label class="search">
 			<Icon name="search" size={17} />
 			<input
@@ -1066,6 +1375,19 @@
 				data-notes-search
 			/>
 		</label>
+		{#if trashedNote}
+			<p class="pasted" role="status">
+				<Icon name="trash" size={15} /><span
+					>{t('notes.trash.moved', { name: titleOf(trashedNote) })}</span
+				>
+				<button
+					type="button"
+					class="btn small-btn"
+					onclick={() => trashedNote && void restore(trashedNote)}
+					data-trash-undo>{t('notes.undo')}</button
+				>
+			</p>
+		{/if}
 		{#if loadError}
 			<p class="notice-error" role="alert">{loadError}</p>
 			<button type="button" class="btn" onclick={() => void reload()}>{t('common.retry')}</button>
@@ -1079,7 +1401,15 @@
 				{#each hits as h (h.note.id)}{@render noteRow(h.note, h.line)}{/each}
 			</ul>
 		{:else if !listed.length}
-			<p class="muted none">{t(place.kind === 'all' ? 'notes.empty.all' : 'notes.empty.here')}</p>
+			<p class="muted none">
+				{t(
+					place.kind === 'all'
+						? 'notes.empty.all'
+						: place.kind === 'trash'
+							? 'notes.trash.none'
+							: 'notes.empty.here',
+				)}
+			</p>
 		{:else}
 			{#if pinned.length}
 				<h3 class="gh"><Icon name="pin" size={14} />{t('notes.pinnedGroup')}</h3>
@@ -1116,6 +1446,15 @@
 				onclick={() => pick({ kind: 'shared' })}
 				data-rail="shared"><Icon name="users" size={19} /></button
 			>{/if}
+		<button
+			type="button"
+			class="rentry"
+			class:current={place.kind === 'trash'}
+			title={t('notes.side.trash')}
+			aria-label={t('notes.side.trash')}
+			onclick={() => pick({ kind: 'trash' })}
+			data-rail="trash"><Icon name="trash" size={19} /></button
+		>
 		{#each [...own, ...sharedFolders] as f (f.id)}
 			<button
 				type="button"
@@ -1186,177 +1525,225 @@
 			<p class="notice-error" role="alert">{noteError}</p>
 		{:else if note}
 			{@const n = note}
-			<div class="tb" class:bottom={compact} role="toolbar" aria-label={t('notes.toolbar')}>
-				<div class="tb-tools">
-					{#if !n.readOnly}
-						<button
-							type="button"
-							class="ic"
-							aria-pressed={editing}
-							title={editing ? t('notes.view') : t('notes.edit')}
-							aria-label={editing ? t('notes.view') : t('notes.edit')}
-							onclick={() => void toggleEdit()}
-							data-edit><Icon name={editing ? 'eye' : 'edit'} size={19} /></button
-						>
-						<button
-							type="button"
-							class="ic"
-							title={t('notes.undo')}
-							aria-label={t('notes.undo')}
-							disabled={!editing || undoCount === 0}
-							onclick={undo}
-							data-undo><Icon name="undo" size={19} /></button
-						>
-						<button
-							type="button"
-							class="ic"
-							title={t('notes.redo')}
-							aria-label={t('notes.redo')}
-							disabled={!editing || redoStack.length === 0}
-							onclick={redo}
-							data-redo><Icon name="redo" size={19} /></button
-						>
-						<span class="tb-sep" aria-hidden="true"></span>
-						<button
-							type="button"
-							class="ic"
-							title={t('notes.checklist')}
-							aria-label={t('notes.checklist')}
-							onclick={() => void addChecklist()}
-							data-checklist><Icon name="checklist" size={19} /></button
-						>
-						<button
-							type="button"
-							class="ic"
-							title={t('notes.attach')}
-							aria-label={t('notes.attach')}
-							disabled={busy}
-							onclick={() => fileInput?.click()}
-							data-attach><Icon name="clip" size={19} /></button
-						>
-						<input
-							type="file"
-							multiple
-							hidden
-							bind:this={fileInput}
-							onchange={upload}
-							aria-label={t('notes.attach')}
-						/>
-					{/if}
-					<div class="more-wrap">
-						<button
-							type="button"
-							class="ic"
-							aria-expanded={moreOpen}
-							aria-haspopup="menu"
-							title={t('notes.more')}
-							aria-label={t('notes.more')}
-							onclick={() => ((ctx = null), (moreOpen = !moreOpen))}
-							data-more><Icon name="more" size={19} /></button
-						>
-						{#if moreOpen}
-							<div class="menu" class:up={compact} role="menu" aria-label={t('notes.more')}>
-								{#if !n.readOnly}
-									<button
-										type="button"
-										role="menuitem"
-										onclick={() => ((moreOpen = false), void addCode())}
-										data-code><Icon name="code" size={17} />{t('notes.codeBlock')}</button
-									>
-									<button
-										type="button"
-										role="menuitem"
-										onclick={() => ((moreOpen = false), void addHeading())}
-										><Icon name="fileText" size={17} />{t('notes.heading')}</button
-									>
-									<button
-										type="button"
-										role="menuitem"
-										onclick={() => ((moreOpen = false), void addBold())}
-										><Icon name="edit" size={17} />{t('notes.bold')}</button
-									>
-									<hr />
-								{/if}
-								<button
-									type="button"
-									role="menuitem"
-									onclick={() => ((moreOpen = false), void togglePin(n))}
-									data-pin
-									><Icon name="pin" size={17} />{n.pinned
-										? t('notes.unpin')
-										: t('notes.pin')}</button
-								>
-								{#if !n.sharedBy}
-									<button
-										type="button"
-										role="menuitem"
-										onclick={() => (
-											(moreOpen = false),
-											(share = { kind: 'note', id: n.id, name: titleOf(n) })
-										)}
-										data-share><Icon name="users" size={17} />{t('notes.share')}</button
-									>
-									<button
-										type="button"
-										role="menuitem"
-										onclick={() => ((moreOpen = false), (moveDialog = n.folder ?? ''))}
-										data-move><Icon name="folder" size={17} />{t('notes.moveTitle')}</button
-									>
-								{/if}
-								<button
-									type="button"
-									role="menuitem"
-									onclick={() => void openVersions()}
-									data-versions><Icon name="clock" size={17} />{t('notes.versions')}</button
-								>
-								{#if !n.sharedBy || (!n.readOnly && n.folder)}
-									<hr />
-									<button
-										type="button"
-										role="menuitem"
-										class="danger"
-										onclick={() => ((moreOpen = false), (askDelete = n))}
-										data-delete><Icon name="trash" size={17} />{t('notes.delete')}</button
-									>
-								{:else if n.sharedBy && !n.folder}
-									<hr />
-									<button
-										type="button"
-										role="menuitem"
-										onclick={() => (
-											(moreOpen = false),
-											(askLeave = { id: n.id, name: titleOf(n) })
-										)}><Icon name="close" size={17} />{t('notes.leave')}</button
-									>
-								{/if}
-							</div>
-						{/if}
-					</div>
-				</div>
-				{#if !n.readOnly}
-					<div class="tb-save">
-						<span
-							class:sr-only={compact}
-							class="save"
-							class:warn={saveState === 'conflict' || saveState === 'error'}
-							role="status"
-							data-save-state={saveState}>{saveText}</span
-						>
-						{#if !autosave || saveState === 'error'}
+			{#if n.trashed}
+				<p class="trashed" role="status">
+					<Icon name="trash" size={16} /><span
+						>{t('notes.trash.in', { when: when(n.trashed) })}</span
+					>
+					<button
+						type="button"
+						class="btn small-btn btn-primary"
+						disabled={busy}
+						onclick={() => void restore(n)}
+						data-restore-note>{t('notes.trash.restore')}</button
+					>
+					<button
+						type="button"
+						class="btn small-btn btn-danger"
+						disabled={busy}
+						onclick={() => (askDelete = n)}
+						data-forever>{t('notes.trash.forever')}</button
+					>
+				</p>
+			{:else}
+				<div class="tb" class:bottom={compact} role="toolbar" aria-label={t('notes.toolbar')}>
+					<div class="tb-tools">
+						{#if !n.readOnly}
 							<button
 								type="button"
-								class="btn btn-primary small-btn"
-								disabled={saveState === 'saved' ||
-									saveState === 'saving' ||
-									saveState === 'conflict'}
-								onclick={() => void flush(true)}
-								title={t('notes.saveKeys')}
-								data-save>{t('notes.saveNow')}</button
+								class="ic"
+								aria-pressed={editing}
+								title={editing ? t('notes.view') : t('notes.edit')}
+								aria-label={editing ? t('notes.view') : t('notes.edit')}
+								onclick={() => void toggleEdit()}
+								data-edit><Icon name={editing ? 'eye' : 'edit'} size={19} /></button
 							>
+							<button
+								type="button"
+								class="ic"
+								title={t('notes.undo')}
+								aria-label={t('notes.undo')}
+								disabled={!editing || undoCount === 0}
+								onclick={undo}
+								data-undo><Icon name="undo" size={19} /></button
+							>
+							<button
+								type="button"
+								class="ic"
+								title={t('notes.redo')}
+								aria-label={t('notes.redo')}
+								disabled={!editing || redoStack.length === 0}
+								onclick={redo}
+								data-redo><Icon name="redo" size={19} /></button
+							>
+							<span class="tb-sep" aria-hidden="true"></span>
+							<button
+								type="button"
+								class="ic"
+								title={t('notes.checklist')}
+								aria-label={t('notes.checklist')}
+								onclick={() => void addChecklist()}
+								data-checklist><Icon name="checklist" size={19} /></button
+							>
+							<button
+								type="button"
+								class="ic"
+								title={t('notes.attach')}
+								aria-label={t('notes.attach')}
+								disabled={busy}
+								onclick={() => fileInput?.click()}
+								data-attach><Icon name="clip" size={19} /></button
+							>
+							<input
+								type="file"
+								multiple
+								hidden
+								bind:this={fileInput}
+								onchange={upload}
+								aria-label={t('notes.attach')}
+							/>
 						{/if}
+						<div class="more-wrap">
+							<button
+								type="button"
+								class="ic"
+								aria-expanded={moreOpen}
+								aria-haspopup="menu"
+								title={t('notes.more')}
+								aria-label={t('notes.more')}
+								onclick={() => ((ctx = null), (moreOpen = !moreOpen))}
+								data-more><Icon name="more" size={19} /></button
+							>
+							{#if moreOpen}
+								<div class="menu" class:up={compact} role="menu" aria-label={t('notes.more')}>
+									{#if !n.readOnly}
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => ((moreOpen = false), void addCode())}
+											data-code><Icon name="code" size={17} />{t('notes.codeBlock')}</button
+										>
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => ((moreOpen = false), void addHeading())}
+											><Icon name="fileText" size={17} />{t('notes.heading')}</button
+										>
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => ((moreOpen = false), void addBold())}
+											><Icon name="edit" size={17} />{t('notes.bold')}</button
+										>
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => void openTable()}
+											data-table><Icon name="grid" size={17} />{t('notes.table.menu')}</button
+										>
+										<hr />
+									{/if}
+									<button
+										type="button"
+										role="menuitem"
+										onclick={() => ((moreOpen = false), void togglePin(n))}
+										data-pin
+										><Icon name="pin" size={17} />{n.pinned
+											? t('notes.unpin')
+											: t('notes.pin')}</button
+									>
+									{#if !n.sharedBy}
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => (
+												(moreOpen = false),
+												(share = { kind: 'note', id: n.id, name: titleOf(n) })
+											)}
+											data-share><Icon name="users" size={17} />{t('notes.share')}</button
+										>
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => ((moreOpen = false), (moveDialog = n.folder ?? ''))}
+											data-move><Icon name="folder" size={17} />{t('notes.moveTitle')}</button
+										>
+									{/if}
+									<button
+										type="button"
+										role="menuitem"
+										onclick={() => void openVersions()}
+										data-versions><Icon name="clock" size={17} />{t('notes.versions')}</button
+									>
+									<button
+										type="button"
+										role="menuitemcheckbox"
+										aria-checked={tocOn}
+										onclick={() => ((moreOpen = false), setToc(!tocOn))}
+										data-toc-toggle
+										><Icon name="list" size={17} />{tocOn
+											? t('notes.toc.hide')
+											: t('notes.toc.show')}</button
+									>
+									{#if !n.sharedBy}<button
+											type="button"
+											role="menuitemcheckbox"
+											aria-checked={!!n.template}
+											onclick={() => void toggleTemplate(n)}
+											data-template-toggle
+											><Icon name="star" size={17} />{n.template
+												? t('notes.tpl.unmark')
+												: t('notes.tpl.mark')}</button
+										>{/if}
+									{#if !n.sharedBy || (!n.readOnly && n.folder)}
+										<hr />
+										<button
+											type="button"
+											role="menuitem"
+											class="danger"
+											onclick={() => ((moreOpen = false), void toTrash(n))}
+											data-delete><Icon name="trash" size={17} />{t('notes.delete')}</button
+										>
+									{:else if n.sharedBy && !n.folder}
+										<hr />
+										<button
+											type="button"
+											role="menuitem"
+											onclick={() => (
+												(moreOpen = false),
+												(askLeave = { id: n.id, name: titleOf(n) })
+											)}><Icon name="close" size={17} />{t('notes.leave')}</button
+										>
+									{/if}
+								</div>
+							{/if}
+						</div>
 					</div>
-				{/if}
-			</div>
+					{#if !n.readOnly}
+						<div class="tb-save">
+							<span
+								class:sr-only={compact}
+								class="save"
+								class:warn={saveState === 'conflict' || saveState === 'error'}
+								role="status"
+								data-save-state={saveState}>{saveText}</span
+							>
+							{#if !autosave || saveState === 'error'}
+								<button
+									type="button"
+									class="btn btn-primary small-btn"
+									disabled={saveState === 'saved' ||
+										saveState === 'saving' ||
+										saveState === 'conflict'}
+									onclick={() => void flush(true)}
+									title={t('notes.saveKeys')}
+									data-save>{t('notes.saveNow')}</button
+								>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
 			<p class="state">
 				{#if n.sharedBy}<span
 						><Icon name="users" size={14} />{t('notes.sharedBy', {
@@ -1406,6 +1793,22 @@
 					spellcheck="true"
 					data-editor></textarea>
 			{:else}
+				{#if tocOn && headings.length >= 2}
+					<nav class="toc" aria-label={t('notes.toc.label')} data-toc>
+						<b>{t('notes.toc.label')}</b>
+						<ol>
+							{#each headings as h (h.id)}<li style:--lvl={h.level - 1}>
+									<a
+										href={'#' + h.id}
+										onclick={(e) => {
+											e.preventDefault();
+											document.getElementById(h.id)?.scrollIntoView({ block: 'start' });
+										}}>{h.text}</a
+									>
+								</li>{/each}
+						</ol>
+					</nav>
+				{/if}
 				<!-- The checkboxes inside are the controls; a click on one ticks its line. -->
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<article
@@ -1422,6 +1825,16 @@
 						<p class="muted">{t('notes.emptyNote')}</p>
 					{/if}
 				</article>
+			{/if}
+			{#if !editing && backlinks.length}
+				<h3 class="gh"><Icon name="link" size={14} />{t('notes.backlinks')}</h3>
+				<ul class="group" data-backlinks>
+					{#each backlinks as b (b.id)}<li>
+							<button type="button" class="nrow" onclick={() => void open(b.id)}
+								><span class="ntitle">{titleOf(b)}</span></button
+							>
+						</li>{/each}
+				</ul>
 			{/if}
 			{#if n.attachments.length}
 				<h3 class="gh">{t('notes.attachments')}</h3>
@@ -1484,6 +1897,99 @@
 				>
 			</div>
 		</form>
+	</Dialog>
+{/if}
+
+{#if askCreate}
+	<Dialog title={t('notes.link.createTitle')} onclose={() => (askCreate = '')}>
+		<p>{t('notes.link.createText', { name: askCreate })}</p>
+		<div class="dialog-actions">
+			<button type="button" class="btn" onclick={() => (askCreate = '')}
+				>{t('common.cancel')}</button
+			>
+			<button
+				type="button"
+				class="btn btn-primary"
+				onclick={() => void createLinked()}
+				data-create-linked>{t('notes.new')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
+{#if askEmpty}
+	<Dialog title={t('notes.trash.emptyTitle')} locked={busy} onclose={() => (askEmpty = false)}>
+		<p>{t('notes.trash.emptyText', { n: trash?.notes.length ?? 0 })}</p>
+		<div class="dialog-actions">
+			<button type="button" class="btn" onclick={() => (askEmpty = false)}
+				>{t('common.cancel')}</button
+			>
+			<button
+				type="button"
+				class="btn btn-danger"
+				onclick={() => void confirmEmpty()}
+				data-empty-confirm>{t('notes.trash.empty')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
+{#if tableDialog}
+	<Dialog title={t('notes.table.title')} onclose={() => (tableDialog = null)}>
+		<div class="tgrid" style:--cols={tableDialog.rows[0]?.length ?? 1} data-table-grid>
+			{#each tableDialog.rows as row, r (r)}
+				{#each row as _cell, c (c)}<input
+						class="nf"
+						class:head={r === 0}
+						bind:value={tableDialog.rows[r][c]}
+						aria-label={t('notes.table.cell', { row: r + 1, col: c + 1 })}
+					/>{/each}
+			{/each}
+		</div>
+		<div class="tactions">
+			<button
+				type="button"
+				class="btn small-btn"
+				onclick={() =>
+					tableDialog &&
+					(tableDialog.rows = [...tableDialog.rows, tableDialog.rows[0].map(() => '')])}
+				data-table-row><Icon name="plus" size={15} />{t('notes.table.addRow')}</button
+			>
+			<button
+				type="button"
+				class="btn small-btn"
+				onclick={() =>
+					tableDialog &&
+					(tableDialog.rows = tableDialog.rows.map((r, i) => [
+						...r,
+						i === 0 ? t('notes.table.column', { n: r.length + 1 }) : '',
+					]))}
+				data-table-col><Icon name="plus" size={15} />{t('notes.table.addCol')}</button
+			>
+			<button
+				type="button"
+				class="btn small-btn"
+				disabled={tableDialog.rows.length <= 2}
+				onclick={() => tableDialog && (tableDialog.rows = tableDialog.rows.slice(0, -1))}
+				><Icon name="minus" size={15} />{t('notes.table.delRow')}</button
+			>
+			<button
+				type="button"
+				class="btn small-btn"
+				disabled={(tableDialog.rows[0]?.length ?? 1) <= 1}
+				onclick={() =>
+					tableDialog && (tableDialog.rows = tableDialog.rows.map((r) => r.slice(0, -1)))}
+				><Icon name="minus" size={15} />{t('notes.table.delCol')}</button
+			>
+		</div>
+		<div class="dialog-actions">
+			<button type="button" class="btn" onclick={() => (tableDialog = null)}
+				>{t('common.cancel')}</button
+			>
+			<button type="button" class="btn btn-primary" onclick={tableApply} data-table-apply
+				>{t('notes.table.apply')}</button
+			>
+		</div>
 	</Dialog>
 {/if}
 
@@ -1617,6 +2123,9 @@
 			>
 			<button type="button" role="menuitem" onclick={() => void ctxRun('checklist')}
 				><Icon name="checklist" size={17} />{t('notes.checklist')}</button
+			>
+			<button type="button" role="menuitem" onclick={() => void openTable()}
+				><Icon name="grid" size={17} />{t('notes.table.menu')}</button
 			>
 			<button type="button" role="menuitem" onclick={() => void ctxRun('code')}
 				><Icon name="code" size={17} />{t('notes.ctx.code')}</button
@@ -2144,6 +2653,104 @@
 		gap: var(--space-2);
 		margin: 0;
 		font-size: var(--text-sm);
+	}
+	.newwrap {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.tplmenu {
+		left: auto;
+		right: 0;
+	}
+	.sortrow {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		font-size: var(--text-sm);
+	}
+	.tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.tagchip {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-height: 32px;
+		padding: 0 10px;
+		border: 0;
+		border-radius: 999px;
+		background: var(--srow-bg);
+		color: var(--text);
+		font: inherit;
+		font-size: var(--text-sm);
+		cursor: pointer;
+	}
+	.tagchip.active {
+		background: color-mix(in srgb, var(--accent) 22%, transparent);
+		font-weight: 600;
+	}
+	.tagchip small {
+		font-size: 0.8em;
+	}
+	.trashed {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		margin: 0;
+		padding: var(--space-2) var(--space-3);
+		border-radius: 12px;
+		background: var(--srow-bg);
+	}
+	.toc {
+		padding: var(--space-2) var(--space-3);
+		border-radius: 12px;
+		background: var(--srow-bg);
+		font-size: var(--text-sm);
+	}
+	.toc ol {
+		list-style: none;
+		margin: 4px 0 0;
+		padding: 0;
+		display: grid;
+		gap: 2px;
+	}
+	.toc li {
+		padding-left: calc(var(--lvl, 0) * 14px);
+	}
+	.toc a {
+		color: var(--accent-text, var(--accent));
+		overflow-wrap: break-word;
+	}
+	.md :global(a.n-wiki) {
+		text-decoration: underline dotted;
+	}
+	.md :global(a.n-tag) {
+		text-decoration: none;
+		padding: 0 4px;
+		border-radius: 6px;
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+	}
+	.tgrid {
+		display: grid;
+		grid-template-columns: repeat(var(--cols), minmax(7rem, 1fr));
+		gap: 4px;
+		overflow-x: auto;
+		max-height: 50vh;
+	}
+	.tgrid input.head {
+		font-weight: 600;
+	}
+	.tactions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: var(--space-2);
 	}
 	.rail {
 		display: flex;

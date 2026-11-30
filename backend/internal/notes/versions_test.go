@@ -68,8 +68,11 @@ func TestNotesVersions158(t *testing.T) {
 	if err != nil || st.Mode().Perm() != 0600 {
 		t.Fatalf("file %v %v", st, err)
 	}
-	if err := s.Delete("anna", n.ID); err != nil {
-		t.Fatal(err)
+	// Into the Papierkorb (1.60) keeps them; deleting it from there takes them.
+	for range 2 {
+		if err := s.Delete("anna", n.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "anna", "v", n.ID+".json")); !os.IsNotExist(err) {
 		t.Fatalf("versions left behind: %v", err)
