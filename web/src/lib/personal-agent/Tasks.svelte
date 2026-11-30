@@ -1,0 +1,477 @@
+<script lang="ts">
+	// 1.55 (PLAN §139, owner 29.11.2026: "geplante Aufgaben manuell
+	// erstellen … Titel, die Anweisung und wann er das ausführen soll"): the
+	// scheduled tasks on the page Aufträge – a list with the next run, pause,
+	// run now, edit and delete, and an editor whose repetition works as in
+	// the calendar. Each run is an answer of the Agent in the task's chat.
+	import { onMount } from 'svelte';
+	import Icon from '#lib/components/Icon.svelte';
+	import Dialog from '#lib/components/Dialog.svelte';
+	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+	import {
+		listTasks,
+		addTask,
+		changeTask,
+		deleteTask,
+		runTask,
+		type Repeat,
+		type Task,
+		type TaskInput,
+	} from './api.ts';
+	import { msg } from './labels.ts';
+	let { onopen }: { onopen?: (chatId: string) => void } = $props();
+	let tasks = $state<Task[]>([]),
+		error = $state(''),
+		busy = $state(''),
+		editing = $state<(TaskInput & { id?: string }) | null>(null),
+		removing = $state<Task | null>(null),
+		saving = $state(false),
+		formError = $state('');
+	const kinds: Repeat['kind'][] = ['once', 'days', 'weekdays', 'monthly', 'yearly', 'hours'];
+	// Monday first, as in the calendar.
+	const week = [1, 2, 3, 4, 5, 6, 0];
+	function today(): string {
+		const d = new Date();
+		return (
+			d.getFullYear() +
+			'-' +
+			String(d.getMonth() + 1).padStart(2, '0') +
+			'-' +
+			String(d.getDate()).padStart(2, '0')
+		);
+	}
+	async function load() {
+		try {
+			const list = await listTasks();
+			tasks = Array.isArray(list) ? list : [];
+		} catch (e) {
+			error = apiErrorText(e);
+		}
+	}
+	onMount(() => void load());
+	function fresh() {
+		formError = '';
+		editing = {
+			title: '',
+			prompt: '',
+			repeat: { kind: 'days', every: 1, times: ['08:00'], start: today(), end: 'never' },
+		};
+	}
+	function edit(task: Task) {
+		formError = '';
+		editing = {
+			id: task.id,
+			title: task.title,
+			prompt: task.prompt,
+			paused: task.paused,
+			repeat: {
+				...task.repeat,
+				every: task.repeat.every || 1,
+				days: [...(task.repeat.days ?? [])],
+				times: [...task.repeat.times],
+				end: task.repeat.end || 'never',
+			},
+		};
+	}
+	function dayName(d: number): string {
+		return msg('task.day.' + d);
+	}
+	function when(task: Task): string {
+		if (task.paused) return msg('task.paused');
+		if (!task.next) return msg('task.over');
+		return t('pa.task.next' as MessageKey, {
+			time: new Date(task.next).toLocaleString(undefined, {
+				weekday: 'short',
+				day: 'numeric',
+				month: 'numeric',
+				year: 'numeric',
+				hour: '2-digit',
+				minute: '2-digit',
+			}),
+		});
+	}
+	function rule(r: Repeat): string {
+		const times = r.times.join(', ');
+		switch (r.kind) {
+			case 'once':
+				return t('pa.task.rule.once' as MessageKey, {
+					date: new Date(r.start + 'T12:00').toLocaleDateString(),
+					times,
+				});
+			case 'days':
+				return (r.every ?? 1) === 1
+					? t('pa.task.rule.daily' as MessageKey, { times })
+					: t('pa.task.rule.days' as MessageKey, { n: r.every ?? 1, times });
+			case 'weekdays':
+				return t('pa.task.rule.weekdays' as MessageKey, {
+					days: week
+						.filter((d) => r.days?.includes(d))
+						.map(dayName)
+						.join(', '),
+					times,
+				});
+			case 'monthly':
+				return t('pa.task.rule.monthly' as MessageKey, {
+					day: Number(r.start.slice(8, 10)),
+					times,
+				});
+			case 'yearly':
+				return t('pa.task.rule.yearly' as MessageKey, {
+					date: new Date(r.start + 'T12:00').toLocaleDateString(undefined, {
+						day: 'numeric',
+						month: 'long',
+					}),
+					times,
+				});
+			case 'hours':
+				return t('pa.task.rule.hours' as MessageKey, { n: r.every ?? 1, time: r.times[0] });
+		}
+	}
+	async function save() {
+		if (!editing || saving) return;
+		saving = true;
+		formError = '';
+		const { id, ...input } = editing;
+		try {
+			if (id) await changeTask(id, input);
+			else await addTask(input);
+			editing = null;
+			await load();
+		} catch (e) {
+			formError = apiErrorText(e);
+		} finally {
+			saving = false;
+		}
+	}
+	async function act(task: Task, what: 'pause' | 'run') {
+		busy = task.id;
+		error = '';
+		try {
+			if (what === 'pause') await changeTask(task.id, { paused: !task.paused });
+			else {
+				const job = await runTask(task.id);
+				if (job?.request?.chatId) onopen?.(job.request.chatId);
+			}
+			await load();
+		} catch (e) {
+			error = apiErrorText(e);
+		} finally {
+			busy = '';
+		}
+	}
+	async function remove() {
+		if (!removing) return;
+		busy = removing.id;
+		try {
+			await deleteTask(removing.id);
+			removing = null;
+			await load();
+		} catch (e) {
+			error = apiErrorText(e);
+		} finally {
+			busy = '';
+		}
+	}
+	function toggleDay(d: number) {
+		if (!editing) return;
+		const days = editing.repeat.days ?? [];
+		editing.repeat.days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d];
+	}
+</script>
+
+<section class="pa-tasks" aria-labelledby="pa-tasks-title">
+	<div class="pa-title-row">
+		<h2 id="pa-tasks-title">{msg('task.title')}</h2>
+		<button class="pa-button" onclick={fresh}><Icon name="plus" />{msg('task.new')}</button>
+	</div>
+	<p class="pa-muted">{msg('task.note')}</p>
+	{#if error}<p class="pa-warning" role="alert">{error}</p>{/if}
+	{#if !tasks.length}<p class="pa-muted">{msg('task.none')}</p>{/if}
+	<ul class="pa-task-list">
+		{#each tasks as task (task.id)}<li class="pa-task" class:paused={task.paused}>
+				<button class="pa-task-main" onclick={() => edit(task)}
+					><Icon name={task.paused ? 'pause' : 'clock'} /><span
+						><b>{task.title}</b><small>{rule(task.repeat)}</small><small>{when(task)}</small></span
+					></button
+				>
+				<div class="pa-task-actions">
+					<button
+						class="pa-icon"
+						disabled={busy === task.id}
+						aria-label={msg('task.runNow')}
+						title={msg('task.runNow')}
+						onclick={() => act(task, 'run')}><Icon name="play" /></button
+					>
+					<button
+						class="pa-icon"
+						disabled={busy === task.id}
+						aria-label={msg(task.paused ? 'task.resume' : 'task.pause')}
+						title={msg(task.paused ? 'task.resume' : 'task.pause')}
+						onclick={() => act(task, 'pause')}
+						><Icon name={task.paused ? 'repeat' : 'pause'} /></button
+					>
+					<button
+						class="pa-icon"
+						disabled={busy === task.id}
+						aria-label={msg('task.delete')}
+						title={msg('task.delete')}
+						onclick={() => (removing = task)}><Icon name="trash" /></button
+					>
+				</div>
+			</li>{/each}
+	</ul>
+</section>
+
+{#if editing}
+	<Dialog
+		title={msg(editing.id ? 'task.edit' : 'task.new')}
+		locked={saving}
+		onclose={() => (editing = null)}
+	>
+		<form
+			class="pa-task-form"
+			onsubmit={(e) => {
+				e.preventDefault();
+				void save();
+			}}
+		>
+			<label class="pa-task-field"
+				>{msg('task.name')}<input
+					class="field"
+					type="text"
+					required
+					maxlength="120"
+					bind:value={editing.title}
+				/></label
+			>
+			<label class="pa-task-field"
+				>{msg('task.prompt')}<textarea
+					class="field"
+					rows="4"
+					required
+					maxlength="8000"
+					placeholder={msg('task.promptHint')}
+					bind:value={editing.prompt}></textarea></label
+			>
+			<label class="pa-task-field"
+				>{msg('task.repeat')}<select class="field" bind:value={editing.repeat.kind}
+					>{#each kinds as k (k)}<option value={k}>{msg('task.kind.' + k)}</option>{/each}</select
+				></label
+			>
+			{#if editing.repeat.kind === 'days' || editing.repeat.kind === 'hours'}<label class="pa-field"
+					>{msg(editing.repeat.kind === 'hours' ? 'task.everyHours' : 'task.everyDays')}<input
+						type="number"
+						min="1"
+						max={editing.repeat.kind === 'hours' ? 168 : 365}
+						bind:value={editing.repeat.every}
+					/></label
+				>{/if}
+			{#if editing.repeat.kind === 'weekdays'}<fieldset class="pa-task-days">
+					<legend>{msg('task.days')}</legend>
+					{#each week as d (d)}<button
+							type="button"
+							aria-pressed={editing.repeat.days?.includes(d) ?? false}
+							onclick={() => toggleDay(d)}
+							>{#if editing.repeat.days?.includes(d)}<Icon name="check" size={14} />{/if}{dayName(
+								d,
+							)}</button
+						>{/each}
+				</fieldset>{/if}
+			<label class="pa-task-field"
+				>{msg(
+					editing.repeat.kind === 'once'
+						? 'task.date'
+						: editing.repeat.kind === 'monthly' || editing.repeat.kind === 'yearly'
+							? 'task.firstDate'
+							: 'task.start',
+				)}<input class="field" type="date" required bind:value={editing.repeat.start} /></label
+			>
+			<fieldset class="pa-task-times">
+				<legend
+					>{msg(
+						editing.repeat.kind === 'hours'
+							? 'task.firstTime'
+							: editing.repeat.kind === 'once'
+								? 'task.time'
+								: 'task.times',
+					)}</legend
+				>
+				{#each editing.repeat.times as _, i (i)}<div class="pa-task-time">
+						<input
+							class="field"
+							type="time"
+							required
+							aria-label={msg('task.time') + ' ' + (i + 1)}
+							bind:value={editing.repeat.times[i]}
+						/>{#if editing.repeat.times.length > 1}<button
+								type="button"
+								class="pa-icon"
+								aria-label={msg('task.removeTime')}
+								onclick={() => editing && editing.repeat.times.splice(i, 1)}
+								><Icon name="minus" /></button
+							>{/if}
+					</div>{/each}
+				{#if editing.repeat.kind !== 'once' && editing.repeat.kind !== 'hours' && editing.repeat.times.length < 12}<button
+						type="button"
+						class="pa-button"
+						onclick={() => editing && editing.repeat.times.push('12:00')}
+						><Icon name="plus" />{msg('task.addTime')}</button
+					>{/if}
+			</fieldset>
+			{#if editing.repeat.kind !== 'once'}
+				<label class="pa-task-field"
+					>{msg('task.end')}<select class="field" bind:value={editing.repeat.end}
+						><option value="never">{msg('task.endNever')}</option><option value="date"
+							>{msg('task.endDate')}</option
+						><option value="count">{msg('task.endCount')}</option></select
+					></label
+				>
+				{#if editing.repeat.end === 'date'}<label class="pa-task-field"
+						>{msg('task.endDate')}<input
+							class="field"
+							type="date"
+							required
+							bind:value={editing.repeat.endDate}
+						/></label
+					>{/if}
+				{#if editing.repeat.end === 'count'}<label class="pa-task-field"
+						>{msg('task.runs')}<input
+							class="field"
+							type="number"
+							min="1"
+							max="10000"
+							required
+							bind:value={editing.repeat.endCount}
+						/></label
+					>{/if}
+			{/if}
+			<p class="hint">{msg('task.rights')}</p>
+			{#if formError}<p class="notice-error" role="alert">{formError}</p>{/if}
+			<div class="dialog-actions">
+				<button type="button" class="btn" disabled={saving} onclick={() => (editing = null)}
+					>{msg('cancel')}</button
+				>
+				<button type="submit" class="btn btn-primary" disabled={saving}>{msg('save')}</button>
+			</div>
+		</form>
+	</Dialog>
+{/if}
+
+{#if removing}
+	<Dialog
+		title={msg('task.delete')}
+		locked={busy === removing.id}
+		onclose={() => (removing = null)}
+	>
+		<p>{t('pa.task.deleteText' as MessageKey, { title: removing.title })}</p>
+		<div class="dialog-actions">
+			<button type="button" class="btn" onclick={() => (removing = null)}>{msg('cancel')}</button>
+			<button type="button" class="btn btn-danger" disabled={busy === removing.id} onclick={remove}
+				>{msg('task.delete')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
+<style>
+	.pa-tasks {
+		display: grid;
+		gap: 8px;
+		margin-bottom: 20px;
+	}
+	.pa-tasks h2 {
+		margin: 0;
+		font-size: 1.15em;
+	}
+	.pa-tasks .pa-title-row {
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.pa-tasks > p {
+		margin: 0;
+	}
+	.pa-task-list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 8px;
+	}
+	.pa-task {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+		padding: 8px 10px;
+		border-radius: 14px;
+		background: color-mix(in srgb, var(--pa-text) 7%, transparent);
+	}
+	.pa-task-main {
+		flex: 1 1 14em;
+		display: flex;
+		gap: 10px;
+		align-items: flex-start;
+		text-align: start;
+		background: none;
+		border: 0;
+		padding: 4px;
+		min-width: 0;
+		cursor: pointer;
+	}
+	.pa-task-main > span {
+		display: grid;
+		gap: 2px;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		word-break: normal;
+	}
+	.pa-task-main small {
+		color: var(--pa-muted, inherit);
+	}
+	.pa-task-actions {
+		display: flex;
+		gap: 4px;
+		margin-inline-start: auto;
+	}
+	.pa-task-form {
+		display: grid;
+		gap: 12px;
+	}
+	.pa-task-field {
+		display: grid;
+		gap: 5px;
+	}
+	.pa-task-time input {
+		max-width: 10em;
+	}
+	.pa-task-form fieldset {
+		border: 0;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.pa-task-form legend {
+		padding: 0;
+		margin-bottom: 6px;
+	}
+	.pa-task-days button {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		padding: 6px 10px;
+		border-radius: 999px;
+		border: 1px solid var(--pa-line, currentColor);
+		background: none;
+	}
+	.pa-task-days button[aria-pressed='true'] {
+		background: color-mix(in srgb, var(--pa-accent, currentColor) 22%, transparent);
+		font-weight: 600;
+	}
+	.pa-task-time {
+		display: flex;
+		gap: 6px;
+		align-items: center;
+	}
+</style>

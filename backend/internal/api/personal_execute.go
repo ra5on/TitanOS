@@ -44,6 +44,13 @@ func (s *Server) personalClaim() (string, error) {
 		if known && (next.IsZero() || time.Until(next) > 0) {
 			continue
 		}
+		// 1.55: scheduled tasks that are due become jobs first.
+		if err := s.personalTaskTick(u, time.Now()); err != nil {
+			rt.mu.Lock()
+			rt.known[personalKey(u)] = time.Now().Add(15 * time.Second)
+			rt.mu.Unlock()
+			continue
+		}
 		err := s.personalTxn(u, false, func(a *personalAccount) error {
 			if a.Settings.Paused {
 				return nil

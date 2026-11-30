@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { stepTool } from './sources.ts';
 	import Icon from '#lib/components/Icon.svelte';
+	import Tasks from './Tasks.svelte';
 	import { msg, iconFor, jobTitle } from './labels.ts';
 	import type { Capability, Job, JobStatus } from './api.ts';
 	let {
@@ -10,6 +11,7 @@
 		select,
 		toggle,
 		pending,
+		onopen,
 	}: {
 		jobs: Job[];
 		caps: Capability[];
@@ -17,6 +19,8 @@
 		pending: boolean;
 		select: (j: Job) => void;
 		toggle: () => void;
+		/** Opens the chat of a task run (1.55). */
+		onopen?: (chatId: string) => void;
 	} = $props();
 	const filters: ('all' | JobStatus)[] = [
 		'all',
@@ -43,6 +47,8 @@
 			onclick={toggle}><Icon name={paused ? 'play' : 'pause'} /></button
 		>
 	</div>
+	<Tasks {onopen} />
+	<h2 class="pa-jobs-title">{msg('task.jobs')}</h2>
 	{#if paused}<p class="pa-status"><Icon name="pause" />{msg('allPaused')}</p>{/if}
 	<div class="pa-filterbar" aria-label={msg('status')}>
 		{#each filters as f (f)}<button aria-pressed={f === filter} onclick={() => (filter = f)}

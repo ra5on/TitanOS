@@ -147,6 +147,32 @@ Entscheidungen des Inhabers vom 29.11.2026 (PLAN §142/§143). 1.54 ist der Prü
 - **Breite der Chatliste:** am Rand ziehbar, mit den Pfeiltasten änderbar; ein Doppelklick oder Pos1 stellt sie zurück. Die Breite gilt nur auf diesem Gerät (Browserspeicher).
 - Alle neuen Felder sind optional. 1.53 liest die Dateien weiter und lässt die Felder beim nächsten Speichern fallen.
 
+## Geplante Aufgaben (seit 1.55)
+
+Entscheidungen des Inhabers vom 29.11.2026 (PLAN §139); am 30.11.2026 ohne Entwurfsrunde gebaut. Die Aufgaben stehen auf der Seite **Aufträge** mit dem Knopf „Neue geplante Aufgabe“.
+
+- **Eine Aufgabe** besteht aus Titel, Anweisung und Wiederholung. Höchstens 50 Aufgaben je Konto, die Anweisung höchstens 8000 Zeichen.
+- **Wiederholung wie im Kalender:**
+  - einmal
+  - täglich oder alle N Tage
+  - an gewählten Wochentagen
+  - monatlich: der 31. läuft in kürzeren Monaten am letzten Tag
+  - jährlich
+  - alle N Stunden (1–168)
+
+  Dazu kommen bis zu 12 freie Uhrzeiten, ein Starttag und ein Ende: nie, an einem Datum oder nach N Läufen. Gerechnet wird in der Zeitzone des NAS; bei der Sommerzeit bleibt die Uhrzeit die Uhrzeit.
+- **Ein Lauf** ist ein gewöhnlicher Auftrag `chat.ask` mit der Anweisung, im eigenen Chat der Aufgabe. Ist dieser Chat gelöscht, entsteht ein neuer.
+  - Werkzeuge, Rechte, Freigabekarten und Mitteilungen gelten wie bei einer getippten Frage. Was nachfragt, wartet auf die Karte.
+  - Der Zeitplaner legt den Lauf in dem Durchgang an, in dem er fällig wird.
+  - Verpasste Läufe (NAS aus) werden einmal nachgeholt, nicht einzeln.
+  - „Alle pausieren“ hält auch die Läufe an.
+  - Darf der Agent nicht mehr antworten (`chat.ask` auf „Nie“), pausiert die Aufgabe.
+- **In der Liste:** nächster Lauf, Jetzt ausführen (der Plan verschiebt sich nicht), Pausieren/Fortsetzen, Bearbeiten.
+  - Ändern sich Art, Start oder Ende, beginnt die Zählung der Läufe neu.
+  - Löschen fragt mit einem einfachen Dialog. Der Chat mit den bisherigen Antworten bleibt.
+- **API:** `GET/POST /api/v1/personal-agent/tasks`, `PUT/DELETE /api/v1/personal-agent/tasks/{id}`, `POST /api/v1/personal-agent/tasks/{id}/run`.
+- **Speicher:** in der Kontodatei des Agenten (`tasks`, optional). Eine ältere Version liest die Datei weiter, lässt die Aufgaben aber beim nächsten Speichern fallen.
+
 ## Fragen, Fehler und Chats (seit 1.38)
 
 Eine Frage an das lokale Modell (`chat.ask`) läuft ohne Freigabe: Obergrenze und persönliche Voreinstellung sind ab Werk `auto` (Entscheidung des Inhabers vom 28.11.2026). Ein Administrator kann sie weiter auf `ask` oder `never` begrenzen, ein Konto selbst auf `ask` stellen. Werkzeuge mit Wirkung nach außen behalten ihre Freigaben.
