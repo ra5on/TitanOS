@@ -125,6 +125,40 @@ export const pinNote = async (id: string, pinned: boolean) =>
 	must(noteOf(await api.put(`/notes/notes/${enc(id)}`, { pinned })));
 export const moveNote = async (id: string, folder: string) =>
 	must(noteOf(await api.put(`/notes/notes/${enc(id)}`, { folder })));
+// 1.58 (PLAN §146): the earlier versions of a note, newest first.
+export type Version = {
+	rev: number;
+	saved: string;
+	by?: string;
+	title: string;
+	size: number;
+	text?: string;
+};
+function versionOf(raw: unknown): Version | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const v = raw as Record<string, unknown>;
+	if (typeof v.rev !== 'number' || typeof v.saved !== 'string') return null;
+	return {
+		rev: v.rev,
+		saved: v.saved,
+		by: typeof v.by === 'string' ? v.by : undefined,
+		title: typeof v.title === 'string' ? v.title : '',
+		size: typeof v.size === 'number' ? v.size : 0,
+		text: typeof v.text === 'string' ? v.text : undefined,
+	};
+}
+export async function listVersions(id: string): Promise<Version[]> {
+	const raw = (await api.get<unknown>(`/notes/notes/${enc(id)}/versions`)) as {
+		versions?: unknown;
+	};
+	const list = Array.isArray(raw?.versions) ? raw.versions : [];
+	return list.map(versionOf).filter((v): v is Version => !!v);
+}
+export async function getVersion(id: string, rev: number): Promise<Version> {
+	const v = versionOf(await api.get(`/notes/notes/${enc(id)}/versions/${rev}`));
+	if (!v) throw bad();
+	return v;
+}
 export const deleteNote = (id: string) => api.delete(`/notes/notes/${enc(id)}`);
 export const leaveShared = (id: string) => api.delete(`/notes/shared/${enc(id)}`);
 

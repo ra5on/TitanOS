@@ -339,6 +339,10 @@ func (s *Store) Update(viewer, handle string, c Change) (NoteView, error) {
 	}
 	changed := false
 	if c.Text != nil {
+		// 1.58 (PLAN §146): the text before goes into the versions first.
+		if old, err := readText(root, acc.name, n.ID); err == nil && old != *c.Text {
+			s.keepVersionLocked(root, acc, *n, old, viewer)
+		}
 		if err := writeText(root, s, acc, n.ID, *c.Text); err != nil {
 			return NoteView{}, err
 		}
@@ -396,7 +400,7 @@ func (s *Store) deleteNotesLocked(root *os.Root, acc *account, ids []string) err
 		if !slices.Contains(ids, n.ID) {
 			return false
 		}
-		files = append(files, notesDir+"/"+n.ID+".md")
+		files = append(files, notesDir+"/"+n.ID+".md", versionsDir+"/"+n.ID+".json")
 		for _, a := range n.Attachments {
 			files = append(files, attachDir+"/"+a.ID)
 		}

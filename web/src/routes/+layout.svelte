@@ -34,7 +34,7 @@
 	import { loadLoginLook, loginLook } from '#lib/login/state.svelte.ts';
 	import { rememberLoginWallpaper } from '#lib/login/wallpaper.ts';
 	import { sanitizeDesktop } from '#lib/desktop/prefs.ts';
-	import { refreshSession, session } from '#lib/session.svelte.ts';
+	import { refreshServicesSoon, refreshSession, session } from '#lib/session.svelte.ts';
 	import { appearance, applyAppearance, initAppearance } from '#lib/theme/appearance.svelte.ts';
 	import { effectOn } from '#lib/theme/themes.ts';
 	import { pageTitle } from '#lib/page-title.svelte.ts';
@@ -136,8 +136,9 @@
 		registerServiceWorker();
 		// Notifications of agent chats read elsewhere go away (PLAN 48).
 		const tidy = () => {
-			if (document.visibilityState === 'visible' && session.services?.agent)
-				void clearAgentNotifications();
+			if (document.visibilityState !== 'visible') return;
+			refreshServicesSoon();
+			if (session.services?.agent) void clearAgentNotifications();
 		};
 		setTimeout(tidy, 1500);
 		document.addEventListener('visibilitychange', tidy);

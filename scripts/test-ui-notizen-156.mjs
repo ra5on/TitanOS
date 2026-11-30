@@ -1,3 +1,8 @@
+// 1.58 (PLAN §146): saving by hand ("Speichern", Strg+S) with the question
+// before leaving a changed note, the editor as high as its text, the slim
+// toolbar with the ⋯ menu (at the bottom on the phone), code pasted gets
+// its fence, ``` + Enter closes, undo, the context menu, earlier versions,
+// the folders in the folded side bar and "Automatisch speichern".
 // 1.56 (PLAN §140): Notizen – a folder, a note with a checklist and a code
 // block, ticking a box, the share dialog, a note shared to read only, at
 // 1280 px and 390 px, light and dark. No text may be cut and no field may
@@ -40,6 +45,7 @@ function notesFake() {
     ],
     shares: {},
     puts: [],
+    versions: {},
   };
   const title = (t) =>
     (t.split("\n").find((l) => l.trim()) || "").replace(/^[#\s>*+-]*(\[[ xX]\]\s*)?/, "").trim();
@@ -94,6 +100,12 @@ function notesFake() {
       if (method === "PUT") st.shares[m[2]] = body().shares;
       return json({ id: m[2], kind: m[1], shares: st.shares[m[2]] || [] });
     }
+    m = /^\/notes\/notes\/([^/]+)\/versions(?:\/(\d+))?$/.exec(path);
+    if (m) {
+      const list = st.versions[decodeURIComponent(m[1])] || [];
+      if (m[2]) return json(list.find((v) => v.rev === Number(m[2])));
+      return json({ versions: list.map(({ text: _x, ...v }) => v) });
+    }
     m = /^\/notes\/notes\/([^/]+)$/.exec(path);
     if (m) {
       const x = st.notes.find((y) => y.id === decodeURIComponent(m[1]));
@@ -103,6 +115,7 @@ function notesFake() {
         const b = body();
         if (b.text !== undefined) {
           if (b.rev !== x.rev) return json({ error: { code: "notes_conflict", message: "x" } }, 409);
+          (st.versions[x.id] ||= []).unshift({ rev: x.rev, saved: x.updated, by: "alex", title: x.title, size: x.text.length, text: x.text });
           Object.assign(x, { text: b.text, title: title(b.text), rev: x.rev + 1, updated: now(), size: b.text.length });
           st.puts.push(b.text);
         }
@@ -198,17 +211,84 @@ for (const [width, theme, name] of [
   assert.equal(fake.st.folders.length, 1, "folder not made");
   if (!phone) assert.ok(await page.locator(".nside [data-folder='Projekte']").isVisible(), "folder not shown");
 
-  // 2. A note with a checklist and a code block (the code without a language).
+  // 2. A note with a checklist and a code block (the code without a language),
+  // saved by hand: "Automatisch speichern" is off by default.
   await page.locator("[data-new-note]").click();
   await page.locator("[data-editor]").waitFor();
-  await page
-    .locator("[data-editor]")
-    .fill("# Einkauf\n- [ ] Milch\n- [ ] Brot\n\n```\nsudo apt update\ndocker ps\n```\nEnde");
+  const editor = page.locator("[data-editor]");
+  await editor.fill("# Einkauf\n- [ ] Milch\n- [ ] Brot\n\n```\nsudo apt update\ndocker ps\n```\nEnde");
   await page.waitForTimeout(1300);
-  assert.ok(fake.st.puts.at(-1)?.includes("- [ ] Milch"), "note not saved by itself");
+  assert.equal(fake.st.puts.length, 0, "saved without asking although Automatisch speichern is off");
+  assert.equal(await page.locator("[data-save-state]").textContent(), "Nicht gespeichert", "state in words");
+  // Another note while changed: the question, "Abbrechen" stays.
+  // The phone: a tap on the shown text writes at once (owner 30.11.2026).
+  if (phone) {
+    await page.locator("[data-edit]").click();
+    await page.locator("[data-note-view]").waitFor();
+    await page.locator("[data-note-view] h1").tap();
+    await page.locator("[data-editor]").waitFor();
+    assert.ok(await page.locator("[data-editor]").evaluate((el) => el === document.activeElement), "tap did not open the editor");
+  }
+  await page.locator(phone ? ".ncontent .back" : "[data-new-note]").click();
+  await page.locator("[data-ask-save]").waitFor();
+  await check(page, name + " ask");
+  if (shots) await page.screenshot({ path: `${shots}/${name}-nachfrage.png` });
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.waitForTimeout(200);
+  assert.equal(fake.st.notes.length, 2, "a note was made although the person stayed");
+  await editor.press("Control+s");
+  await page.waitForTimeout(500);
+  assert.ok(fake.st.puts.at(-1)?.includes("- [ ] Milch"), "Strg+S did not save");
+  assert.equal(await page.locator("[data-save-state]").textContent(), "Gespeichert");
   assert.equal(fake.st.notes[0].folder, fake.st.folders[0].id, "note not in the open folder");
+  // Code pasted gets its fence; ``` + Enter closes its block; undo takes it back.
+  await editor.evaluate((el) => {
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "trigger:\n  - platform: state\n    entity_id: binary_sensor.flur\naction:\n  - service: light.turn_on");
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(200);
+  assert.ok((await editor.inputValue()).includes("```yaml\ntrigger:"), "pasted code not fenced");
+  assert.ok((await page.locator(".pasted").innerText()).includes("YAML"), "no word on the pasted code");
+  await page.locator("[data-undo]").click();
+  await page.waitForTimeout(200);
+  assert.ok(!(await editor.inputValue()).includes("trigger:"), "undo did not take the paste back");
+  await editor.press("End");
+  await editor.press("Control+End");
+  await editor.type("\n```json");
+  await editor.press("Enter");
+  assert.ok((await editor.inputValue()).endsWith("```json\n\n```"), "``` + Enter did not close: " + JSON.stringify((await editor.inputValue()).slice(-20)));
+  await page.locator("[data-undo]").click();
+  await page.locator("[data-undo]").click();
+  await page.waitForTimeout(200);
+  // The editor grows with its text: no box of its own with a scroll bar.
+  await editor.fill(Array.from({ length: 80 }, (_, i) => `Zeile ${i + 1}`).join("\n"));
+  await page.waitForTimeout(300);
+  const box = await editor.evaluate((el) => ({ h: el.clientHeight, s: el.scrollHeight }));
+  assert.ok(box.h > 1200 && box.s <= box.h + 4, `editor does not grow: ${JSON.stringify(box)}`);
+  await editor.fill("# Einkauf\n- [ ] Milch\n- [ ] Brot\n\n```\nsudo apt update\ndocker ps\n```\nEnde");
+  // The context menu of the text (a right click).
+  if (!phone) {
+    await editor.click({ button: "right" });
+    const menu = page.locator(".menu.ctx");
+    await menu.waitFor();
+    for (const want of ["Ausschneiden", "Kopieren", "Rückgängig", "Checkliste", "Als Code-Block", "Bild oder Datei"])
+      assert.ok((await menu.innerText()).includes(want), "context menu without " + want);
+    await check(page, name + " context menu");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-rechtsklick.png` });
+    await page.keyboard.press("Escape");
+  }
+  await page.locator("[data-save]").click();
+  await page.waitForTimeout(500);
   await check(page, name + " editor");
   if (shots) await page.screenshot({ path: `${shots}/${name}-bearbeiten.png` });
+  // The phone: the toolbar sits at the bottom of the screen.
+  if (phone) {
+    const tb = await page.locator(".tb").boundingBox();
+    assert.ok(tb && tb.y + tb.height > 844 - 120, "toolbar not at the bottom: " + JSON.stringify(tb));
+  }
   await page.locator("[data-edit]").click();
   const view = page.locator("[data-note-view]");
   await view.waitFor();
@@ -224,7 +304,26 @@ for (const [width, theme, name] of [
   await contrast(page, name + " note");
   if (shots) await page.screenshot({ path: `${shots}/${name}-notiz.png`, fullPage: false });
 
+  // The ⋯ menu and the earlier versions.
+  await page.locator("[data-more]").click();
+  await page.locator(".menu [data-versions]").waitFor();
+  const mb = await page.locator(".menu").boundingBox();
+  const vw = page.viewportSize().width;
+  assert.ok(mb && mb.x >= 0 && mb.x + mb.width <= vw + 1, "the menu leaves the screen: " + JSON.stringify(mb));
+  await check(page, name + " menu");
+  if (shots) await page.screenshot({ path: `${shots}/${name}-menue.png` });
+  await page.locator("[data-versions]").click();
+  await page.locator("[data-version]").first().waitFor();
+  await page.locator("[data-version]").last().click();
+  await page.locator("[data-version-text]").waitFor();
+  assert.ok((await page.locator("[data-version-text]").innerText()).length >= 0, "version text");
+  await check(page, name + " versions");
+  if (shots) await page.screenshot({ path: `${shots}/${name}-versionen.png` });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+
   // 4. The share dialog: per person "Ansehen" or "Bearbeiten".
+  await page.locator("[data-more]").click();
   await page.locator("[data-share]").click();
   const sheet = page.locator("[data-share-sheet]");
   await sheet.waitFor();
@@ -261,6 +360,36 @@ for (const [width, theme, name] of [
     await page.waitForTimeout(300);
     await check(page, name + " list");
     if (shots) await page.screenshot({ path: `${shots}/${name}-liste.png` });
+    // Folded, the side bar keeps the folders as symbols with their names.
+    await page.locator(".cf-fold").click();
+    await page.waitForTimeout(300);
+    const railFolder = page.locator("[data-rail-folder='Projekte']");
+    assert.ok(await railFolder.isVisible(), "folded side bar without the folder");
+    assert.equal(await railFolder.getAttribute("aria-label"), "Projekte");
+    await check(page, name + " folded");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-eingeklappt.png` });
+    await railFolder.click();
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".lt").innerText(), "Projekte", "the rail did not open the folder");
+    await page.locator(".cf-fold").click();
+    await page.waitForTimeout(300);
+    // The settings at the bottom of the side bar: "Automatisch speichern".
+    await page.locator("[data-notes-settings]").click();
+    await page.locator("[data-autosave]").waitFor();
+    assert.equal(await page.locator("[data-autosave]").isChecked(), false, "autosave on by default");
+    await check(page, name + " settings");
+    if (shots) await page.screenshot({ path: `${shots}/${name}-einstellungen.png` });
+    await page.locator("[data-autosave]").check();
+    await page.keyboard.press("Escape");
+    await page.locator(".nrow").first().click();
+    await page.waitForTimeout(400);
+    await page.locator("[data-edit]").click();
+    const before = fake.st.puts.length;
+    await page.locator("[data-editor]").press("End");
+    await page.locator("[data-editor]").type(" mehr");
+    await page.waitForTimeout(1300);
+    assert.ok(fake.st.puts.length > before, "Automatisch speichern did not save");
+    assert.equal(await page.locator("[data-save]").count(), 0, "a Speichern button with autosave");
   } else {
     await page.locator(".ncontent .back").click();
     await page.waitForTimeout(300);

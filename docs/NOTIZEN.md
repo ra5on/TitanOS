@@ -18,12 +18,18 @@ Inhaber 29.11.2026 (PLAN §140): „eine eigene Notiz-App mit Ordnern, mit allem
 ## Bedienung
 
 - **Drei Spalten** (am Desktop und in breiten Fenstern): links „Alle Notizen“, „Mit mir geteilt“, „Meine Ordner“ als Baum (Unterordner bis 8 Ebenen) und „Geteilte Ordner“; in der Mitte die Notizen des Ortes (Angeheftete zuerst, dann nach letzter Änderung) mit Suche; rechts die Notiz. Am Handy und unter 620 px eine Ebene nach der anderen mit „Zurück“. Die Spalten lassen sich breiter ziehen und einklappen (gemeinsamer Rahmen von Mail, Kontakte und Kalender).
-- **Notiz:** Markdown. Die erste Zeile mit Text ist der Titel. „Bearbeiten“ zeigt den Text, „Fertig“ die gestaltete Ansicht. Gespeichert wird von selbst einen Moment nach dem Tippen; der Zustand steht in Worten daneben („Gespeichert“, „Wird gespeichert …“, „Noch nicht gespeichert“). Hat jemand anderes die Notiz inzwischen geändert, überschreibt TitanOS nichts („Nicht gespeichert: Die Notiz wurde inzwischen anderswo geändert.“ mit „Neu laden“; jede Notiz hat eine Revision, `409 notes_conflict`).
+- **Notiz:** Markdown. Die erste Zeile mit Text ist der Titel. Das Stift-Symbol zeigt den Text zum Schreiben, das Auge die gestaltete Ansicht; ein Doppelklick (am Handy ein Tippen) auf die Ansicht schreibt sofort. Das Schreibfeld ist so hoch wie sein Text, die ganze Notiz rollt (kein Kasten mit eigenem Rollbalken).
+- **Speichern (seit 1.58, Entscheidung 30.11.2026, PLAN §146):** ab Werk von Hand mit „Speichern“ oder Strg/⌘+S. Wer eine geänderte Notiz verlässt (andere Notiz, „Neue Notiz“, „Zurück“), wird gefragt: „Nicht speichern“, „Abbrechen“, „Speichern“; Fenster und Browser-Tab fragen beim Schließen ebenso. „Automatisch speichern“ unter „Einstellungen“ unten in der linken Leiste (je Gerät, Browserspeicher) speichert wie bis 1.57 einen Moment nach dem Tippen. Ein abgehaktes Kästchen in der Ansicht speichert immer sofort. Der Zustand steht in Worten daneben („Gespeichert“, „Wird gespeichert …“, „Nicht gespeichert“).
+- **Zurück (seit 1.58):** „Rückgängig“ und „Wiederholen“ (Symbole, Strg/⌘+Z, Strg/⌘+Umschalt+Z bzw. Strg/⌘+Y), bis 200 Schritte, solange die Notiz offen ist. „… › Frühere Versionen“ zeigt die letzten 20 gespeicherten Stände mit Datum und Autor; einer lässt sich ansehen und wiederherstellen (das ist eine normale Änderung, der Stand davor wird selbst eine Version). Ein Stand wird Version, wenn er mindestens 5 Minuten stand, ein anderes Konto ihn schrieb oder beim langen Schreiben alle 5 Minuten – „Automatisch speichern“ füllt die Liste also nicht mit Sekunden-Ständen. Höchstens 8 MiB je Notiz; mit der Notiz werden ihre Versionen gelöscht.
+- **Leiste (seit 1.58, Inhaber: „zu groß gemacht“):** eine schmale Zeile kleiner Symbole ohne Rahmen – Schreiben/Ansicht, Rückgängig, Wiederholen, Checkliste, Bild oder Datei, „…“ – und rechts „Speichern“. Im „…“-Menü: Code-Block, Überschrift, Fett, Anheften, Teilen, In Ordner verschieben, Frühere Versionen, Löschen. Am Handy sitzt die Leiste unten am Bildschirm.
+- **Rechtsklick im Text (seit 1.58):** Ausschneiden, Kopieren, Einfügen (nur über HTTPS, sonst Strg/⌘+V), Rückgängig, Wiederholen, Fett, Überschrift, Checkliste, Als Code-Block, Bild oder Datei; in der Ansicht Kopieren und Bearbeiten. Umschalt + Rechtsklick und am Handy langes Drücken behalten das Menü des Systems.
+- **Code von selbst (seit 1.58):** Eingefügter Code (YAML mit Einrückung, JSON, mehrzeiliges Shell, Go, Python, SQL, Dockerfile, JavaScript, INI) bekommt seinen Block mit Sprache; daneben „Als Code eingefügt (YAML) · Rückgängig“. Einzeilige Befehle, „Name: Wert“-Zeilen, Listen und Sätze bleiben Text; in einem Block wird nichts umgesetzt. ``` (mit oder ohne Sprache) und Enter setzt die schließenden Backticks selbst darunter. Selbst getippter Text wird nie umgeformt.
+- **Änderungen von anderswo (seit 1.58):** Liste und offene Notiz laden alle 20 Sekunden und beim Zurückkommen ins Fenster nach, wenn nichts ungespeichert ist – auch, was der Agent geändert hat. Hat jemand anderes die Notiz inzwischen geändert, überschreibt TitanOS nichts („Nicht gespeichert: Die Notiz wurde inzwischen anderswo geändert.“ mit „Neu laden“; jede Notiz hat eine Revision, `409 notes_conflict`).
 - **Checklisten:** „Checkliste“ setzt `- [ ] ` an den Zeilenanfang; in der Ansicht sind die Kästchen anklickbar und haken genau ihre Zeile ab (auch hinter einem Code-Block, in dem `[ ]` steht). Erledigte Punkte sind durchgestrichen und für Vorleseprogramme als „erledigt“ benannt.
 - **Code-Blöcke:** „Code-Block“ setzt einen Block mit drei Backticks ein. Ohne Sprache erkennt TitanOS Shell, JSON, Go, Python, SQL, Dockerfile, JavaScript, INI und YAML am Inhalt und schreibt über den Block z. B. „Shell · erkannt“; mit Sprache im Block (` ```go `) steht nur ihr Name. Gefärbt mit dem eigenen kleinen Tokenizer von TitanOS (`lib/code-highlight.ts`, keine neue Bibliothek). Lange Zeilen scrollen im Block seitwärts.
-- **Bilder und Anhänge:** „Bild oder Datei“ lädt Dateien hoch (je Datei bis 25 MiB, je Notiz bis 50). Bilder (PNG, JPEG, GIF, WebP – der Typ wird am Inhalt erkannt, nie vom Browser übernommen) erscheinen im Text als `![name](att:<id>)`, andere Dateien als Link. Unter der Notiz stehen alle Anhänge mit Größe zum Herunterladen und Löschen.
-- **Anheften, Ordner, Suche:** „Anheften“ stellt eine Notiz nach oben (bei geteilten Notizen nur in der eigenen Ansicht). „Ordner“ verschiebt eine eigene Notiz. Die Suche findet Notizen, die alle Wörter enthalten (Titel und Text, ohne Rücksicht auf Groß- und Kleinschreibung), und zeigt die ganze erste passende Zeile.
-- **Löschen** einer Notiz oder eines Ordners (mit allen Notizen und Unterordnern darin, die Zahlen stehen im Dialog) fragt mit einem einfachen Bestätigungsdialog; „Abbrechen“ steht vorn, nichts ist vorausgewählt, nie muss ein Name eingetippt werden. Gelöscht ist gelöscht: Notizen haben keinen Papierkorb.
+- **Bilder und Anhänge:** „Bild oder Datei“, Ziehen in die Notiz oder Einfügen (Strg/⌘+V, seit 1.58) lädt Dateien hoch (je Datei bis 25 MiB, je Notiz bis 50). Bilder (PNG, JPEG, GIF, WebP – der Typ wird am Inhalt erkannt, nie vom Browser übernommen) erscheinen im Text als `![name](att:<id>)`, andere Dateien als Link. Unter der Notiz stehen alle Anhänge mit Größe zum Herunterladen und Löschen.
+- **Anheften, Ordner, Suche:** „Anheften“ stellt eine Notiz nach oben (bei geteilten Notizen nur in der eigenen Ansicht). „In Ordner verschieben“ verschiebt eine eigene Notiz. Eingeklappt zeigt die linke Leiste „Alle Notizen“, „Mit mir geteilt“ und jeden Ordner als Symbol mit dem Anfangsbuchstaben, der Name steht im Tooltip und für Vorleseprogramme (seit 1.58). Die Suche findet Notizen, die alle Wörter enthalten (Titel und Text, ohne Rücksicht auf Groß- und Kleinschreibung), und zeigt die ganze erste passende Zeile.
+- **Löschen** einer Notiz oder eines Ordners (mit allen Notizen und Unterordnern darin, die Zahlen stehen im Dialog) fragt mit einem einfachen Bestätigungsdialog; „Abbrechen“ steht vorn, nichts ist vorausgewählt, nie muss ein Name eingetippt werden. Gelöscht ist gelöscht: Notizen haben noch keinen Papierkorb (geplant, PLAN §147).
 - **Menüleiste** (Desktop): Ablage › Neue Notiz, Neuer Ordner.
 - Text wird nie abgeschnitten (Titel und Ordnernamen brechen zwischen ganzen Wörtern um), Felder tragen den Glaston (`color-mix(in srgb, Textfarbe 9 %, transparent)`), Zustände stehen in Worten, nicht nur in Farbe.
 
@@ -60,6 +66,8 @@ GET    /api/v1/notes/share-accounts          andere Konten (nur Namen)
 POST   /api/v1/notes/notes                   {folder, text}
 GET    /api/v1/notes/notes/{id}              mit Text
 PUT    /api/v1/notes/notes/{id}              {text, rev} | {folder} | {pinned}
+GET    /api/v1/notes/notes/{id}/versions     frühere Versionen ohne Text, neueste zuerst (1.58)
+GET    /api/v1/notes/notes/{id}/versions/{rev}   eine Version mit Text (1.58)
 DELETE /api/v1/notes/notes/{id}
 POST   /api/v1/notes/notes/{id}/attachments?name=   Datei als Körper
 GET    /api/v1/notes/notes/{id}/attachments/{att}   Bilder inline, sonst Download (?download=1 immer)
@@ -79,12 +87,19 @@ Fehlercodes `notes_*` (`notes_off`, `notes_unavailable`, `notes_not_found`, `not
 ## Grenzen
 
 - Kein Abgleich mit dem iPhone (keine Notizen-App von Apple, kein CalDAV/WebDAV-Weg) – bewusst so entschieden.
-- Kein Papierkorb und keine Versionsgeschichte; Löschen ist endgültig (mit Bestätigung). Die persönliche Sicherung und das Archiv der Kalender nehmen Notizen nicht mit; Datensicherungen des Volumes erfassen `.titanos/notes` nur, wenn sie `.titanos` sichern.
-- Kein gleichzeitiges Bearbeiten in Echtzeit: Ändern zwei Personen dieselbe Notiz, gewinnt die erste, die zweite bekommt den Hinweis und lädt neu. Andere Fenster aktualisieren die Liste beim nächsten Laden.
+- Kein Papierkorb; Löschen ist endgültig (mit Bestätigung) und nimmt die Versionen mit. Die persönliche Sicherung und das Archiv der Kalender nehmen Notizen nicht mit; Datensicherungen des Volumes erfassen `.titanos/notes` nur, wenn sie `.titanos` sichern.
+- Kein gleichzeitiges Bearbeiten in Echtzeit: Ändern zwei Personen dieselbe Notiz, gewinnt die erste, die zweite bekommt den Hinweis und lädt neu. Andere Fenster laden alle 20 Sekunden nach.
 - Je Notiz höchstens 1 MiB Text, je Konto 10 000 Notizen und 1 000 Ordner, je Notiz oder Ordner höchstens 100 Konten.
 - Die Suche liest die Texte bei jeder Anfrage (kein Index); für sehr viele große Notizen ist sie langsamer.
-- Am Handy nimmt die Werkzeugleiste der Notiz (acht Knöpfe) etwa die halbe Höhe ein; eine Leiste unten wie bei Mail und Kontakte ist offen.
+- Rückgängig gilt nur, solange die Notiz offen ist; danach helfen die Versionen. „Automatisch speichern“ gilt je Gerät.
 - Nicht geprüft: ein echtes NAS mit Volume, ein echtes iPhone (Home-Bildschirm, Tastatur), Safari.
+
+## Geprüft (1.58)
+
+- Go: `backend/internal/notes/versions_test.go` (Versionen beim schnellen Speichern zusammengefasst, nach 5 Minuten neu, höchstens 20, nur mit Leserecht, Datei root 0600, mit der Notiz gelöscht).
+- Web: `web/tests/lib/notes-158.test.ts` (Code beim Einfügen erkannt, Sätze/Listen/„Name: Wert“ nicht, nicht in einem Block, ``` + Enter, Checkliste/Überschrift/Fett/Code der Menüs).
+- Oberfläche: `scripts/test-ui-notizen-156.mjs` erweitert (kein Speichern ohne Knopf, Nachfrage mit „Abbrechen“, Strg+S, eingefügtes YAML mit Block und Rückgängig, ``` + Enter, Schreibfeld wächst auf 80 Zeilen ohne eigenen Rollbalken, Rechtsklick-Menü, „…“-Menü im Bild, Versionen, eingeklappte Leiste mit Ordner, Einstellungen mit „Automatisch speichern“, Leiste unten und Tippen zum Schreiben am Handy; 1280 und 390 px, hell und dunkel, kein abgeschnittener Text, keine dunklen Felder, Kontrast ab 4,5:1). Bilder: `Entwuerfe/158-notizen/`.
+- Nicht geprüft: ein echtes NAS, ein echtes iPhone (Tastatur, langes Drücken), Safari.
 
 ## Geprüft (1.56)
 
