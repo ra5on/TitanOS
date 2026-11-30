@@ -65,7 +65,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | monitoring | `monitoring_export.go` | – | 0 |
 | netbird | `netbird.go` | `netbirdArea` | 0 |
 | network | `network.go` | `networkArea`, `timezoneArea` | 0 |
-| notes | `notes.go` | `notesArea` | 2 |
+| notes | `notes.go`, `notes_workspace.go` | `notesArea` | 3 |
 | notifications | `notifications.go` | `accountNotifyArea`, `notifyArea` | 0 |
 | nvidia | `nvidia.go` | `nvidiaArea` | 0 |
 | nvr | `nvr.go`, `nvr_events.go`, `nvr_exports.go`, `nvr_faces.go`, `nvr_live.go`, `nvr_ptz.go`, `nvr_recordings.go` | `nvrArea` | 12 |
