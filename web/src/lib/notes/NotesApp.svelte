@@ -14,6 +14,8 @@
 	import type { IconName } from '#lib/components/Icon.svelte';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import ColumnFrame, { type FrameLevel } from '#lib/components/ColumnFrame.svelte';
+	import { inWindow } from '#lib/desktop/frame.ts';
+	import { pagePath } from '#lib/page-title.svelte.ts';
 	import { compactView } from '#lib/components/compact.svelte.ts';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -1105,6 +1107,12 @@
 						? current.name
 						: t('notes.side.all'),
 	);
+	$effect(() => {
+		pagePath.value = inWindow ? [{ label: heading }] : [];
+		return () => {
+			pagePath.value = [];
+		};
+	});
 	/** Where "Neue Notiz" puts a note: the open folder when the account may write there. */
 	const newIn = $derived(current && !current.readOnly ? current.id : '');
 	const canNew = $derived(
@@ -4609,6 +4617,38 @@
 		width: 20px;
 		height: 20px;
 		margin: 0;
+	}
+	.md :global(input.n-check) {
+		appearance: none;
+		display: inline-grid;
+		place-content: center;
+		border: 1.5px solid var(--muted);
+		border-radius: 50%;
+		background: transparent;
+	}
+	.md :global(input.n-check:checked) {
+		border-color: var(--accent);
+		background: var(--accent);
+	}
+	.md :global(input.n-check:checked::after) {
+		content: '';
+		width: 5px;
+		height: 9px;
+		border: solid var(--on-accent);
+		border-width: 0 2px 2px 0;
+		transform: translateY(-1px) rotate(45deg);
+	}
+	.md :global(input.n-check:focus-visible) {
+		outline: 2px solid var(--accent);
+		outline-offset: 3px;
+	}
+	@media (forced-colors: active) {
+		.md :global(input.n-check) {
+			appearance: auto;
+		}
+		.md :global(input.n-check:checked::after) {
+			content: none;
+		}
 	}
 	.md :global(.task-more) {
 		position: absolute;
