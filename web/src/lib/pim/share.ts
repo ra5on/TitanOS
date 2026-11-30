@@ -7,7 +7,8 @@
 // /contacts/books/{id}/shares, and /calendar/share-accounts (names only).
 import { api, ApiError } from '../api.ts';
 
-export type ShareKind = 'calendar' | 'tasks' | 'contacts';
+// 1.56: and a note or a folder of Notizen (/notes/notes|folders/{id}/shares).
+export type ShareKind = 'calendar' | 'tasks' | 'contacts' | 'notes-note' | 'notes-folder';
 /** The right of one account: not shared, view, view and edit. */
 export type ShareRight = 'none' | 'read' | 'write';
 export type Grant = { account: string; write: boolean };
@@ -18,6 +19,8 @@ const bad = () => new ApiError(0, 'invalid_response', 'unexpected answer');
 export function sharesPath(kind: ShareKind, id: string): string {
 	if (kind === 'tasks') return `/calendar/tasklists/${enc(id)}/shares`;
 	if (kind === 'contacts') return `/contacts/books/${enc(id)}/shares`;
+	if (kind === 'notes-note') return `/notes/notes/${enc(id)}/shares`;
+	if (kind === 'notes-folder') return `/notes/folders/${enc(id)}/shares`;
 	return `/calendar/calendars/${enc(id)}/shares`;
 }
 
@@ -31,8 +34,10 @@ function sanitizeGrants(raw: unknown): Grant[] | null {
 }
 
 /** The other accounts of this TitanOS (the account asking is not in it). */
-export async function loadShareAccounts(): Promise<string[]> {
-	const raw = await api.get<unknown>('/calendar/share-accounts');
+export async function loadShareAccounts(kind?: ShareKind): Promise<string[]> {
+	const raw = await api.get<unknown>(
+		kind?.startsWith('notes-') ? '/notes/share-accounts' : '/calendar/share-accounts',
+	);
 	if (!Array.isArray(raw)) throw bad();
 	return raw
 		.map((a) => (a && typeof a === 'object' ? (a as { name?: unknown }).name : ''))

@@ -16,6 +16,8 @@ const reads = new Set([
 	'calendar.search',
 	'contacts.search',
 	'reminders.search',
+	// 1.56: Notizen.
+	'notes.search',
 	'docs.read',
 	'web.search',
 	'web.read',

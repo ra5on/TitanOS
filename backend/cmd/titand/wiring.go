@@ -47,6 +47,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/monitoring"
 	"github.com/ra5on/TitanOS/backend/internal/netbird"
 	"github.com/ra5on/TitanOS/backend/internal/network"
+	"github.com/ra5on/TitanOS/backend/internal/notes"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	"github.com/ra5on/TitanOS/backend/internal/nvr"
 	"github.com/ra5on/TitanOS/backend/internal/personalagent"
@@ -110,6 +111,8 @@ type titand struct {
 	// appPhotos is the index of the Android app's photo backup (PLAN 116).
 	appPhotos  *appphotos.Store
 	webApps    *webapps.Manager
+	notes      *notes.Store
+	notesApp   *notes.App
 	devices    *hardware.Manager
 	containers *docker.Manager
 	appCatalog *catalog.Manager
@@ -277,7 +280,7 @@ func (w *titand) wireBase() error {
 func (w *titand) wire() error {
 	for _, step := range []func() error{
 		w.wireBase, w.wireShares, w.wireApplications, w.wireNotifications, w.wireAccess, w.wireUpdates,
-		w.wireBackups, w.wireHardware, w.wireFiles, w.wireRemoteAccess, w.wireAppAccess, w.wireViewer, w.wireNVR, w.wireSpeech, w.wireWebapps, w.wireMail, w.wirePIM, w.wireAppPhotos, w.wireMaintenance, w.wireAPI,
+		w.wireBackups, w.wireHardware, w.wireFiles, w.wireRemoteAccess, w.wireAppAccess, w.wireViewer, w.wireNVR, w.wireSpeech, w.wireWebapps, w.wireNotes, w.wireMail, w.wirePIM, w.wireAppPhotos, w.wireMaintenance, w.wireAPI,
 	} {
 		if err := step(); err != nil {
 			return err

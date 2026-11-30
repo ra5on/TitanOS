@@ -53,13 +53,16 @@ type servicesArea struct {
 	state   *servicesState
 	// mailOn says whether T-Mail is granted to an account (1.05 opt-in).
 	mailOn func(user auth.User) bool
+	// notesOn says whether Notizen is installed for an account (1.56).
+	notesOn func(user auth.User) bool
 }
 
 // servicesArea is the area of the server; the tools of MCP and of the
 // KI-Agent ask it which services are on.
 func (s *Server) servicesArea() servicesArea {
 	return servicesArea{docker: s.opts.Docker, vms: s.opts.VMs, lxc: s.opts.LXC, store: s.opts.Store, storage: s.opts.Storage, state: &s.services,
-		mailOn: func(user auth.User) bool { return s.opts.Mail != nil && s.opts.Mail.Allowed(user.Name) }}
+		mailOn:  func(user auth.User) bool { return s.opts.Mail != nil && s.opts.Mail.Allowed(user.Name) },
+		notesOn: s.notesArea().notesOn}
 }
 
 func (a servicesArea) register(mux *routeMux, g guards) {
@@ -141,6 +144,8 @@ func (a servicesArea) handleServicesState(w http.ResponseWriter, r *http.Request
 	// leave room to switch them off later without a new web UI.
 	pim := pimOn(currentUser(r))
 	out["calendar"], out["contacts"], out["agent"] = pim, pim, pim
+	// 1.56: Notizen once installed in the App-Center (docs/NOTIZEN.md).
+	out["notes"] = a.notesOn != nil && a.notesOn(currentUser(r))
 	writeJSON(w, http.StatusOK, out)
 }
 

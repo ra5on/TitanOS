@@ -497,6 +497,13 @@ const PROGRAMS: Record<string, Menu[]> = {
 			go('contacts.go.iphone', 'calendar.side.iphone', '/contacts/iphone'),
 		]),
 	],
+	// 1.56: Notizen (docs/NOTIZEN.md); the page registers the commands.
+	notes: [
+		menu('file', 'menubar.menu.file', [
+			cmd('notes.new', 'notes.new'),
+			cmd('notes.newFolder', 'notes.folder.new'),
+		]),
+	],
 	// PLAN 79-7: the NVR's pages; what only administrators may open is left out for others.
 	nvr: [
 		menu('view', 'menubar.menu.view', [
@@ -664,6 +671,7 @@ const DOCS: Record<string, string> = {
 	mail: 'TMAIL.md',
 	calendar: 'KALENDER.md',
 	contacts: 'KALENDER.md',
+	notes: 'NOTIZEN.md',
 	appcenter: 'PLUGINS.md',
 	backup: 'REPLICATION.md',
 	agent: 'AGENT.md',

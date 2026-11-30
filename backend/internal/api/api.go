@@ -55,6 +55,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/monitoring"
 	"github.com/ra5on/TitanOS/backend/internal/netbird"
 	"github.com/ra5on/TitanOS/backend/internal/network"
+	"github.com/ra5on/TitanOS/backend/internal/notes"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	"github.com/ra5on/TitanOS/backend/internal/nvr"
 	"github.com/ra5on/TitanOS/backend/internal/pim/devices"
@@ -149,7 +150,11 @@ type Options struct {
 	Speech *speech.Manager
 	// Webapps installs and serves the web apps (PLAN 66); nil leaves them out.
 	Webapps *webapps.Manager
-	VMs     *vm.Manager
+	// Notes keeps the notes of Notizen and NotesApp its switch (1.56,
+	// docs/NOTIZEN.md); nil answers notes_off.
+	Notes    *notes.Store
+	NotesApp *notes.App
+	VMs      *vm.Manager
 	// LXC runs system containers; nil makes one that does nothing.
 	LXC          *lxc.Manager
 	Hardware     *hardware.Manager
@@ -498,6 +503,7 @@ func New(opts Options) *Server {
 	s.registerPersonalAgent(mux)
 	s.registerMail(mux)
 	s.registerPIM(mux)
+	s.registerNotes(mux)
 	s.registerApps(mux)
 	s.registerAppPhotos(mux)
 	s.registerAppNotify(mux)

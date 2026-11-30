@@ -65,6 +65,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | monitoring | `monitoring_export.go` | – | 0 |
 | netbird | `netbird.go` | `netbirdArea` | 0 |
 | network | `network.go` | `networkArea`, `timezoneArea` | 0 |
+| notes | `notes.go` | `notesArea` | 1 |
 | notifications | `notifications.go` | `accountNotifyArea`, `notifyArea` | 0 |
 | nvidia | `nvidia.go` | `nvidiaArea` | 0 |
 | nvr | `nvr.go`, `nvr_events.go`, `nvr_exports.go`, `nvr_faces.go`, `nvr_live.go`, `nvr_ptz.go`, `nvr_recordings.go` | `nvrArea` | 12 |
@@ -72,7 +73,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | operations | `operations.go` | `maintenanceArea`, `monitoringArea` | 1 |
 | order | `order_preferences.go` | – | 1 |
 | passkeys | `passkeys.go` | – | 1 |
-| personal | `personal_account_lifecycle.go`, `personal_agent_facts.go`, `personal_agent_loop.go`, `personal_agent_net.go`, `personal_agent_proof.go`, `personal_agent_routines.go`, `personal_agent_tools.go`, `personal_agent_web.go`, `personal_attachments.go`, `personal_backup.go`, `personal_broker.go`, `personal_chats.go`, `personal_context.go`, `personal_execute.go`, `personal_files_search.go`, `personal_grants.go`, `personal_history.go`, `personal_jobs.go`, `personal_office.go`, `personal_office_collection.go`, `personal_office_collection_content.go`, `personal_office_guard.go`, `personal_office_selection.go`, `personal_office_tools.go`, `personal_pim_folder.go`, `personal_pim_free.go`, `personal_pim_invite.go`, `personal_pim_mail.go`, `personal_pim_model.go`, `personal_pim_native.go`, `personal_pim_secret.go`, `personal_pim_send.go`, `personal_policy.go`, `personal_presence.go`, `personal_reply_voice.go`, `personal_routes.go`, `personal_skills.go`, `personal_store.go`, `personal_tasks.go`, `personal_tool.go`, `personal_tuning.go`, `personal_voice.go`, `personal_watch.go` | – | 27 |
+| personal | `personal_account_lifecycle.go`, `personal_agent_facts.go`, `personal_agent_loop.go`, `personal_agent_net.go`, `personal_agent_proof.go`, `personal_agent_routines.go`, `personal_agent_tools.go`, `personal_agent_web.go`, `personal_attachments.go`, `personal_backup.go`, `personal_broker.go`, `personal_chats.go`, `personal_context.go`, `personal_execute.go`, `personal_files_search.go`, `personal_grants.go`, `personal_history.go`, `personal_jobs.go`, `personal_notes_tools.go`, `personal_office.go`, `personal_office_collection.go`, `personal_office_collection_content.go`, `personal_office_guard.go`, `personal_office_selection.go`, `personal_office_tools.go`, `personal_pim_folder.go`, `personal_pim_free.go`, `personal_pim_invite.go`, `personal_pim_mail.go`, `personal_pim_model.go`, `personal_pim_native.go`, `personal_pim_secret.go`, `personal_pim_send.go`, `personal_policy.go`, `personal_presence.go`, `personal_reply_voice.go`, `personal_routes.go`, `personal_skills.go`, `personal_store.go`, `personal_tasks.go`, `personal_tool.go`, `personal_tuning.go`, `personal_voice.go`, `personal_watch.go` | – | 27 |
 | pim | `pim_cache.go`, `pim_data.go`, `pim_live.go`, `pim_share.go` | `pimDataArea`, `pimLiveArea` | 5 |
 | plugins | `plugins.go` | `pluginsArea` | 1 |
 | power | `power_button.go`, `power_container.go` | `powerButtonArea` | 1 |
@@ -80,7 +81,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | processes | `processes.go` | `processesArea` | 1 |
 | public | `public_routes.go` | – | 0 |
 | reach | `reach_addresses.go` | – | 1 |
-| register | `register_accounts.go`, `register_backups.go`, `register_docker.go`, `register_files.go`, `register_hardware.go`, `register_homeassistant.go`, `register_login.go`, `register_lxc.go`, `register_network.go`, `register_notifications.go`, `register_pim.go`, `register_plugins.go`, `register_preferences.go`, `register_remote.go`, `register_shares.go`, `register_storage.go`, `register_system.go`, `register_terminal.go`, `register_tmail.go`, `register_usb.go`, `register_vms.go` | – | 2 |
+| register | `register_accounts.go`, `register_backups.go`, `register_docker.go`, `register_files.go`, `register_hardware.go`, `register_homeassistant.go`, `register_login.go`, `register_lxc.go`, `register_network.go`, `register_notes.go`, `register_notifications.go`, `register_pim.go`, `register_plugins.go`, `register_preferences.go`, `register_remote.go`, `register_shares.go`, `register_storage.go`, `register_system.go`, `register_terminal.go`, `register_tmail.go`, `register_usb.go`, `register_vms.go` | – | 2 |
 | replication | `replication.go` | `replicationArea` | 0 |
 | retired | `retired.go` | – | 1 |
 | scripts | `scripts.go` | `scriptsArea` | 1 |

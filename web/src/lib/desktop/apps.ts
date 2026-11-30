@@ -346,6 +346,23 @@ export const SYSTEM_APPS: SystemApp[] = [
 		kind: 'system',
 	},
 	{
+		// 1.56 (PLAN §140, docs/NOTIZEN.md): Notizen, once installed in the
+		// App-Center (/services/state "notes"); /notizen is also its web app
+		// of its own for the home screen (notes-app.ts).
+		id: 'notes',
+		label: 'desktop.app.notes',
+		glyph: 'notes',
+		gradient: 'yellow',
+		href: '/notizen',
+		paths: ['/notizen'],
+		side: [
+			// The page draws its own column (the folders).
+			{ href: '/notizen', label: 'notes.side.all', icon: 'note', page: true, match: ['/notizen'] },
+		],
+		optIn: true,
+		kind: 'system',
+	},
+	{
 		id: 'agent',
 		label: 'desktop.app.agent',
 		glyph: 'agent',

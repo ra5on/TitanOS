@@ -316,7 +316,7 @@ func TestPersonalCapabilityChange(t *testing.T) {
 	want := []string{"calendar.cancelInvite", "calendar.create", "calendar.delete", "calendar.invite", "calendar.update",
 		"contacts.create", "contacts.delete", "contacts.update", "mail.draft", "mail.new", "mail.organize", "mail.send",
 		"nas.backups.change", "nas.docker.change", "nas.files.change", "nas.home.change", "nas.shares.change", "nas.storage.change",
-		"nas.updates.change", "nas.vms.change", "office.compare", "office.copy", "office.deck", "office.document", "office.pdf-merge",
+		"nas.updates.change", "nas.vms.change", "notes.update", "office.compare", "office.copy", "office.deck", "office.document", "office.pdf-merge",
 		"office.table", "reminders.create", "reminders.delete", "reminders.update"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("capabilities with an effect:\n got %v\nwant %v", got, want)
