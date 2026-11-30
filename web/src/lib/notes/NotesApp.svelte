@@ -162,6 +162,27 @@
 	}
 	const compact = $derived(handheld || compactView());
 	let toolbarWidth = $state(0);
+	// The toolbar changes its own height when its available width crosses a breakpoint.
+	// Apply the new layout on the next frame, after ResizeObserver finishes delivery.
+	function measureToolbar(el: HTMLElement) {
+		let frame = 0;
+		toolbarWidth = el.clientWidth;
+		const observer = new ResizeObserver(() => {
+			if (el.clientWidth === toolbarWidth || frame) return;
+			frame = requestAnimationFrame(() => {
+				frame = 0;
+				toolbarWidth = el.clientWidth;
+			});
+		});
+		observer.observe(el);
+		return {
+			destroy() {
+				observer.disconnect();
+				cancelAnimationFrame(frame);
+			},
+		};
+	}
+
 	const condensedTools = $derived(compact || (toolbarWidth > 0 && toolbarWidth < 540));
 	let asideAvailable = $state(false);
 	let view = $state<NotesView | null>(null);
@@ -2833,7 +2854,7 @@
 			{:else if !sealed}
 				<div
 					class="tb"
-					bind:clientWidth={toolbarWidth}
+					use:measureToolbar
 					class:bottom={compact}
 					class:condensed={condensedTools}
 					role="toolbar"
