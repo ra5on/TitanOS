@@ -140,6 +140,10 @@ export type SearchResult = { chats: Chat[]; jobs: { id: string; chatId: string; 
 export function searchAgent(query: string, signal: AbortSignal) {
 	return api.get<SearchResult>(base + '/search?q=' + esc(query), signal);
 }
+/** One job with its result (1.63: the Agent beside a note follows its answer). */
+export function getJob(id: string) {
+	return api.get<Job>(base + '/jobs/' + esc(id));
+}
 export function changeJob(id: string, action: Action, token?: string) {
 	return api.post<Job>(
 		base + '/jobs/' + esc(id) + '/' + action,
