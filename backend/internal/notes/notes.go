@@ -11,6 +11,7 @@
 //	<account>/index.json   owner {name, created}, folders, notes, shares, pins
 //	<account>/n/<id>.md    the text of one note
 //	<account>/a/<id>       one attachment
+//	<account>/v/<id>.json  the earlier versions of one note (1.58)
 //
 // The index names its account with the account's creation time: a new
 // account of the same name neither reads nor keeps what an earlier one
@@ -52,6 +53,7 @@ const (
 	indexFile          = "index.json"
 	notesDir           = "n"
 	attachDir          = "a"
+	versionsDir        = "v"
 )
 
 var (
@@ -338,7 +340,7 @@ func (s *Store) saveLocked(root *os.Root, acc *account) error {
 		}
 		acc.stale = false
 	}
-	for _, dir := range []string{acc.name, acc.name + "/" + notesDir, acc.name + "/" + attachDir} {
+	for _, dir := range []string{acc.name, acc.name + "/" + notesDir, acc.name + "/" + attachDir, acc.name + "/" + versionsDir} {
 		if err := root.Mkdir(dir, 0700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return errors.Join(ErrUnavailable, err)
 		}

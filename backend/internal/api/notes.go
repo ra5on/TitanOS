@@ -6,6 +6,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,6 +80,8 @@ func (a notesArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("GET /api/v1/notes/notes/{id}", on(a.handleGet))
 	mux.HandleFunc("PUT /api/v1/notes/notes/{id}", on(a.handleUpdate))
 	mux.HandleFunc("DELETE /api/v1/notes/notes/{id}", on(a.handleDelete))
+	mux.HandleFunc("GET /api/v1/notes/notes/{id}/versions", on(a.handleVersions))
+	mux.HandleFunc("GET /api/v1/notes/notes/{id}/versions/{rev}", on(a.handleVersion))
 	mux.HandleFunc("POST /api/v1/notes/notes/{id}/attachments", on(a.handleAttach))
 	mux.HandleFunc("GET /api/v1/notes/notes/{id}/attachments/{att}", on(a.handleAttachment))
 	mux.HandleFunc("DELETE /api/v1/notes/notes/{id}/attachments/{att}", on(a.handleDetach))
@@ -261,6 +264,32 @@ func (a notesArea) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, n)
+}
+
+// handleVersions lists the earlier versions of a note (1.58), newest first.
+func (a notesArea) handleVersions(w http.ResponseWriter, r *http.Request) {
+	list, err := a.store.Versions(currentUser(r).Name, r.PathValue("id"))
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"versions": list})
+}
+
+// handleVersion returns one earlier version with its text; restoring it is
+// an ordinary PUT of the text.
+func (a notesArea) handleVersion(w http.ResponseWriter, r *http.Request) {
+	rev, err := strconv.ParseInt(r.PathValue("rev"), 10, 64)
+	if err != nil || rev < 1 {
+		notesFail(w, r, notes.ErrNotFound)
+		return
+	}
+	v, err := a.store.VersionText(currentUser(r).Name, r.PathValue("id"), rev)
+	if err != nil {
+		notesFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 func (a notesArea) handleUpdate(w http.ResponseWriter, r *http.Request) {

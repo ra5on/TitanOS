@@ -83,8 +83,20 @@ async function loadPreferences() {
 	}
 }
 
+let servicesAt = 0;
+/**
+ * 1.58 (PLAN §146, owner: Notizen missing in the phone's list of apps after
+ * installing it elsewhere): when the page comes back to the front, the
+ * services are read again – at most every 30 seconds.
+ */
+export function refreshServicesSoon() {
+	if (!session.data?.user || session.data.locked || Date.now() - servicesAt < 30_000) return;
+	void loadServices();
+}
+
 /** Which services run; the tabs of switched-off ones are hidden. */
 export async function loadServices() {
+	servicesAt = Date.now();
 	try {
 		// Not longer than a few seconds: a managed node that is restarting
 		// must not hold up the start of the web interface (node-restart.ts).

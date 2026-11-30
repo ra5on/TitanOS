@@ -240,6 +240,12 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			active[area] = true
 		}
 	}
+	// 1.58 (PLAN §146, owner: "Der Agent kann nicht wirklich auf die
+	// Notizen zugreifen"): a follow-up in the same chat ("füge noch hinzu")
+	// keeps the areas of the last three turns, so the note tools are there.
+	for _, area := range personalHistoryAreas(history) {
+		active[area] = true
+	}
 	// 1.54 (§143 (a)/(b)): the Ablauf of the question brings its own few
 	// tools in place of the core; the rest stays one tools_load away.
 	routines := personalRoutinesFor(r.Prompt, settings.RoutinesOff)
@@ -379,6 +385,12 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	}
 	if answer == "" || len(answer) > 32<<10 || !utf8.ValidString(answer) {
 		return pa.Preview{}, errModelEmpty
+	}
+	// 1.58 (§146: "Die Berechnung wurde der Notiz hinzugefügt" without any
+	// call): an answer that changed nothing does not get to say it did.
+	if len(st.proposals) == 0 && r.PreviousText == "" && personalClaimsChange(answer) {
+		answer += "\n\n" + pick(st.english, "_Nicht ausgeführt: In dieser Antwort wurde nichts geändert. Bitte noch einmal ausdrücklich darum bitten._",
+			"_Not done: nothing was changed in this answer. Please ask for it once more._")
 	}
 	if len(st.proposals) > 0 && agent.ClaimsDone(answer) {
 		answer += "\n\n" + pick(st.english, "_Noch nicht ausgeführt: Die Karte darunter zeigt, was geschieht, und wartet bei Bedarf auf deine Freigabe._",
@@ -979,4 +991,42 @@ func (s *Server) personalOwnRead(u auth.User, tool string) bool {
 		}
 	}
 	return true
+}
+
+// personalHistoryAreas are the areas the last three turns of the chat
+// named, in the question or in the answer.
+func personalHistoryAreas(history []personalTurn) []string {
+	var out []string
+	seen := map[string]bool{}
+	for i := len(history) - 1; i >= 0 && i >= len(history)-3; i-- {
+		text := history[i].Prompt + "\n" + history[i].Answer
+		for area, words := range personalAgentWords {
+			if !seen[area] && words.MatchString(text) {
+				seen[area] = true
+				out = append(out, area)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+var (
+	personalSentences = regexp.MustCompile(`[.!?\n]+`)
+	personalClaimNot  = regexp.MustCompile(`(?i)\b(nicht|noch nicht|kein|keine|wird|werden|würde|soll|kannst|möchtest|not|yet|will|would|shall)\b`)
+)
+
+var personalClaimAdded = regexp.MustCompile(`(?i)\b(hinzugefügt|ergänzt|angehängt|eingefügt|geändert|aktualisiert|abgehakt|added|appended|updated|changed)\b`)
+
+// personalClaimsChange reports whether an answer says it changed something.
+func personalClaimsChange(answer string) bool {
+	if agent.ClaimsDone(answer) {
+		return true
+	}
+	for _, sentence := range personalSentences.Split(answer, -1) {
+		if personalClaimAdded.MatchString(sentence) && !personalClaimNot.MatchString(sentence) {
+			return true
+		}
+	}
+	return false
 }
