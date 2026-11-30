@@ -8,11 +8,13 @@
 // token.map), so a click ticks exactly that line, also after a code block
 // with "[ ]" in it.
 import MarkdownIt from 'markdown-it';
+import { asFence, parseBlock, type BlockRange } from './blocks.ts';
 import type Token from 'markdown-it/lib/token.mjs';
 import { highlight } from '../code-highlight.ts';
 import { attachmentURL } from './api.ts';
 
 type Env = {
+	blocks?: BlockRange[];
 	counts?: { total: number; done: number };
 	note: string;
 	readOnly: boolean;
@@ -86,6 +88,21 @@ const LANG_NAMES: Record<string, string> = {
 md.renderer.rules.fence = (tokens, idx, _options, env: Env) => {
 	const token = tokens[idx];
 	const named = token.info.trim().split(/\s+/)[0] ?? '';
+	if (
+		named === 'titanos-note' &&
+		token.type === 'fence' &&
+		token.level === 0 &&
+		token.map &&
+		env.blocks
+	) {
+		const block = parseBlock(token.content);
+		if (block) {
+			const [from, to] = token.map;
+			env.blocks.push({ from, to, block });
+			return '<!--titanos-note-block-->';
+		}
+	}
+
 	const lang = named || guessLanguage(token.content);
 	const label = LANG_NAMES[lang.toLowerCase()] ?? (lang ? lang : '');
 	const tag = label
@@ -201,6 +218,27 @@ md.inline.ruler.before('link', 'note-wiki', (state, silent) => {
 	state.pos += m[0].length;
 	return true;
 });
+md.inline.ruler.before('link', 'note-typography', (state, silent) => {
+	const at = state.pos,
+		max = state.posMax;
+	if (state.src[at] !== '[' || state.src.indexOf(']{tn:', at + 1) < 0) return false;
+	const end = state.md.helpers.parseLinkLabel(state, at, false);
+	if (end < 0) return false;
+	const m = /^\{tn:(system|serif|mono):(14|16|18|20|24|32)\}/.exec(state.src.slice(end + 1, max));
+	if (!m) return false;
+	if (!silent) {
+		state.pos = at + 1;
+		state.posMax = end;
+		const open = state.push('span_open', 'span', 1);
+		open.attrSet('class', 'n-font-' + m[1]);
+		open.attrSet('style', 'font-size:' + m[2] + 'px');
+		state.md.inline.tokenize(state);
+		state.push('span_close', 'span', -1);
+		state.posMax = max;
+	}
+	state.pos = end + 1 + m[0].length;
+	return true;
+});
 md.inline.ruler.before('text', 'note-tag', (state, silent) => {
 	if (state.src.charCodeAt(state.pos) !== 0x23 /* # */) return false;
 	const prev = state.pos > 0 ? state.src[state.pos - 1] : ' ';
@@ -271,8 +309,59 @@ export function noteHtml(
 	return renderedNote(text, note, readOnly, labels).html;
 }
 
-export function renderedNote(text: string, note: string, readOnly: boolean, labels: Env['labels']) {
+export function renderedNote(
+	text: string,
+	note: string,
+	readOnly: boolean,
+	labels: Env['labels'],
+	structured = false,
+) {
 	const counts = { total: 0, done: 0 };
-	const html = md.render(text ?? '', { note, readOnly, labels, counts } satisfies Env);
-	return { html, ...counts };
+	const blocks: BlockRange[] = [];
+	const html = md.render(text ?? '', {
+		note,
+		readOnly,
+		labels,
+		counts,
+		blocks: structured ? blocks : undefined,
+	} satisfies Env);
+	return { html, blocks, ...counts };
+}
+
+export function openTasksIn(text: string): { line: number; title: string; raw: string }[] {
+	const tokens = md.parse(text, {
+		note: '',
+		readOnly: true,
+		labels: { open: '', done: '', code: '' },
+	} satisfies Env);
+	const lines = text.split('\n');
+	const tasks: { line: number; title: string; raw: string }[] = [];
+	for (let i = 0; i < tokens.length - 2; i++) {
+		const item = tokens[i],
+			inline = tokens[i + 2];
+		if (
+			item.type !== 'list_item_open' ||
+			!item.map ||
+			item.attrGet('data-object') !== 'task' ||
+			inline.type !== 'inline' ||
+			!/^\[ \](?:\s|$)/.test(inline.content)
+		)
+			continue;
+		const line = item.map[0];
+		tasks.push({ line, raw: lines[line], title: inline.content.slice(3).trim().split('\n')[0] });
+	}
+	return tasks;
+}
+
+/** Attachments get new IDs when a note is locked or permanently unlocked. */
+export function remapNoteAttachment(text: string, before: string, after: string): string {
+	const links = text.replaceAll(`(att:${before})`, `(att:${after})`);
+	if (!links.includes('titanos-note')) return links;
+	const { blocks } = renderedNote(links, '', true, { open: '', done: '', code: '' }, true);
+	const lines = links.split('\n');
+	for (const { block, from, to } of blocks.reverse()) {
+		if (block.kind === 'pdf' && block.attachment === before)
+			lines.splice(from, to - from, asFence({ ...block, attachment: after }));
+	}
+	return lines.join('\n');
 }

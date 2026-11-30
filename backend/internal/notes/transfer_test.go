@@ -57,6 +57,38 @@ func TestNotesExportImport161(t *testing.T) {
 	}
 }
 
+func TestPDFPassageSurvivesTransfer(t *testing.T) {
+	s, _ := testStore(t, accounts())
+	n, err := s.Create("anna", "", "# Plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.AddAttachment("anna", n.ID, "Plan A.pdf", strings.NewReader("%PDF-1.4 example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := "# Plan\n```titanos-note\n{\"kind\":\"pdf\",\"attachment\":\"" + a.ID + "\",\"page\":2,\"caption\":\"A\"}\n```"
+	if _, err = s.Update("anna", n.ID, Change{Text: &text, Rev: n.Rev}); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = s.Export("anna", &out); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Import("bert", "zip", &out)
+	if err != nil || res.Attachments != 1 {
+		t.Fatalf("import %+v %v", res, err)
+	}
+	v, _ := s.List("bert")
+	full, err := s.Get("bert", v.Notes[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(full.Attachments) != 1 || full.Attachments[0].ID == a.ID || !strings.Contains(*full.Text, full.Attachments[0].ID) || !strings.Contains(*full.Text, `"page":2`) {
+		t.Fatalf("incorrect source: %s", *full.Text)
+	}
+}
+
 func TestNotesJoplin161(t *testing.T) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)

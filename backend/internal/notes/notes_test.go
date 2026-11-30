@@ -402,3 +402,14 @@ func TestAppSwitchKeepsVolume(t *testing.T) {
 		t.Fatal("opened without its volume")
 	}
 }
+
+func TestToolNotePreview(t *testing.T) {
+	tool := "```titanos-note\n{\"kind\":\"slides\",\"slides\":[]}\n```"
+	text := tool + "\n# [Werkstatt]{tn:serif:20}\n" + tool + "\nPlanung"
+	if title, excerpt := TitleOf(text), excerptOf(text); title != "Werkstatt" || excerpt != "Planung" {
+		t.Errorf("wrong preview: %q, %q", title, excerpt)
+	}
+	if TitleOf(tool) != "" {
+		t.Fatal("tool payload in title")
+	}
+}

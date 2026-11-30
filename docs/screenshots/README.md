@@ -62,7 +62,7 @@ Was das Skript je Bild tut:
 - `fernansicht` und `fernansicht-mobil` kodieren das Foto „Küste“ im Browser als Video (wie `scripts/test-ui-viewer.mjs`) und beantworten die WebSocket-Verbindung der Fernansicht selbst; das Fenster bzw. die Vollbildansicht zeigt dann diese Bilder.
 - `anmeldeseite` meldet die Sitzung als abgemeldet und liefert vier Konten mit mitgelieferten Kontobildern.
 
-Die beiden Notizen-Aufnahmen vom 30.11.2026 zeigen die Werkstatt-Checkliste mit isolierten Beispieldaten in TitanOS 1.64. Das Desktopfenster und die Handyansicht werden mit Chromium aufgenommen. Bei gesetztem `SHOT_DIR` erzeugt `scripts/test-ui-notizen-156.mjs` die Originale `Desktop-Notiz.png` und `Handy-Checkliste.png`.
+Die Notizen-Aufnahmen vom 30.11.2026 zeigen die Werkstattplanung mit Checkliste und angehängtem PDF im Produktionsbuild von TitanOS 1.65. Die Desktopansicht stammt aus Chromium (1440 × 900), die Handyansicht aus WebKit (390 × 844). Beide verwenden isolierte Beispieldaten für die Notizen-API. Die Bilder zeigen die geöffnete App nach dem Abhaken des zweiten Punkts.
 
 ## Neu aufnehmen
 

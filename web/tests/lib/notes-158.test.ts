@@ -8,6 +8,7 @@ import {
 	lineEdit,
 	looksLikeCode,
 	pasteEdit,
+	paragraphEdit,
 	wrapEdit,
 	tableAt,
 	tableEdit,
@@ -107,4 +108,21 @@ test('links, tags and the headings of the contents', () => {
 		'A',
 		'B D',
 	]);
+});
+
+test('changing a paragraph style preserves selection, replaces existing markers and toggles back', () => {
+	const body = '# Heading\n  - Alpha\n  - Beta\nLast';
+	const start = body.indexOf('Alpha'),
+		end = body.indexOf('Beta') + 4;
+	const list = paragraphEdit(body, start, end, '1. ');
+	expect(list.text).toBe('# Heading\n  1. Alpha\n  2. Beta\nLast');
+	expect(list.text.slice(list.start, list.end)).toBe('Alpha\n  2. Beta');
+	const plain = paragraphEdit(list.text, list.start, list.end, '1. ');
+	expect(plain.text).toBe('# Heading\n  Alpha\n  Beta\nLast');
+	expect(paragraphEdit(body, 4, 4, '## ')).toEqual({
+		text: '## Heading\n  - Alpha\n  - Beta\nLast',
+		start: 5,
+		end: 5,
+	});
+	expect(paragraphEdit('', 0, 0, '> ')).toEqual({ text: '> ', start: 2, end: 2 });
 });

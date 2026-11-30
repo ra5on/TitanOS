@@ -137,7 +137,8 @@ export async function searchNotes(q: string, signal?: AbortSignal): Promise<Hit[
 		.filter((h): h is Hit => !!h);
 }
 
-export const getNote = async (id: string) => must(noteOf(await api.get(`/notes/notes/${enc(id)}`)));
+export const getNote = async (id: string, signal?: AbortSignal) =>
+	must(noteOf(await api.get(`/notes/notes/${enc(id)}`, signal)));
 export const createNote = async (folder: string, text: string) =>
 	must(noteOf(await api.post('/notes/notes', { folder, text })));
 export const saveNote = async (id: string, text: string, rev: number) =>

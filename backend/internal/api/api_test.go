@@ -515,7 +515,7 @@ func TestPreferences(t *testing.T) {
 	ts.setup()
 
 	_, body := ts.request("GET", "/api/v1/preferences", nil)
-	if strings.TrimSpace(string(body)) != `{"androiddesktop":null,"appearance":null,"bell":null,"calendar":null,"contacts":null,"dashboard":null,"desktop":null,"docker":null,"fileapps":null,"fileappsdocker":null,"files":null,"fileviews":{"default":"list","folders":[]},"hints":null,"order":null,"shares":null,"sound":null,"vnc":null}` {
+	if strings.TrimSpace(string(body)) != `{"androiddesktop":null,"appearance":null,"bell":null,"calendar":null,"contacts":null,"dashboard":null,"desktop":null,"docker":null,"fileapps":null,"fileappsdocker":null,"files":null,"fileviews":{"default":"list","folders":[]},"hints":null,"notesworkspace":null,"order":null,"shares":null,"sound":null,"vnc":null}` {
 		t.Errorf("fresh preferences = %s", body)
 	}
 

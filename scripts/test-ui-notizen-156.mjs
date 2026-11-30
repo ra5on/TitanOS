@@ -185,19 +185,31 @@ function blackFields() {
 
 /** The contrast of an element's text on the first painted background behind it (as test-ui-teilen-149). */
 function contrastOf(el) {
-  const rgb = (c) => (c.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number);
+  // Browsers serialize color-mix() as color(srgb …), with 0–1 channels.
+  // Read actual sRGB bytes and composite the translucent note surfaces.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const rgb = (css) => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    return ctx.getImageData(0, 0, 1, 1).data;
+  };
+  const over = (front, back) => [0, 1, 2].map(i => (front[i] * front[3] + back[i] * (255 - front[3])) / 255);
   const lum = ([r, g, b]) => {
     const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
   };
-  const fg = rgb(getComputedStyle(el).color);
-  let bg = null;
-  for (let n = el; n && !bg; n = n.parentElement) {
-    const c = rgb(getComputedStyle(n).backgroundColor);
-    if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) bg = c;
+  const surfaces = [];
+  for (let n = el; n; n = n.parentElement) {
+    const color = rgb(getComputedStyle(n).backgroundColor);
+    if (color[3]) surfaces.push(color);
+    if (color[3] === 255) break;
   }
-  if (!bg)
-    bg = getComputedStyle(document.documentElement).colorScheme.includes("dark") ? [0, 0, 0] : [255, 255, 255];
+  let bg = getComputedStyle(document.documentElement).colorScheme.includes('dark') ? [0,0,0] : [255,255,255];
+  for (const layer of surfaces.reverse()) bg = over(layer, bg);
+  const fg = over(rgb(getComputedStyle(el).color), bg);
   const [a, b] = [lum(fg), lum(bg)].sort((x, y) => y - x);
   return (a + 0.05) / (b + 0.05);
 }
@@ -849,6 +861,11 @@ for (const [width, height] of [
     assert.equal(await view.locator("input:checked").count(), 2);
     await page.setViewportSize({ width: 844, height: 390 });
     await page.locator("[data-more]").click();
+    const actions = page.locator('dialog[open] [role=menu]');
+    await actions.focus();
+    assert.equal(await actions.evaluate(el => getComputedStyle(el).outlineStyle), 'none', 'no outline around the whole action sheet');
+    await page.keyboard.press('Home');
+    assert.equal(await actions.evaluate(el => el.contains(document.activeElement) && document.activeElement.getAttribute('role') === 'menuitem'), true, 'keyboard focus is on an action');
     const last = page.locator("[data-delete]");
     await last.scrollIntoViewIfNeeded();
     const box = await last.boundingBox();

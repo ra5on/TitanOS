@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import ContextMenu from '#lib/components/ContextMenu.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import { moveFocus } from '#lib/components/menu.ts';
+	import { focusFirstItem, moveFocus } from '#lib/components/menu.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	let {
 		label,
@@ -27,7 +27,13 @@
 			class="actions"
 			role="menu"
 			aria-label={label}
-			onkeydown={(e) => moveFocus(e.currentTarget as HTMLElement, e)}
+			onfocus={(e) => {
+				if (e.currentTarget.matches(':focus-visible')) focusFirstItem(e.currentTarget);
+			}}
+			onkeydown={(e) => {
+				if (moveFocus(e.currentTarget, e))
+					document.activeElement?.scrollIntoView({ block: 'nearest' });
+			}}
 			tabindex="-1"
 		>
 			{@render children()}
@@ -45,6 +51,10 @@
 		display: grid;
 		gap: 2px;
 		min-width: 0;
+	}
+	/* The sheet may focus the group on open. The visible focus belongs to an action. */
+	.actions[role='menu']:focus {
+		outline: none;
 	}
 	.actions :global(button:not([hidden])) {
 		display: flex;
@@ -65,6 +75,17 @@
 	.actions :global(button:focus-visible),
 	.actions :global(button:hover) {
 		background: var(--chip);
+	}
+	.actions[role='menu'] :global(button:focus-visible) {
+		outline: none;
+		background: var(--chip);
+		box-shadow: inset 3px 0 var(--accent);
+	}
+	@media (forced-colors: active) {
+		.actions[role='menu'] :global(button:focus-visible) {
+			outline: 2px solid Highlight;
+			outline-offset: -2px;
+		}
 	}
 	.actions :global(button.danger) {
 		color: var(--danger-text, var(--error-text));

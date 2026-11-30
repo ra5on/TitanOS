@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -111,8 +112,9 @@ func (s *Store) Export(viewer string, w io.Writer) error {
 			if err != nil {
 				return err
 			}
-			rel := files + "/" + fileName(att.Name, a.ID)
-			entry, err := z.CreateHeader(&zip.FileHeader{Name: path.Join(dir, rel), Method: zip.Deflate, Modified: att.Created})
+			entryName := unique(path.Join(dir, files, fileName(att.Name, a.ID)))
+			rel := strings.TrimPrefix(entryName, dir+"/")
+			entry, err := z.CreateHeader(&zip.FileHeader{Name: entryName, Method: zip.Deflate, Modified: att.Created})
 			if err == nil {
 				_, err = io.Copy(entry, f)
 			}
@@ -121,6 +123,12 @@ func (s *Store) Export(viewer string, w io.Writer) error {
 				return err
 			}
 			text = strings.ReplaceAll(text, "(att:"+a.ID+")", "(<"+rel+">)")
+			text = pdfReferences(text, func(ref string) string {
+				if ref == a.ID {
+					return rel
+				}
+				return ref
+			})
 		}
 		entry, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: n.Updated})
 		if err != nil {
@@ -151,6 +159,35 @@ type importNote struct {
 }
 
 var mdLinkRE = regexp.MustCompile(`(!?\[[^\]\n]*\])\(\s*(?:<([^>\n]+)>|([^)\s]+))\s*\)`)
+
+// A PDF source has a note-local attachment ID on the NAS and a relative file
+// name inside an exported ZIP. Rewrite only canonical tool payloads.
+var pdfFenceRE = regexp.MustCompile("(?m)^```titanos-note\\r?\\n([^\\n]*)\\r?\\n```[ \\t]*\\r?$")
+
+func pdfReferences(text string, visit func(string) string) string {
+	if !strings.Contains(text, "titanos-note") {
+		return text
+	}
+	return pdfFenceRE.ReplaceAllStringFunc(text, func(fence string) string {
+		parts := pdfFenceRE.FindStringSubmatchIndex(fence)
+		raw := fence[parts[2]:parts[3]]
+		var fields map[string]json.RawMessage
+		var kind, ref string
+		if json.Unmarshal([]byte(raw), &fields) != nil || json.Unmarshal(fields["kind"], &kind) != nil || kind != "pdf" || json.Unmarshal(fields["attachment"], &ref) != nil || ref == "" {
+			return fence
+		}
+		next := visit(ref)
+		if next == ref {
+			return fence
+		}
+		fields["attachment"], _ = json.Marshal(next)
+		data, err := json.Marshal(fields)
+		if err != nil {
+			return fence
+		}
+		return fence[:parts[2]] + string(data) + fence[parts[3]:]
+	})
+}
 
 // linkTarget is the address of a match of mdLinkRE (in <…> or bare).
 func linkTarget(sub []string) string {
@@ -257,6 +294,12 @@ func (s *Store) Import(viewer, kind string, body io.Reader) (ImportResult, error
 				continue
 			}
 			res.Attachments++
+			changed = pdfReferences(changed, func(value string) string {
+				if value == ref {
+					return a.ID
+				}
+				return value
+			})
 			changed = mdLinkRE.ReplaceAllStringFunc(changed, func(m string) string {
 				sub := mdLinkRE.FindStringSubmatch(m)
 				if linkTarget(sub) == ref {
@@ -330,8 +373,15 @@ func readMarkdownZip(data []byte) ([]importNote, []string, []string, error) {
 			text = "# " + strings.TrimSuffix(path.Base(name), path.Ext(name)) + "\n\n" + text
 		}
 		n := importNote{dir: dir, text: text, files: map[string][]byte{}}
+		var refs []string
 		for _, m := range mdLinkRE.FindAllStringSubmatch(text, -1) {
-			ref := linkTarget(m)
+			refs = append(refs, linkTarget(m))
+		}
+		pdfReferences(text, func(ref string) string { refs = append(refs, ref); return ref })
+		for _, ref := range refs {
+			if _, ok := n.files[ref]; ok {
+				continue
+			}
 			if strings.Contains(ref, "://") || strings.HasPrefix(ref, "mailto:") || strings.HasPrefix(ref, "#") {
 				continue
 			}

@@ -217,3 +217,61 @@ export function tableEdit(text: string, table: Table | null, pos: number, rows: 
 	const caret = before.length + lead.length + body.length + 1;
 	return { text: next, start: caret, end: caret };
 }
+
+/** Change the style of the selected paragraphs, keeping the selected words and indentation. */
+export function paragraphEdit(text: string, start: number, end: number, prefix: string): Edit {
+	const from = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
+	const last = text.indexOf('\n', end > start ? end - 1 : start);
+	const to = last < 0 ? text.length : last;
+	const lines = text.slice(from, to).split('\n');
+	const blocks = lines.map((line) => {
+		const match = /^([ \t]*)(#{1,6} |>[ \t]?|[-*+] |\d+[.)] )?/.exec(line)!;
+		return { indent: match[1].length, old: match[2] ?? '', line };
+	});
+	const plain = blocks.every(
+		(b) => b.old === prefix || (prefix === '1. ' && /^\d+[.)] $/.test(b.old)),
+	);
+	let at = from;
+	let movedStart = start,
+		movedEnd = end;
+	const output = blocks.map((b, index) => {
+		const mark = plain ? '' : prefix === '1. ' ? index + 1 + '. ' : prefix;
+		const base = at + b.indent,
+			oldEnd = base + b.old.length;
+		const delta = (pos: number) =>
+			pos < base ? 0 : pos < oldEnd ? base + mark.length - pos : mark.length - b.old.length;
+		movedStart += delta(start);
+		movedEnd += delta(end);
+		at += b.line.length + 1;
+		return b.line.slice(0, b.indent) + mark + b.line.slice(b.indent + b.old.length);
+	});
+	return {
+		text: text.slice(0, from) + output.join('\n') + text.slice(to),
+		start: movedStart,
+		end: movedEnd,
+	};
+}
+
+export const textFonts = ['system', 'serif', 'mono'] as const;
+export type TextFont = (typeof textFonts)[number];
+export const textSizes = [14, 16, 18, 20, 24, 32] as const;
+
+export function typeEdit(
+	text: string,
+	start: number,
+	end: number,
+	font: TextFont,
+	size: number,
+): Edit {
+	const suffix = ']{tn:' + font + ':' + size + '}';
+	const selection = text.slice(start, end);
+	const formatted = selection
+		.split('\n')
+		.map((line) => (!line && selection ? '' : '[' + line + suffix))
+		.join('\n');
+	return {
+		text: text.slice(0, start) + formatted + text.slice(end),
+		start: start + 1,
+		end: start + formatted.length - suffix.length,
+	};
+}

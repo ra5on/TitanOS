@@ -28,6 +28,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"iter"
 	"os"
 	"regexp"
 	"strings"
@@ -427,15 +428,45 @@ func CleanName(name string) (string, error) {
 	return name, nil
 }
 
+var styledWords = regexp.MustCompile(`\[([^\[\]\n]*)\]\{tn:(?:system|serif|mono):(?:14|16|18|20|24|32)\}`)
+
+// previewLines keeps tool payloads out of note titles and list excerpts.
+// Plain code keeps its existing preview, even when it quotes a tool fence.
+func previewLines(text string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		var fence string
+		var tool bool
+		for line := range strings.SplitSeq(text, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+				run := len(trimmed) - len(strings.TrimLeft(trimmed, trimmed[:1]))
+				if fence == "" {
+					fence = trimmed[:run]
+					tool = strings.TrimSpace(trimmed[run:]) == "titanos-note"
+				} else if strings.HasPrefix(trimmed, fence) && strings.TrimSpace(trimmed[run:]) == "" {
+					fence = ""
+					tool = false
+				}
+				continue
+			}
+			if tool || trimmed == "" {
+				continue
+			}
+			if strings.Contains(trimmed, "]{tn:") {
+				trimmed = styledWords.ReplaceAllString(trimmed, "$1")
+			}
+			if !yield(trimmed) {
+				return
+			}
+		}
+	}
+}
+
 // TitleOf is the title of a note: its first line with text, without the
 // signs of Markdown at its start ("# ", "- [ ] ", "> "). The whole line:
 // the pages wrap it, nothing is cut (docs/rules/WEB-UI.md).
 func TitleOf(text string) string {
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			continue
-		}
+	for line := range previewLines(text) {
 		for {
 			before := line
 			for _, p := range []string{"#", ">", "- [ ]", "- [x]", "- [X]", "* [ ]", "* [x]", "- ", "* ", "+ "} {
@@ -459,11 +490,7 @@ func excerptOf(text string) string {
 		return ""
 	}
 	sawTitle := false
-	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			continue
-		}
+	for line := range previewLines(text) {
 		if !sawTitle {
 			sawTitle = true
 			continue
