@@ -8,6 +8,7 @@
 	import { didAct, figureWord, jobFigure, namedSteps } from './activity.ts';
 	import { measurements } from './measure.ts';
 	import MeasureCards from './MeasureCards.svelte';
+	import Remembered from './Remembered.svelte';
 	import { answerHtml } from './markdown.ts';
 	import { proposalView } from './proposal.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
@@ -190,7 +191,9 @@
 							use:words={reveal.has(j.id)}
 						>
 							{@html answerHtml(output.text)}
-						</div>{/key}{#if measurements(j).length}<MeasureCards items={measurements(j)} />{/if}
+						</div>{/key}{#if measurements(j).length}<MeasureCards
+							items={measurements(j)}
+						/>{/if}<Remembered job={j} />
 				{:else if j.error}<p class="pa-warning"><Icon name="info" />{failure(j)}</p>
 				{:else if j.status === 'waiting' || unlocked.has(j.id)}<button
 						class="pa-status pa-waitline"

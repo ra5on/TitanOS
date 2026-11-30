@@ -34,6 +34,9 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("DELETE /api/v1/personal-agent/tasks/{id}", p(s.personalTask))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/run", p(s.personalRunTask))
 	mux.HandleFunc("PUT /api/v1/personal-agent/memory", p(s.personalMemory))
+	mux.HandleFunc("POST /api/v1/personal-agent/memory/entries", p(s.personalMemoryEntry))
+	mux.HandleFunc("PUT /api/v1/personal-agent/memory/entries/{id}", p(s.personalMemoryEntry))
+	mux.HandleFunc("DELETE /api/v1/personal-agent/memory/entries/{id}", p(s.personalMemoryEntry))
 	g := s.guards()
 	admin := func(h http.HandlerFunc) http.HandlerFunc { return g.admin(g.clusterLocal(g.browserOnly(h))) }
 	mux.HandleFunc("GET /api/v1/personal-agent/limits/{account}", admin(s.personalLimits))
@@ -158,6 +161,8 @@ func (s *Server) personalRedact(ctx context.Context, u auth.User, a *personalAcc
 func (s *Server) personalMemory(w http.ResponseWriter, r *http.Request) {
 	var data struct {
 		Items []string `json:"items"`
+		// Entries (1.59) with who wrote them and when; read only here.
+		Entries []pa.MemoryEntry `json:"entries"`
 	}
 	set := r.Method == http.MethodPut
 	if set {
@@ -175,11 +180,24 @@ func (s *Server) personalMemory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	err := s.personalTxn(currentUser(r), set, func(a *personalAccount) error {
+	// 1.59: a list an older version wrote gets its entries saved once, so
+	// that their ids hold.
+	if !set {
+		_ = s.personalTxn(currentUser(r), false, func(a *personalAccount) error {
+			set = !personalMemoryInSync(a)
+			return nil
+		})
 		if set {
+			data.Items = nil
+		}
+	}
+	keep := r.Method != http.MethodPut
+	err := s.personalTxn(currentUser(r), set, func(a *personalAccount) error {
+		if set && !keep {
 			a.Memory = slices.Clone(data.Items)
 		}
-		data.Items = a.Memory
+		personalSetMemory(a, personalMemoryEntries(a))
+		data.Items, data.Entries = a.Memory, a.Memories
 		return nil
 	})
 	personalRespond(w, data, err)

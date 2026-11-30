@@ -59,6 +59,9 @@ type personalAccount struct {
 	Settings    pa.Settings                  `json:"settings"`
 	Skills      []pa.Skill                   `json:"skills"`
 	Memory      []string                     `json:"memory"`
+	// Memories are the entries of 1.59 with who wrote them and when; Memory
+	// keeps their texts for 1.58 and before (personal_memory.go).
+	Memories []pa.MemoryEntry `json:"memories,omitempty"`
 	// Tasks are the scheduled tasks of 1.55 (optional: 1.54 drops them
 	// when it saves the file).
 	Tasks []pa.Task `json:"tasks,omitempty"`

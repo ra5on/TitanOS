@@ -173,6 +173,17 @@ Test des Inhabers vom 30.11.2026 (PLAN §144): Wetter, VM-Ping und Termin stimmt
 - **Folgefragen (seit 1.58, PLAN §146):** Die Bereiche der letzten drei Fragen und Antworten im selben Chat kommen mit („füge noch hinzu“ nach einer Notiz bringt die Notiz-Werkzeuge mit). Sagt eine Antwort ohne Karte, sie habe etwas hinzugefügt, angelegt oder geändert, steht darunter „Nicht ausgeführt: In dieser Antwort wurde nichts geändert.“
 - **Dauer unter „Details“:** die Zeit jeder Runde mit dem Modell und die Summe samt Denkstufe. Bei „Hoch“ und mehr als einer Minute steht dort, dass „Mittel“ für einfache Fragen reicht; unter Einstellungen › „Modell“ warnt „Hoch“, dass es deutlich länger dauert.
 
+## Gedächtnis (seit 1.59)
+
+Entscheidungen des Inhabers vom 30.11.2026 (PLAN §145): „Merkt selbst“, „Liste mit Herkunft“, „Selbst aktualisieren“.
+
+- **Einträge:** Das Gedächtnis eines Kontos ist eine Liste einzelner Einträge (höchstens 100, je bis 2048 Zeichen) mit Herkunft („von dir“ / „vom Agenten“) und Datum. Unter Agent › Einstellungen › „Gedächtnis“: Hinzufügen, Bearbeiten, Löschen (schlichte Nachfrage) und ab fünf Einträgen eine Suche. Der Agent bekommt bei jeder Frage alle Einträge mit ihrer Kennung (bis 8192 Zeichen).
+- **Der Agent merkt selbst:** Das Werkzeug `memory_save` steht in jeder Antwort und fragt nicht. Er merkt sich Namen und Adressen aus NAS und Heimnetz (z. B. „VM homeassistant hat die IP 192.168.10.10“ nach einem Ping), Vorlieben, Personen und Orte und alles nach „merk dir …“. Höchstens 5 Einträge je Antwort; ein gleicher Text wird nicht doppelt gemerkt.
+- **Aktualisieren:** Ändert sich etwas (neue IP), ersetzt der Agent den Eintrag über dessen Kennung (`replaces`); unter der Antwort steht „Aktualisiert: … (vorher: …)“.
+- **Unter der Antwort** klein „Gemerkt: …“ mit „Rückgängig“ (löscht den Eintrag bzw. stellt den alten Text wieder her).
+- **Nie Geheimnisse:** Texte mit Passwort, Kennwort, PIN, PUK, TAN, Token, API-Schlüssel, privatem Schlüssel, Wiederherstellungsschlüssel, IBAN, Kreditkarte oder langen Ziffernfolgen lehnt TitanOS ab, auch wenn die Person darum bittet; das Modell sagt es dann.
+- **Verträglich:** `memory` (Texte) bleibt für 1.58 und früher; `memories` trägt die Einträge. Ändert eine ältere Version die Liste, übernimmt 1.59 sie beim nächsten Lesen (vorhandene Einträge bleiben, neue Texte gelten als „von dir“). Routen: `GET|PUT /api/v1/personal-agent/memory` wie bisher (Antwort zusätzlich mit `entries`), `POST /memory/entries`, `PUT|DELETE /memory/entries/{id}`.
+
 ## Geplante Aufgaben (seit 1.55)
 
 Entscheidungen des Inhabers vom 29.11.2026 (PLAN §139); am 30.11.2026 ohne Entwurfsrunde gebaut. Die Aufgaben stehen auf der Seite **Aufträge** mit dem Knopf „Neue geplante Aufgabe“.

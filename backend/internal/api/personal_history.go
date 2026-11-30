@@ -45,7 +45,9 @@ func (s *Server) personalChatContext(u auth.User, r pa.Request) ([]personalTurn,
 		}
 		slices.Reverse(turns)
 		available := 8192
-		for _, v := range a.Memory {
+		// 1.59: with their ids, so that memory_save can replace one.
+		for _, e := range personalMemoryEntries(a) {
+			v := e.ID + ": " + e.Text
 			if len(v) > available {
 				break
 			}
