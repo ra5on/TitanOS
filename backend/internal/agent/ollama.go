@@ -256,6 +256,34 @@ type ModelInfo struct {
 	Capabilities  []string  `json:"capabilities"`
 	Thinking      *Thinking `json:"thinking,omitempty"`
 	ContextLength int       `json:"contextLength,omitempty"`
+	// The shape of the attention (1.54): enough to estimate how much
+	// graphics memory each token of the window takes. Zero is unknown.
+	Layers    int `json:"layers,omitempty"`
+	KVHeads   int `json:"kvHeads,omitempty"`
+	KeyLength int `json:"keyLength,omitempty"`
+	ValLength int `json:"valueLength,omitempty"`
+	Heads     int `json:"heads,omitempty"`
+	Embedding int `json:"embedding,omitempty"`
+}
+
+// KVBytesPerToken estimates what one token of the window takes in the
+// cache (keys and values, 16 bit each); 0 when the model does not say.
+func (m ModelInfo) KVBytesPerToken() int64 {
+	key, val := m.KeyLength, m.ValLength
+	if key == 0 && m.Heads > 0 && m.Embedding > 0 {
+		key = m.Embedding / m.Heads
+	}
+	if val == 0 {
+		val = key
+	}
+	kv := m.KVHeads
+	if kv == 0 {
+		kv = m.Heads
+	}
+	if m.Layers == 0 || kv == 0 || key == 0 {
+		return 0
+	}
+	return int64(m.Layers) * int64(kv) * int64(key+val) * 2
 }
 
 // Show reads the details of one model.
@@ -273,8 +301,15 @@ func (o *Ollama) Show(ctx context.Context, model string) (ModelInfo, error) {
 	}
 	info := ModelInfo{Capabilities: raw.Capabilities, Thinking: raw.Thinking}
 	for key, v := range raw.ModelInfo {
-		if strings.HasSuffix(key, ".context_length") {
-			_ = json.Unmarshal(v, &info.ContextLength)
+		for suffix, into := range map[string]*int{
+			".context_length": &info.ContextLength, ".block_count": &info.Layers,
+			".attention.head_count_kv": &info.KVHeads, ".attention.key_length": &info.KeyLength,
+			".attention.value_length": &info.ValLength, ".attention.head_count": &info.Heads,
+			".embedding_length": &info.Embedding,
+		} {
+			if strings.HasSuffix(key, suffix) {
+				_ = json.Unmarshal(v, into) // an array (per layer) stays 0
+			}
 		}
 	}
 	if info.Capabilities == nil {

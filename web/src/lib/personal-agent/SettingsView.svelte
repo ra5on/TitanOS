@@ -30,6 +30,7 @@
 	import ReadingRights from './ReadingRights.svelte';
 	import { isRead } from './reading.ts';
 	import ModelSettings from './ModelSettings.svelte';
+	import AnswerSettings from './AnswerSettings.svelte';
 	import type { LocalModel } from './model.ts';
 	let {
 		snapshot,
@@ -175,6 +176,11 @@
 			{localAllowed}
 			{onmodelchange}
 		/>
+	</details>
+	<!-- 1.54 (PLAN §142/§143): sources, what the Agent knows, Abläufe. -->
+	<details class="pa-settings-card" data-section="answers" bind:open={opened.answers}>
+		<summary><Icon name="sparkle" />{msg('answers')}</summary>
+		<AnswerSettings settings={snapshot.settings} {pending} {onsave} />
 	</details>
 	<details class="pa-settings-card" bind:open={opened.notices}>
 		<summary><Icon name="bell" />{msg('notices')}</summary>

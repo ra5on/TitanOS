@@ -11,6 +11,7 @@
 	import { proposalView } from './proposal.ts';
 	import { measurements } from './measure.ts';
 	import MeasureCards from './MeasureCards.svelte';
+	import AnswerSteps from './AnswerSteps.svelte';
 	import type { Source, Job, Action, Capability } from './api.ts';
 	let {
 		job,
@@ -133,6 +134,7 @@
 			</dl>{/if}
 	{:else if detail?.text}<div class="pa-readable pa-md">{@html answerHtml(detail.text)}</div>{/if}
 	{#if measurements(job).length}<MeasureCards items={measurements(job)} />{/if}
+	<AnswerSteps {job} />
 	{#if job.request.tool !== 'office.inspect' && (before !== null || after !== null)}
 		<section class:pa-highlight={first} class="pa-diff" data-guide="region">
 			<h3>{typeof fields.region === 'string' ? fields.region : msg('whatChanged')}</h3>
@@ -142,9 +144,9 @@
 				<pre>{after}</pre>{/if}
 		</section>
 	{/if}
-	{#if !mail && !proposal && job.status !== 'done' && job.preview && Object.keys(fields).some((k) => !['region', 'before', 'after', 'measurements'].includes(k))}
+	{#if !mail && !proposal && job.status !== 'done' && job.preview && Object.keys(fields).some((k) => !['region', 'before', 'after', 'measurements', 'steps', 'plan', 'unproven'].includes(k))}
 		<dl class="pa-fields">
-			{#each Object.entries(fields).filter(([key]) => !['region', 'before', 'after', 'measurements'].includes(key)) as [key, value] (key)}
+			{#each Object.entries(fields).filter(([key]) => !['region', 'before', 'after', 'measurements', 'steps', 'plan', 'unproven'].includes(key)) as [key, value] (key)}
 				<div>
 					<dt>{key}</dt>
 					<dd>{fieldValue(value)}</dd>

@@ -130,6 +130,8 @@ const inside: Record<string, string[]> = {
 	files_list: ['search', 'evaluate'],
 	web_search: ['webSearch', 'evaluate'],
 	web_read: ['webRead', 'evaluate'],
+	weather: ['weather', 'evaluate'],
+	football: ['football', 'evaluate'],
 	calendar_search: ['calendarRead', 'evaluate'],
 	calendar_free: ['calendarRead', 'evaluate'],
 	mail_search: ['mailRead', 'evaluate'],

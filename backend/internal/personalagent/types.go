@@ -173,7 +173,23 @@ type Settings struct {
 	Motion        string            `json:"motion"` // full, subtle, off
 	DotSize       int               `json:"dotSize"`
 	Colors        map[string]string `json:"colors"`
+	// 1.54 (PLAN §142/§143), all optional so that 1.53 reads the file:
+	// Sources is how many read pages must agree on a time, a result, a
+	// price or news (1–5, 0 the default of 2); Profile what the Agent knows
+	// about the person; RoutinesOff the Abläufe the person switched off.
+	Sources     int             `json:"sources,omitempty"`
+	Profile     *Profile        `json:"profile,omitempty"`
+	RoutinesOff map[string]bool `json:"routinesOff,omitempty"`
 }
+
+// Profile are fixed facts of the person the Agent uses when a question
+// names nothing else (1.54, "Was der Agent über dich weiß").
+type Profile struct {
+	Place    string `json:"place,omitempty"`    // home place or postcode
+	Team     string `json:"team,omitempty"`     // football club
+	Language string `json:"language,omitempty"` // "", "de" or "en"
+}
+
 type State struct {
 	Chats        []Chat       `json:"chats"`
 	Jobs         []Job        `json:"jobs"`

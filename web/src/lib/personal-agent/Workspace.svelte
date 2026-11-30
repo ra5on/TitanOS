@@ -851,6 +851,54 @@
 		detailId = '';
 		firstId = '';
 	}
+	// 1.54 (§138, owner 29.11.2026: "die ganze Kachel in der Breite
+	// verändern kann, wie ich es für mich haben will"): the list of chats
+	// is as wide as the person drags it, on this device; 0 is as before.
+	const navKey = 'titanos.agent.navWidth';
+	let navWidth = $state(0);
+	try {
+		navWidth = Math.max(0, Number(localStorage.getItem(navKey)) || 0);
+	} catch {
+		/* private window: as before */
+	}
+	function navClamp(v: number): number {
+		return Math.round(Math.min(Math.max(v, 180), Math.max(180, width * 0.45)));
+	}
+	function navKeep(v: number) {
+		navWidth = v;
+		try {
+			if (v) localStorage.setItem(navKey, String(v));
+			else localStorage.removeItem(navKey);
+		} catch {
+			/* not kept */
+		}
+	}
+	function navDrag(e: PointerEvent) {
+		const handle = e.currentTarget as HTMLElement;
+		const left = box?.getBoundingClientRect().left ?? 0;
+		handle.setPointerCapture(e.pointerId);
+		const move = (m: PointerEvent) => navKeep(navClamp(m.clientX - left));
+		const up = () => {
+			handle.removeEventListener('pointermove', move);
+			handle.removeEventListener('pointerup', up);
+			handle.removeEventListener('pointercancel', up);
+		};
+		handle.addEventListener('pointermove', move);
+		handle.addEventListener('pointerup', up);
+		handle.addEventListener('pointercancel', up);
+		e.preventDefault();
+	}
+	function navKey_(e: KeyboardEvent) {
+		const now =
+			navWidth || (box?.querySelector('.pa-nav') as HTMLElement | null)?.offsetWidth || 240;
+		if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+			navKeep(navClamp(now + (e.key === 'ArrowRight' ? 16 : -16)));
+			e.preventDefault();
+		} else if (e.key === 'Home' || e.key === 'Escape') {
+			navKeep(0);
+			e.preventDefault();
+		}
+	}
 </script>
 
 <div
@@ -861,7 +909,8 @@
 	bind:this={box}
 	data-theme-choice={appearance?.theme ?? 'system'}
 	data-motion={calm ? 'off' : appearance?.motion}
-	style={colorStyle(appearance)}
+	style={colorStyle(appearance) +
+		(navWidth && !small ? `;--pa-nav-width:${navClamp(navWidth)}px` : '')}
 >
 	{#snippet navButtons()}
 		{#each tabs as t}<button
@@ -1024,6 +1073,19 @@
 	{/snippet}
 	{#if !small}
 		<aside class="pa-nav">
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+			<div
+				class="pa-nav-resize"
+				role="separator"
+				aria-orientation="vertical"
+				aria-label={msg('navWidth')}
+				aria-valuenow={navWidth || undefined}
+				tabindex="0"
+				title={msg('navWidthHint')}
+				onpointerdown={navDrag}
+				ondblclick={() => navKeep(0)}
+				onkeydown={navKey_}
+			></div>
 			<div class="pa-brand">{@render brand()}</div>
 			<button class="pa-button pa-new" onclick={newChat}
 				><Icon name="edit" />{msg('newChat')}</button

@@ -686,6 +686,16 @@ func (s *Server) agentRunner(ctx context.Context, user auth.User, settings agent
 	if think == "" {
 		think = settings.Think
 	}
+	// 1.54 (PLAN §143 "gilt für beide Agenten"): where the KI-Agent's own
+	// settings leave level or window open, the NAS-wide choice per model.
+	tune := s.personalTuneFor(model)
+	if think == "" {
+		think = tune.Think
+	}
+	window := settings.Context
+	if window == 0 {
+		window = tune.Context
+	}
 	var thinkValue any
 	if think != "" {
 		sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -695,8 +705,8 @@ func (s *Server) agentRunner(ctx context.Context, user auth.User, settings agent
 		cancel()
 	}
 	return &agent.Runner{
-		Ollama: client, Model: model, Think: thinkValue, Context: settings.Context, KeepAlive: settings.KeepAlive, MaxSteps: settings.MaxSteps,
-		MaxTime: time.Duration(settings.MaxMinutes) * time.Minute, Window: settings.Context, Probe: agentProbe(client, model, settings.KeepAlive),
+		Ollama: client, Model: model, Think: thinkValue, Context: window, KeepAlive: settings.KeepAlive, MaxSteps: settings.MaxSteps,
+		MaxTime: time.Duration(settings.MaxMinutes) * time.Minute, Window: window, Probe: agentProbe(client, model, settings.KeepAlive),
 		LazyTools: !settings.AllTools, Delegate: !settings.NoDelegate,
 		System: s.agentPrompt(ctx, user, settings, chat, box),
 		Tools:  box,

@@ -204,6 +204,9 @@ type personalPatch struct {
 	Motion        *string             `json:"motion"`
 	DotSize       *int                `json:"dotSize"`
 	Colors        map[string]string   `json:"colors"`
+	Sources       *int                `json:"sources"`
+	Profile       *pa.Profile         `json:"profile"`
+	RoutinesOff   map[string]bool     `json:"routinesOff"`
 }
 
 func (p personalPatch) apply(v *pa.Settings) error {
@@ -221,6 +224,38 @@ func (p personalPatch) apply(v *pa.Settings) error {
 			return errPersonalInvalid
 		}
 		v.Motion = *p.Motion
+	}
+	if p.Sources != nil {
+		if *p.Sources < 1 || *p.Sources > 5 {
+			return errPersonalInvalid
+		}
+		v.Sources = *p.Sources
+	}
+	if p.Profile != nil {
+		pr := *p.Profile
+		pr.Place, pr.Team = strings.TrimSpace(pr.Place), strings.TrimSpace(pr.Team)
+		if len(pr.Place) > 120 || len(pr.Team) > 60 || strings.ContainsAny(pr.Place+pr.Team, "\r\n\x00") || !slices.Contains([]string{"", "de", "en"}, pr.Language) {
+			return errPersonalInvalid
+		}
+		v.Profile = &pr
+		if pr == (pa.Profile{}) {
+			v.Profile = nil
+		}
+	}
+	if p.RoutinesOff != nil {
+		off := map[string]bool{}
+		for k, on := range p.RoutinesOff {
+			if _, ok := personalRoutineByID[k]; !ok {
+				return errPersonalInvalid
+			}
+			if on {
+				off[k] = true
+			}
+		}
+		v.RoutinesOff = off
+		if len(off) == 0 {
+			v.RoutinesOff = nil
+		}
 	}
 	if p.DotSize != nil {
 		if *p.DotSize < 4 || *p.DotSize > 48 {

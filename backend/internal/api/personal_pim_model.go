@@ -274,7 +274,7 @@ func (s *Server) inferUsing(ctx context.Context, u auth.User, p personalModelPro
 		// 1.38: the window, loading and thinking a chat with history needs; without
 		// them Ollama answered from its small default window, unloaded the model
 		// after five minutes and let thinking models think without end.
-		req.Context, req.Think = personalTuning(ctx, client, model)
+		req.Context, req.Think = s.personalTuning(ctx, client, model)
 		req.KeepAlive = personalKeepAlive
 	}
 	req.Messages = []agent.Message{
@@ -375,30 +375,6 @@ var (
 	personalTuneMu    sync.Mutex
 	personalTuneCache = map[string]personalTuned{}
 )
-
-// personalTuning reads once per model (and again after an hour) how large its
-// window is and how it thinks: thinking is switched off where the model allows
-// it, else held at its lowest level. Unknown models keep Ollama's settings.
-func personalTuning(ctx context.Context, client *agent.Ollama, model string) (int, any) {
-	personalTuneMu.Lock()
-	t, ok := personalTuneCache[model]
-	personalTuneMu.Unlock()
-	if ok && time.Since(t.at) < time.Hour {
-		return t.context, t.think
-	}
-	info, err := client.Show(ctx, model)
-	if err != nil {
-		return 0, nil
-	}
-	t = personalTuned{at: time.Now(), think: personalThink(info.Thinking)}
-	if info.ContextLength > 0 {
-		t.context = min(info.ContextLength, personalContextMax)
-	}
-	personalTuneMu.Lock()
-	personalTuneCache[model] = t
-	personalTuneMu.Unlock()
-	return t.context, t.think
-}
 
 func personalThink(th *agent.Thinking) any {
 	if th == nil {
