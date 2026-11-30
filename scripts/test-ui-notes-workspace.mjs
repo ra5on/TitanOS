@@ -116,8 +116,10 @@ try {
     await pdfTool.getByRole("button", { name: "Schließen", exact: true }).click();
     async function quick(v) {
       if (touch) {
-        await p.locator(".ncontent>.back:visible").click();
-        await p.locator(".nlist .back:visible").click();
+        const content = p.locator(".ncontent>.back:visible");
+        const list = p.locator(".nlist .back:visible");
+        if (await content.count()) await content.click();
+        if (await list.count()) await list.click();
       }
       await p
         .locator("[data-quick=" + v + "]:visible")
@@ -153,6 +155,27 @@ try {
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await p.getByRole("dialog").getByRole("button", { name: "Schließen", exact: true }).click();
 
+    for (const kind of ["filters", "marks"]) {
+      await quick(kind);
+      await dlg.locator(".entry .icon").click();
+      await dlg.locator(".entry").waitFor({ state: "detached" });
+      await dlg.getByRole("button", { name: "Schließen", exact: true }).click();
+    }
+    await quick("recent");
+    await dlg.getByRole("button", { name: "Werkstattplanung", exact: true }).click();
+    await pdfTool.waitFor();
+    await p.locator("[data-more]").click();
+    await p.locator("[data-note-location]").click();
+    await dlg.locator(".entry .icon").click();
+    await dlg.locator(".entry").waitFor({ state: "detached" });
+    await dlg.getByRole("button", { name: "Schließen", exact: true }).click();
+    assert.equal(shortcuts.length, 0);
+    assert.ok(fake.st.notes.some((n) => n.id === id && n.folder === book));
+    console.log(
+      engine,
+      mode,
+      "Gespeicherten Filter, Lesezeichen und zweiten Ablageort entfernt, Seite aus Verlauf wieder geöffnet, Original erhalten",
+    );
     console.log(
       engine,
       mode,

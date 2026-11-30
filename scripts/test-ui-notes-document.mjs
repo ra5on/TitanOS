@@ -299,18 +299,22 @@ try {
       ]) {
         await page.setViewportSize({ width: w, height: h });
         for (const writing of [false, true]) {
+          const usable = writing ? (w === 390 ? 465 : 225) : h;
+          await reducedViewport(page, writing ? usable : 0);
           if (writing) await first.focus();
           for (const [name, trigger] of [
             ["app", page.locator(".phone-bar [aria-haspopup=menu]")],
             ["editor", app.locator("[data-more]")],
           ]) {
             await trigger.waitFor({ state: "visible" });
+            assert.ok(await hittable(trigger), name + " trigger exceeds visible area");
             await trigger.click();
             const dialog = page.locator("dialog[open]").last(),
               menu = dialog.getByRole("menu");
             await menu.waitFor();
             const action = menu.locator("button:not(:disabled)").first();
             await action.scrollIntoViewIfNeeded();
+            assert.ok(await hittable(action));
             assert.equal(
               await action.evaluate((el) => {
                 const r = el.getBoundingClientRect();
@@ -323,7 +327,11 @@ try {
             const last = menu.locator("button:not(:disabled)").last();
             await last.scrollIntoViewIfNeeded();
             const box = await last.boundingBox();
-            assert.ok(box.y >= 0 && box.y + box.height <= h + 1);
+            assert.ok(
+              box.y >= 0 && box.y + box.height <= usable + 1,
+              name + " last action outside visual viewport",
+            );
+            assert.ok(await hittable(last));
             await menu.focus();
             assert.equal(await menu.evaluate((el) => getComputedStyle(el).outlineStyle), "none");
             await page.keyboard.press("Home");
@@ -331,6 +339,7 @@ try {
             await page.keyboard.press("Escape");
             await dialog.waitFor({ state: "hidden" });
           }
+          await reducedViewport(page, 0);
         }
       }
     }

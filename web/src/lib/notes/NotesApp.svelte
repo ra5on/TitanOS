@@ -119,6 +119,7 @@
 		type WrapKind,
 	} from './lock.ts';
 	import { saveBlob } from '#lib/api.ts';
+	import { clearLockedDraft, keepLockedDraft, readLockedDraft } from './locked-draft.ts';
 	import {
 		codeEdit,
 		typeEdit,
@@ -455,7 +456,10 @@
 			a.done(saveState === 'saved');
 		} else if (kind === 'drop') {
 			saveState = 'saved';
-			if (note) draft = savedPlain;
+			if (note) {
+				if (note.locked) clearLockedDraft(lockUser(), note.id);
+				draft = savedPlain;
+			}
 			a.done(true);
 		} else a.done(false);
 	}
@@ -878,13 +882,24 @@
 		prefWrite('titanos.notes.preview', on ? '1' : '0');
 	}
 	/** Fills the cards of the links that stand alone (markdown.ts marks them). */
-	function linkCards(el: HTMLElement, _html: string) {
+	function linkCards(el: HTMLElement, _render: [string, boolean]) {
+		const originals = new WeakMap<HTMLAnchorElement, HTMLAnchorElement>();
 		const fill = () => {
-			if (!previewOn || note?.locked) return;
+			if (!previewOn || note?.locked) {
+				for (const card of el.querySelectorAll<HTMLAnchorElement>('a.n-card')) {
+					const original = originals.get(card);
+					if (original) card.replaceWith(original);
+				}
+				return;
+			}
 			for (const a of el.querySelectorAll<HTMLAnchorElement>('a[data-card="1"]')) {
 				a.dataset.card = 'loading';
 				const href = a.href;
 				void getPreview(href).then((p) => {
+					if (!previewOn || note?.locked) {
+						a.dataset.card = '1';
+						return;
+					}
 					if (!p || !a.isConnected) {
 						a.dataset.card = 'none';
 						return;
@@ -912,6 +927,8 @@
 						text.append(d);
 					}
 					card.append(text);
+					a.dataset.card = '1';
+					originals.set(card, a);
 					a.replaceWith(card);
 				});
 			}
@@ -926,6 +943,7 @@
 	let noteKey = $state<Uint8Array<ArrayBuffer> | null>(null);
 	const isLocked = $derived(!!note?.locked);
 	const sealed = $derived(isLocked && !noteKey);
+	const lockUser = () => session.data?.user?.name ?? '';
 	let savedPlain = '';
 	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	function touchIdle() {
@@ -933,6 +951,7 @@
 		if (noteKey) idleTimer = setTimeout(() => void relock(), 5 * 60_000);
 	}
 	function forgetPlain() {
+		for (const url of blobs.splice(0)) URL.revokeObjectURL(url);
 		editor = null;
 		partEditor = undefined;
 		writingPart = null;
@@ -953,9 +972,43 @@
 	}
 	/** "Jetzt sperren", leaving the note, 5 minutes without input. */
 	async function relock() {
-		if (!noteKey) return;
+		const id = note?.id;
+		const key = noteKey;
+		const user = lockUser();
+		if (!id || !key) return;
 		if (dirty || pendingWrite) await flush('explicit');
-		forgetPlain();
+		while (note?.id === id && noteKey === key && lockUser() === user) {
+			if (dirty) {
+				const text = draft;
+				const rev = note.rev;
+				try {
+					const envelope = await encryptText(key, id, text);
+					if (
+						draft !== text ||
+						note?.id !== id ||
+						note.rev !== rev ||
+						noteKey !== key ||
+						lockUser() !== user
+					)
+						continue;
+					if (dirty) {
+						const stored = keepLockedDraft(user, id, {
+							rev,
+							conflict: saveState === 'conflict',
+							envelope,
+						});
+						notice = t(stored ? 'notes.lock.draftTab' : 'notes.lock.draftMemory');
+					}
+				} catch {
+					notice = t('notes.lock.draftFailed');
+					touchIdle();
+					return;
+				}
+			}
+			forgetPlain();
+			saveState = 'saved';
+			return;
+		}
 	}
 	const plainTitle = (text: string) =>
 		(text.split('\n').find((l) => l.trim()) ?? '').replace(/^[#\s>*+-]*(\[[ xX]\]\s*)?/, '').trim();
@@ -1052,14 +1105,23 @@
 	async function openWith(key: Uint8Array<ArrayBuffer>) {
 		const n = note;
 		if (!n?.text) return;
+		const user = lockUser();
+		const backup = readLockedDraft(user, n.id);
 		const plain = await decryptText(key, n.id, n.text);
-		if (plain === null) {
+		const recovered = backup ? await decryptText(key, n.id, backup.envelope) : null;
+		if (note?.id !== n.id || lockUser() !== user) return;
+		if (plain === null || (backup && recovered === null)) {
 			notice = t('notes.lock.damaged');
 			return;
 		}
 		noteKey = key;
-		draft = plain;
+		draft = recovered ?? plain;
 		savedPlain = plain;
+		if (backup && recovered !== plain) {
+			manualDraft = true;
+			saveState = backup.conflict || backup.rev !== n.rev ? 'conflict' : 'dirty';
+			notice = t('notes.lock.draftRecovered');
+		} else if (backup) clearLockedDraft(user, n.id);
 		resetHistory();
 		touchIdle();
 	}
@@ -1225,6 +1287,7 @@
 				text = remapNoteAttachment(text, a.id, na.id);
 			}
 			const saved = await unlockNote(n.id, text, n.rev);
+			clearLockedDraft(lockUser(), n.id);
 			noteKey = null;
 			clearTimeout(idleTimer);
 			note = { ...saved, text };
@@ -1253,7 +1316,7 @@
 				void attachmentBytes(n.id, m[1])
 					.then((data) => decryptBytes(key, n.id, data))
 					.then((plain) => {
-						if (!plain) return;
+						if (!plain || note?.id !== n.id || noteKey !== key || !img.isConnected) return;
 						const url = URL.createObjectURL(new Blob([plain]));
 						blobs.push(url);
 						img.src = url;
@@ -1566,7 +1629,10 @@
 				: await saveNote(n.id, text, n.rev);
 			if (note?.id === n.id) {
 				savedPlain = text;
-				if (draft === text) manualDraft = false;
+				if (draft === text) {
+					manualDraft = false;
+					if (n.locked) clearLockedDraft(lockUser(), n.id);
+				}
 				note = { ...saved, text: body };
 				saveState = draft === text ? 'saved' : 'dirty';
 				if (saveState === 'dirty' && autosave) typed(false);
@@ -1585,8 +1651,11 @@
 	async function reloadNote() {
 		if (!note) return;
 		const id = note.id;
+		const user = lockUser();
+		const locked = note.locked;
 		saveState = 'saved';
 		await open(id, true);
+		if (locked && note?.id === id && !noteError) clearLockedDraft(user, id);
 	}
 
 	let tplOpen = $state(false);
@@ -3357,7 +3426,7 @@
 				{#if n.folder && folderOf(n.folder)}<span
 						><Icon name="folder" size={14} />{folderOf(n.folder)?.name}</span
 					>{/if}
-				{#if compact && !n.readOnly}<span
+				{#if compact && !n.readOnly && !sealed}<span
 						class="save"
 						class:warn={saveState === 'conflict' || saveState === 'error'}
 						aria-hidden="true">{saveText}</span
@@ -3433,7 +3502,7 @@
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<article
 					bind:this={readingSurface}
-					use:linkCards={shownHtml}
+					use:linkCards={[shownHtml, previewOn]}
 					use:lockedImages={shownHtml}
 					class="md"
 					use:rowMenu={openObject}
