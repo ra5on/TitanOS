@@ -130,6 +130,12 @@
 		}
 	}
 
+	function stateLine(s: Status): string {
+		const parts = [stateText(s), t('nod169.version', { version: s.version })];
+		if (s.memory) parts.push(t('nod169.memory', { mib: Math.round(s.memory / 1048576) }));
+		return parts.join(' · ');
+	}
+
 	function stateText(s: Status): string {
 		if (s.state === 'failed') return t('nod169.state.failed', { step: s.error ?? '' });
 		return t(('nod169.state.' + s.state) as MessageKey);
@@ -156,10 +162,7 @@
 	<p class="muted part nod-hint">{t('nod169.hint')}</p>
 	{#if info.nod}
 		<p class="part nod-state" role="status">
-			{stateText(info.nod)} · {t('nod169.version', {
-				version: info.nod.version,
-			})}{#if info.nod.memory}
-				· {t('nod169.memory', { mib: Math.round(info.nod.memory / 1048576) })}{/if}
+			{stateLine(info.nod)}
 		</p>
 		{#if info.nod.update}
 			<p class="part">
