@@ -145,6 +145,13 @@ try {
     await p.locator("[data-sealed]").waitFor();
     assert.equal(Object.keys(await escrow()).length, 0);
     await unlock("pin", "5174");
+    if (phone) {
+      await p.locator(".ncontent>.back:visible").click();
+      await p.locator('[data-note="Prüfstand"]:visible').click();
+      await p.locator("[data-sealed]").waitFor();
+      await unlock("pin", "5174");
+      console.log(engine, mode, "Die Rückkehr zur Seitenliste sperrt dieselbe Notiz.");
+    }
     await p.locator("[data-more]").click();
     await p.locator("[data-remove-lock]").click();
     await p.waitForFunction(

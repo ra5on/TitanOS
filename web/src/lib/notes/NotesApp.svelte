@@ -447,6 +447,19 @@
 			.trim();
 		return new Promise((done) => (askSave = { title: first || t('notes.untitled'), done }));
 	}
+	async function backToList() {
+		const id = note?.id;
+		if (!(await leaveNote()) || note?.id !== id) return;
+		if (noteKey) forgetPlain();
+		level = 'list';
+	}
+	function closeSelected() {
+		forgetPlain();
+		manualDraft = false;
+		saveState = 'saved';
+		selected = '';
+		note = null;
+	}
 	async function answerSave(kind: 'save' | 'drop' | 'stay') {
 		const a = askSave;
 		askSave = null;
@@ -2167,8 +2180,7 @@
 			await deleteNote(n.id);
 			trashedNote = n;
 			if (selected === n.id) {
-				selected = '';
-				note = null;
+				closeSelected();
 				if (compact) level = 'list';
 			}
 			await reload();
@@ -2198,8 +2210,7 @@
 		busy = true;
 		try {
 			await emptyTrash();
-			selected = '';
-			note = null;
+			if (note?.trashed) closeSelected();
 			await loadTrashNow();
 		} catch (err) {
 			notice = apiErrorText(err);
@@ -2246,8 +2257,7 @@
 			askDelete = null;
 			if (place.kind === 'trash') await loadTrashNow();
 			if (selected === n.id) {
-				selected = '';
-				note = null;
+				closeSelected();
 				if (compact) level = 'list';
 			}
 			await reload();
@@ -2333,13 +2343,14 @@
 	async function confirmDeleteFolder() {
 		const a = askFolder;
 		if (!a) return;
+		askFolder = null;
+		if (note?.folder && belowOf(folders, a.folder.id).has(note.folder) && !(await leaveNote()))
+			return;
 		busy = true;
 		try {
 			await deleteFolder(a.folder.id);
-			askFolder = null;
 			if (note?.folder && belowOf(folders, a.folder.id).has(note.folder)) {
-				selected = '';
-				note = null;
+				closeSelected();
 			}
 			place = { kind: 'all' };
 			await reload();
@@ -2353,12 +2364,13 @@
 	async function confirmLeave() {
 		const a = askLeave;
 		if (!a) return;
+		askLeave = null;
+		const grant = a.id.split('.')[0];
+		if (note?.id.split('.')[0] === grant && !(await leaveNote())) return;
 		busy = true;
 		try {
-			await leaveShared(a.id.split('.')[0]);
-			askLeave = null;
-			selected = '';
-			note = null;
+			await leaveShared(grant);
+			if (note?.id.split('.')[0] === grant) closeSelected();
 			place = { kind: 'all' };
 			await reload();
 		} catch (err) {
@@ -2988,10 +3000,7 @@
 >
 	<div class="ncontent" class:landscape data-note-content use:fillDown={compact}>
 		{#if compact}
-			<button
-				type="button"
-				class="back"
-				onclick={() => void leaveNote().then((go) => go && (level = 'list'))}
+			<button type="button" class="back" onclick={() => void backToList()}
 				><Icon name="chevronLeft" size={18} />{heading}</button
 			>
 		{/if}
