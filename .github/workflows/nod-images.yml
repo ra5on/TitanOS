@@ -3,7 +3,7 @@ name: Nod images
 # Images of Nod (n8n labs, Apache-2.0) for "Nod je Konto" (PLAN §149). n8n
 # publishes no server images, so TitanOS builds them from Nod's release tag:
 #
-#   1. every night: is there a newer Nod release than build/nod/version.json?
+#   1. every night: is there a newer Nod release than backend/internal/nod/version.json?
 #   2. build the server, browser and workspace images from that tag;
 #   3. probe them (scripts/nod/probe.py): start one Nod next to a stand-in
 #      model server and MCP server and do through Nod's API exactly what
@@ -58,8 +58,8 @@ jobs:
         run: |
           tag=${WANTED:-$(gh api repos/n8n-io/nod/releases/latest --jq .tag_name)}
           case "$tag" in nod-v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "unexpected tag: $tag" >&2; exit 1 ;; esac
-          current=$(python3 -c 'import json; print(json.load(open("build/nod/version.json"))["tag"])')
-          pinned=$(python3 -c 'import json; d=json.load(open("build/nod/version.json")); print("yes" if all(d["images"].values()) else "")')
+          current=$(python3 -c 'import json; print(json.load(open("backend/internal/nod/version.json"))["tag"])')
+          pinned=$(python3 -c 'import json; d=json.load(open("backend/internal/nod/version.json")); print("yes" if all(d["images"].values()) else "")')
           if [ "$tag" = "$current" ] && [ -n "$pinned" ] && [ "$FORCE" != true ]; then
             echo "Nod $tag is pinned already." >> "$GITHUB_STEP_SUMMARY"
             echo "build=false" >> "$GITHUB_OUTPUT"
@@ -149,7 +149,7 @@ jobs:
           python3 - "$VERSION" "$TAG" "$COMMIT" "${digest[server]}" "${digest[browser]}" "${digest[workspace]}" <<'EOF'
           import json, sys
           version, tag, commit, server, browser, workspace = sys.argv[1:]
-          path = "build/nod/version.json"
+          path = "backend/internal/nod/version.json"
           data = json.load(open(path))
           data.update(version=version, tag=tag, commit=commit,
                       images=dict(server=server, browser=browser, workspace=workspace))
@@ -159,7 +159,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$branch"
-          git add build/nod/version.json build/nod/packages
+          git add backend/internal/nod/version.json build/nod/packages
           git commit -m "Nod $VERSION: Images festnageln"
           git push --force origin "$branch"
           gh label create nod-images --color 0E8A16 --description 'Pinned Nod images' 2>/dev/null || true

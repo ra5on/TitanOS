@@ -7,7 +7,7 @@ Nod ist ein persönlicher Agent mit eigenem Rechner von n8n labs (Apache-2.0, Re
 n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Release-Tag und veröffentlicht sie unter `ghcr.io/ra5on/titanos-nod-server`, `…-browser` und `…-workspace`.
 
 - **Nächtlicher Lauf** `.github/workflows/nod-images.yml` (auch von Hand mit Tag):
-  1. Er vergleicht das neueste Nod-Release mit `build/nod/version.json`.
+  1. Er vergleicht das neueste Nod-Release mit `backend/internal/nod/version.json`.
   2. Er baut die drei Images aus dem Tag.
   3. Er prüft sie mit `scripts/nod/probe.py`.
   4. Er schreibt die Paketlisten nach `build/nod/packages/`.
@@ -21,7 +21,7 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
     - eine Nachricht, bei der das Modell ein Werkzeug aufruft und das Ergebnis zurückbekommt.
   - Diese Routen sind bei Nod nicht dokumentiert. Eine Version, deren Probe scheitert, wird nicht übernommen. Der Lauf öffnet dann ein Issue mit dem Label `nod-images`.
 - **Festgenagelt:**
-  - titand startet nur die Digests aus `build/nod/version.json` seines eigenen Releases, kein anderes Image.
+  - titand startet nur die Digests aus `backend/internal/nod/version.json` seines eigenen Releases, kein anderes Image.
   - Eine neue Nod-Version erreicht ein NAS also mit dem nächsten TitanOS-Release, nie von selbst.
   - Dass die Images aus einer Registry kommen, folgt dem Vorbild von Frigate, Whisper und Piper. Der Digest im signierten titand ist die Prüfsumme.
 - **Lizenzen und Quellen:**
