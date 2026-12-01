@@ -28,6 +28,8 @@
 	let chosenNew = $state('');
 	let password = $state('');
 	let confirming = $state(false);
+	// F9 (§148): taking a disk out leaves the volume without redundancy – ask first.
+	let takingOut = $state(false);
 	let busy = $state(false);
 	let error = $state('');
 	let identifyUntil = $state(0);
@@ -115,13 +117,15 @@
 		});
 
 	// A failed disk leaves the volume first, then it can be pulled.
-	const takeOut = () =>
-		act(async () => {
+	function takeOut() {
+		takingOut = false;
+		void act(async () => {
 			await api.delete(`/storage/volumes/${volumeName}/disks/${diskName}`);
 			known = (status?.disks ?? [])
 				.filter((d) => d.name !== diskName)
 				.map((d) => d.identity ?? d.name);
 		}, 'insert');
+	}
 
 	function start() {
 		const target = options.find((d) => d.name === chosenNew);
@@ -223,7 +227,8 @@
 		<SettingGroup title={t('swap.prepareTitle', { disk: diskName })} id="swap-prepare">
 			<p>{t('swap.prepareText')}</p>
 			<div class="row-actions">
-				<button class="btn btn-danger" disabled={busy} onclick={takeOut}>{t('swap.takeOut')}</button
+				<button class="btn btn-danger" disabled={busy} onclick={() => (takingOut = true)}
+					>{t('swap.takeOut')}</button
 				>
 				<button class="btn" onclick={() => (step = 'pick')}>{t('swap.back')}</button>
 			</div>
@@ -361,6 +366,20 @@
 			<div class="row-actions"><a class="btn" href="/storage">{t('swap.toStorage')}</a></div>
 		</SettingGroup>
 	{/if}
+{/if}
+
+{#if takingOut}
+	<Dialog title={t('swap.takeOutTitle')} onclose={() => (takingOut = false)}>
+		<p>{t('swap.takeOutText', { disk: diskName, volume: volumeName })}</p>
+		<div class="dialog-actions">
+			<button type="button" class="btn" onclick={() => (takingOut = false)}
+				>{t('common.cancel')}</button
+			>
+			<button type="button" class="btn btn-danger" disabled={busy} onclick={takeOut}
+				>{t('swap.takeOutConfirm')}</button
+			>
+		</div>
+	</Dialog>
 {/if}
 
 {#if confirming}
