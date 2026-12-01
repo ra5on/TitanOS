@@ -828,3 +828,33 @@ func (m *Manager) Has(user string) bool {
 	_, ok := m.entry(user)
 	return ok
 }
+
+// KeptImages are the digests the Docker cleanup leaves while any account
+// has a Nod.
+func (m *Manager) KeptImages() []string {
+	m.mu.Lock()
+	n := len(m.entries)
+	m.mu.Unlock()
+	if n == 0 {
+		return nil
+	}
+	var out []string
+	for _, ref := range m.version().All() {
+		if _, digest, ok := strings.Cut(ref, "@"); ok {
+			out = append(out, digest)
+		}
+	}
+	return out
+}
+
+// Ready tells whether this release can give Nods at all: pinned images
+// and Docker running.
+func (m *Manager) Ready() error {
+	if !m.version().Ready() {
+		return ErrNotReady
+	}
+	if m.DockerRoot() == "" {
+		return ErrNoDocker
+	}
+	return nil
+}

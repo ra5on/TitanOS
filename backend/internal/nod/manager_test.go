@@ -124,9 +124,12 @@ func TestManagerLifecycle(t *testing.T) {
 		Lookup:      func(name string) (Account, bool) { a, ok := accounts[name]; return a, ok },
 		URL:         func(app string) string { return "https://" + app + ".titan.local" },
 		Publish:     func(p []Published) { pubMu.Lock(); published = p; pubMu.Unlock() },
-		Token:       func(user string) (string, string, error) { tokens = append(tokens, user); return "tok-1", "plain-mcp-token", nil },
-		Revoke:      func(user, id string) { revoked = append(revoked, user+"/"+id) },
-		CA:          func() []byte { return []byte("-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n") },
+		Token: func(user string) (string, string, error) {
+			tokens = append(tokens, user)
+			return "tok-1", "plain-mcp-token", nil
+		},
+		Revoke: func(user, id string) { revoked = append(revoked, user+"/"+id) },
+		CA:     func() []byte { return []byte("-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n") },
 		Version: Version{Version: "0.10.6", Tag: "nod-v0.10.6", Images: Images{
 			Server:    "ghcr.io/ra5on/titanos-nod-server@sha256:" + strings.Repeat("1", 64),
 			Browser:   "ghcr.io/ra5on/titanos-nod-browser@sha256:" + strings.Repeat("2", 64),
@@ -217,7 +220,10 @@ func TestManagerLifecycle(t *testing.T) {
 	if err := m.Update(); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "updated", func() bool { s, _ := m.Status(t.Context(), "bea", false); return s.State == "running" && s.Version == "0.10.7" })
+	eventually(t, "updated", func() bool {
+		s, _ := m.Status(t.Context(), "bea", false)
+		return s.State == "running" && s.Version == "0.10.7"
+	})
 	dumps, _ := filepath.Glob(filepath.Join(dir, "backups", "*-0.10.6.dump"))
 	if len(dumps) != 1 {
 		t.Errorf("database copy %v", dumps)

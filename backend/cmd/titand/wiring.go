@@ -47,6 +47,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/monitoring"
 	"github.com/ra5on/TitanOS/backend/internal/netbird"
 	"github.com/ra5on/TitanOS/backend/internal/network"
+	"github.com/ra5on/TitanOS/backend/internal/nod"
 	"github.com/ra5on/TitanOS/backend/internal/notes"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	"github.com/ra5on/TitanOS/backend/internal/nvr"
@@ -101,6 +102,7 @@ type titand struct {
 	folders      *shares.Manager
 	routes       *appproxy.Manager
 	appRights    *appaccess.Manager
+	nods         *nod.Manager
 	remoteView   *viewer.Manager
 	recorder     *nvr.Manager
 	voices       *speech.Manager
@@ -280,7 +282,7 @@ func (w *titand) wireBase() error {
 func (w *titand) wire() error {
 	for _, step := range []func() error{
 		w.wireBase, w.wireShares, w.wireApplications, w.wireNotifications, w.wireAccess, w.wireUpdates,
-		w.wireBackups, w.wireHardware, w.wireFiles, w.wireRemoteAccess, w.wireAppAccess, w.wireViewer, w.wireNVR, w.wireSpeech, w.wireWebapps, w.wireNotes, w.wireMail, w.wirePIM, w.wireAppPhotos, w.wireMaintenance, w.wireAPI,
+		w.wireBackups, w.wireHardware, w.wireFiles, w.wireRemoteAccess, w.wireAppAccess, w.wireViewer, w.wireNVR, w.wireSpeech, w.wireNod, w.wireWebapps, w.wireNotes, w.wireMail, w.wirePIM, w.wireAppPhotos, w.wireMaintenance, w.wireAPI,
 	} {
 		if err := step(); err != nil {
 			return err
