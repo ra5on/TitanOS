@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/ra5on/TitanOS/backend/internal/appdevices"
+	"github.com/ra5on/TitanOS/backend/internal/config"
+	"github.com/ra5on/TitanOS/backend/internal/speech"
 	"github.com/ra5on/TitanOS/backend/internal/tlscert"
 )
 
@@ -118,9 +120,23 @@ func TestAppWatchPairing(t *testing.T) {
 
 	// Least rights (security review 22.11.2026): the watch gets what it
 	// needs, nothing else; the phone app keeps everything.
-	for _, ok := range []string{"/api/v1/system", "/api/v1/storage", "/api/v1/agent/chats", "/api/v1/nvr/cameras"} {
+	for _, ok := range []string{"/api/v1/system", "/api/v1/storage", "/api/v1/personal-agent/state", "/api/v1/personal-agent/jobs/j_x", "/api/v1/nvr/cameras"} {
 		if res, body := ts.do(wsession, "GET", ok, nil); res.StatusCode == http.StatusForbidden && errorCode(t, body) == "watch_forbidden" {
 			t.Fatalf("watch kept from %s", ok)
+		}
+	}
+	// 1.68: the personal agent – a message and the decision on an approval
+	// yes, everything else of the agent no.
+	for _, c := range []struct {
+		path string
+		body any
+	}{
+		{"/api/v1/personal-agent/jobs", map[string]any{}},
+		{"/api/v1/personal-agent/jobs/j_x/approve", map[string]any{"token": "t"}},
+		{"/api/v1/personal-agent/jobs/j_x/cancel", map[string]any{}},
+	} {
+		if res, body := ts.do(wsession, "POST", c.path, c.body); res.StatusCode == http.StatusForbidden && errorCode(t, body) == "watch_forbidden" {
+			t.Fatalf("watch kept from POST %s", c.path)
 		}
 	}
 	for _, c := range []struct{ method, path string }{
@@ -128,6 +144,12 @@ func TestAppWatchPairing(t *testing.T) {
 		{"POST", "/api/v1/app/photos/check"}, {"GET", "/api/v1/files/roots"}, {"GET", "/api/v1/account/apps"},
 		{"GET", "/api/v1/account/sessions"}, {"PUT", "/api/v1/agent/settings"}, {"GET", "/api/v1/users"},
 		{"POST", "/api/v1/docker/containers/x/remove"}, {"POST", "/api/v1/vms/x/poweroff"},
+		{"PUT", "/api/v1/personal-agent/settings"}, {"PUT", "/api/v1/personal-agent/memory"},
+		{"GET", "/api/v1/personal-agent/memory"}, {"POST", "/api/v1/personal-agent/tasks"},
+		{"POST", "/api/v1/personal-agent/jobs/j_x/revise"}, {"POST", "/api/v1/personal-agent/jobs/j_x/pause"},
+		{"POST", "/api/v1/personal-agent/jobs/j_x/resume"}, {"POST", "/api/v1/personal-agent/jobs/j_x/speech"},
+		{"DELETE", "/api/v1/personal-agent/chats/c_x"}, {"POST", "/api/v1/personal-agent/skills"},
+		{"GET", "/api/v1/agent/chats"},
 	} {
 		if res, body := ts.do(wsession, c.method, c.path, map[string]any{}); res.StatusCode != http.StatusForbidden || errorCode(t, body) != "watch_forbidden" {
 			t.Fatalf("watch %s %s: %d %s", c.method, c.path, res.StatusCode, body)
@@ -174,5 +196,21 @@ func TestWatchAddressCountsIPv6AsPrefix(t *testing.T) {
 	}
 	if a, b := watchAddress("2001:db8:1:2::1"), watchAddress("2001:db8:1:2:ffff::9"); a != b || a != "2001:db8:1:2::/64" {
 		t.Fatalf("IPv6 %s %s", a, b)
+	}
+}
+
+// Every route of the watch exists on the NAS (1.68: the list still named the
+// old /agent/chats routes a month after they were removed).
+func TestWatchRoutesExist(t *testing.T) {
+	// The speech routes come with a speech manager (registerSpeech).
+	ts := newTestServerWith(t, func(o *Options) { o.Speech = speech.New(config.Open(t.TempDir())) })
+	registered := map[string]bool{}
+	for _, pattern := range ts.server.patterns {
+		registered[pattern] = true
+	}
+	for route := range watchRoutes {
+		if !registered[route] {
+			t.Errorf("watch route %q is not registered", route)
+		}
 	}
 }
