@@ -138,6 +138,19 @@ def main():
                   and isinstance(r["body"].get("rpc"), dict) and r["body"]["rpc"].get("method") == "tools/list"]
         check(bool(listed) and all(r["body"]["auth"] for r in listed), "Nod listed the MCP tools with the token", listed)
 
+        # 3b. A new token (the account changed its password): titand takes the
+        # old connection away and connects again, so that there is one.
+        status, apps = nod.call("GET", "/api/apps")
+        ours = [a for a in apps if any(p.get("endpoint") == "http://probe:8081/mcp" for p in a.get("accessPaths") or [])] if status == 200 else []
+        check(len(ours) == 1 and ours[0].get("connectionId"), "the MCP connection is listed", f"{status} {ours}")
+        status, _ = nod.call("POST", f"/api/apps/{ours[0]['slug']}/accounts/{ours[0]['connectionId']}/disconnect", {})
+        check(status == 200, "the old MCP connection is taken away", status)
+        status, made = nod.call("POST", "/api/apps/mcp", {"name": "TitanOS", "endpoint": "http://probe:8081/mcp", "auth": "bearer"})
+        status2, _ = nod.call("POST", f"/api/apps/discovery/{made.get('id')}/complete", {"token": "probe-token", "accountName": "TitanOS"})
+        status3, apps = nod.call("GET", "/api/apps")
+        ours = [a for a in apps if a.get("status") == "connected" and any(p.get("endpoint") == "http://probe:8081/mcp" for p in a.get("accessPaths") or [])]
+        check(status == 200 and status2 == 200 and len(ours) == 1, "connected again, once", f"{status} {status2} {ours}")
+
         # 4. A message: Nod asks the model, which calls a tool, and answers.
         status, sent = nod.call("POST", "/api/messages", {"text": "Wie heißt das NAS? Frag TitanOS."})
         check(status == 200, "message accepted", f"{status} {sent}")
