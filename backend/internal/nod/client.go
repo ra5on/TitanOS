@@ -112,8 +112,30 @@ func (c client) addModel(ctx context.Context, base, model string) error {
 	return nil
 }
 
-// connectMCP connects TitanOS's MCP server with a token of the account.
+// connectMCP connects TitanOS's MCP server with a token of the account;
+// a connection to the same address made before (an older token, after a
+// change of the password) is taken away first, so that there is one.
 func (c client) connectMCP(ctx context.Context, endpoint, token, account string) error {
+	var apps []struct {
+		Slug         string `json:"slug"`
+		ConnectionID string `json:"connectionId"`
+		AccessPaths  []struct {
+			Endpoint string `json:"endpoint"`
+		} `json:"accessPaths"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/api/apps", nil, &apps); err != nil {
+		return err
+	}
+	for _, a := range apps {
+		for _, p := range a.AccessPaths {
+			if p.Endpoint == endpoint && a.ConnectionID != "" {
+				if err := c.call(ctx, http.MethodPost, "/api/apps/"+a.Slug+"/accounts/"+a.ConnectionID+"/disconnect", map[string]string{}, nil); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
 	var made struct {
 		ID string `json:"id"`
 	}

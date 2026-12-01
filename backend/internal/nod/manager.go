@@ -64,10 +64,13 @@ type Entry struct {
 	DBPass string `json:"dbPass"`
 	Model  Model  `json:"model"`
 	// MCPToken is the ID of the account's API token Nod uses for MCP.
-	MCPToken    string    `json:"mcpToken,omitempty"`
-	Provisioned bool      `json:"provisioned,omitempty"`
-	Version     string    `json:"version,omitempty"`
-	Since       time.Time `json:"since"`
+	MCPToken    string `json:"mcpToken,omitempty"`
+	Provisioned bool   `json:"provisioned,omitempty"`
+	// Off: switched off with its data kept; switching on again goes on
+	// with the same Nod, its secrets and its token.
+	Off     bool      `json:"off,omitempty"`
+	Version string    `json:"version,omitempty"`
+	Since   time.Time `json:"since"`
 }
 
 type settings struct {
@@ -124,6 +127,12 @@ type Manager struct {
 	// takes one back.
 	Token  func(user string) (id, plain string, err error)
 	Revoke func(user, id string)
+	// TokenValid tells whether a token still works (a new password ends
+	// the account's tokens); nil: always.
+	TokenValid func(user, id string) bool
+	// Guard loads the rule that keeps the browsers out of the home network
+	// (guard.go); nil in tests.
+	Guard func(context.Context) error
 	// CA is the TitanOS certificate authority (PEM), nil if there is none.
 	CA func() []byte
 	// Version is the pinned Nod; Pinned() if zero.
@@ -266,9 +275,24 @@ func (m *Manager) Enable(user string, model Model) error {
 		return ErrNoAccount
 	}
 	m.mu.Lock()
-	if _, exists := m.entries[user]; exists {
+	if old, exists := m.entries[user]; exists {
+		if !old.Off || old.ID != ID(user, account.UID, account.Created) {
+			m.mu.Unlock()
+			return ErrExists
+		}
+		// The same Nod with its data, secrets and token; the model it had.
+		old.Off = false
+		m.entries[user] = old
+		if err := m.save(); err != nil {
+			old.Off = true
+			m.entries[user] = old
+			m.mu.Unlock()
+			return err
+		}
 		m.mu.Unlock()
-		return ErrExists
+		m.setState(user, "starting", "")
+		go m.bring(user, true)
+		return nil
 	}
 	port, err := m.freePort()
 	if err != nil {
@@ -322,6 +346,13 @@ func (m *Manager) bring(user string, wait bool) {
 	if err := m.startGate(e); err != nil {
 		fail("gate", err)
 		return
+	}
+	if m.Guard != nil {
+		// No browser without its rule: a Nod that cannot have it waits.
+		if err := m.Guard(ctx); err != nil {
+			fail("guard", err)
+			return
+		}
 	}
 	m.publish()
 	args := []string{"up", "--detach", "--remove-orphans"}
@@ -540,7 +571,9 @@ func (m *Manager) publish() {
 	m.mu.Lock()
 	var out []Published
 	for user, e := range m.entries {
-		out = append(out, Published{App: App(e.ID), Owner: user, Bearer: e.Token, Port: e.Port})
+		if !e.Off {
+			out = append(out, Published{App: App(e.ID), Owner: user, Bearer: e.Token, Port: e.Port})
+		}
 	}
 	m.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].App < out[j].App })
@@ -567,7 +600,7 @@ func (m *Manager) context() context.Context {
 // token is revoked; with purge its data goes too.
 func (m *Manager) Disable(user string, purge bool) error {
 	e, ok := m.entry(user)
-	if !ok {
+	if !ok || e.Off && !purge {
 		return ErrUnknown
 	}
 	m.setState(user, "removing", "")
@@ -590,11 +623,18 @@ func (m *Manager) Disable(user string, purge bool) error {
 		}
 		m.stopGate(user)
 		_ = os.RemoveAll(m.runtimeDir(e.ID))
-		if e.MCPToken != "" && m.Revoke != nil {
-			m.Revoke(user, e.MCPToken)
-		}
 		m.mu.Lock()
-		delete(m.entries, user)
+		cur, ok := m.entries[user]
+		if ok && !purge && cur.ID == e.ID {
+			// The data stay, and with them what opens them.
+			cur.Off = true
+			m.entries[user] = cur
+		} else {
+			if cur.MCPToken != "" && m.Revoke != nil {
+				m.Revoke(user, cur.MCPToken)
+			}
+			delete(m.entries, user)
+		}
 		delete(m.state, user)
 		err := m.save()
 		m.mu.Unlock()
@@ -626,11 +666,15 @@ func (m *Manager) Run(ctx context.Context) {
 	for {
 		if m.DockerRoot() != "" && m.version().Ready() {
 			m.mu.Lock()
-			var todo, gone, locked []string
+			var todo, gone, locked, renew []string
 			for user, e := range m.entries {
 				account, ok := m.Lookup(user)
 				r := m.state[user]
 				switch {
+				case e.Off && ok && account.Created.Equal(e.Created) && account.UID == e.UID:
+					continue
+				case r != nil && r.state == "running" && e.MCPToken != "" && m.TokenValid != nil && !m.TokenValid(user, e.MCPToken):
+					renew = append(renew, user)
 				case !ok || !account.Created.Equal(e.Created) || account.UID != e.UID:
 					gone = append(gone, user)
 				case account.Disabled:
@@ -647,6 +691,9 @@ func (m *Manager) Run(ctx context.Context) {
 			}
 			for _, user := range locked {
 				m.stop(user)
+			}
+			for _, user := range renew {
+				go m.renew(user)
 			}
 			for _, user := range todo {
 				m.setState(user, "starting", "")
@@ -688,7 +735,7 @@ func (m *Manager) Status(ctx context.Context, user string, memory bool) (Status,
 		r = *p
 	}
 	m.mu.Unlock()
-	if !ok {
+	if !ok || e.Off {
 		return Status{}, false
 	}
 	v := m.version()
@@ -796,6 +843,21 @@ func (m *Manager) backup(ctx context.Context, e Entry) error {
 	return nil
 }
 
+// renew gives a running Nod a new MCP token (the old one ended with a
+// new password of the account).
+func (m *Manager) renew(user string) {
+	e, ok := m.entry(user)
+	if !ok || e.Off {
+		return
+	}
+	slog.Info("nod: new MCP token", "user", user)
+	if err := m.provision(m.context(), Entry{User: e.User, ID: e.ID, Port: e.Port, Token: e.Token, MCPToken: e.MCPToken, Model: Model{Kind: "later"}},
+		client{port: e.Port, host: m.host(e), token: e.Token}); err != nil {
+		slog.Warn("nod: new MCP token not given", "user", user, "err", err)
+		m.setState(user, "failed", "setup")
+	}
+}
+
 // stop halts a locked account's Nod (its schedules too); it starts again
 // when the account is unlocked.
 func (m *Manager) stop(user string) {
@@ -825,8 +887,8 @@ func (m *Manager) Forget(user string) {
 
 // Has tells whether an account has a Nod.
 func (m *Manager) Has(user string) bool {
-	_, ok := m.entry(user)
-	return ok
+	e, ok := m.entry(user)
+	return ok && !e.Off
 }
 
 // KeptImages are the digests the Docker cleanup leaves while any account

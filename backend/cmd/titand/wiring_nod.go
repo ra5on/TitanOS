@@ -6,6 +6,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
+	command "github.com/ra5on/TitanOS/backend/internal/run"
 )
 
 // wireNod wires the Nods of single accounts (PLAN §149, docs/NOD.md):
@@ -22,6 +23,7 @@ func (w *titand) wireNod() error {
 		DockerRoot:   w.containers.DataRoot,
 		DockerSocket: "/run/docker.sock",
 		RuntimeRoot:  "/run/titanos/nod",
+		Guard:        nod.HostGuard(command.Exec{}),
 		Lookup: func(name string) (nod.Account, bool) {
 			user, ok := w.users.Get(name)
 			if !ok {

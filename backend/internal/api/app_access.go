@@ -72,7 +72,7 @@ func appStream(c docker.Container) string {
 // in this file.
 type appAccessArea struct {
 	// nodMine is the account's own Nod as an app of its desktop (PLAN §149).
-	nodMine func(r *http.Request) (dockerApp, bool)
+	nodMine             func(r *http.Request) (dockerApp, bool)
 	appAccess           *appaccess.Manager
 	appProxy            *appproxy.Manager
 	users               *auth.Users

@@ -45,6 +45,18 @@ func (s *Server) wireNod() {
 	m.Revoke = func(name, id string) {
 		_ = s.tokens.Revoke(name, id)
 	}
+	m.TokenValid = func(name, id string) bool {
+		user, ok := s.opts.Users.Get(name)
+		if !ok {
+			return false
+		}
+		for _, token := range s.tokens.List(user) {
+			if token.ID == id {
+				return true
+			}
+		}
+		return false
+	}
 	if s.opts.AppProxy != nil {
 		s.opts.AppProxy.PersonalMCP = s.nodMCP
 	}

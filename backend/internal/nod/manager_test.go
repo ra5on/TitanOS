@@ -81,6 +81,8 @@ func (f *fakeEngine) Compose(_ context.Context, project, file string, args ...st
 				io.WriteString(w, `{"connections":[{"id":"c1","models":[{"id":"gpt-oss:20b","efforts":["low","medium","high"]}]}]}`)
 			case "/api/apps/mcp":
 				io.WriteString(w, `{"id":"p1","name":"TitanOS"}`)
+			case "/api/apps":
+				io.WriteString(w, `[{"slug":"gmail","status":"disconnected"},{"slug":"mcp-1","connectionId":"old-1","accessPaths":[{"endpoint":"`+"https://nod-"+ID("bea", 1003, time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC))+".titan.local/.titanos/mcp"+`"}]}]`)
 			default:
 				io.WriteString(w, `{"ok":true}`)
 			}
@@ -187,6 +189,7 @@ func TestManagerLifecycle(t *testing.T) {
 		`{"connectionId":"c1","effort":"medium","modelId":"gpt-oss:20b"}`,
 		`"endpoint":"https://nod-` + id + `.titan.local/.titanos/mcp"`,
 		`{"accountName":"bea","token":"plain-mcp-token"}`,
+		"POST /api/apps/mcp-1/accounts/old-1/disconnect",
 	} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("setup lacks %s in\n%s", want, calls)
@@ -228,6 +231,48 @@ func TestManagerLifecycle(t *testing.T) {
 	if len(dumps) != 1 {
 		t.Errorf("database copy %v", dumps)
 	}
+	// Off without its data: the same Nod comes back, with its secrets and
+	// token, set up as it was.
+	before, _ := os.ReadFile(filepath.Join(dir, "nod.env"))
+	if err := m.Disable("bea", false); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "off", func() bool { return !m.Has("bea") })
+	pubMu.Lock()
+	if len(published) != 0 || len(revoked) != 0 {
+		t.Errorf("off: published %+v revoked %v", published, revoked)
+	}
+	pubMu.Unlock()
+	if _, err := os.Stat(filepath.Join(dir, "server")); err != nil {
+		t.Errorf("data gone: %v", err)
+	}
+	if err := m.Enable("bea", Model{Kind: "later"}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "on again", func() bool { s, _ := m.Status(t.Context(), "bea", false); return s.State == "running" })
+	after, _ := os.ReadFile(filepath.Join(dir, "nod.env"))
+	if string(before) != string(after) || len(tokens) != 1 {
+		t.Errorf("secrets changed or a new token: %d tokens", len(tokens))
+	}
+	// A new password ended the token: a new one, the old connection taken away.
+	m.Token = func(user string) (string, string, error) {
+		tokens = append(tokens, user)
+		return "tok-2", "plain-2", nil
+	}
+	engine.mu.Lock()
+	engine.calls = nil
+	engine.mu.Unlock()
+	m.renew("bea")
+	if e, _ := m.entry("bea"); e.MCPToken != "tok-2" || len(revoked) != 1 || revoked[0] != "bea/tok-1" {
+		t.Errorf("renewed %+v revoked %v", e, revoked)
+	}
+	engine.mu.Lock()
+	calls = strings.Join(engine.calls, "\n")
+	engine.mu.Unlock()
+	if !strings.Contains(calls, "disconnect") || !strings.Contains(calls, `"token":"plain-2"`) || strings.Contains(calls, "models/endpoints") {
+		t.Errorf("renew calls:\n%s", calls)
+	}
+	revoked = nil
 	// Gone with its data and token.
 	if err := m.Disable("bea", true); err != nil {
 		t.Fatal(err)
@@ -236,7 +281,7 @@ func TestManagerLifecycle(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("data kept: %v", err)
 	}
-	if len(revoked) != 1 || revoked[0] != "bea/tok-1" {
+	if len(revoked) != 1 || revoked[0] != "bea/tok-2" {
 		t.Errorf("revoked %v", revoked)
 	}
 	pubMu.Lock()
