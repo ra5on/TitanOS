@@ -19,12 +19,14 @@
 		onclose: () => void;
 		children: Snippet;
 	} = $props();
+	import { fitSheet } from './fit-sheet.ts';
 </script>
 
 {#if compact}
 	<Dialog title={label} surface="menu" dismiss {onclose}>
 		<div
 			class="actions"
+			use:fitSheet
 			role="menu"
 			aria-label={label}
 			onfocus={(e) => {

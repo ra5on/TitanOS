@@ -10,6 +10,8 @@
 	// text is cut, titles wrap between whole words.
 	import ActionMenu from './ActionMenu.svelte';
 	import type { NotesDisplay } from './display.ts';
+	import DocumentTable from './DocumentTable.svelte';
+	import { documentPieces, type Piece } from './document.ts';
 	import NoteTool from './NoteBlock.svelte';
 	import QuickWorkspace from './QuickWorkspace.svelte';
 	import { remapNoteAttachment } from './markdown.ts';
@@ -36,10 +38,9 @@
 	import { rowMenu } from './row-menu.ts';
 	import { changeTask, taskText, type Task, type TaskChange } from './checklist.ts';
 	import type { IconName } from '#lib/components/Icon.svelte';
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import ColumnFrame, { type FrameLevel } from '#lib/components/ColumnFrame.svelte';
 	import { notesHandheld, notesLandscape } from '#lib/notes-app.ts';
-	import { immersivePhone } from '#lib/desktop/immersive-phone.svelte.ts';
 	import { inWindow } from '#lib/desktop/frame.ts';
 	import { pagePath } from '#lib/page-title.svelte.ts';
 	import { compactView } from '#lib/components/compact.svelte.ts';
@@ -93,7 +94,7 @@
 		type Note,
 		type NotesView,
 	} from './api.ts';
-	import { guessLanguage, headingsOf, renderedNote } from './markdown.ts';
+	import { guessLanguage, headingsOf, inlineNote, rich, renderedNote } from './markdown.ts';
 	import { highlight } from '#lib/code-highlight.ts';
 	import {
 		b64,
@@ -118,6 +119,7 @@
 		type WrapKind,
 	} from './lock.ts';
 	import { saveBlob } from '#lib/api.ts';
+	import { clearLockedDraft, keepLockedDraft, readLockedDraft } from './locked-draft.ts';
 	import {
 		codeEdit,
 		typeEdit,
@@ -157,9 +159,6 @@
 
 	const handheld = $derived(!inWindow && notesHandheld.current);
 	const landscape = $derived(handheld && notesLandscape.current);
-	function hideSystemBars(node: HTMLElement) {
-		return untrack(() => immersivePhone(node)).destroy;
-	}
 	const compact = $derived(handheld || compactView());
 	let toolbarWidth = $state(0);
 	// The toolbar changes its own height when its available width crosses a breakpoint.
@@ -194,6 +193,9 @@
 	let noteError = $state('');
 	let draft = $state('');
 	let editing = $state(false);
+	let sourceMode = $state(false);
+	let docOffset = $state(0);
+	let inlineField = $state<HTMLInputElement | null>(null);
 	let saveState = $state<'saved' | 'saving' | 'dirty' | 'conflict' | 'error'>('saved');
 	let saveError = $state('');
 	let pendingWrite: Promise<void> | null = null;
@@ -259,7 +261,7 @@
 		if (compact) level = 'content';
 	}
 	function showFormats() {
-		if (note && editor && editing) formatSelection = { id: note.id, ...caret() };
+		if (note && editing) formatSelection = { id: note.id, ...caret() };
 	}
 	function applyType(font: TextFont, size: number) {
 		const range = formatSelection ?? (note ? { id: note.id, ...caret() } : null);
@@ -311,9 +313,27 @@
 	let lastSnap = 0;
 	let prevDraft = '';
 	function caret(): { start: number; end: number } {
+		if (structured && !sourceMode && inlineField?.isConnected && !editor?.isConnected) {
+			const sourceOffset = (pos: number) =>
+				inlineField?.hasAttribute('data-doc-cell')
+					? pos + (inlineField.value.slice(0, pos).match(/\|/g)?.length ?? 0)
+					: pos;
+			return {
+				start: docOffset + sourceOffset(inlineField.selectionStart ?? 0),
+				end: docOffset + sourceOffset(inlineField.selectionEnd ?? 0),
+			};
+		}
 		return {
-			start: editor?.selectionStart ?? draft.length,
-			end: editor?.selectionEnd ?? draft.length,
+			start: editor?.isConnected
+				? Number(editor.dataset.docOffset ?? 0) + editor.selectionStart
+				: structured && !sourceMode
+					? docOffset
+					: draft.length,
+			end: editor?.isConnected
+				? Number(editor.dataset.docOffset ?? 0) + editor.selectionEnd
+				: structured && !sourceMode
+					? docOffset
+					: draft.length,
 		};
 	}
 	function snapshot(text: string, force = false) {
@@ -333,15 +353,31 @@
 		prevDraft = draft;
 	}
 	function place2(snap: { start: number; end: number }) {
-		const el = editor;
-		if (el)
-			void tick().then(() => {
-				el.focus();
-				el.setSelectionRange(snap.start, snap.end);
+		void tick().then(() => {
+			if (structured && !sourceMode) {
+				const pos = snap.start;
+				const piece = pieces.findIndex((p) => p.kind === 'text' && pos >= p.start && pos <= p.end);
+				if (piece >= 0) void writePiece(piece, snap);
+				else {
+					const p = pieces.find((p) => pos >= p.start && pos <= p.end);
+					const target =
+						p &&
+						document.querySelector<HTMLElement>(
+							'[data-doc-line="' + p.from + '"] :is([data-doc-task],[data-doc-cell])',
+						);
+					target?.focus();
+				}
+				return;
+			}
+			if (editor?.isConnected) {
+				editor.focus();
+				editor.setSelectionRange(snap.start, snap.end);
 				grow();
-			});
+			}
+		});
 	}
 	function applyEdit(e: Edit) {
+		if (!note || note.readOnly || note.trashed || sealed || saveState === 'conflict') return;
 		snapshot(draft, true);
 		draft = e.text;
 		prevDraft = draft;
@@ -411,6 +447,19 @@
 			.trim();
 		return new Promise((done) => (askSave = { title: first || t('notes.untitled'), done }));
 	}
+	async function backToList() {
+		const id = note?.id;
+		if (!(await leaveNote()) || note?.id !== id) return;
+		if (noteKey) forgetPlain();
+		level = 'list';
+	}
+	function closeSelected() {
+		forgetPlain();
+		manualDraft = false;
+		saveState = 'saved';
+		selected = '';
+		note = null;
+	}
 	async function answerSave(kind: 'save' | 'drop' | 'stay') {
 		const a = askSave;
 		askSave = null;
@@ -420,7 +469,10 @@
 			a.done(saveState === 'saved');
 		} else if (kind === 'drop') {
 			saveState = 'saved';
-			if (note) draft = savedPlain;
+			if (note) {
+				if (note.locked) clearLockedDraft(lockUser(), note.id);
+				draft = savedPlain;
+			}
 			a.done(true);
 		} else a.done(false);
 	}
@@ -758,6 +810,7 @@
 		await switchTo(id);
 		if (note?.id !== id || !target) return;
 		editing = false;
+		sourceMode = false;
 		await tick();
 		const item = target.startsWith('line:')
 			? document.querySelector<HTMLElement>(
@@ -816,7 +869,9 @@
 	let passage = $state<NoteSelection | null>(null);
 	let agentQuote = $state('');
 	$effect(() => {
-		const surface = editing ? editor : (partEditor ?? readingSurface);
+		const surface = editing
+			? (editor ?? inlineField ?? readingSurface)
+			: (partEditor ?? readingSurface);
 		if (withAgent && note?.id && !isLocked && !note.trashed && !agentOpen && surface) {
 			return watchSelection(surface, (s) => (passage = s));
 		}
@@ -840,13 +895,24 @@
 		prefWrite('titanos.notes.preview', on ? '1' : '0');
 	}
 	/** Fills the cards of the links that stand alone (markdown.ts marks them). */
-	function linkCards(el: HTMLElement, _html: string) {
+	function linkCards(el: HTMLElement, _render: [string, boolean]) {
+		const originals = new WeakMap<HTMLAnchorElement, HTMLAnchorElement>();
 		const fill = () => {
-			if (!previewOn || note?.locked) return;
+			if (!previewOn || note?.locked) {
+				for (const card of el.querySelectorAll<HTMLAnchorElement>('a.n-card')) {
+					const original = originals.get(card);
+					if (original) card.replaceWith(original);
+				}
+				return;
+			}
 			for (const a of el.querySelectorAll<HTMLAnchorElement>('a[data-card="1"]')) {
 				a.dataset.card = 'loading';
 				const href = a.href;
 				void getPreview(href).then((p) => {
+					if (!previewOn || note?.locked) {
+						a.dataset.card = '1';
+						return;
+					}
 					if (!p || !a.isConnected) {
 						a.dataset.card = 'none';
 						return;
@@ -874,6 +940,8 @@
 						text.append(d);
 					}
 					card.append(text);
+					a.dataset.card = '1';
+					originals.set(card, a);
 					a.replaceWith(card);
 				});
 			}
@@ -888,6 +956,7 @@
 	let noteKey = $state<Uint8Array<ArrayBuffer> | null>(null);
 	const isLocked = $derived(!!note?.locked);
 	const sealed = $derived(isLocked && !noteKey);
+	const lockUser = () => session.data?.user?.name ?? '';
 	let savedPlain = '';
 	let idleTimer: ReturnType<typeof setTimeout> | undefined;
 	function touchIdle() {
@@ -895,6 +964,12 @@
 		if (noteKey) idleTimer = setTimeout(() => void relock(), 5 * 60_000);
 	}
 	function forgetPlain() {
+		for (const url of blobs.splice(0)) URL.revokeObjectURL(url);
+		editor = null;
+		partEditor = undefined;
+		writingPart = null;
+		docOffset = 0;
+		inlineField = null;
 		taskValue = taskAdded = '';
 		taskForm = null;
 		objectMenu = null;
@@ -906,12 +981,47 @@
 		textView = null;
 		versions = null;
 		editing = false;
+		sourceMode = false;
 	}
 	/** "Jetzt sperren", leaving the note, 5 minutes without input. */
 	async function relock() {
-		if (!noteKey) return;
+		const id = note?.id;
+		const key = noteKey;
+		const user = lockUser();
+		if (!id || !key) return;
 		if (dirty || pendingWrite) await flush('explicit');
-		forgetPlain();
+		while (note?.id === id && noteKey === key && lockUser() === user) {
+			if (dirty) {
+				const text = draft;
+				const rev = note.rev;
+				try {
+					const envelope = await encryptText(key, id, text);
+					if (
+						draft !== text ||
+						note?.id !== id ||
+						note.rev !== rev ||
+						noteKey !== key ||
+						lockUser() !== user
+					)
+						continue;
+					if (dirty) {
+						const stored = keepLockedDraft(user, id, {
+							rev,
+							conflict: saveState === 'conflict',
+							envelope,
+						});
+						notice = t(stored ? 'notes.lock.draftTab' : 'notes.lock.draftMemory');
+					}
+				} catch {
+					notice = t('notes.lock.draftFailed');
+					touchIdle();
+					return;
+				}
+			}
+			forgetPlain();
+			saveState = 'saved';
+			return;
+		}
 	}
 	const plainTitle = (text: string) =>
 		(text.split('\n').find((l) => l.trim()) ?? '').replace(/^[#\s>*+-]*(\[[ xX]\]\s*)?/, '').trim();
@@ -1008,14 +1118,23 @@
 	async function openWith(key: Uint8Array<ArrayBuffer>) {
 		const n = note;
 		if (!n?.text) return;
+		const user = lockUser();
+		const backup = readLockedDraft(user, n.id);
 		const plain = await decryptText(key, n.id, n.text);
-		if (plain === null) {
+		const recovered = backup ? await decryptText(key, n.id, backup.envelope) : null;
+		if (note?.id !== n.id || lockUser() !== user) return;
+		if (plain === null || (backup && recovered === null)) {
 			notice = t('notes.lock.damaged');
 			return;
 		}
 		noteKey = key;
-		draft = plain;
+		draft = recovered ?? plain;
 		savedPlain = plain;
+		if (backup && recovered !== plain) {
+			manualDraft = true;
+			saveState = backup.conflict || backup.rev !== n.rev ? 'conflict' : 'dirty';
+			notice = t('notes.lock.draftRecovered');
+		} else if (backup) clearLockedDraft(user, n.id);
 		resetHistory();
 		touchIdle();
 	}
@@ -1181,6 +1300,7 @@
 				text = remapNoteAttachment(text, a.id, na.id);
 			}
 			const saved = await unlockNote(n.id, text, n.rev);
+			clearLockedDraft(lockUser(), n.id);
 			noteKey = null;
 			clearTimeout(idleTimer);
 			note = { ...saved, text };
@@ -1209,7 +1329,7 @@
 				void attachmentBytes(n.id, m[1])
 					.then((data) => decryptBytes(key, n.id, data))
 					.then((plain) => {
-						if (!plain) return;
+						if (!plain || note?.id !== n.id || noteKey !== key || !img.isConnected) return;
 						const url = URL.createObjectURL(new Blob([plain]));
 						blobs.push(url);
 						img.src = url;
@@ -1243,7 +1363,7 @@
 		if (!n || !key) return;
 		try {
 			const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
-			if (plain) saveBlob(new Blob([plain]), a.name);
+			if (plain) saveBlob(new Blob([plain]), a.name, window.frameElement?.ownerDocument);
 		} catch (err) {
 			notice = apiErrorText(err);
 		}
@@ -1308,7 +1428,11 @@
 			(titleOf(n)
 				.replace(/[\\/:*?"<>|]+/g, '-')
 				.trim() || 'Notiz') + '.md';
-		saveBlob(new Blob([draft], { type: 'text/markdown;charset=utf-8' }), name);
+		saveBlob(
+			new Blob([draft], { type: 'text/markdown;charset=utf-8' }),
+			name,
+			window.frameElement?.ownerDocument,
+		);
 	}
 	async function printNote() {
 		moreOpen = false;
@@ -1440,7 +1564,13 @@
 		selected = id;
 		note = null;
 		noteError = '';
+		writingPart = null;
+		editor = null;
+		partEditor = undefined;
+		docOffset = 0;
+		inlineField = null;
 		editing = false;
+		sourceMode = false;
 		saveState = 'saved';
 		if (compact) level = 'content';
 		try {
@@ -1512,7 +1642,10 @@
 				: await saveNote(n.id, text, n.rev);
 			if (note?.id === n.id) {
 				savedPlain = text;
-				if (draft === text) manualDraft = false;
+				if (draft === text) {
+					manualDraft = false;
+					if (n.locked) clearLockedDraft(lockUser(), n.id);
+				}
 				note = { ...saved, text: body };
 				saveState = draft === text ? 'saved' : 'dirty';
 				if (saveState === 'dirty' && autosave) typed(false);
@@ -1531,8 +1664,11 @@
 	async function reloadNote() {
 		if (!note) return;
 		const id = note.id;
+		const user = lockUser();
+		const locked = note.locked;
 		saveState = 'saved';
 		await open(id, true);
+		if (locked && note?.id === id && !noteError) clearLockedDraft(user, id);
 	}
 
 	let tplOpen = $state(false);
@@ -1549,36 +1685,43 @@
 				}),
 			);
 	}
-	async function fromTemplate(kind: string) {
+	let creating = $state(false);
+	function fromTemplate(kind: string) {
 		tplOpen = false;
-		let text = '';
-		try {
-			if (BUILTIN.includes(kind as (typeof BUILTIN)[number]))
-				text = t(('notes.tpl.' + kind + '.text') as MessageKey);
-			else text = (await getNote(kind)).text ?? '';
-		} catch (err) {
-			notice = apiErrorText(err);
-			return;
-		}
-		await newNote(fillTemplate(text), kind !== 'checklist' && kind !== 'shopping');
+		return newNote('', kind !== 'checklist' && kind !== 'shopping', kind);
 	}
-	async function newNote(start = '', write = true) {
-		if (!(await leaveNote())) return;
+	async function newNote(start = '', write = true, template?: string) {
+		if (creating || busy) return;
+		creating = true;
 		busy = true;
 		notice = '';
+		const folder = newIn;
+		const origin = selected;
 		try {
-			const text = start || (place.kind === 'tag' ? '\n\n#' + place.tag : '');
-			const n = await createNote(newIn, text);
+			if (!(await leaveNote())) return;
+			let text = start || (place.kind === 'tag' ? '\n\n#' + place.tag : '');
+			if (template) {
+				const source = BUILTIN.includes(template as (typeof BUILTIN)[number])
+					? t(('notes.tpl.' + template + '.text') as MessageKey)
+					: ((await getNote(template)).text ?? '');
+				text = fillTemplate(source);
+			}
+			const n = await createNote(folder, text);
 			patchList(n);
+			if (selected !== origin) return;
 			query = '';
 			hits = null;
 			await open(n.id);
+			if (note?.id !== n.id) return;
+			creating = false;
 			editing = write;
 			await tick();
-			editor?.focus();
+			if (write && structured) await writePiece(pieces.findIndex((p) => p.kind === 'text'));
+			else if (write) editor?.focus();
 		} catch (err) {
 			notice = apiErrorText(err);
 		} finally {
+			creating = false;
 			busy = false;
 		}
 	}
@@ -1586,9 +1729,16 @@
 	async function toggleEdit() {
 		if (editing) {
 			if (autosave) await flush();
+			writingPart = null;
+			editor = null;
 			editing = false;
+			sourceMode = false;
 		} else {
 			editing = true;
+			if (structured && !sourceMode) {
+				await writePiece(pieces.findIndex((p) => p.kind === 'text'));
+				return;
+			}
 			await tick();
 			editor?.focus();
 		}
@@ -1597,7 +1747,6 @@
 	/** A click on a checkbox of the shown note ticks its line and saves. */
 	async function clickedNote(e: MouseEvent) {
 		const target = e.target as HTMLElement | null;
-		if (target?.closest?.('[data-tool], [data-block-writing]')) return;
 		const wiki = target?.closest?.('a.n-wiki') as HTMLElement | null;
 		const tagLink = target?.closest?.('a.n-tag') as HTMLElement | null;
 		if (wiki || tagLink) {
@@ -1606,6 +1755,8 @@
 			else if (wiki?.dataset.wiki) await followLink(wiki.dataset.wiki);
 			return;
 		}
+		if (target?.closest?.('[data-tool], [data-doc-field], [data-block-writing], [data-doc-table]'))
+			return;
 		const task = target?.closest<HTMLElement>('li.n-task');
 		if (task && !target?.closest('a') && note && !note.readOnly && !note.trashed) {
 			if (window.getSelection()?.toString()) return;
@@ -1625,14 +1776,14 @@
 		const part = target?.closest<HTMLElement>('[data-note-part]');
 		if (
 			part &&
-			compact &&
-			rendered.blocks.length &&
-			!target?.closest('a,button') &&
+			structured &&
+			!target?.closest('a,button,textarea') &&
 			!window.getSelection()?.toString()
 		) {
-			writePart(Number(part.dataset.notePart));
+			await writePiece(Number(part.dataset.notePart));
 			return;
 		}
+		if (structured) return;
 		// 1.58 (owner: "wenn ich in das Feld tippe zum Bearbeiten, dass ich da
 		// dann direkt schreiben kann"): on the phone a tap on the text writes.
 		if (
@@ -1653,7 +1804,7 @@
 	function insertAt(text: string, lineStart = false) {
 		if (!note || note.readOnly) return;
 		const el = editor;
-		const at = el && editing ? el.selectionStart : draft.length;
+		const at = editing ? caret().start : draft.length;
 		let pos = at;
 		if (lineStart) pos = draft.lastIndexOf('\n', at - 1) + 1;
 		const before = draft.slice(0, pos);
@@ -1664,11 +1815,8 @@
 		lastSnap = 0;
 		typed(false);
 		if (el && editing) {
-			const caret = pos + lead.length + text.length;
-			void tick().then(() => {
-				el.focus();
-				el.setSelectionRange(caret, caret);
-			});
+			const next = pos + lead.length + text.length;
+			place2({ start: next, end: next });
 		}
 	}
 
@@ -1683,19 +1831,19 @@
 			return;
 		}
 		const el = await ensureEditing();
-		if (el) applyEdit(lineEdit(draft, el.selectionStart, el.selectionEnd, '- [ ] '));
+		if (el || structured) applyEdit(lineEdit(draft, caret().start, caret().end, '- [ ] '));
 	}
 	async function addCode() {
 		const el = await ensureEditing();
-		if (el) applyEdit(codeEdit(draft, el.selectionStart, el.selectionEnd));
+		if (el || structured) applyEdit(codeEdit(draft, caret().start, caret().end));
 	}
 	async function addHeading() {
 		const el = await ensureEditing();
-		if (el) applyEdit(lineEdit(draft, el.selectionStart, el.selectionEnd, '# '));
+		if (el || structured) applyEdit(lineEdit(draft, caret().start, caret().end, '# '));
 	}
 	async function addBold() {
 		const el = await ensureEditing();
-		if (el) applyEdit(wrapEdit(draft, el.selectionStart, el.selectionEnd, '**'));
+		if (el || structured) applyEdit(wrapEdit(draft, caret().start, caret().end, '**'));
 	}
 
 	let askCreate = $state('');
@@ -1764,8 +1912,8 @@
 			e.preventDefault();
 			void addBold();
 		} else if (e.key === 'Enter' && !e.shiftKey && !mod && editor) {
-			if (editor.selectionStart !== editor.selectionEnd) return;
-			const ed = enterEdit(draft, editor.selectionStart);
+			if (caret().start !== caret().end) return;
+			const ed = enterEdit(draft, caret().start);
 			if (ed) {
 				e.preventDefault();
 				applyEdit(ed);
@@ -1782,7 +1930,7 @@
 		const text = e.clipboardData?.getData('text/plain') ?? '';
 		const el = editor;
 		if (!text || !el) return;
-		const ed = pasteEdit(draft, el.selectionStart, el.selectionEnd, text);
+		const ed = pasteEdit(draft, caret().start, caret().end, text);
 		if (!ed) return;
 		e.preventDefault();
 		applyEdit(ed);
@@ -1809,7 +1957,7 @@
 		moreOpen = false;
 		const x = Math.min(e.clientX, window.innerWidth - 248);
 		const y = Math.min(e.clientY, window.innerHeight - 380);
-		const surface = view ? readingSurface : editor;
+		const surface = view ? readingSurface : (editor ?? inlineField);
 		const quote =
 			withAgent && !isLocked && !note.trashed && surface ? readSelection(surface)?.text : undefined;
 		ctx = { x: Math.max(8, x), y: Math.max(8, y), view, quote };
@@ -1824,23 +1972,23 @@
 		const sel = c.view
 			? (window.getSelection()?.toString() ?? '')
 			: el
-				? draft.slice(el.selectionStart, el.selectionEnd)
+				? draft.slice(caret().start, caret().end)
 				: '';
 		try {
 			if ((kind === 'copy' || kind === 'cut') && sel) {
 				await navigator.clipboard.writeText(sel);
 				if (kind === 'cut' && el)
 					applyEdit({
-						text: draft.slice(0, el.selectionStart) + draft.slice(el.selectionEnd),
-						start: el.selectionStart,
-						end: el.selectionStart,
+						text: draft.slice(0, caret().start) + draft.slice(caret().end),
+						start: caret().start,
+						end: caret().start,
 					});
 			} else if (kind === 'paste' && el) {
 				const text = await navigator.clipboard.readText();
-				const at = el.selectionStart;
+				const at = caret().start;
 				applyEdit(
-					pasteEdit(draft, at, el.selectionEnd, text) ?? {
-						text: draft.slice(0, at) + text + draft.slice(el.selectionEnd),
+					pasteEdit(draft, at, caret().end, text) ?? {
+						text: draft.slice(0, at) + text + draft.slice(caret().end),
 						start: at + text.length,
 						end: at + text.length,
 					},
@@ -2032,8 +2180,7 @@
 			await deleteNote(n.id);
 			trashedNote = n;
 			if (selected === n.id) {
-				selected = '';
-				note = null;
+				closeSelected();
 				if (compact) level = 'list';
 			}
 			await reload();
@@ -2063,8 +2210,7 @@
 		busy = true;
 		try {
 			await emptyTrash();
-			selected = '';
-			note = null;
+			if (note?.trashed) closeSelected();
 			await loadTrashNow();
 		} catch (err) {
 			notice = apiErrorText(err);
@@ -2088,7 +2234,7 @@
 		moreOpen = false;
 		ctx = null;
 		const el = await ensureEditing();
-		const pos = el?.selectionStart ?? draft.length;
+		const pos = caret().start;
 		const table = tableAt(draft, pos);
 		const head = [1, 2, 3].map((i) => t('notes.table.column', { n: i }));
 		tableDialog = {
@@ -2111,8 +2257,7 @@
 			askDelete = null;
 			if (place.kind === 'trash') await loadTrashNow();
 			if (selected === n.id) {
-				selected = '';
-				note = null;
+				closeSelected();
 				if (compact) level = 'list';
 			}
 			await reload();
@@ -2198,13 +2343,14 @@
 	async function confirmDeleteFolder() {
 		const a = askFolder;
 		if (!a) return;
+		askFolder = null;
+		if (note?.folder && belowOf(folders, a.folder.id).has(note.folder) && !(await leaveNote()))
+			return;
 		busy = true;
 		try {
 			await deleteFolder(a.folder.id);
-			askFolder = null;
 			if (note?.folder && belowOf(folders, a.folder.id).has(note.folder)) {
-				selected = '';
-				note = null;
+				closeSelected();
 			}
 			place = { kind: 'all' };
 			await reload();
@@ -2218,12 +2364,13 @@
 	async function confirmLeave() {
 		const a = askLeave;
 		if (!a) return;
+		askLeave = null;
+		const grant = a.id.split('.')[0];
+		if (note?.id.split('.')[0] === grant && !(await leaveNote())) return;
 		busy = true;
 		try {
-			await leaveShared(a.id.split('.')[0]);
-			askLeave = null;
-			selected = '';
-			note = null;
+			await leaveShared(grant);
+			if (note?.id.split('.')[0] === grant) closeSelected();
 			place = { kind: 'all' };
 			await reload();
 		} catch (err) {
@@ -2249,35 +2396,73 @@
 					},
 					true,
 				)
-			: { html: '', total: 0, done: 0, blocks: [] as BlockRange[] },
+			: { html: '', total: 0, done: 0, blocks: [] as BlockRange[], objects: [], headingLines: [] },
 	);
 	const shownHtml = $derived(rendered.html);
-	const parts = $derived(shownHtml.split('<!--titanos-note-block-->'));
+	const structured = $derived(rendered.blocks.length > 0 || rendered.objects.length > 0);
+	const pieces = $derived(documentPieces(draft, rendered.objects, rendered.blocks));
 	let writingPart = $state<{ id: string; index: number } | null>(null);
-	function textRange(index: number) {
-		const lines = draft.split('\n');
-		return {
-			lines,
-			from: index === 0 ? 0 : rendered.blocks[index - 1].to,
-			to: rendered.blocks[index]?.from ?? lines.length,
-		};
+	function pieceHtml(p: Piece) {
+		const offset = rendered.headingLines.filter((line) => line < p.from).length;
+		return renderedNote(p.value, note?.id ?? '', true, {
+			open: t('notes.check.open'),
+			done: t('notes.check.done'),
+			code: t('notes.code.recognised'),
+		}).html.replace(/(<h[1-6] id="n-h-)(\d+)"/g, (_, tag, n) => tag + (Number(n) + offset) + '"');
 	}
-	function writePart(index: number) {
-		if (!note || note.readOnly || note.trashed || sealed) return;
+	async function writePiece(index: number, selection?: { start: number; end: number }) {
+		if (!note || note.readOnly || note.trashed || sealed || saveState === 'conflict') return;
+		const piece = pieces[index];
+		if (piece?.kind !== 'text') return;
+		editing = true;
+		sourceMode = false;
 		writingPart = { id: note.id, index };
-		void tick().then(() =>
-			document.querySelector<HTMLTextAreaElement>('[data-block-writing]')?.focus(),
+		await tick();
+		const field = document.querySelector<HTMLTextAreaElement>(
+			'[data-note-part="' + index + '"] textarea',
 		);
+		if (field) {
+			editor = field;
+			field.focus();
+			const start = selection ? selection.start - piece.start : field.value.length;
+			field.setSelectionRange(start, selection ? selection.end - piece.start : start);
+			grow();
+		}
 	}
-	function updatePart(index: number, value: string) {
-		const { lines, from, to } = textRange(index);
-		lines.splice(from, to - from, ...value.split('\n'));
-		taskChanged(lines.join('\n'));
+	function changePiece(p: Piece, value: string) {
+		if (!note || note.readOnly || note.trashed || sealed || saveState === 'conflict') return;
+		const next = draft.slice(0, p.start) + p.prefix + value + p.suffix + draft.slice(p.end);
+		if (next === draft) return;
+		draft = next;
+		typed();
+	}
+	function nextTask(p: Piece) {
+		if (!note || note.readOnly || note.trashed || sealed || saveState === 'conflict') return;
+		const line = p.value.replace(/(\[[ xX]\]).*$/, '[ ] ');
+		const end = p.itemEnd ?? p.to;
+		const lines = draft.split('\n');
+		let insert = end;
+		while (insert > p.to && !lines[insert - 1]?.trim()) insert--;
+		if (!/^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s*$/.test(lines[insert] ?? '')) {
+			lines.splice(insert, 0, line);
+			draft = lines.join('\n');
+			typed();
+		}
+		void tick().then(() =>
+			document
+				.querySelector<HTMLElement>('[data-doc-line="' + insert + '"] [data-doc-task]')
+				?.focus(),
+		);
 	}
 	function addTool(kind: NoteBlock['kind']) {
 		moreOpen = false;
 		if (!note || note.readOnly || note.trashed || sealed || saveState === 'conflict') return;
-		const at = editing && editor ? editor.selectionStart : draft.length;
+		const caretAt = editing ? caret().start : draft.length;
+		const object =
+			structured && !sourceMode
+				? pieces.find((p) => p.kind !== 'text' && caretAt >= p.start && caretAt <= p.end)
+				: null;
+		const at = object?.end ?? caretAt;
 		const insert = asFence(newBlock(kind));
 		const start = draft.slice(0, at),
 			end = draft.slice(at);
@@ -2285,6 +2470,7 @@
 		const after = end.startsWith('\n') ? '' : '\n';
 		taskChanged(start + before + insert + after + end);
 		editing = false;
+		sourceMode = false;
 		writingPart = null;
 		const line = start.split('\n').length - 1 + (before ? 1 : 0);
 		void tick().then(() =>
@@ -2812,22 +2998,15 @@
 	list={listColumn}
 	notices={notice ? notices : undefined}
 >
-	<div
-		class="ncontent"
-		class:landscape
-		data-note-content
-		use:fillDown={compact}
-		{@attach landscape && !standalone && level === 'content' && note ? hideSystemBars : undefined}
-	>
+	<div class="ncontent" class:landscape data-note-content use:fillDown={compact}>
 		{#if compact}
-			<button
-				type="button"
-				class="back"
-				onclick={() => void leaveNote().then((go) => go && (level = 'list'))}
+			<button type="button" class="back" onclick={() => void backToList()}
 				><Icon name="chevronLeft" size={18} />{heading}</button
 			>
 		{/if}
-		{#if noteError}
+		{#if creating}
+			<p class="muted" role="status">{t('common.loading')}</p>
+		{:else if noteError}
 			<p class="notice-error" role="alert">{noteError}</p>
 		{:else if note}
 			{@const n = note}
@@ -2869,8 +3048,7 @@
 								title={editing ? t('notes.view') : t('notes.edit')}
 								aria-label={editing ? t('notes.view') : t('notes.edit')}
 								onclick={() => {
-									if (!editing && rendered.blocks.length) writePart(0);
-									else void toggleEdit();
+									void toggleEdit();
 								}}
 								data-edit><Icon name={editing ? 'eye' : 'edit'} size={19} /></button
 							>
@@ -3078,12 +3256,15 @@
 												onclick={() => void openTable()}
 												data-table><Icon name="grid" size={17} />{t('notes.table.menu')}</button
 											>
-											{#if rendered.blocks.length && !editing}<button
+											{#if !sourceMode}<button
 													type="button"
 													role="menuitem"
 													onclick={() => {
 														moreOpen = false;
-														void toggleEdit();
+														sourceMode = true;
+														editing = true;
+														writingPart = null;
+														void tick().then(() => editor?.focus());
 													}}><Icon name="code" size={17} />{t('notes.block.source')}</button
 												>{/if}
 											{#each blockTypes as kind}
@@ -3254,7 +3435,7 @@
 				{#if n.folder && folderOf(n.folder)}<span
 						><Icon name="folder" size={14} />{folderOf(n.folder)?.name}</span
 					>{/if}
-				{#if compact && !n.readOnly}<span
+				{#if compact && !n.readOnly && !sealed}<span
 						class="save"
 						class:warn={saveState === 'conflict' || saveState === 'error'}
 						aria-hidden="true">{saveText}</span
@@ -3285,7 +3466,7 @@
 						data-unlock>{t('notes.lock.unlock')}</button
 					>
 				</div>
-			{:else if editing && !n.readOnly}
+			{:else if editing && !n.readOnly && (sourceMode || !structured)}
 				<textarea
 					class="editor"
 					bind:this={editor}
@@ -3330,68 +3511,173 @@
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 				<article
 					bind:this={readingSurface}
-					use:linkCards={shownHtml}
+					use:linkCards={[shownHtml, previewOn]}
 					use:lockedImages={shownHtml}
 					class="md"
 					use:rowMenu={openObject}
+					onkeydown={(e) => {
+						if (e.target instanceof HTMLInputElement && (e.ctrlKey || e.metaKey)) keyed(e);
+					}}
 					onclick={clickedNote}
-					oncontextmenu={(e) => contextMenu(e, true)}
+					oncontextmenu={(e) => {
+						if (!e.defaultPrevented)
+							contextMenu(
+								e,
+								!(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement),
+							);
+					}}
 					ondblclick={(e) => {
-						const node = e.target as Element;
-						if (node.closest('[data-tool],[data-block-writing]')) return;
-						const part = node.closest<HTMLElement>('[data-note-part]');
 						if (
-							part &&
-							rendered.blocks.length &&
-							!node.closest('a,button') &&
-							!window.getSelection()?.toString()
-						) {
-							writePart(Number(part.dataset.notePart));
-							return;
-						}
-						!n.readOnly &&
+							!structured &&
+							!n.readOnly &&
 							!n.trashed &&
-							!(withAgent && !isLocked && window.getSelection()?.toString()) &&
-							!(e.target as Element).closest('.n-task, a, button') &&
+							!(e.target as Element).closest('a,input,button') &&
+							!window.getSelection()?.toString()
+						)
 							void ensureEditing();
 					}}
 					data-note-view
 				>
 					{#if draft.trim()}
-						{#if rendered.blocks.length === 0}
+						{#if !structured}
 							{@html shownHtml}
 						{:else}
-							{#each parts as part, i}
-								{#if !n.readOnly && writingPart?.id === n.id && writingPart.index === i}
-									{@const range = textRange(i)}
-									<textarea
-										class="part-editor nf"
-										bind:this={partEditor}
-										data-block-writing
-										aria-label={t('notes.text')}
-										placeholder={t('notes.placeholder')}
-										value={range.lines.slice(range.from, range.to).join('\n')}
-										oninput={(e) => updatePart(i, e.currentTarget.value)}
-										onblur={() => (writingPart = null)}></textarea>
-								{:else if part.trim()}
-									<div data-note-part={i}>{@html part}</div>
-								{/if}
-								{@const range = rendered.blocks[i]}
-								{#if range}
+							{#each pieces as p, i}
+								{#if p.tool}
+									{@const range = p.tool}
 									{@const ref = range.block.kind + ':' + (range.block.key ?? range.from)}
-									<div data-block-line={range.from} data-block-ref={ref} tabindex="-1">
-										<NoteTool
-											block={range.block}
-											files={n.attachments ?? []}
-											{loadPdf}
-											marked={isMarked(n.id, ref)}
-											onmark={() => void mark(n.id, ref)}
-											readOnly={!!n.readOnly || !!n.trashed || saveState === 'conflict'}
-											onchange={(block) => taskChanged(replaceBlock(draft, range, block))}
-											onwrite={() => writePart(i + 1)}
-											onremove={() => removeTool(range)}
+									{#key n.id + ':' + ref}
+										<div data-block-line={range.from} data-block-ref={ref} tabindex="-1">
+											<NoteTool
+												block={range.block}
+												files={n.attachments ?? []}
+												{loadPdf}
+												marked={isMarked(n.id, ref)}
+												onmark={() => void mark(n.id, ref)}
+												readOnly={!!n.readOnly || !!n.trashed || saveState === 'conflict'}
+												onchange={(block) => taskChanged(replaceBlock(draft, range, block))}
+												onwrite={() => void writePiece(i + 1)}
+												onremove={() => removeTool(range)}
+											/>
+										</div>
+									{/key}
+								{:else if p.kind === 'table'}
+									{#if n.readOnly || n.trashed}
+										<div>{@html pieceHtml(p)}</div>
+									{:else}
+										<div data-doc-table data-doc-line={p.from}>
+											<DocumentTable
+												noteId={n.id}
+												value={p.value}
+												{compact}
+												readonly={saveState === 'conflict'}
+												onposition={(offset, field) => {
+													inlineField = field;
+													editor = null;
+													editing = true;
+													docOffset = p.start + offset;
+													writingPart = null;
+												}}
+												onchange={(v) => changePiece(p, v)}
+											/>
+										</div>
+									{/if}
+								{:else if p.kind === 'task'}
+									{@const label = taskText(p.value)}
+									{@const prefix = p.value.slice(0, p.value.length - label.length)}
+									{@const done = /\[[xX]\]/.test(prefix)}
+									<li
+										class="n-task"
+										class:done
+										data-object="task"
+										data-start={p.from}
+										data-end={p.itemEnd}
+										data-doc-line={p.from}
+									>
+										<input
+											type="checkbox"
+											class="n-check"
+											data-doc-field
+											data-line={p.from}
+											checked={done}
+											disabled={!!n.readOnly || !!n.trashed || saveState === 'conflict'}
+											aria-label={label || t('notes.task.empty')}
+											onchange={() => taskChanged(toggleLine(draft, p.from))}
 										/>
+										{#if n.readOnly || n.trashed}<span class="task-label"
+												>{@html inlineNote(label, n.id)}</span
+											>
+										{:else}
+											<span class="inline-label" class:formatted={rich(label)}
+												><input
+													class="task-label inline-task"
+													data-doc-field
+													data-doc-task
+													aria-label={t('notes.task.edit')}
+													placeholder={t('notes.task.empty')}
+													value={label}
+													readonly={saveState === 'conflict'}
+													onfocus={(e) => {
+														inlineField = e.currentTarget;
+														editing = true;
+														editor = null;
+														docOffset = p.start + prefix.length;
+														writingPart = null;
+													}}
+													oninput={(e) =>
+														changePiece(
+															p,
+															(prefix.endsWith(' ') ? prefix : prefix + ' ') +
+																e.currentTarget.value,
+														)}
+													onkeydown={(e) => {
+														if (e.key === 'Enter' && !e.isComposing) {
+															e.preventDefault();
+															nextTask(p);
+														}
+													}}
+												/>{#if rich(label)}<span class="inline-rendered"
+														>{@html inlineNote(label, n.id)}</span
+													>{/if}</span
+											>
+											<button
+												class="task-more"
+												aria-haspopup="menu"
+												aria-label={t('notes.task.actions')}
+												onclick={(e) => {
+													e.stopPropagation();
+													menuButton(e, e.currentTarget.parentElement!);
+												}}>⋯</button
+											>
+										{/if}
+									</li>
+								{:else if !n.readOnly && !n.trashed && ((writingPart?.id === n.id && writingPart.index === i) || (!p.value.trim() && (i === pieces.length - 1 || pieces[i - 1]?.kind === 'tool' || pieces[i + 1]?.kind === 'tool')))}
+									{@const active = writingPart?.id === n.id && writingPart.index === i}
+									<div data-note-part={i}>
+										<textarea
+											class="doc-text"
+											class:doc-space={!p.value.trim()}
+											data-block-writing={active || undefined}
+											data-doc-gap={!p.value.trim() || undefined}
+											data-doc-offset={p.start}
+											data-editor={active || undefined}
+											aria-label={t('notes.text')}
+											rows="1"
+											value={p.value}
+											readonly={saveState === 'conflict'}
+											onfocus={(e) => {
+												editor = partEditor = e.currentTarget;
+												docOffset = p.start;
+												editing = true;
+												writingPart = { id: n.id, index: i };
+											}}
+											oninput={(e) => changePiece(p, e.currentTarget.value)}
+											onkeydown={keyed}
+											onpaste={pastedIn}
+											ondrop={dropped}></textarea>
 									</div>
+								{:else if p.value.trim()}
+									<div data-note-part={i}>{@html pieceHtml(p)}</div>
 								{/if}
 							{/each}
 						{/if}
@@ -3400,7 +3686,7 @@
 					{/if}
 				</article>
 			{/if}
-			{#if !sealed && !editing && !n.readOnly && !n.trashed && rendered.total > 0}
+			{#if !sealed && !sourceMode && !n.readOnly && !n.trashed && rendered.total > 0}
 				<div class="task-footer">
 					<span class="progress-count"
 						>{t('notes.task.progress', { done: rendered.done, total: rendered.total })}</span
@@ -4281,6 +4567,58 @@
 {/if}
 
 <style>
+	.doc-space {
+		display: block;
+		width: 100%;
+		min-height: 44px;
+		border: 0;
+		background: transparent;
+		cursor: text;
+	}
+	.doc-text {
+		width: 100%;
+		min-height: 44px;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		border: 0;
+		resize: none;
+	}
+	.inline-label {
+		position: relative;
+		display: block;
+	}
+	.inline-rendered {
+		position: absolute;
+		inset: 0;
+		align-content: center;
+		pointer-events: none;
+		overflow: hidden;
+	}
+	.inline-rendered :global(a) {
+		pointer-events: auto;
+	}
+	.inline-label.formatted:not(:focus-within) .inline-task {
+		color: transparent;
+	}
+	.inline-label:focus-within .inline-rendered {
+		display: none;
+	}
+	.inline-task {
+		width: 100%;
+		min-width: 0;
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		line-height: 1.4;
+		border: 0;
+		min-height: 32px;
+	}
+	.md :global(li.n-task:has(.inline-task)) {
+		list-style: none;
+		padding-inline-end: 44px;
+	}
+
 	.md :global(.n-font-system) {
 		font-family: var(--font-sans);
 	}
@@ -4289,15 +4627,6 @@
 	}
 	.md :global(.n-font-mono) {
 		font-family: var(--font-mono);
-	}
-
-	.part-editor {
-		width: 100%;
-		min-height: 6rem;
-		resize: vertical;
-		font: inherit;
-		color: var(--text);
-		padding: 10px;
 	}
 
 	/* Fields in the glass tone: a quiet tint of the text colour, never an
@@ -4711,18 +5040,35 @@
 		opacity: 0.5;
 	}
 	@media print {
-		:global(body *) {
-			visibility: hidden !important;
+		/* Let the document paginate normally outside the screen-sized app panes. */
+		:global(html:has([data-note-view])),
+		:global(body:has([data-note-view])),
+		:global(body *:has([data-note-view])) {
+			display: block !important;
+			position: static !important;
+			height: auto !important;
+			min-height: 0 !important;
+			max-height: none !important;
+			width: auto !important;
+			overflow: visible !important;
+			margin: 0 !important;
+			padding: 0 !important;
+			border: 0 !important;
+			background: transparent !important;
+			transform: none !important;
+			contain: none !important;
 		}
-		.md,
-		.md :global(*) {
-			visibility: visible !important;
+		:global(body:has([data-note-view]) > :not(:has([data-note-view]), [data-note-view])),
+		:global(body :has([data-note-view]) > :not(:has([data-note-view]), [data-note-view])) {
+			display: none !important;
 		}
-		.md {
-			position: absolute;
-			inset: 0 auto auto 0;
+		.md[data-note-view] {
+			position: static;
 			width: 100%;
+			max-width: none;
+			padding: 0;
 			color: #000;
+			background: white;
 		}
 	}
 	.agentsheet {
@@ -5644,6 +5990,16 @@
 		border-radius: 17px;
 		border: 1px solid var(--srow-line);
 	}
+	:global(body:has(.ncontent.landscape) .phone-bar) {
+		height: calc(44px + env(safe-area-inset-top, 0px));
+		padding-block: env(safe-area-inset-top, 0px) 0;
+	}
+	:global(body:has(.phone-bar) .ncontent.landscape) {
+		--notes-appbar-height: calc(44px + env(safe-area-inset-top, 0px));
+	}
+	:global(body:has(.ncontent.landscape) .tabbar) {
+		display: none;
+	}
 	:global(main:has(.ncontent.landscape)),
 	:global(.bare main:not(.agent-app):has(.ncontent.landscape)) {
 		padding: 0;
@@ -5660,7 +6016,7 @@
 		align-items: start;
 		gap: 4px 0;
 		min-height: 0;
-		height: calc(100dvh - var(--keyboard-inset, 0px));
+		height: calc(100dvh - var(--keyboard-inset, 0px) - var(--notes-appbar-height, 0px));
 		overflow-y: auto;
 		scroll-padding-block: 58px 16px;
 		padding: env(safe-area-inset-top, 0px) max(14px, env(safe-area-inset-right))

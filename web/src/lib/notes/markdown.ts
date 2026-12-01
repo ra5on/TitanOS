@@ -13,6 +13,7 @@ import type Token from 'markdown-it/lib/token.mjs';
 import { highlight } from '../code-highlight.ts';
 import { attachmentURL } from './api.ts';
 
+import type { Structure } from './document.ts';
 type Env = {
 	blocks?: BlockRange[];
 	counts?: { total: number; done: number };
@@ -300,6 +301,15 @@ export function headingsOf(text: string): { level: number; text: string; id: str
 }
 
 /** The note as HTML; `note` is the viewer's id (for its attachments). */
+export const rich = (text: string) => /[#*_~\x60\[]|https?:\/\//.test(text);
+export function inlineNote(text: string, note: string): string {
+	return md.renderInline(text, {
+		note,
+		readOnly: true,
+		labels: { open: '', done: '', code: '' },
+	} satisfies Env);
+}
+
 export function noteHtml(
 	text: string,
 	note: string,
@@ -318,14 +328,23 @@ export function renderedNote(
 ) {
 	const counts = { total: 0, done: 0 };
 	const blocks: BlockRange[] = [];
-	const html = md.render(text ?? '', {
-		note,
-		readOnly,
-		labels,
-		counts,
-		blocks: structured ? blocks : undefined,
-	} satisfies Env);
-	return { html, blocks, ...counts };
+	const env: Env = { note, readOnly, labels, counts, blocks: structured ? blocks : undefined };
+	const tokens = md.parse(text ?? '', env);
+	const objects: Structure[] = [];
+	if (structured)
+		for (const token of tokens) {
+			if (!token.map) continue;
+			const [from, to] = token.map;
+			if (token.type === 'table_open' && token.level === 0)
+				objects.push({ kind: 'table', from, to });
+			if (token.type === 'list_item_open' && token.attrGet('data-object') === 'task')
+				objects.push({ kind: 'task', from, to: from + 1, itemEnd: to });
+		}
+	const html = md.renderer.render(tokens, md.options, env);
+	const headingLines = tokens
+		.filter((t) => t.type === 'heading_open' && t.map)
+		.map((t) => t.map![0]);
+	return { html, blocks, objects, headingLines, ...counts };
 }
 
 export function openTasksIn(text: string): { line: number; title: string; raw: string }[] {

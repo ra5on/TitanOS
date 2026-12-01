@@ -5,13 +5,45 @@ export type Calc = {
 	expression: string;
 	fields: Record<Exclude<CalcMode, 'free'>, number[]>;
 };
-export const symbols = ['device', 'monitor', 'tailnet', 'disk', 'person', 'folder'] as const;
+export const symbols = [
+	'wallSwitch',
+	'socket',
+	'lamp',
+	'fuse',
+	'panel',
+	'wall',
+	'door',
+	'window',
+	'cabinet',
+	'table',
+	'shelf',
+	'device',
+	'disk',
+	'netSwitch',
+	'router',
+	'ap',
+	'rack',
+	'monitor',
+	'tailnet',
+	'folder',
+	'bench',
+	'machine',
+	'pipe',
+	'valve',
+	'pump',
+	'person',
+	'rectangle',
+	'arrow',
+	'decision',
+] as const;
 export type Shape = {
 	id: string;
 	symbol: (typeof symbols)[number];
 	label: string;
 	x: number;
 	y: number;
+	rotation?: number;
+	scale?: number;
 };
 export type Drawing = { kind: 'draw'; nodes: Shape[]; edges: [string, string][] };
 export type Slides = { kind: 'slides'; slides: { title: string; body: string }[] };
@@ -65,7 +97,11 @@ function shape(value: unknown): value is Shape {
 		symbols.some((s) => s === value.symbol) &&
 		isText(value.label, 160) &&
 		coordinate(value.x) &&
-		coordinate(value.y)
+		coordinate(value.y) &&
+		(value.rotation === undefined ||
+			(typeof value.rotation === 'number' && Number.isFinite(value.rotation))) &&
+		(value.scale === undefined ||
+			(typeof value.scale === 'number' && value.scale >= 0.5 && value.scale <= 2))
 	);
 }
 

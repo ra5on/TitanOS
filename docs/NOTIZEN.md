@@ -174,4 +174,12 @@ Die Notizen-Einstellungen übernehmen standardmäßig das globale Erscheinungsbi
 
 ## Handy im Querformat ab 1.65
 
-Beim Drehen bleibt die Notiz geöffnet, auch wenn ein breites Smartphone 900 CSS-Pixel überschreitet. In einer geöffneten Notiz stehen „Zurück“ und die Werkzeuge nebeneinander. Die Systemleisten erscheinen wieder in der Notizliste. Das Inhaltsverzeichnis lässt sich bei Bedarf öffnen. Die Darstellung gilt auch für die vom Home-Bildschirm gestartete Notizen-App.
+Beim Drehen bleibt die Notiz geöffnet, auch wenn ein breites Smartphone 900 CSS-Pixel überschreitet. In einer geöffneten Notiz stehen „Zurück“ und die Werkzeuge nebeneinander. Im TitanOS-Rahmen bleibt das App-Menü über den schmalen App-Kopf erreichbar. Die untere Systemleiste erscheint wieder in der Notizliste. Das Inhaltsverzeichnis lässt sich bei Bedarf öffnen. Die Darstellung gilt auch für die vom Home-Bildschirm gestartete Notizen-App.
+
+## Schreiben im Dokument
+
+Tabellenzellen und die Beschriftung eines Checklistenpunkts lassen sich im Dokument bearbeiten. Ein Häkchen erledigt den Punkt. Enter wechselt zum nächsten freien Punkt oder legt einen an. Die drei Punkte neben der Tabelle bearbeiten Zeilen und Spalten. Ein breites Tabellenblatt scrollt im eigenen Bereich. In „Weitere Aktionen“ öffnet „Markdown-Quelle bearbeiten“ den vollständigen Quelltext.
+
+Eine eingebettete Zeichnung zeigt zunächst nur ihren Inhalt. Auf die Zeichenfläche tippen und „Bearbeiten“ wählen, um Symbole einzufügen oder zu verändern. Die Symbolbibliothek bietet Vorschauen, Suche, Kategorien, Favoriten und zuletzt verwendete Symbole. Nach der Auswahl bestimmt ein Klick auf die Zeichenfläche die Position. Zum Verbinden ein Symbol auswählen, „Verbinden“ drücken und das Ziel wählen. Die Endpunkte folgen den Symbolen. „Fertig“ beendet das Zeichnen. Die freien Zeilen vor und nach der Zeichnung nehmen Text direkt auf.
+
+Die Piktogramme stammen aus dem lokal gebündelten Paket Phosphor Icons (MIT, siehe THIRD_PARTY_LICENSES). Die technischen Zeichen für Steckdose, Sicherung, Verteiler, Ventil, Pumpe, Netzwerkswitch, Router und Werkbank sind eigene TitanOS-Grafiken unter der Projektlizenz. Für die Bibliothek ist keine Verbindung zu einem Grafikdienst erforderlich.

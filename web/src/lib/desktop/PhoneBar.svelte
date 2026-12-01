@@ -5,6 +5,7 @@
 	import { goto } from '$app/navigation';
 	import Icon from '../components/Icon.svelte';
 	import { t } from '../i18n/index.svelte.ts';
+	import ActionMenu from '../notes/ActionMenu.svelte';
 	import DesktopIcon from './DesktopIcon.svelte';
 	import { sideFor, appForPath, sideActive } from './apps.ts';
 	import { nvr } from '../nvr/nvr.svelte.ts';
@@ -29,6 +30,10 @@
 	let pullFrom: { x: number; y: number } | null = null;
 	let pulled = $state(0);
 	function pullStart(e: TouchEvent) {
+		if ((e.target as Element)?.closest('dialog')) {
+			pullFrom = null;
+			return;
+		}
 		pullFrom = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
 		pulled = 0;
 	}
@@ -144,6 +149,55 @@
 	const host = $derived(node?.name || session.data?.hostname || '');
 </script>
 
+{#snippet pageCommands()}
+	{#if items.length > 1}<div class="menu-title">{t('menubar.phone.pages')}</div>{/if}
+	{#each items.length > 1 ? items : [] as item, i (i)}
+		{#if 'label' in item}
+			<button
+				type="button"
+				role="menuitemradio"
+				aria-checked={sideActive(item, page.url.pathname, app?.side ?? [])}
+				onclick={() => ((open = false), goto(item.href))}><span>{t(item.label)}</span></button
+			>
+		{/if}
+	{/each}
+	{#each groups as g (g.label)}
+		<hr />
+		<div class="menu-title">{t(g.label)}</div>
+		{#each g.items as e (e.id)}
+			{@const st = e.do && 'cmd' in e.do ? states[e.do.cmd] : undefined}
+			{#if e.list}
+				<!-- A list the page supplies (shares, recent files …): its entries in place. -->
+				{#if st?.items?.length}<div class="menu-sub">{t(e.label, { name: '' })}</div>{/if}
+				{#each st?.items ?? [] as item, i (i)}
+					<button
+						type="button"
+						role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+						aria-checked={item.checked}
+						class="sub"
+						onclick={() => {
+							open = false;
+							if (e.do && 'cmd' in e.do) runLocalCommand(e.do.cmd, item.id);
+						}}><span>{item.text}</span></button
+					>
+				{/each}
+			{:else}
+				<button
+					type="button"
+					role={e.mark === 'check'
+						? 'menuitemcheckbox'
+						: e.mark === 'radio'
+							? 'menuitemradio'
+							: 'menuitem'}
+					aria-checked={e.mark ? !!st?.checked : undefined}
+					disabled={!enabled(e)}
+					onclick={() => runEntry(e)}><span>{t(e.label, { name: '' })}</span></button
+				>
+			{/if}
+		{/each}
+	{/each}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header
 	class="phone-bar"
@@ -202,7 +256,17 @@
 			onclick={() => (open = !open)}
 			aria-label={t('desktop.phone.pages')}><Icon name="more" size={20} /></button
 		>
-		{#if open}
+		{#if open && app?.id === 'notes'}
+			<ActionMenu
+				label={t('desktop.app.notes')}
+				compact={true}
+				x={0}
+				y={0}
+				onclose={() => (open = false)}
+			>
+				{@render pageCommands()}
+			</ActionMenu>
+		{:else if open}
 			<!-- PLAN 87: a sheet from the bottom (app.css); a touch beside it or a swipe down closes it. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div class="sheet-back" onclick={() => (open = false)}></div>
@@ -213,52 +277,7 @@
 				use:swipeDown={{ close: () => (open = false) }}
 				onkeydown={(e) => e.key === 'Escape' && (open = false)}
 			>
-				{#if items.length > 1}<div class="menu-title">{t('menubar.phone.pages')}</div>{/if}
-				{#each items.length > 1 ? items : [] as item, i (i)}
-					{#if 'label' in item}
-						<button
-							type="button"
-							role="menuitemradio"
-							aria-checked={sideActive(item, page.url.pathname, app?.side ?? [])}
-							onclick={() => ((open = false), goto(item.href))}><span>{t(item.label)}</span></button
-						>
-					{/if}
-				{/each}
-				{#each groups as g (g.label)}
-					<hr />
-					<div class="menu-title">{t(g.label)}</div>
-					{#each g.items as e (e.id)}
-						{@const st = e.do && 'cmd' in e.do ? states[e.do.cmd] : undefined}
-						{#if e.list}
-							<!-- A list the page supplies (shares, recent files …): its entries in place. -->
-							{#if st?.items?.length}<div class="menu-sub">{t(e.label, { name: '' })}</div>{/if}
-							{#each st?.items ?? [] as item, i (i)}
-								<button
-									type="button"
-									role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
-									aria-checked={item.checked}
-									class="sub"
-									onclick={() => {
-										open = false;
-										if (e.do && 'cmd' in e.do) runLocalCommand(e.do.cmd, item.id);
-									}}><span>{item.text}</span></button
-								>
-							{/each}
-						{:else}
-							<button
-								type="button"
-								role={e.mark === 'check'
-									? 'menuitemcheckbox'
-									: e.mark === 'radio'
-										? 'menuitemradio'
-										: 'menuitem'}
-								aria-checked={e.mark ? !!st?.checked : undefined}
-								disabled={!enabled(e)}
-								onclick={() => runEntry(e)}><span>{t(e.label, { name: '' })}</span></button
-							>
-						{/if}
-					{/each}
-				{/each}
+				{@render pageCommands()}
 			</div>
 		{/if}
 	{/if}

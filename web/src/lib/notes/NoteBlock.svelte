@@ -138,7 +138,7 @@
 	{:else if block.kind === 'pdf'}
 		<PdfSource source={block} {files} load={loadPdf} {readOnly} {onchange} />
 	{:else if block.kind === 'draw'}
-		<NoteDrawing drawing={block} {readOnly} {onchange} />
+		<NoteDrawing drawing={block} {readOnly} {onchange} {onremove} />
 	{:else}
 		{@const slides = block}
 		{@const slide = slides.slides[active]}
@@ -207,10 +207,7 @@
 			{/if}
 		</div>
 	{/if}
-	{#if !readOnly}<div class="foot">
-			<button class="btn" type="button" onclick={onwrite}
-				><Icon name="edit" size={16} />{t('notes.block.write')}</button
-			>
+	{#if !readOnly && block.kind !== 'draw'}<div class="foot">
 			<button class="btn" type="button" onclick={onremove} aria-label={t('notes.block.remove')}
 				><Icon name="trash" size={16} /></button
 			>
