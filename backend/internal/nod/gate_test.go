@@ -2,6 +2,7 @@ package nod
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -95,7 +96,9 @@ func TestGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	go g.Serve(t.Context(), l)
-	client := &http.Client{Transport: &http.Transport{Dial: func(_, _ string) (net.Conn, error) { return net.Dial("unix", sock) }}}
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+	}}}
 	call := func(method, path, data string) (int, string) {
 		req, _ := http.NewRequest(method, "http://docker"+path, strings.NewReader(data))
 		res, err := client.Do(req)
@@ -127,8 +130,10 @@ func TestGate(t *testing.T) {
 		t.Errorf("start of a foreign execution %d", code)
 	}
 	code, out = call("POST", "/v1.44/containers/nod-workspace-titanos-a1b2c3d4e5/exec", `{"User":"node","WorkingDir":"/var/tmp","Cmd":["ls"],`+ok+`}`)
-	var made struct{ Id string }
-	if code != 201 || json.Unmarshal([]byte(out), &made) != nil || made.Id == "" {
+	var made struct {
+		ID string `json:"Id"`
+	}
+	if code != 201 || json.Unmarshal([]byte(out), &made) != nil || made.ID == "" {
 		t.Fatalf("exec %d %s", code, out)
 	}
 	// Start: upgraded both ways.
@@ -138,7 +143,7 @@ func TestGate(t *testing.T) {
 	}
 	defer conn.Close()
 	payload := `{"Detach":false,"Tty":false}`
-	io.WriteString(conn, "POST /v1.44/exec/"+made.Id+"/start HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: "+strconv.Itoa(len(payload))+"\r\n\r\n"+payload)
+	io.WriteString(conn, "POST /v1.44/exec/"+made.ID+"/start HTTP/1.1\r\nHost: docker\r\nContent-Type: application/json\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: "+strconv.Itoa(len(payload))+"\r\n\r\n"+payload)
 	r := bufio.NewReader(conn)
 	status, _ := r.ReadString('\n')
 	if !strings.Contains(status, "101") {

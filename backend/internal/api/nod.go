@@ -241,11 +241,6 @@ func (s *Server) setMCPEnabled(on bool) error {
 	return nil
 }
 
-// nodHas tells the dock whether the account has a Nod.
-func (s *Server) nodHas(name string) bool {
-	return s.opts.Nod != nil && s.opts.Nod.Has(name)
-}
-
 // nodForgetUser takes a deleted account's Nod with its data.
 func (s *Server) nodForgetUser(name string) {
 	if s.opts.Nod != nil {

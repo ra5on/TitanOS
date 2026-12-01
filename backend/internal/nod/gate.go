@@ -201,17 +201,19 @@ func (g *Gate) create(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 	defer res.Body.Close()
-	var out struct{ Id string }
-	if res.StatusCode != http.StatusCreated || json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out) != nil || !execID.MatchString(out.Id) {
+	var out struct {
+		ID string `json:"Id"`
+	}
+	if res.StatusCode != http.StatusCreated || json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&out) != nil || !execID.MatchString(out.ID) {
 		http.Error(w, "Runtime execution could not start.", http.StatusBadGateway)
 		return
 	}
 	g.mu.Lock()
-	g.execs[out.Id] = time.Now()
+	g.execs[out.ID] = time.Now()
 	g.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]string{"Id": out.Id})
+	_ = json.NewEncoder(w).Encode(map[string]string{"Id": out.ID}) // the client went away
 }
 
 func (g *Gate) inspect(w http.ResponseWriter, r *http.Request, name string) {
@@ -229,7 +231,7 @@ func (g *Gate) inspect(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"Id": name, "Name": "/" + name, "Config": map[string]bool{"Tty": false},
+	_ = json.NewEncoder(w).Encode(map[string]any{"Id": name, "Name": "/" + name, "Config": map[string]bool{"Tty": false},
 		"State": map[string]bool{"Running": got.State.Running, "Paused": got.State.Paused, "Restarting": got.State.Restarting}})
 }
 
@@ -245,7 +247,7 @@ func (g *Gate) forward(w http.ResponseWriter, r *http.Request, body []byte) {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.WriteHeader(res.StatusCode)
-	io.Copy(w, io.LimitReader(res.Body, 1<<20))
+	_, _ = io.Copy(w, io.LimitReader(res.Body, 1<<20)) // the client went away
 }
 
 // start runs an execution attached: the connection is upgraded to a raw
@@ -303,18 +305,18 @@ func (g *Gate) start(w http.ResponseWriter, r *http.Request) {
 		// What the client wrote after its request, then the rest.
 		if n := buf.Reader.Buffered(); n > 0 {
 			head, _ := buf.Reader.Peek(n)
-			upstream.Write(head)
+			_, _ = upstream.Write(head) // a broken stream ends with the copy below
 		}
-		io.Copy(upstream, client)
+		_, _ = io.Copy(upstream, client) // either side may close: the stream ends
 		if c, ok := upstream.(*net.UnixConn); ok {
-			c.CloseWrite()
+			_ = c.CloseWrite()
 		}
 		done <- struct{}{}
 	}()
 	go func() {
-		io.Copy(client, reader)
+		_, _ = io.Copy(client, reader) // either side may close: the stream ends
 		if c, ok := client.(interface{ CloseWrite() error }); ok {
-			c.CloseWrite()
+			_ = c.CloseWrite()
 		}
 		done <- struct{}{}
 	}()

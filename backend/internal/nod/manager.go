@@ -542,7 +542,11 @@ func (m *Manager) startGate(e Entry) error {
 	}
 	_ = os.Chmod(sock, 0o600)
 	ctx, cancel := context.WithCancel(m.context())
-	go NewGate(m.DockerSocket, e.ID).Serve(ctx, l)
+	go func() {
+		if err := NewGate(m.DockerSocket, e.ID).Serve(ctx, l); err != nil {
+			slog.Warn("nod: runtime gate stopped", "id", e.ID, "err", err)
+		}
+	}()
 	m.mu.Lock()
 	r = m.state[e.User]
 	if r == nil {
