@@ -33,11 +33,12 @@ func Network(id string) string   { return "titanos-nod-" + id + "-wsnet" }
 func Workspace(id string) string { return "nod-workspace-titanos-" + id }
 func Browser(id string) string   { return "nod-browser-titanos-" + id }
 
-// BrowserBridge and NASBridge are the Linux names of two of its networks:
-// the browser's, which the firewall rule of titand keeps out of the home
-// network (guard.go), and the one on which titand answers MCP for it.
+// BrowserBridge is the Linux name of the browser's network, which the
+// rule of titand keeps out of the home network and the NAS (guard.go).
 func BrowserBridge(id string) string { return "tnb" + id }
-func NASBridge(id string) string     { return "tnn" + id }
+
+// MCPPath is where the app proxy answers TitanOS's MCP on a Nod's name.
+const MCPPath = "/.titanos/mcp"
 
 // Label marks the objects of a Nod.
 const Label = "titanos.nod"

@@ -25,6 +25,9 @@ type Spec struct {
 	// RuntimeDir holds the socket of titand's runtime gate (gate.go), the
 	// only way of the server to its workspace and browser.
 	RuntimeDir string
+	// CAFile is the TitanOS certificate authority (a copy on the volume):
+	// the server trusts the NAS's app names with it ("" none).
+	CAFile string
 	// Ollama is the Docker network of an Ollama app of this NAS the server
 	// joins to reach it ("" none).
 	Ollama string
@@ -45,7 +48,7 @@ func (s Spec) Check() error {
 		return errors.New("nod: invalid port")
 	case !strings.HasPrefix(s.PublicURL, "https://") || strings.ContainsAny(s.PublicURL, " \"'\n"):
 		return errors.New("nod: invalid public address")
-	case !clean(s.Dir) || !clean(s.EnvFile) || !clean(s.RuntimeDir):
+	case !clean(s.Dir) || !clean(s.EnvFile) || !clean(s.RuntimeDir) || s.CAFile != "" && !clean(s.CAFile):
 		return errors.New("nod: invalid path")
 	case s.Ollama != "" && !networkRE.MatchString(s.Ollama):
 		return errors.New("nod: invalid Ollama network")
@@ -87,43 +90,54 @@ func Render(s Spec) (string, error) {
 		service["init"] = true
 		return service
 	}
-	serverNets := []string{"backend", "outbound", "nas"}
+	serverNets := []string{"backend", "outbound"}
 	networks := obj{
 		"backend":   obj{"internal": true},
 		"outbound":  obj{},
 		"browser":   obj{"driver_opts": obj{"com.docker.network.bridge.name": BrowserBridge(id)}},
 		"workspace": obj{},
-		// titand answers MCP for this Nod on the gateway of this network.
-		"nas": obj{"internal": true, "driver_opts": obj{"com.docker.network.bridge.name": NASBridge(id)}},
 	}
 	if s.Ollama != "" {
 		serverNets = append(serverNets, "ollama")
 		networks["ollama"] = obj{"external": true, "name": s.Ollama}
+	}
+	// The server reaches TitanOS's MCP under its own name (the app proxy
+	// answers /.titanos/mcp itself): on the NAS, through the firewall's
+	// "apps" like every app.
+	host := strings.TrimPrefix(s.PublicURL, "https://")
+	host, _, _ = strings.Cut(host, "/")
+	host, _, _ = strings.Cut(host, ":")
+	serverEnv := obj{
+		"NODE_ENV": "production", "NOD_ENVIRONMENT": "production", "NOD_HOST": "0.0.0.0", "PORT": "4310",
+		"NOD_DATA_ROOT": "/var/lib/nod", "NOD_PUBLIC_URL": s.PublicURL,
+		"NOD_ANALYTICS_ENABLED": "false", "NOD_FEEDBACK_ENABLED": "false",
+		"DOCKER_HOST":         "unix:///run/nod-runtime/docker.sock",
+		"WORKSPACE_CONTAINER": Workspace(id), "BROWSER_CONTAINER": Browser(id),
+	}
+	serverVolumes := []string{
+		s.Dir + "/server:/var/lib/nod",
+		s.Dir + "/workspace:/var/lib/nod/workspaces",
+		s.RuntimeDir + ":/run/nod-runtime",
+	}
+	if s.CAFile != "" {
+		serverEnv["NODE_EXTRA_CA_CERTS"] = "/etc/titanos/ca.pem"
+		serverVolumes = append(serverVolumes, s.CAFile+":/etc/titanos/ca.pem:ro")
 	}
 	services := obj{
 		"server": hardened(obj{
 			"image":          v.Server,
 			"container_name": Server(id),
 			"env_file":       []string{s.EnvFile},
-			"environment": obj{
-				"NODE_ENV": "production", "NOD_ENVIRONMENT": "production", "NOD_HOST": "0.0.0.0", "PORT": "4310",
-				"NOD_DATA_ROOT": "/var/lib/nod", "NOD_PUBLIC_URL": s.PublicURL,
-				"NOD_ANALYTICS_ENABLED": "false", "NOD_FEEDBACK_ENABLED": "false",
-				"DOCKER_HOST":         "unix:///run/nod-runtime/docker.sock",
-				"WORKSPACE_CONTAINER": Workspace(id), "BROWSER_CONTAINER": Browser(id),
-			},
-			"ports": []string{"127.0.0.1:" + strconv.Itoa(s.Port) + ":4310"},
-			"volumes": []string{
-				s.Dir + "/server:/var/lib/nod",
-				s.Dir + "/workspace:/var/lib/nod/workspaces",
-				s.RuntimeDir + ":/run/nod-runtime",
-			},
-			"tmpfs":      []string{"/tmp:uid=1000,gid=1000,mode=1777,size=256m"},
-			"read_only":  true,
-			"pids_limit": 512,
-			"mem_limit":  mib(s.ServerMiB, 2048),
-			"networks":   serverNets,
-			"labels":     labels("server"),
+			"environment":    serverEnv,
+			"extra_hosts":    []string{host + ":host-gateway"},
+			"ports":          []string{"127.0.0.1:" + strconv.Itoa(s.Port) + ":4310"},
+			"volumes":        serverVolumes,
+			"tmpfs":          []string{"/tmp:uid=1000,gid=1000,mode=1777,size=256m"},
+			"read_only":      true,
+			"pids_limit":     512,
+			"mem_limit":      mib(s.ServerMiB, 2048),
+			"networks":       serverNets,
+			"labels":         labels("server"),
 			"depends_on": obj{
 				"postgres":  obj{"condition": "service_healthy"},
 				"browser":   obj{"condition": "service_healthy"},

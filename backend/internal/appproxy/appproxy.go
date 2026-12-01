@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"maps"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"regexp"
@@ -157,6 +158,9 @@ type Manager struct {
 	// Access is the browser gate of Docker apps (package appaccess); nil
 	// lets every request through.
 	Access Gatekeeper
+	// PersonalMCP answers TitanOS's MCP on a personal name (PLAN §149): it
+	// must take only a token of owner, the account the name belongs to.
+	PersonalMCP func(w http.ResponseWriter, r *http.Request, owner string)
 	// UIHosts are further names the web UI is reached under (Let's
 	// Encrypt, dynamic DNS, the tailnet); with the NAS's name and addresses
 	// they may frame apps. Called at most once a minute, from RAM only.

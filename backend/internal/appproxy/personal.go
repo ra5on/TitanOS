@@ -21,7 +21,14 @@ type Personal struct {
 	Port int
 	// Bearer is the app's own access token, sent only with the owner's pass.
 	Bearer string
+	// Owner is the account the name belongs to.
+	Owner string
 }
+
+// PersonalMCPPath is where a personal name answers TitanOS's MCP itself
+// (nod.MCPPath): the app reaches the NAS there with a token of its owner,
+// through the firewall's "apps" like every app, never through the app.
+const PersonalMCPPath = "/.titanos/mcp"
 
 // personalGatekeeper is the gate of personal names: the pass of a browser
 // and the account it was made for (appaccess.Manager.AdmitUser).
@@ -71,6 +78,18 @@ func (m *Manager) personalFor(app string) (Personal, bool) {
 // personalGate lets a request of a personal name through only with a
 // valid pass of its account; it answers the others itself.
 func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app string) bool {
+	if r.URL.Path == PersonalMCPPath {
+		p, _ := m.personalFor(app)
+		if m.PersonalMCP == nil || p.Owner == "" {
+			http.NotFound(w, r)
+			return false
+		}
+		in := r.Clone(r.Context())
+		in.URL.Path, in.URL.RawPath = "/mcp", ""
+		in.RequestURI = ""
+		m.PersonalMCP(w, in, p.Owner)
+		return false
+	}
 	gate, ok := m.Access.(personalGatekeeper)
 	if m.Access == nil || !ok {
 		http.Error(w, "This name is not available.", http.StatusForbidden)
