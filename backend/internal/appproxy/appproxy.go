@@ -192,6 +192,10 @@ type Manager struct {
 	// routes made from them (RAM only, see auto.go).
 	autoInput map[string]AutoApp
 	auto      map[string]Route
+	// personal are the names that belong to one account (Nod, PLAN §149,
+	// personal.go), personalRoutes their routes; RAM only.
+	personal       map[string]Personal
+	personalRoutes map[string]Route
 }
 
 // NewManager returns a manager with no routes; Load reads them.
@@ -502,6 +506,11 @@ func (m *Manager) routeByKey(key string) (Route, bool) {
 		routes = m.settings.Targets
 	}
 	route, ok := routes[name]
+	if kind == "app" {
+		if own, mine := m.personalRoutes[name]; mine {
+			route, ok = own, true
+		}
+	}
 	if !ok && kind == "app" && m.autoActive() {
 		route, ok = m.auto[name]
 	}
@@ -797,9 +806,12 @@ func (m *Manager) enabled() []entry {
 	}
 	var out []entry
 	for app, route := range m.settings.Apps {
-		if route.Enabled {
+		if _, mine := m.personalRoutes[app]; route.Enabled && !mine {
 			out = append(out, entry{"app:" + app, route})
 		}
+	}
+	for app, route := range m.personalRoutes {
+		out = append(out, entry{"app:" + app, route})
 	}
 	for id, route := range m.settings.Targets {
 		if route.Enabled {
@@ -889,6 +901,9 @@ func (m *Manager) Route(app string) (Route, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	route, ok := m.settings.Apps[app]
+	if own, mine := m.personalRoutes[app]; mine {
+		route, ok = own, true
+	}
 	if !ok && m.autoActive() {
 		route, ok = m.auto[app]
 	}

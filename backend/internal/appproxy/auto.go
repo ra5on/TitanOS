@@ -116,7 +116,7 @@ func (m *Manager) recomputeAuto() bool {
 func (m *Manager) computeAuto(s Settings, input map[string]AutoApp) map[string]Route {
 	out := map[string]Route{}
 	var taken []string
-	for _, routes := range []map[string]Route{s.Apps, s.Targets} {
+	for _, routes := range []map[string]Route{s.Apps, s.Targets, m.personalRoutes} {
 		for _, r := range routes {
 			taken = append(taken, names(r)...)
 		}
@@ -125,6 +125,9 @@ func (m *Manager) computeAuto(s Settings, input map[string]AutoApp) map[string]R
 	sort.Strings(apps)
 	for _, app := range apps {
 		port := input[app].Port
+		if _, mine := m.personalRoutes[app]; mine {
+			continue
+		}
 		if _, own := s.Apps[app]; own || !appRE.MatchString(app) || port < 1 || port > 65535 || slices.Contains(m.Reserved, port) {
 			continue
 		}
