@@ -12,7 +12,7 @@
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5267 node scripts/test-ui-phone-vm.mjs
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { fixtureFactory } from "./test-ui-fixtures.mjs";
+import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
 import { rfbPeer } from "./test-ui-rfb-peer.mjs";
 
 const { chromium } = await import(
@@ -399,6 +399,116 @@ try {
     );
     await ctx.close();
   }
+
+  // 1.68 (PLAN 148 E): the tab "Apps" lists the VMs with their state in
+  // words, like the Docker apps; the filter "VMs" is no longer empty.
+  for (const locale of ["de", "en"]) {
+    const { ctx, page } = await create("owner", "graphit", 390, locale, {
+      isMobile: true,
+      hasTouch: true,
+      deviceScaleFactor: 3,
+      viewport: { width: 390, height: 844 },
+    });
+    await ctx.addInitScript(() => localStorage.removeItem("titanos.layout"));
+    const stopped = {
+      ...vm,
+      name: "vm2",
+      displayName: "Windows Arbeitsplatz mit langem Namen",
+      state: "stopped",
+      cpuPercent: 0,
+      memoryBytes: 0,
+    };
+    const broken = { ...vm, name: "vm3", displayName: "Archiv", ioError: true };
+    await ctx.route("**/api/v1/vms", (r) =>
+      r.fulfill({
+        json: {
+          kvm: true,
+          bridge: true,
+          vms: [vm, stopped, broken],
+          host: { cpus: 8, memoryBytes: 16e9, usedMemoryBytes: 2e9 },
+        },
+      }),
+    );
+    const words =
+      locale === "de"
+        ? {
+            running: "läuft",
+            stopped: "gestoppt",
+            io: "Plattenfehler",
+            vms: "VMs",
+          }
+        : {
+            running: "running",
+            stopped: "stopped",
+            io: "disk error",
+            vms: "VMs",
+          };
+    await page.goto(base + "/?phone=apps");
+    const apps = page.locator("[data-phone-apps]");
+    await apps.waitFor();
+    const row = (name) => apps.locator(`[data-home-key="vm:${name}"]`);
+    await row("vm1").waitFor({ timeout: 20000 });
+    assert.ok(
+      await apps
+        .getByRole("heading", { name: words.vms, exact: true })
+        .isVisible(),
+      "the group VMs is shown",
+    );
+    // The VM goes by its name (not "… (Bildschirm)") and says what it does.
+    assert.equal(
+      (await row("vm1").locator(".copy b").innerText()).trim(),
+      "Debian",
+    );
+    assert.equal(
+      (await row("vm1").locator(".copy small").innerText()).trim(),
+      words.running,
+    );
+    assert.ok(
+      await row("vm1").locator(".copy small.on").count(),
+      "running has its dot",
+    );
+    assert.equal(
+      (await row("vm2").locator(".copy small").innerText()).trim(),
+      words.stopped,
+    );
+    assert.match(
+      await row("vm3").locator(".copy small.warn").innerText(),
+      new RegExp(words.io),
+    );
+    assert.equal(
+      await row("vm3").locator(".copy small.on").count(),
+      0,
+      "held VM: no running dot",
+    );
+    // Only the VMs under the filter "VMs".
+    await apps
+      .locator(".chips")
+      .getByRole("button", { name: words.vms, exact: true })
+      .click();
+    await row("vm2").waitFor();
+    assert.equal(
+      await apps.locator(".empty").count(),
+      0,
+      "the filter VMs is not empty",
+    );
+    assert.deepEqual(
+      await apps
+        .locator("[data-home-key]")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("data-home-key"))),
+      ["vm:vm3", "vm:vm1", "vm:vm2"],
+      "only the VMs, by name",
+    );
+    assert.deepEqual(await page.evaluate(cutTextIn), [], "no cut text");
+    const wide = await page.evaluate(
+      () => document.documentElement.scrollWidth > innerWidth + 1,
+    );
+    assert.ok(!wide, "no sideways scrolling");
+    await page.screenshot({ path: `${out}/apps-vms-${locale}-390.png` });
+    // A row opens the VM's screen.
+    await row("vm1").click();
+    await page.waitForURL("**/vms/screen?vm=vm1");
+    await ctx.close();
+  }
 } catch (err) {
   console.error(err);
   process.exitCode = 1;
@@ -410,5 +520,5 @@ const relevant = errors.filter(
 assert.deepEqual(relevant, [], "no script errors");
 if (!process.exitCode)
   console.log(
-    "PASS VM screen by touch: keyboard field, Android keys, key bar, trackpad, direct, large",
+    "PASS VM screen by touch: keyboard field, Android keys, key bar, trackpad, direct, large; VMs in the tab Apps",
   );

@@ -8,7 +8,7 @@
 	import { storage } from '#lib/storage.svelte.ts';
 	import { formatPercent } from '#lib/format.ts';
 	import DesktopIcon from './DesktopIcon.svelte';
-	import { programs, type Program } from './programs.svelte.ts';
+	import { programs, vmScreens, type Program } from './programs.svelte.ts';
 	import { sources } from './sources.svelte.ts';
 	import { openPhoneProgram } from './phone-open.ts';
 
@@ -21,7 +21,15 @@
 		['vm', 'phoneapps.filter.vm'],
 	];
 	let filter = $state<Filter>('all');
-	const all = $derived(programs());
+	// §148 E: the VMs are no programs() of their own; their screens are. In
+	// this list a VM goes by its name, with its state in words.
+	const all = $derived([
+		...programs(),
+		...vmScreens().map((p) => {
+			const vm = sources.vms.find((v) => 'vm:' + v.name === p.key);
+			return { ...p, label: vm?.displayName || vm?.name || p.label };
+		}),
+	]);
 	const groups = $derived(
 		(
 			[
