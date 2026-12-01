@@ -5031,18 +5031,35 @@
 		opacity: 0.5;
 	}
 	@media print {
-		:global(body *) {
-			visibility: hidden !important;
+		/* Let the document paginate normally outside the screen-sized app panes. */
+		:global(html:has([data-note-view])),
+		:global(body:has([data-note-view])),
+		:global(body *:has([data-note-view])) {
+			display: block !important;
+			position: static !important;
+			height: auto !important;
+			min-height: 0 !important;
+			max-height: none !important;
+			width: auto !important;
+			overflow: visible !important;
+			margin: 0 !important;
+			padding: 0 !important;
+			border: 0 !important;
+			background: transparent !important;
+			transform: none !important;
+			contain: none !important;
 		}
-		.md,
-		.md :global(*) {
-			visibility: visible !important;
+		:global(body:has([data-note-view]) > :not(:has([data-note-view]), [data-note-view])),
+		:global(body :has([data-note-view]) > :not(:has([data-note-view]), [data-note-view])) {
+			display: none !important;
 		}
-		.md {
-			position: absolute;
-			inset: 0 auto auto 0;
+		.md[data-note-view] {
+			position: static;
 			width: 100%;
+			max-width: none;
+			padding: 0;
 			color: #000;
+			background: white;
 		}
 	}
 	.agentsheet {
