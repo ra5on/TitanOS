@@ -100,6 +100,13 @@ Warum so: Die Bestätigung im Browser mit Kontopasswort hat schon das Handy beko
 - `DELETE /api/v1/account/apps/{id}` beendet ein Gerät.
 - Beides nur aus einer Sitzung des Kontos.
 
+## Stil aus dem Web (`web/scripts/android-theme.mjs`)
+
+Farben, Maße, Schrift und Programmsymbole der App kommen aus der Weboberfläche, nicht von Hand: `node web/scripts/android-theme.mjs <Pfad zu TitanOS-Android>` schreibt `TitanColors.kt`, `TitanDimens.kt`, `ProgramGlyphs.kt`, `TitanFonts.kt` und seit 1.68 `TitanGlass.kt` nach `core-ui/…/ui/generated` sowie Schriften und Lizenztexte (IBM Plex OFL-1.1, Phosphor MIT) nach `core-ui/src/main/res/font` und `licenses/`.
+- **Seit 1.68 (PLAN 148 C8/D):** Programmsymbole wie im Web aus Phosphor (`phosphor.gen.ts`) für jedes Programm aus `lib/desktop/apps.ts`, dazu Fotos und Glocke; der Agent behält sein eigenes Symbol. Auf dem Verlauf „grey“ sind sie dunkel wie im Web, ihre Größe entspricht dem Web (0,6 statt 0,58 der Kachel). Dazu der iOS-Look aus `ios.css` (Radius 20, Zeilen 6,5 %/10 % und Trennlinien 11 % der Textfarbe, Felder, Symbolkacheln) und das Glas aus `nordlicht.css`, `nordlicht-phone.css` und `themes.ts` (dunkler Glaston `rgb(19 43 53)` mit mindestens 0,55 Deckkraft, hell die Fläche zu 62 %, Linien 17 %, Unschärfe ×1,2 mit Sättigung 1,18, Grenzen und Werkseinstellung von Transparenz und Unschärfe, Regler „Deckkraft“).
+- Jeder Wert wird aus den Quellen gelesen; fehlt einer, bricht das Skript ab. Bestehende Namen bleiben, es kommen nur Mitglieder hinzu; fällt ein bisheriger Symbolname weg, bricht es ebenfalls ab. `TitanDimens.radiusTile` bleibt der Wert aus `app.css` (14), der iOS-Wert steht in `radiusTileIos`.
+- **Geprüft (01.12.2026):** zwei Läufe gegen eine Wegwerfkopie der App (Stand 7ee733a) ergaben dieselben Dateien; die Kopie übersetzt `:core-ui` und `:feature-agent` offline; alle Pfade der Symbole entsprechen der SVG-Pfadgrammatik. **Nicht geprüft:** die Symbole gezeichnet am Gerät oder in Bildtests.
+
 ## TLS
 
 Die App vergleicht beim Verbindungsaufbau den SPKI-Hash des Serverzertifikats mit dem Wert aus der Kopplung.
