@@ -82,7 +82,7 @@ Warum so: Die Bestätigung im Browser mit Kontopasswort hat schon das Handy beko
 - `/app/pair/sibling` nimmt `watch` nicht an (`400 invalid_app`), und eine Uhr bekommt dort keinen Code.
 
 **Rechte der Uhr** (Sicherheitsdurchsicht 22.11.2026): Die Sitzung einer Uhr erreicht nur, was die Uhr-App braucht (`api/appwatch_rights.go`); alles andere ist `403 watch_forbidden`.
-- Erlaubt: `GET /session`, `/system`, `/storage`, `/services/state`, `/app/notifications`; NVR `GET /nvr/cameras`, Standbild, `GET /nvr/events` und Ereignisbilder; KI-Agent Status, Chats lesen, anlegen, Nachricht, `decide`, `transcribe`, `speech/say`, `speech/hear`; Home Assistant `GET /homeassistant/entities` und `POST /homeassistant/call` nur für `light`, `switch`, `fan`, `input_boolean`, `scene`, `script` mit `turn_on`/`turn_off`/`toggle`; `GET /docker` und Container `start`/`stop`/`restart`; `GET /vms` und VM `start`/`shutdown`.
+- Erlaubt: `GET /session`, `/system`, `/storage`, `/services/state`, `/app/notifications`; NVR `GET /nvr/cameras`, Standbild, `GET /nvr/events` und Ereignisbilder; persönlicher Agent (seit 1.68) `GET /personal-agent/state` (Chats und Aufträge), `GET /personal-agent/jobs/{id}`, neue Nachricht `POST /personal-agent/jobs` und eine Freigabe entscheiden `POST /personal-agent/jobs/{id}/approve` bzw. `/cancel` (andere Aktionen wie `revise`, `pause`, `speech` nicht), dazu `/agent/speech/say` und `/agent/speech/hear`; die früheren Routen `/agent/status`, `/agent/chats…` und `/agent/transcribe` gibt es seit 27.11.2026 nicht mehr und stehen nicht mehr in der Liste (`TestWatchRoutesExist` prüft, dass jede Route der Liste am NAS existiert); Home Assistant `GET /homeassistant/entities` und `POST /homeassistant/call` nur für `light`, `switch`, `fan`, `input_boolean`, `scene`, `script` mit `turn_on`/`turn_off`/`toggle`; `GET /docker` und Container `start`/`stop`/`restart`; `GET /vms` und VM `start`/`shutdown`.
 - Gesperrt unter anderem: `/app/vpn`, `/app/pim/*`, `/app/photos/*`, `/app/pair/sibling`, `/app/pair/watch/confirm`, Dateien, Konto- und Sicherheitsrouten, alle Einstellungen. Die Kontorechte gelten zusätzlich wie immer.
 - `POST /app/vpn` verlangt außerdem eine Handy-App (`403 app_phone_required`).
 
@@ -92,13 +92,20 @@ Warum so: Die Bestätigung im Browser mit Kontopasswort hat schon das Handy beko
     - Die Uhr zeigte sechs Ziffern; am Handy unter „Uhr koppeln“ eingegeben, danach Gerät `watch` unter `/account/apps`.
     - Zustand, Meldungen (Web-Push-Spiegel), Kachel, Agent getippt mit Antwort und Vorlesen, Freigabe des Agenten auf der Uhr erlaubt (Datei am Testserver ersetzt).
     - „Beenden“ am NAS meldete die Uhr ab, sie zeigte wieder die Kopplung.
-  - Nach der Sicherheitsdurchsicht (22.11.2026) zusätzlich: geändertes `spki` oder `publicCert` nach der Festlegung, Zeilenumbruch in einem Wert, „öffentlich“ ohne öffentliches Zertifikat, Starts je Adresse und IPv6 als /64, Rechte der Uhr-Sitzung (erlaubte und gesperrte Routen, Home-Assistant-Dienste, Container- und VM-Aktionen), `server` von `/app/vpn` ohne Recht verborgen.
+  - Nach der Sicherheitsdurchsicht (22.11.2026) zusätzlich: geändertes `spki` oder `publicCert` nach der Festlegung, Zeilenumbruch in einem Wert, „öffentlich“ ohne öffentliches Zertifikat, Starts je Adresse und IPv6 als /64, Rechte der Uhr-Sitzung (erlaubte und gesperrte Routen, Home-Assistant-Dienste, Container- und VM-Aktionen, seit 1.68 Aktionen an Aufträgen des persönlichen Agenten), `server` von `/app/vpn` ohne Recht verborgen.
   - Nicht geprüft: echte Uhr, Bluetooth-Proxy des Handys, LTE, Komplikation auf einem Zifferblatt (der Emulator hat keines, das sich per ADB belegen lässt), Selbst-Update der Uhr, Diktat ohne Spracheingabe des Systems.
 
 **Liste und Beenden:**
 - `GET /api/v1/account/apps` liefert `{apps:[{id, name, app, created, expires}]}`.
 - `DELETE /api/v1/account/apps/{id}` beendet ein Gerät.
 - Beides nur aus einer Sitzung des Kontos.
+
+## Stil aus dem Web (`web/scripts/android-theme.mjs`)
+
+Farben, Maße, Schrift und Programmsymbole der App kommen aus der Weboberfläche, nicht von Hand: `node web/scripts/android-theme.mjs <Pfad zu TitanOS-Android>` schreibt `TitanColors.kt`, `TitanDimens.kt`, `ProgramGlyphs.kt`, `TitanFonts.kt` und seit 1.68 `TitanGlass.kt` nach `core-ui/…/ui/generated` sowie Schriften und Lizenztexte (IBM Plex OFL-1.1, Phosphor MIT) nach `core-ui/src/main/res/font` und `licenses/`.
+- **Seit 1.68 (PLAN 148 C8/D):** Programmsymbole wie im Web aus Phosphor (`phosphor.gen.ts`) für jedes Programm aus `lib/desktop/apps.ts`, dazu Fotos und Glocke; der Agent behält sein eigenes Symbol. Auf dem Verlauf „grey“ sind sie dunkel wie im Web, ihre Größe entspricht dem Web (0,6 statt 0,58 der Kachel). Dazu der iOS-Look aus `ios.css` (Radius 20, Zeilen 6,5 %/10 % und Trennlinien 11 % der Textfarbe, Felder, Symbolkacheln) und das Glas aus `nordlicht.css`, `nordlicht-phone.css` und `themes.ts` (dunkler Glaston `rgb(19 43 53)` mit mindestens 0,55 Deckkraft, hell die Fläche zu 62 %, Linien 17 %, Unschärfe ×1,2 mit Sättigung 1,18, Grenzen und Werkseinstellung von Transparenz und Unschärfe, Regler „Deckkraft“).
+- Jeder Wert wird aus den Quellen gelesen; fehlt einer, bricht das Skript ab. Bestehende Namen bleiben, es kommen nur Mitglieder hinzu; fällt ein bisheriger Symbolname weg, bricht es ebenfalls ab. `TitanDimens.radiusTile` bleibt der Wert aus `app.css` (14), der iOS-Wert steht in `radiusTileIos`.
+- **Geprüft (01.12.2026):** zwei Läufe gegen eine Wegwerfkopie der App (Stand 7ee733a) ergaben dieselben Dateien; die Kopie übersetzt `:core-ui` und `:feature-agent` offline; alle Pfade der Symbole entsprechen der SVG-Pfadgrammatik. **Nicht geprüft:** die Symbole gezeichnet am Gerät oder in Bildtests.
 
 ## TLS
 

@@ -1,6 +1,6 @@
 // PLAN 61: all programs of the account – TitanOS programs, Docker apps and
 // VM screens – with what their icons and windows need.
-import { api } from '../api.ts';
+import { api, type VM } from '../api.ts';
 import { t } from '../i18n/index.svelte.ts';
 import { session } from '../session.svelte.ts';
 import { sideFor, appAllowed, SYSTEM_APPS, type SideItem } from './apps.ts';
@@ -93,9 +93,29 @@ export function programs(): Program[] {
 	return out;
 }
 
+/**
+ * What a VM is doing, in words (§148 E): the phone's tab "Apps" shows it
+ * like the state of a Docker app, the desktop's icons read it out.
+ */
+export function vmStateText(vm: VM): { text: string; warn: boolean } {
+	if (vm.ioError) return { text: t('phoneapps.vm.ioError'), warn: true };
+	if (!vm.available) return { text: t('phoneapps.vm.unavailable'), warn: true };
+	if (vm.job?.state === 'failed') return { text: t('phoneapps.vm.jobFailed'), warn: true };
+	if (vm.job?.state === 'running') return { text: t('phoneapps.vm.busy'), warn: false };
+	return {
+		text: vm.state === 'running' ? t('desktop.widget.running') : t('desktop.widget.stopped'),
+		warn: false,
+	};
+}
+
 /** VM screens for the menu (each VM's screen is a window of its own). */
 export function vmScreens(): Program[] {
-	return sources.vms.map((vm) => ({
+	return sources.vms.map((vm) => programOfVM(vm));
+}
+
+function programOfVM(vm: VM): Program {
+	const state = vmStateText(vm);
+	return {
 		key: 'vm:' + vm.name,
 		label: t('desktop.vmScreen', { name: vm.displayName || vm.name }),
 		kind: 'vm' as const,
@@ -106,8 +126,13 @@ export function vmScreens(): Program[] {
 		side: [],
 		multi: false,
 		external: false,
-		badge: { dot: vm.state === 'running' ? 'on' : 'off' },
-	}));
+		// A VM held after a disk error is not shown as running.
+		badge: {
+			dot: vm.state === 'running' && !state.warn ? 'on' : 'off',
+			warn: state.warn || undefined,
+			title: state.text,
+		},
+	};
 }
 
 export function findProgram(key: string): Program | undefined {

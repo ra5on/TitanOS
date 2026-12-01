@@ -10,6 +10,23 @@
 // TitanOS-Android. Dazu kommt die Schrift des Webs (--font-sans/--font-mono,
 // IBM Plex, OFL-1.1) aus @fontsource als TTF-Ressource.
 //
+// 1.68 (PLAN 148 C8/D): dazu der iOS-Look und das Glas des Webs 1.67.
+// - Programmsymbole wie im Web: Phosphor (web/src/lib/components/
+//   phosphor.gen.ts, MIT) für jedes Programm aus lib/desktop/apps.ts und die
+//   übrigen PHOSPHOR_GLYPHS, Fotos (Phosphor „image“) und Glocke (Phosphor
+//   „bell“); nur der Agent behält sein eigenes Symbol aus DesktopIcon.
+// - web/src/ios.css: Radius 20, Zeilen 6,5 %/10 % und Trennlinien 11 % der
+//   Textfarbe, Felder, Symbolkacheln, Glas der Handy-Seiten (Fläche 62 %).
+// - web/src/nordlicht.css und nordlicht-phone.css: dunkler Glaston
+//   rgb(19 43 53), Linien 17 % der Textfarbe, Unschärfe und Sättigung, feste
+//   Flächen bei „Transparenz reduzieren“.
+// - themes.ts: Deckkraft der Glasflächen (deskAlpha, glassAlpha), Grenzen und
+//   Werkseinstellung von Transparenz und Unschärfe, Unschärfe ×1,2; dazu der
+//   Regler „Deckkraft“ aus routes/settings/appearance/+page.svelte.
+// Jeder Wert wird aus den Quellen gelesen; fehlt einer, bricht das Skript ab.
+// Die bisherigen Namen der Kotlin-Dateien bleiben, es kommen nur Mitglieder
+// hinzu (neu: TitanGlass.kt).
+//
 //   node web/scripts/android-theme.mjs ../TitanOS-Android
 //
 // Node 24, keine Abhängigkeiten. Schreibt nur unterhalb des Zielordners.
@@ -29,20 +46,35 @@ const KT_PKG = 'io.github.ra5on.titanos.ui.generated';
 const KT_DIR = join(target, 'core-ui/src/main/kotlin', ...KT_PKG.split('.'));
 const FONT_DIR = join(target, 'core-ui/src/main/res/font');
 const HEADER = `// Erzeugt von TitanOS/web/scripts/android-theme.mjs – nicht von Hand ändern.
-// Quellen: web/src/app.css, web/src/lib/theme/themes.ts, web/src/lib/desktop/DesktopIcon.svelte.
+// Quellen: web/src/app.css, web/src/ios.css, web/src/nordlicht.css, web/src/nordlicht-phone.css,
+// web/src/lib/theme/themes.ts, web/src/routes/settings/appearance/+page.svelte,
+// web/src/lib/desktop/DesktopIcon.svelte, web/src/lib/desktop/apps.ts,
+// web/src/lib/components/phosphor.gen.ts (Phosphor Icons, MIT).
 `;
 
 // ---------- app.css ----------
 const css = read('web/src/app.css');
 /** Variablen des ersten Blocks mit diesem Selektor (Kommentare entfernt). */
-function block(selector) {
-	const start = css.indexOf(selector + ' {');
-	if (start < 0) throw new Error(`app.css: ${selector} fehlt`);
-	const end = css.indexOf('\n}', start);
-	const body = css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, '');
+function blockIn(text, file, selector) {
+	const start = text.indexOf(selector + ' {');
+	if (start < 0) throw new Error(`${file}: ${selector} fehlt`);
+	const end = text.indexOf('\n}', start);
+	const body = text.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, '');
 	const vars = {};
 	for (const m of body.matchAll(/--([a-z0-9-]+):\s*([^;]+);/g)) vars[m[1]] = m[2].trim();
 	return vars;
+}
+const block = (selector) => blockIn(css, 'app.css', selector);
+/** Wert einer Variablen; ohne sie bricht das Skript ab. */
+function need(vars, file, name) {
+	if (vars[name] === undefined) throw new Error(`${file}: --${name} fehlt`);
+	return vars[name];
+}
+/** Erste Gruppe eines Musters; ohne Treffer bricht das Skript ab. */
+function match(text, file, re, what) {
+	const m = text.match(re);
+	if (!m) throw new Error(`${file}: ${what} nicht gefunden`);
+	return m;
 }
 const root = block(':root');
 const darkMode = block("[data-mode='dark']");
@@ -92,7 +124,200 @@ const accentDark = accentMatch[1].toLowerCase();
 const accentLight = darkenFor(accentMatch[2].toLowerCase(), hell.bg, 3);
 const onAccent = (a) => (contrast(a, onDark) >= 4.5 ? onDark : onLight);
 
+// ---------- iOS-Look und Glas (1.68) ----------
+/** color-mix(in srgb, var(--<of>) N%, transparent) → N/100. */
+function mixShare(v, file, of) {
+	const m = String(v).match(
+		new RegExp(`^color-mix\\(in srgb, var\\(--${of}\\) ([\\d.]+)%, transparent\\)$`),
+	);
+	if (!m) throw new Error(`${file}: kein Anteil von --${of}: ${v}`);
+	return Number(m[1]) / 100;
+}
+/** calc(Npx * var(--radius-scale, 1)) → N. */
+function scaledPx(v, file) {
+	const m = String(v).match(/^calc\(([\d.]+)px \* var\(--radius-scale, 1\)\)$/);
+	if (!m) throw new Error(`${file}: kein skalierter Radius: ${v}`);
+	return Number(m[1]);
+}
+const iosCss = read('web/src/ios.css');
+const ios = blockIn(iosCss, 'ios.css', ':root');
+const iosOf = (name) => need(ios, 'ios.css', name);
+const IOS = {
+	radius: scaledPx(iosOf('ios-radius'), 'ios.css'),
+	radiusTile: scaledPx(iosOf('radius-tile'), 'ios.css'),
+	row: mixShare(iosOf('ios-row'), 'ios.css', 'text'),
+	rowHover: mixShare(iosOf('ios-row-hover'), 'ios.css', 'text'),
+	sep: mixShare(iosOf('ios-sep'), 'ios.css', 'text'),
+	fill: mixShare(iosOf('ios-fill'), 'ios.css', 'text'),
+	fillHover: mixShare(iosOf('ios-fill-hover'), 'ios.css', 'text'),
+};
+// Symbolkachel einer Zeile (.srow-ico) und Felder (.field).
+{
+	const ico = match(
+		iosCss,
+		'ios.css',
+		/\.srow-ico \{[^}]*?width: ([\d.]+)px;[^}]*?border-radius: ([\d.]+)px;/,
+		'.srow-ico',
+	);
+	IOS.symbolTile = Number(ico[1]);
+	IOS.symbolTileRadius = Number(ico[2]);
+	const field = match(
+		iosCss,
+		'ios.css',
+		/:root:root \.field \{[^}]*?border-radius: (calc\([^;]+\));/,
+		'.field',
+	);
+	IOS.field = scaledPx(field[1], 'ios.css');
+}
+// Glas der Handy-Seiten: hell die Fläche zu 62 %, dunkel der Glaston.
+const phoneGlass = blockIn(iosCss, 'ios.css', ":root[data-nordlicht][data-surface='glass']");
+IOS.lightGlass = mixShare(need(phoneGlass, 'ios.css', 'phone-glass'), 'ios.css', 'surface');
+if (
+	need(
+		blockIn(iosCss, 'ios.css', ":root[data-nordlicht][data-surface='glass'][data-mode='dark']"),
+		'ios.css',
+		'phone-glass',
+	) !== 'var(--nord-chrome)'
+)
+	throw new Error('ios.css: dunkles Handy-Glas ist nicht mehr --nord-chrome');
+IOS.glassHover =
+	Number(
+		match(
+			iosCss,
+			'ios.css',
+			/--ios-fill-hover: color-mix\(in srgb, var\(--text\) ([\d.]+)%, var\(--phone-glass\)\);/,
+			'--ios-fill-hover über dem Glas',
+		)[1],
+	) / 100;
+
+const nordCss = read('web/src/nordlicht.css');
+const nord = blockIn(nordCss, 'nordlicht.css', ':root:is([data-nordlicht], [data-nord-desktop])');
+const chrome = match(
+	need(nord, 'nordlicht.css', 'nord-chrome'),
+	'nordlicht.css',
+	/^rgb\((\d+) (\d+) (\d+) \/ max\(([\d.]+), var\(--desk-alpha, ([\d.]+)\)\)\)$/,
+	'--nord-chrome',
+);
+const nordBlur = match(
+	need(nord, 'nordlicht.css', 'nord-blur'),
+	'nordlicht.css',
+	/^blur\(var\(--desk-blur, ([\d.]+)px\)\) saturate\(([\d.]+)\)$/,
+	'--nord-blur',
+);
+const NORD = {
+	tone:
+		'#' +
+		chrome
+			.slice(1, 4)
+			.map((v) => Number(v).toString(16).padStart(2, '0'))
+			.join(''),
+	toneMin: Number(chrome[4]),
+	toneDefault: Number(chrome[5]),
+	line: mixShare(need(nord, 'nordlicht.css', 'nord-line'), 'nordlicht.css', 'text'),
+	radius: scaledPx(need(nord, 'nordlicht.css', 'nord-radius'), 'nordlicht.css'),
+	blurDefault: Number(nordBlur[1]),
+	saturation: Number(nordBlur[2]),
+};
+// „Transparenz reduzieren“ / „mehr Kontrast“: feste Flächen (nordlicht-phone.css).
+{
+	const phoneCss = read('web/src/nordlicht-phone.css');
+	const at = phoneCss.indexOf(
+		'@media (prefers-reduced-transparency: reduce), (prefers-contrast: more)',
+	);
+	if (at < 0) throw new Error('nordlicht-phone.css: Abschnitt für reduzierte Transparenz fehlt');
+	const reduced = blockIn(phoneCss.slice(at), 'nordlicht-phone.css', '\t:root[data-nordlicht]');
+	NORD.reducedTone = need(reduced, 'nordlicht-phone.css', 'nord-chrome');
+	if (!/^#[0-9a-f]{6}$/i.test(NORD.reducedTone))
+		throw new Error(`nordlicht-phone.css: --nord-chrome ist keine Farbe: ${NORD.reducedTone}`);
+}
+
+// themes.ts: Grenzen, Werkseinstellung und Deckkraft der Glasflächen.
+const limit = (name) => {
+	const m = match(
+		themes,
+		'themes.ts',
+		new RegExp(`\\n\\t${name}: \\{ min: (\\d+), max: (\\d+), step: (\\d+) \\}`),
+		`LIMITS.${name}`,
+	);
+	return { min: Number(m[1]), max: Number(m[2]), step: Number(m[3]) };
+};
+const defaults = match(
+	themes,
+	'themes.ts',
+	/style: 'glass',\n\t\tglass: (\d+),\n\t\tblur: (\d+),/,
+	'Werkseinstellung glass/blur',
+);
+const desk = match(
+	themes,
+	'themes.ts',
+	/export function deskAlpha\([^)]*\): number \{\n\tif \(a\.style !== 'glass'\) return 1;\n\treturn Math\.max\(1 - a\.glass \/ (\d+), palette\.dark \? ([\d.]+) : ([\d.]+)\);/,
+	'deskAlpha',
+);
+const tiles = match(
+	themes,
+	'themes.ts',
+	/export function glassAlpha\([^)]*\): number \{\n\tconst alpha = 1 - a\.glass \/ (\d+);[\s\S]*?if \(a\.bg === 'solid'\) return alpha;\n\treturn Math\.max\(alpha, palette\.dark \? ([\d.]+) : ([\d.]+)\);/,
+	'glassAlpha',
+);
+const deskBlur = match(
+	themes,
+	'themes.ts',
+	/'--desk-blur': a\.style === 'glass' \? `\$\{Math\.round\(a\.blur \* ([\d.]+)\)\}px` : '0px'/,
+	'--desk-blur',
+);
+const flat = match(
+	themes,
+	'themes.ts',
+	/style: a\.glass === 0 && a\.blur === 0 \? 'flat' : 'glass'/,
+	'globalLook (flach bei 0/0)',
+);
+void flat;
+const look = read('web/src/routes/settings/appearance/+page.svelte');
+const slideGlass = match(
+	look,
+	'appearance/+page.svelte',
+	/draft\.glass = Math\.round\(\(([\d.]+) - ([\d.]+) \* v\) \/ (\d+)\) \* \3;/,
+	'Regler Deckkraft → glass',
+);
+const slideBlur = match(
+	look,
+	'appearance/+page.svelte',
+	/draft\.blur = Math\.round\(\(([\d.]+) \+ ([\d.]+) \* v\) \/ (\d+)\) \* \3;/,
+	'Regler Deckkraft → blur',
+);
+const slideBack = match(
+	look,
+	'appearance/+page.svelte',
+	/Math\.round\(\(([\d.]+) - glass\) \/ ([\d.]+) \/ (\d+)\) \* \3/,
+	'Stellung des Reglers Deckkraft',
+);
+const GLASS = {
+	glass: limit('glass'),
+	blur: limit('blur'),
+	defaultGlass: Number(defaults[1]),
+	defaultBlur: Number(defaults[2]),
+	deskDiv: Number(desk[1]),
+	deskMinDark: Number(desk[2]),
+	deskMinLight: Number(desk[3]),
+	tileDiv: Number(tiles[1]),
+	tileMinDark: Number(tiles[2]),
+	tileMinLight: Number(tiles[3]),
+	blurFactor: Number(deskBlur[1]),
+	slideGlassBase: Number(slideGlass[1]),
+	slideGlassPer: Number(slideGlass[2]),
+	slideGlassStep: Number(slideGlass[3]),
+	slideBlurBase: Number(slideBlur[1]),
+	slideBlurPer: Number(slideBlur[2]),
+	slideBlurStep: Number(slideBlur[3]),
+	backBase: Number(slideBack[1]),
+	backPer: Number(slideBack[2]),
+	backStep: Number(slideBack[3]),
+};
+
 // ---------- Kotlin: Farben ----------
+/** Kotlin-Float. */
+const f = (x) => `${+x.toFixed(4)}f`;
+const pct = (x) => `${+(x * 100).toFixed(2)} %`.replace('.', ',');
 const hex = (v) => {
 	let s = String(v).trim();
 	if (/^#[0-9a-f]{3}$/i.test(s)) s = '#' + [...s.slice(1)].map((c) => c + c).join('');
@@ -166,6 +391,20 @@ class TitanColors(
     val statusError: Color get() = StatusColors.error
     val statusInactive: Color get() = StatusColors.inactive
 
+    // 1.68: iOS-Look (ios.css) und Glas (nordlicht.css) – Tönungen der Textfarbe.
+    /** Zeilenfläche (--ios-row), ${pct(IOS.row)} der Textfarbe. */
+    val iosRow: Color get() = text.copy(alpha = IosShares.ROW)
+    /** Zeile unter dem Finger (--ios-row-hover), ${pct(IOS.rowHover)}. */
+    val iosRowHover: Color get() = text.copy(alpha = IosShares.ROW_HOVER)
+    /** Eingerückte Trennlinie (--ios-sep), ${pct(IOS.sep)}. */
+    val iosSeparator: Color get() = text.copy(alpha = IosShares.SEPARATOR)
+    /** Felder, Pillen-Knöpfe, gewähltes Segment (--ios-fill), ${pct(IOS.fill)}. */
+    val iosFill: Color get() = text.copy(alpha = IosShares.FILL)
+    /** … unter dem Finger (--ios-fill-hover), ${pct(IOS.fillHover)}. */
+    val iosFillHover: Color get() = text.copy(alpha = IosShares.FILL_HOVER)
+    /** Linie um Glasflächen (--nord-line), ${pct(NORD.line)} der Textfarbe. */
+    val glassLine: Color get() = text.copy(alpha = TitanGlass.LINE)
+
     companion object {
 ${scheme('Graphit', graphit, accentDark, darkMode, true)}
 
@@ -185,6 +424,15 @@ object StatusColors {
 object IconSquareColors {
 ${squares.map((k) => `    val ${camel(k.replace('icon-square-', ''))} = ${hex(root[k])}`).join('\n')}
     val on = ${hex(root['on-icon-square'])}
+}
+
+/** Anteile der Textfarbe im iOS-Look (ios.css, :root). */
+object IosShares {
+    const val ROW = ${f(IOS.row)}
+    const val ROW_HOVER = ${f(IOS.rowHover)}
+    const val SEPARATOR = ${f(IOS.sep)}
+    const val FILL = ${f(IOS.fill)}
+    const val FILL_HOVER = ${f(IOS.fillHover)}
 }
 
 /** QR-Code immer dunkel auf hell. */
@@ -230,6 +478,22 @@ ${spaces.map((k) => `    val ${camel(k.replace(/-(\d)-(\d)/, '-$1_$2'))} = ${num
     val gap = ${num(px(root['gap']))}.dp
     val tilePad = ${num(px(root['tile-pad']))}.dp
 ${texts.map((k) => `    val ${camel(k)} = ${num(rem(root[k]))}.sp`).join('\n')}
+
+    // 1.68: iOS-Look (ios.css) und Glas (nordlicht.css), bei Radius-Skala 1.
+    /** Gruppen, Karten und Blätter im iOS-Look (--ios-radius). */
+    val radiusIos = ${num(IOS.radius)}.dp
+    /**
+     * --radius-tile, wie ios.css es setzt. [radiusTile] bleibt der Wert aus
+     * app.css (${num(px(root['radius-tile']))}), damit sich bestehende Seiten erst mit dem Umbau ändern.
+     */
+    val radiusTileIos = ${num(IOS.radiusTile)}.dp
+    /** Eingabefelder (.field). */
+    val radiusField = ${num(IOS.field)}.dp
+    /** Farbige Symbolkachel einer Zeile (.srow-ico) und ihr Radius. */
+    val iosSymbolTile = ${num(IOS.symbolTile)}.dp
+    val iosSymbolTileRadius = ${num(IOS.symbolTileRadius)}.dp
+    /** Glasflächen der Handy-Seiten (--nord-radius). */
+    val radiusGlass = ${num(NORD.radius)}.dp
 }
 `;
 
@@ -242,11 +506,92 @@ const grab = (name) => {
 };
 const GLYPHS = grab('GLYPHS');
 const GRADIENTS = grab('GRADIENTS');
-// Neu für die App (PLAN 116, Entwurf 19.11.2026): Fotos und Mitteilungen. Sie gelten dann auch im Web.
-GLYPHS.photos =
-	'<rect x="2.5" y="4" width="19" height="16" rx="3" fill="#fff"/><path d="M2.5 16.5 8 11l4.5 4.5 3-3 6 6V17a3 3 0 0 1-3 3H5.5a3 3 0 0 1-3-3Z" fill="var(--c)" fill-opacity=".55"/><circle cx="16" cy="8.8" r="2" fill="var(--c)" fill-opacity=".7"/>';
-GLYPHS.bell =
-	'<path d="M12 2.8a6.2 6.2 0 0 0-6.2 6.2v4.6L3.8 17h16.4l-2-3.4V9A6.2 6.2 0 0 0 12 2.8Z" fill="#fff"/><path d="M9.2 18.6a2.8 2.8 0 0 0 5.6 0Z" fill="#fff" fill-opacity=".75"/>';
+// 1.42 (§127): Im Web zeichnen die Programme Phosphor-Symbole (fill), weiß
+// auf dem Verlauf, auf „grey“ dunkel; nur der Agent behält sein Symbol
+// (GLYPHS). Die App bekommt dieselben, dazu Fotos und Glocke aus Phosphor.
+const phosphorSrc = read('web/src/lib/components/phosphor.gen.ts');
+const literal = (name) =>
+	JSON.parse(
+		match(
+			phosphorSrc,
+			'phosphor.gen.ts',
+			new RegExp(`export const ${name}: [^=]+= (\\{.*\\});\\n`),
+			name,
+		)[1],
+	);
+const PHOSPHOR_GLYPHS = literal('PHOSPHOR_GLYPHS');
+const PHOSPHOR = literal('PHOSPHOR');
+const appGlyphs = [
+	...new Set(
+		[...read('web/src/lib/desktop/apps.ts').matchAll(/\n\t\tglyph: '([\w-]+)',/g)].map((m) => m[1]),
+	),
+];
+if (appGlyphs.length < 10) throw new Error('apps.ts: Programmsymbole nicht gefunden');
+/** Phosphor-Symbole (Inhalt eines <svg viewBox="0 0 256 256">) je Name. */
+const PH = {};
+for (const g of appGlyphs) {
+	if (GLYPHS[g]) continue;
+	if (!PHOSPHOR_GLYPHS[g])
+		throw new Error(`apps.ts: Symbol ${g} weder in GLYPHS noch in PHOSPHOR_GLYPHS`);
+	PH[g] = PHOSPHOR_GLYPHS[g];
+}
+for (const [g, svg] of Object.entries(PHOSPHOR_GLYPHS)) if (!GLYPHS[g]) PH[g] ??= svg;
+for (const [g, ph] of [
+	['photos', 'photo'],
+	['bell', 'bell'],
+]) {
+	if (!PHOSPHOR[ph]?.fill) throw new Error(`phosphor.gen.ts: PHOSPHOR.${ph} fehlt`);
+	PH[g] = PHOSPHOR[ph].fill;
+}
+// Größen wie DesktopIcon: eigene Symbole 0,58 des Quadrats (Raster 24),
+// Phosphor 0,6 (Raster 256). Die App zeichnet jedes Symbol auf 0,58; die
+// Phosphor-Symbole sind deshalb um 0,6/0,58 um die Mitte vergrößert.
+const ownScale = Number(
+	match(
+		icon,
+		'DesktopIcon.svelte',
+		/GLYPHS\[glyph\]\}\s*<svg width=\{size \* ([\d.]+)\}[^>]*viewBox="0 0 24 24"/,
+		'Größe GLYPHS',
+	)[1],
+);
+const phMatch = match(
+	icon,
+	'DesktopIcon.svelte',
+	/PHOSPHOR_GLYPHS\[glyph\]\}\s*<svg width=\{size \* ([\d.]+)\}[^>]*viewBox="0 0 (\d+) \2"/,
+	'Größe PHOSPHOR_GLYPHS',
+);
+const phScale = Number(phMatch[1]) / ownScale;
+const phGrid = Number(phMatch[2]);
+const lightInk = match(
+	icon,
+	'DesktopIcon.svelte',
+	/\.icon\.light \{\s*color: (#[0-9a-f]{6});/i,
+	'.icon.light',
+)[1];
+const lightGradient = match(
+	icon,
+	'DesktopIcon.svelte',
+	/class:light=\{gradient === '(\w+)'\}/,
+	'class:light',
+)[1];
+const dated = match(
+	icon,
+	'DesktopIcon.svelte',
+	/\{#if glyph === '(\w+)'\}\s*<span class="day"/,
+	'Datumssymbol',
+)[1];
+// Reihenfolge: Programme aus apps.ts, dann die übrigen Phosphor-Symbole, Fotos, Glocke.
+const glyphNames = [...new Set([...appGlyphs, ...Object.keys(PH), ...Object.keys(GLYPHS)])];
+// Die App fragt Symbole über ihren Namen ab: kein bisheriger Name darf fehlen.
+{
+	const old = join(KT_DIR, 'ProgramGlyphs.kt');
+	if (existsSync(old)) {
+		const m = readFileSync(old, 'utf8').match(/val names: List<String> = listOf\(([^)]*)\)/);
+		const before = m ? [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]) : [];
+		const lost = before.filter((x) => !glyphNames.includes(x));
+		if (lost.length) throw new Error(`ProgramGlyphs: Namen fielen weg: ${lost.join(', ')}`);
+	}
+}
 
 const attrs = (s) =>
 	Object.fromEntries([...s.matchAll(/([a-z-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
@@ -302,8 +647,7 @@ function layers(svg) {
 	}
 	return out;
 }
-const f = (x) => `${+x.toFixed(4)}f`;
-const glyphFns = Object.entries(GLYPHS).map(([name, svg]) => {
+const ownFns = Object.entries(GLYPHS).map(([name, svg]) => {
 	const body = layers(svg)
 		.map(
 			(l) => `        addPath(
@@ -322,6 +666,23 @@ const glyphFns = Object.entries(GLYPHS).map(([name, svg]) => {
 ${body}
     }.build()`;
 });
+/** Pfade eines Phosphor-Symbols; Phosphor füllt mit currentColor. */
+function phosphorPaths(name, svg) {
+	const rest = svg.replace(/<path d="[^"]*"\/>/g, '').trim();
+	if (rest) throw new Error(`Phosphor ${name}: unerwartet ${rest.slice(0, 60)}`);
+	return [...svg.matchAll(/<path d="([^"]*)"\/>/g)].map((m) => m[1]);
+}
+const phFns = Object.entries(PH).map(([name, svg]) => {
+	const body = phosphorPaths(name, svg)
+		.map((d) => `            addPath(pathData = addPathNodes("${d}"), fill = SolidColor(ink))`)
+		.join('\n');
+	const mid = f(phGrid / 2);
+	return `    private fun ${camel(name)}(ink: Color): ImageVector = ImageVector.Builder("${name}", 24.dp, 24.dp, ${f(phGrid)}, ${f(phGrid)}).apply {
+        addGroup(pivotX = ${mid}, pivotY = ${mid}, scaleX = PHOSPHOR_SCALE, scaleY = PHOSPHOR_SCALE)
+${body}
+        clearGroup()
+    }.build()`;
+});
 const glyphsKt = `${HEADER}package ${KT_PKG}
 
 import androidx.compose.ui.graphics.Color
@@ -333,22 +694,44 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
 /**
- * Programmsymbole wie am Arbeitsplatz (GLYPHS in DesktopIcon.svelte): weiß auf
- * einem Verlauf, Einzelheiten in der dunkleren Verlaufsfarbe [c].
+ * Programmsymbole wie am Arbeitsplatz (DesktopIcon.svelte): seit 1.42 die
+ * Phosphor-Symbole (fill, MIT) des Webs, weiß auf dem Verlauf, auf dem
+ * Verlauf „${lightGradient}“ dunkel; der Agent mit eigenem Symbol, Einzelheiten in
+ * der dunkleren Verlaufsfarbe [c]. Jedes Symbol wird wie bisher auf ${num(ownScale)} der
+ * Kachel gezeichnet; die Phosphor-Symbole sind darin so groß wie im Web
+ * (${num(Number(phMatch[1]))} der Kachel).
  */
 object ProgramGlyphs {
-    val names: List<String> = listOf(${Object.keys(GLYPHS)
+    val names: List<String> = listOf(${glyphNames.map((k) => `"${k}"`).join(', ')})
+
+    /** Symbole aus Phosphor (die übrigen sind eigene Zeichnungen). */
+    val phosphor: Set<String> = setOf(${Object.keys(PH)
 			.map((k) => `"${k}"`)
 			.join(', ')})
 
-    fun vector(name: String, c: Color): ImageVector? = when (name) {
-${Object.keys(GLYPHS)
-	.map((k) => `        "${k}" -> ${camel(k)}(c)`)
-	.join('\n')}
-        else -> null
+    /** Das Web zeichnet bei diesem Symbol Wochentag und Tag statt des Symbols. */
+    const val DATED = "${dated}"
+
+    /** Farbe der Phosphor-Symbole auf dem hellen Verlauf „${lightGradient}“. */
+    val lightInk = ${hex(lightInk)}
+
+    /** Vergrößerung der Phosphor-Symbole (${num(Number(phMatch[1]))} / ${num(ownScale)}). */
+    const val PHOSPHOR_SCALE = ${f(phScale)}
+
+    /** Symbol zum Verlauf mit der dunkleren Farbe [c]; „${lightGradient}“ erkennt es an [c]. */
+    fun vector(name: String, c: Color): ImageVector? =
+        vector(name, c, light = c == ProgramGradients.of("${lightGradient}").second)
+
+    /** Symbol; [light] für den hellen Verlauf „${lightGradient}“ (dunkle Phosphor-Symbole). */
+    fun vector(name: String, c: Color, light: Boolean): ImageVector? {
+        val ink = if (light) lightInk else Color.White
+        return when (name) {
+${glyphNames.map((k) => `            "${k}" -> ${camel(k)}(${GLYPHS[k] ? 'c' : 'ink'})`).join('\n')}
+            else -> null
+        }
     }
 
-${glyphFns.join('\n\n')}
+${[...ownFns, ...phFns].join('\n\n')}
 }
 
 /** Verläufe der Programmsymbole (GRADIENTS): hell oben links, dunkel unten rechts. */
@@ -469,12 +852,128 @@ ${fonts
 }
 `;
 
+// ---------- Kotlin: Glas (1.68) ----------
+const glassKt = `${HEADER}package ${KT_PKG}
+
+import androidx.compose.ui.graphics.Color
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Glas wie im Web 1.67 (Darstellung › Transparenz und Deckkraft): Werte und
+ * Formeln aus themes.ts, nordlicht.css, nordlicht-phone.css und ios.css.
+ * [glass] ist die gespeicherte Transparenz (${GLASS.glass.min}–${GLASS.glass.max}), [blur] die Unschärfe
+ * (${GLASS.blur.min}–${GLASS.blur.max}) aus \`/preferences › appearance\`. Beide 0 heißt „Transparenz aus“
+ * (feste Flächen, globalLook in themes.ts).
+ */
+object TitanGlass {
+    // themes.ts: LIMITS und Werkseinstellung (Schalter „Transparenz“ an).
+    const val GLASS_MIN = ${GLASS.glass.min}
+    const val GLASS_MAX = ${GLASS.glass.max}
+    const val GLASS_STEP = ${GLASS.glass.step}
+    const val BLUR_MIN = ${GLASS.blur.min}
+    const val BLUR_MAX = ${GLASS.blur.max}
+    const val BLUR_STEP = ${GLASS.blur.step}
+    const val DEFAULT_GLASS = ${GLASS.defaultGlass}
+    const val DEFAULT_BLUR = ${GLASS.defaultBlur}
+
+    // nordlicht.css: --nord-chrome, --nord-line, --nord-blur.
+    /** Dunkler Glaston aller Flächen einer Handy-Seite (--nord-chrome ohne Deckkraft). */
+    val darkTone = ${hex(NORD.tone)}
+    /** Mindestdeckkraft des dunklen Glastons. */
+    const val DARK_TONE_MIN_ALPHA = ${f(NORD.toneMin)}
+    /** Deckkraft des dunklen Glastons, wenn keine Darstellung gesetzt ist (--desk-alpha fehlt). */
+    const val DARK_TONE_DEFAULT_ALPHA = ${f(NORD.toneDefault)}
+    /** Linien um Glasflächen: Anteil der Textfarbe (--nord-line). */
+    const val LINE = ${f(NORD.line)}
+    /** Unschärfe, wenn keine Darstellung gesetzt ist (--desk-blur fehlt), in px = dp. */
+    const val DEFAULT_BLUR_PX = ${f(NORD.blurDefault)}
+    /** Sättigung hinter dem Glas (saturate). */
+    const val SATURATION = ${f(NORD.saturation)}
+    /** Feste Fläche statt des dunklen Glases bei „Transparenz reduzieren“ oder „mehr Kontrast“ (nordlicht-phone.css). */
+    val reducedDarkTone = ${hex(NORD.reducedTone)}
+
+    // ios.css: Glas der Handy-Seiten.
+    /** Helles Theme: die Fläche (--surface) zu diesem Anteil (--phone-glass). */
+    const val LIGHT_SURFACE_ALPHA = ${f(IOS.lightGlass)}
+    /** Knopf unter dem Finger auf dem Glas: Anteil der Textfarbe über --phone-glass. */
+    const val GLASS_HOVER = ${f(IOS.glassHover)}
+
+    // themes.ts: Faktoren der Formeln.
+    /** --desk-blur = round(blur × ${num(GLASS.blurFactor)}) px. */
+    const val BLUR_FACTOR = ${f(GLASS.blurFactor)}
+
+    /** Transparenz aus: beide Werte 0 (themes.ts, globalLook). */
+    fun isFlat(glass: Int, blur: Int): Boolean = glass == 0 && blur == 0
+
+    /**
+     * Deckkraft des eigenen Glases (deskAlpha in themes.ts): Menüs, Leisten,
+     * Handy-Seiten. Bei „Transparenz aus“ 1.
+     */
+    fun deskAlpha(glass: Int, blur: Int, dark: Boolean): Float =
+        if (isFlat(glass, blur)) 1f else max(1f - glass / ${f(GLASS.deskDiv)}, if (dark) ${f(GLASS.deskMinDark)} else ${f(GLASS.deskMinLight)})
+
+    /**
+     * Deckkraft der Kacheln (glassAlpha in themes.ts); auf einfarbigem
+     * Hintergrund ohne Untergrenze.
+     */
+    fun tileAlpha(glass: Int, dark: Boolean, solidBackground: Boolean = false): Float {
+        val alpha = 1f - glass / ${f(GLASS.tileDiv)}
+        return if (solidBackground) alpha else max(alpha, if (dark) ${f(GLASS.tileMinDark)} else ${f(GLASS.tileMinLight)})
+    }
+
+    /** Unschärfe hinter dem Glas in dp (--desk-blur); 0 bei „Transparenz aus“. */
+    fun blurDp(glass: Int, blur: Int): Int = if (isFlat(glass, blur)) 0 else (blur * BLUR_FACTOR).roundToInt()
+
+    /** Deckkraft des dunklen Glastons: max(${num(NORD.toneMin)}; deskAlpha). */
+    fun darkToneAlpha(glass: Int, blur: Int): Float = max(DARK_TONE_MIN_ALPHA, deskAlpha(glass, blur, dark = true))
+
+    /**
+     * Der eine Glaston aller Flächen oben auf einer Handy-Seite (ios.css
+     * --phone-glass): dunkel [darkTone], hell die Fläche zu ${pct(IOS.lightGlass)}. [reduced] für
+     * „Transparenz reduzieren“ oder „mehr Kontrast“ des Systems. Bei
+     * „Transparenz aus“ gibt es kein Glas: die feste Fläche (--surface).
+     */
+    fun pageGlass(colors: TitanColors, glass: Int, blur: Int, reduced: Boolean = false): Color = when {
+        isFlat(glass, blur) -> colors.surface
+        colors.dark && reduced -> reducedDarkTone
+        colors.dark -> darkTone.copy(alpha = darkToneAlpha(glass, blur))
+        reduced -> colors.surface
+        else -> colors.surface.copy(alpha = LIGHT_SURFACE_ALPHA)
+    }
+
+    /**
+     * Regler „Deckkraft“ (0 durchsichtig … 100 deckend) wie unter Darstellung
+     * im Web: setzt Transparenz und Unschärfe.
+     */
+    fun fromOpacity(value: Int): Pair<Int, Int> {
+        val v = value.coerceIn(0, 100)
+        val glass = ((${f(GLASS.slideGlassBase)} - ${f(GLASS.slideGlassPer)} * v) / ${GLASS.slideGlassStep}).roundToInt() * ${GLASS.slideGlassStep}
+        val blur = ((${f(GLASS.slideBlurBase)} + ${f(GLASS.slideBlurPer)} * v) / ${GLASS.slideBlurStep}).roundToInt() * ${GLASS.slideBlurStep}
+        return glass.coerceIn(GLASS_MIN, GLASS_MAX) to blur.coerceIn(BLUR_MIN, BLUR_MAX)
+    }
+
+    /** Stellung des Reglers „Deckkraft“ zur gespeicherten Transparenz. */
+    fun opacityOf(glass: Int): Int =
+        (((${f(GLASS.backBase)} - glass) / ${f(GLASS.backPer)} / ${GLASS.backStep}).roundToInt() * ${GLASS.backStep}).coerceIn(0, 100)
+}
+`;
+
+// Phosphor (MIT) liegt der App bei wie die Schrift.
+{
+	const lic = join(repo, 'web/node_modules/@phosphor-icons/core/LICENSE');
+	if (!existsSync(lic)) throw new Error(`${lic} fehlt – zuerst im Ordner web „npm ci“`);
+	mkdirSync(join(target, 'licenses'), { recursive: true });
+	writeFileSync(join(target, 'licenses/phosphor-icons-MIT.txt'), readFileSync(lic));
+}
+
 mkdirSync(KT_DIR, { recursive: true });
+writeFileSync(join(KT_DIR, 'TitanGlass.kt'), glassKt);
 writeFileSync(join(KT_DIR, 'TitanColors.kt'), colorsKt);
 writeFileSync(join(KT_DIR, 'TitanDimens.kt'), dimensKt);
 writeFileSync(join(KT_DIR, 'ProgramGlyphs.kt'), glyphsKt);
 writeFileSync(join(KT_DIR, 'TitanFonts.kt'), fontsKt);
 console.log(
-	`geschrieben: ${KT_DIR} (Farben, Maße, ${Object.keys(GLYPHS).length} Symbole, ${Object.keys(GRADIENTS).length} Verläufe), ` +
+	`geschrieben: ${KT_DIR} (Farben, Maße, Glas, ${glyphNames.length} Symbole, davon ${Object.keys(PH).length} aus Phosphor, ${Object.keys(GRADIENTS).length} Verläufe), ` +
 		`${fonts.length} Schriftschnitte in ${FONT_DIR}`,
 );
