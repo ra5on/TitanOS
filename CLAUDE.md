@@ -4,7 +4,7 @@ Ein schlankes NAS-Betriebssystem, das vom USB-Stick bootet und komplett im RAM l
 
 > **Diese Datei enthält nur Kernregeln; Fachregeln stehen in `docs/rules/` bzw. den verlinkten Dokumenten. Vor Arbeiten an einem Bereich dessen Regeldatei lesen. Neue Regeln in die passende Regeldatei, nicht hier anhängen.** Verzeichnis: Abschnitt „Fachregeln“ unten und `docs/rules/README.md`.
 
-Stand: **1.66** (30.11.2026). Was jede Version gebracht hat, steht in `docs/releases/v<version>.md` (z. B. `v1.52.0.md`), nicht hier. Aktuelle Schwerpunkte: iOS-Look überall (Glas, Phosphor-Symbole, gruppierte Zeilen; `docs/rules/WEB-UI.md` „iOS-Look“), Einstellungen mit Startseite und Unterseiten ohne Baum-Leiste, persönlicher Agent mit Rechten je Fähigkeit (`docs/AGENT-PERSOENLICH.md`), Sprache über die Katalog-Apps Whisper/Piper/Phonon (`docs/SPEECH.md`), Teilen von Kalendern, Erinnerungslisten und Adressbüchern zwischen Konten, die Notiz-App „Notizen“ (`docs/NOTIZEN.md`). Diese Datei und die Regeldateien beschreiben die aktuell geltenden Entscheidungen, nicht die Reihenfolge ihrer Einführung. Historische Release- und Testberichte stehen in `docs/releases/` und den Fachdokumenten. Bei Änderungen die betroffene Regel dort aktualisieren, wo sie steht, statt widersprechende Nachträge anzuhängen.
+Stand: **1.66** (30.11.2026). Was jede Version gebracht hat, steht in `docs/releases/v<version>.md` (z. B. `v1.52.0.md`), nicht hier. Aktuelle Schwerpunkte: iOS-Look überall (Glas, Phosphor-Symbole, gruppierte Zeilen; `docs/rules/WEB-UI.md` „iOS-Look“), Einstellungen mit Startseite und Unterseiten ohne Baum-Leiste, persönlicher Agent mit Rechten je Fähigkeit (`docs/AGENT-PERSOENLICH.md`), Sprache über die Katalog-Apps Whisper/Piper/Phonon (`docs/SPEECH.md`), Teilen von Kalendern, Erinnerungslisten und Adressbüchern zwischen Konten, die Notiz-App „Notizen“ (`docs/NOTIZEN.md`), seit 1.69 ein eigener Nod je Konto (n8n labs, `docs/NOD.md`). Diese Datei und die Regeldateien beschreiben die aktuell geltenden Entscheidungen, nicht die Reihenfolge ihrer Einführung. Historische Release- und Testberichte stehen in `docs/releases/` und den Fachdokumenten. Bei Änderungen die betroffene Regel dort aktualisieren, wo sie steht, statt widersprechende Nachträge anzuhängen.
 
 Eigenständiges Projekt. Keinen Code, keine Struktur und keine Annahmen aus anderen Projekten übernehmen.
 
@@ -111,6 +111,7 @@ titanos/
 │       ├── homeassistant/  # REST, WebSocket-Beobachter, MQTT-Sensoren
 │       ├── nvr/            # NVR: Frigate-Container, Kameras, Erkennungsgerät (docs/NVR.md)
 │       ├── speech/         # Sprache: gewählte Katalog-Apps, bis zum Umzug Whisper/Piper-Container, Modelle, Wyoming (docs/SPEECH.md)
+│       ├── nod/            # Nod je Konto: Compose je Konto, Docker-Zugang, Verwaltung, festgenagelte Images (docs/NOD.md)
 │       └── system/, network/ # Systemeinstellungen, Netzwerk, Dienste
 ├── web/                    # Svelte + TypeScript
 ├── scripts/
