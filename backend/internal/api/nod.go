@@ -240,3 +240,15 @@ func (s *Server) nodForgetUser(name string) {
 		s.opts.Nod.Forget(name)
 	}
 }
+
+// nodMine is the account's own Nod for its desktop, once it runs.
+func (s *Server) nodMine(r *http.Request) (dockerApp, bool) {
+	if s.opts.Nod == nil {
+		return dockerApp{}, false
+	}
+	status, ok := s.opts.Nod.Status(r.Context(), currentUser(r).Name, false)
+	if !ok || status.URL == "" {
+		return dockerApp{}, false
+	}
+	return dockerApp{App: status.App, Icon: "/icons/nod.svg", URL: status.URL, Running: status.State == "running", Stream: "nod", Title: "Nod"}, true
+}

@@ -7,6 +7,7 @@
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import DesktopIcon from '#lib/desktop/DesktopIcon.svelte';
 	import Expander from '#lib/components/explorer/Expander.svelte';
+	import NodSwitch from '#lib/nod/NodSwitch.svelte';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 
 	import type { UserCameras } from '#lib/nvr/types.ts';
@@ -325,6 +326,8 @@
 			<p class="muted part mail-hint">{t('users.apps.mailHint')}</p>
 			{#if mailError}<p class="notice-error part" role="alert">{mailError}</p>{/if}
 		{/if}
+		<!-- 1.69 (PLAN §149): the account's own Nod. -->
+		<NodSwitch name={account.name} locked={account.disabled === true} />
 		{#if !apps}
 			<p class="muted part" role="status">{t('common.loading')}</p>
 		{:else if apps.admin}
