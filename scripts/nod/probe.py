@@ -123,6 +123,12 @@ def main():
         listed = any(r["kind"] == "model" and r["path"].rstrip("/").endswith("/models") for r in requests_seen(probe_dir))
         check(listed, "Nod read the model list", requests_seen(probe_dir))
         check("probe-model" in json.dumps(view), "the model is offered", view)
+        conn = next((c for c in view.get("connections", []) if any(m.get("id") == "probe-model" for m in c.get("models", []))), None)
+        check(conn is not None, "the model sits on a connection", view)
+        efforts = next(m.get("efforts") or ["off"] for m in conn["models"] if m.get("id") == "probe-model")
+        effort = "medium" if "medium" in efforts else efforts[0]
+        status, chosen = nod.call("PUT", "/api/models/selection", {"connectionId": conn["id"], "modelId": "probe-model", "effort": effort})
+        check(status == 200, "the model is selected", f"{status} {chosen}")
 
         status, made = nod.call("POST", "/api/apps/mcp", {"name": "TitanOS", "endpoint": "http://probe:8081/mcp", "auth": "bearer"})
         check(status == 200 and isinstance(made, dict) and made.get("id"), "MCP server proposed", f"{status} {made}")
