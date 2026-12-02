@@ -78,6 +78,12 @@ ALLOWED = (
     "webapps/",
     "scripts/fetch-webapps.py",
     "scripts/tests/test_fetch_webapps.py",
+    # Nod (PLAN §149): its images are built and published by nod-images.yml,
+    # pinned in backend/internal/nod/version.json; the probe, the package
+    # lists and the workflow are never in the image.
+    ".github/workflows/nod-images.yml",
+    "build/nod/",
+    "scripts/nod/",
     # The example agent is published as its own image, not in the system.
     "examples/",
     ".github/workflows/agent.yml",
