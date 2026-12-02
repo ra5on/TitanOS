@@ -32,7 +32,9 @@ func TestNodRoutes(t *testing.T) {
 		routes := appproxy.NewManager(o.Store)
 		routes.Disabled = true
 		o.AppProxy = routes
-		m = &nod.Manager{Store: o.Store, Engine: nodTestEngine{}, DockerRoot: func() string { return t.TempDir() },
+		// A release without pinned images (its own version, not the one of
+		// version.json).
+		m = &nod.Manager{Store: o.Store, Engine: nodTestEngine{}, DockerRoot: func() string { return t.TempDir() }, Version: nod.Version{Version: "0.0.1", Tag: "nod-v0.0.1"},
 			Lookup: func(string) (nod.Account, bool) { return nod.Account{}, false }, URL: func(string) string { return "" }}
 		if err := m.Load(); err != nil {
 			t.Fatal(err)

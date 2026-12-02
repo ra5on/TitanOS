@@ -97,9 +97,12 @@ func nodError(w http.ResponseWriter, err error) {
 
 // nodReady is what an administrator needs to know before switching Nod on.
 func (s *Server) nodReady(r *http.Request) map[string]any {
-	v := nod.Pinned()
-	out := map[string]any{"ready": v.Ready(), "version": v.Version, "tag": v.Tag, "mcp": s.mcpSettings().Enabled}
 	m := s.opts.Nod
+	v := nod.Pinned()
+	if m != nil {
+		v = m.Pinned()
+	}
+	out := map[string]any{"ready": v.Ready(), "version": v.Version, "tag": v.Tag, "mcp": s.mcpSettings().Enabled}
 	out["available"] = m != nil
 	if m == nil {
 		return out
@@ -197,20 +200,22 @@ func (s *Server) handleUserNodSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Nod reaches the NAS through TitanOS's MCP server: switched on here
-	// only when the administrator said so in the dialog.
-	if !s.mcpSettings().Enabled {
-		if !in.EnableMCP {
-			writeError(w, http.StatusConflict, "nod_mcp_off", "Nod needs the MCP server")
-			return
-		}
-		if err := s.setMCPEnabled(true); err != nil {
-			writeError(w, http.StatusServiceUnavailable, "config_unavailable", err.Error())
-			return
-		}
+	// only when the administrator said so in the dialog, and only once
+	// the Nod could be switched on (its setup comes minutes later).
+	mcpOff := !s.mcpSettings().Enabled
+	if mcpOff && !in.EnableMCP {
+		writeError(w, http.StatusConflict, "nod_mcp_off", "Nod needs the MCP server")
+		return
 	}
 	if err := m.Enable(name, in.Model); err != nil {
 		nodError(w, err)
 		return
+	}
+	if mcpOff {
+		if err := s.setMCPEnabled(true); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "config_unavailable", err.Error())
+			return
+		}
 	}
 	s.handleUserNod(w, r)
 }

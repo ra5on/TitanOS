@@ -913,6 +913,9 @@ func (m *Manager) KeptImages() []string {
 	return out
 }
 
+// Pinned is the Nod this titand runs.
+func (m *Manager) Pinned() Version { return m.version() }
+
 // Ready tells whether this release can give Nods at all: pinned images
 // and Docker running.
 func (m *Manager) Ready() error {
