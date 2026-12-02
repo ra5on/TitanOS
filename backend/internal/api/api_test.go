@@ -1941,6 +1941,10 @@ func TestFileMediaStreamingIsAuthorizedTypedAndSupportsRanges(t *testing.T) {
 func (ts *testServer) withShare() string {
 	ts.t.Helper()
 	mnt := ts.t.TempDir()
+	// Cleanups run last first: a share sync still writing into the agent's
+	// folders (started by a settings change near the end of a test) ends
+	// before the folder goes; "directory not empty" otherwise.
+	ts.t.Cleanup(ts.server.shareSyncs.Wait)
 	if err := ts.store.WriteJSON("storage/volumes.json", []storage.VolumeConfig{{Name: "tank", Level: "raid1", Filesystem: "ext4", ArrayUUID: "a", FilesystemUUID: "b"}}); err != nil {
 		ts.t.Fatal(err)
 	}
