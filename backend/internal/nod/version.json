@@ -1,0 +1,10 @@
+{
+  "version": "0.10.6",
+  "tag": "nod-v0.10.6",
+  "commit": "0c6e9b53eee0a69da117caa13f75706ebd2712f2",
+  "images": {
+    "server": "",
+    "browser": "",
+    "workspace": ""
+  }
+}
