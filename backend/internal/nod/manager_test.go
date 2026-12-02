@@ -124,8 +124,18 @@ func TestManagerLifecycle(t *testing.T) {
 		DockerRoot: func() string { return filepath.Join(root, "vol", ".titanos", "docker") }, DockerSocket: "/nonexistent.sock",
 		RuntimeRoot: filepath.Join(root, "run"),
 		Lookup:      func(name string) (Account, bool) { a, ok := accounts[name]; return a, ok },
-		URL:         func(app string) string { return "https://" + app + ".titan.local" },
-		Publish:     func(p []Published) { pubMu.Lock(); published = p; pubMu.Unlock() },
+		// Like the app proxy: an address only for a published name.
+		URL: func(app string) string {
+			pubMu.Lock()
+			defer pubMu.Unlock()
+			for _, p := range published {
+				if p.App == app {
+					return "https://" + app + ".titan.local"
+				}
+			}
+			return ""
+		},
+		Publish: func(p []Published) { pubMu.Lock(); published = p; pubMu.Unlock() },
 		Token: func(user string) (string, string, error) {
 			tokens = append(tokens, user)
 			return "tok-1", "plain-mcp-token", nil

@@ -143,7 +143,7 @@
 </script>
 
 {#if info?.available}
-	<div class="apps nod-app">
+	<div class="nod-app">
 		<label class="app">
 			<input
 				type="checkbox"
@@ -154,7 +154,7 @@
 				onchange={(event) => ask(event.currentTarget.checked, event.currentTarget)}
 			/>
 			<span class="app-icon" aria-hidden="true"
-				><img src="/icons/nod.svg" alt="" width="22" height="22" /></span
+				><img src="/icons/nod.svg" alt="" width="24" height="24" /></span
 			>
 			<span>{t('nod169.title')}</span>
 		</label>
@@ -283,6 +283,42 @@
 {/if}
 
 <style>
+	/* The row of the switch like T-Mail's in AccountDetail.svelte: its
+	   styles are scoped there and do not reach this component. */
+	.nod-app {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		padding: var(--space-2-5) var(--space-4) 0 calc(var(--space-4) + 30px + var(--space-3));
+	}
+	.app {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 34px;
+		cursor: pointer;
+	}
+	.app-icon {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 24px;
+		height: 24px;
+		overflow: hidden;
+		border-radius: 6px;
+	}
+	.app-icon img {
+		display: block;
+		width: 24px;
+		height: 24px;
+	}
+	p.part {
+		margin: 0;
+	}
+	@media (max-width: 560px) {
+		.nod-app {
+			padding-left: var(--space-4);
+		}
+	}
 	.nod-form {
 		display: grid;
 		gap: 12px;
