@@ -63,6 +63,13 @@ type config struct {
 	// TrustKey: base64 SHA-256 of the app's public key, read by titand from
 	// the app (PLAN 74); its self-signed certificate shows no warning page.
 	TrustKey string
+	// Upstream (1.72, upstream.go): the app on the view's network behind the
+	// agent's own proxy, its token and its public name (the host of URL).
+	Upstream       string
+	UpstreamBearer string
+	UpstreamHost   string
+	// HostRules maps the public name to that proxy in Chromium.
+	HostRules string
 }
 
 func loadConfig() (config, error) {
@@ -87,6 +94,9 @@ func loadConfig() (config, error) {
 		return c, err
 	}
 	c.Origin = origin
+	if err := upstreamConfig(&c, os.Getenv("VIEWER_UPSTREAM"), os.Getenv("VIEWER_UPSTREAM_BEARER")); err != nil {
+		return c, err
+	}
 	if len(c.Key) < 16 {
 		return c, errors.New("VIEWER_KEY missing or shorter than 16 characters")
 	}
@@ -152,6 +162,14 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	if cfg.Upstream != "" {
+		pin, rule, err := startUpstream(ctx, cfg)
+		if err != nil {
+			log.Fatalf("upstream: %v", err)
+		}
+		// Only the key of the agent's own proxy is trusted without a CA.
+		cfg.TrustKey, cfg.HostRules = pin, rule
+	}
 
 	a, err := newAgent(cfg)
 	if err != nil {

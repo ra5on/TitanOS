@@ -779,6 +779,49 @@ func (m *Manager) Owner(app string) (string, bool) {
 	return "", true
 }
 
+// ServerPort is the port of Nod's server inside its container.
+const ServerPort = 4310
+
+// View is what the remote view needs to show a Nod (1.72, viewer.Personal):
+// its server container, the port inside, its public name and its token.
+type View struct {
+	Owner, Container, Host, Bearer string
+	Port                           int
+	// Running: the Nod runs and has its name; the rest is empty otherwise.
+	Running bool
+}
+
+// View finds the Nod of an app name; false for any other name and for a
+// Nod that is off.
+func (m *Manager) View(app string) (View, bool) {
+	id, ok := strings.CutPrefix(app, "nod-")
+	if !ok || !ValidID(id) {
+		return View{}, false
+	}
+	m.mu.Lock()
+	var (
+		user  string
+		e     Entry
+		found bool
+	)
+	for u, x := range m.entries {
+		if x.ID == id {
+			user, e, found = u, x, true
+			break
+		}
+	}
+	running := found && m.state[user] != nil && m.state[user].state == "running"
+	m.mu.Unlock()
+	if !found || e.Off {
+		return View{}, false
+	}
+	host := m.host(e)
+	if !running || e.Token == "" || host == "" {
+		return View{Owner: user}, true
+	}
+	return View{Owner: user, Container: Server(e.ID), Host: host, Bearer: e.Token, Port: ServerPort, Running: true}, true
+}
+
 // Update brings every Nod to the version of this release: a copy of each
 // database first, then the stack with the new images.
 func (m *Manager) Update() error {

@@ -108,7 +108,7 @@ func Render(s Spec) (string, error) {
 	host, _, _ = strings.Cut(host, "/")
 	host, _, _ = strings.Cut(host, ":")
 	serverEnv := obj{
-		"NODE_ENV": "production", "NOD_ENVIRONMENT": "production", "NOD_HOST": "0.0.0.0", "PORT": "4310",
+		"NODE_ENV": "production", "NOD_ENVIRONMENT": "production", "NOD_HOST": "0.0.0.0", "PORT": strconv.Itoa(ServerPort),
 		"NOD_DATA_ROOT": "/var/lib/nod", "NOD_PUBLIC_URL": s.PublicURL,
 		"NOD_ANALYTICS_ENABLED": "false", "NOD_FEEDBACK_ENABLED": "false",
 		"DOCKER_HOST":         "unix:///run/nod-runtime/docker.sock",
@@ -130,7 +130,7 @@ func Render(s Spec) (string, error) {
 			"env_file":       []string{s.EnvFile},
 			"environment":    serverEnv,
 			"extra_hosts":    []string{host + ":host-gateway"},
-			"ports":          []string{"127.0.0.1:" + strconv.Itoa(s.Port) + ":4310"},
+			"ports":          []string{"127.0.0.1:" + strconv.Itoa(s.Port) + ":" + strconv.Itoa(ServerPort)},
 			"volumes":        serverVolumes,
 			"tmpfs":          []string{"/tmp:uid=1000,gid=1000,mode=1777,size=256m"},
 			"read_only":      true,
