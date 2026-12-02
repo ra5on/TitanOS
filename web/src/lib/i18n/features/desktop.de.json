@@ -290,6 +290,8 @@
 	"desktop.direct.useRemote": "Über Fernansicht anzeigen",
 	"desktop.direct.useDirect": "Direkt anzeigen",
 	"desktop.direct.notReached": "Direkt nicht erreichbar (z. B. über Cloudflare oder per IP geöffnet): Fernansicht.",
+	"desktop.direct.only.title": "Nicht direkt erreichbar",
+	"desktop.direct.only.text": "{app} öffnet nur unter seinem eigenen Namen. Über diese Adresse (z. B. eine IP-Adresse oder Cloudflare) geht das nicht. Öffne ihn in einem eigenen Tab oder rufe TitanOS über seinen Namen auf.",
 	"desktop.window.restore": "Verkleinern",
 	"desktop.window.unfold": "Seitenleiste ausklappen",
 	"desktop.side.images": "Images",
