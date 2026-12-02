@@ -76,11 +76,17 @@ class ImageHardwareTest(unittest.TestCase):
             hardware.check_microcode(self.initrd)
 
     def test_missing_firmware_or_module_fails_the_release_gate(self):
-        path = next((self.root / "usr/lib/firmware").glob(hardware.FIRMWARE[0]))
-        path.unlink()
+        # Every file of the pattern goes: several test files match it (the
+        # exact GuC files too), and the order of a glob is the file system's.
+        paths = list((self.root / "usr/lib/firmware").glob(hardware.FIRMWARE[0]))
+        self.assertTrue(paths)
+        for path in paths:
+            path.unlink()
         with self.assertRaisesRegex(ValueError, "firmware missing"):
             hardware.check_image(self.root, self.kernel)
-        path.write_bytes(b"restored")
+        for path in paths:
+            path.write_bytes(b"restored")
+        hardware.check_image(self.root, self.kernel)
         (self.modules / "modules.builtin").write_text("")
         with self.assertRaisesRegex(ValueError, "kernel modules missing"):
             hardware.check_image(self.root, self.kernel)
