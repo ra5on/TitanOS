@@ -311,8 +311,8 @@ func userOf(c rawContainer) ResourceUser {
 		name = strings.TrimPrefix(c.Names[0], "/")
 	}
 	app := c.Labels[composeProjectLabel]
-	if c.Labels[ViewerLabel] != "" || c.Labels[sandboxLabel] != "" || c.Labels[NVRLabel] != "" || c.Labels[SpeechLabel] != "" {
-		app = "" // viewers, sandboxes, the NVR and the speech services are no apps
+	if c.Labels[ViewerLabel] != "" || c.Labels[sandboxLabel] != "" || c.Labels[NVRLabel] != "" || c.Labels[SpeechLabel] != "" || c.Labels[NodLabel] != "" {
+		app = "" // viewers, sandboxes, the NVR, the speech services and the Nods are no apps
 	}
 	return ResourceUser{App: app, Container: name, Running: c.State == "running"}
 }

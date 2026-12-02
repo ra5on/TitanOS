@@ -28,6 +28,10 @@ import (
 // Like the calls of the remote view they work without the manager's
 // settings; they fail like any engine call while Docker does not answer.
 
+// NodLabel marks the containers of the Nods of the accounts (PLAN §149,
+// package nod: nod.Label); titand manages them, they are no apps.
+const NodLabel = "titanos.nod"
+
 // NVRLabel marks the container and the network of the NVR.
 const NVRLabel = "titanos.nvr"
 

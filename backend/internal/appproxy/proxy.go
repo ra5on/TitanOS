@@ -84,7 +84,14 @@ func (m *Manager) Handler(next http.Handler) http.Handler {
 				r.Header.Del(name)
 			}
 		}
-		if !m.gate(w, r, gateApp(key)) {
+		if p, mine := m.personalFor(gateApp(key)); mine {
+			// A name of one account (Nod): every request needs that
+			// account's pass; only then goes its token along.
+			if !m.personalGate(w, r, gateApp(key)) {
+				return
+			}
+			r.Header.Set("Authorization", "Bearer "+p.Bearer)
+		} else if !m.gate(w, r, gateApp(key)) {
 			return
 		}
 		m.handlerFor(key, route).proxy.ServeHTTP(w, r)

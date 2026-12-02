@@ -5,9 +5,10 @@
 
 const key = 'titanos.direct';
 
-/** The app streams its desktop itself (GET /apps/mine `stream`). */
+/** The app streams its desktop itself (GET /apps/mine `stream`); 1.69: an
+ * account's Nod (PLAN §149) opens directly under its own name too. */
 export function hasOwnStream(stream: string | undefined): boolean {
-	return stream === 'novnc' || stream === 'selkies' || stream === 'kasmvnc';
+	return stream === 'novnc' || stream === 'selkies' || stream === 'kasmvnc' || stream === 'nod';
 }
 
 function read(): Record<string, 'direct' | 'remote'> {

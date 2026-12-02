@@ -36,6 +36,8 @@ type dockerApp struct {
 	// "novnc", "selkies" or "kasmvnc"; such an app opens directly in its
 	// window when the browser reaches its name.
 	Stream string `json:"stream,omitempty"`
+	// Title is shown instead of the app's name (1.69: "Nod").
+	Title string `json:"title,omitempty"`
 }
 
 // appStream tells from a container's image (and the container port of its
@@ -69,6 +71,8 @@ func appStream(c docker.Container) string {
 // session and the account of a request. The receiver is ac: a is an app
 // in this file.
 type appAccessArea struct {
+	// nodMine is the account's own Nod as an app of its desktop (PLAN §149).
+	nodMine             func(r *http.Request) (dockerApp, bool)
 	appAccess           *appaccess.Manager
 	appProxy            *appproxy.Manager
 	users               *auth.Users
@@ -83,7 +87,8 @@ type appAccessArea struct {
 // account may use an app, the web UI which sources apps are framed from.
 func (s *Server) appAccessArea() appAccessArea {
 	return appAccessArea{appAccess: s.opts.AppAccess, appProxy: s.opts.AppProxy, users: s.opts.Users, certificate: s.opts.Certificate,
-		docker: s.opts.Docker, viewerRecheckRights: s.viewerArea().viewerRecheckRights, sessionToken: s.authArea().sessionToken, authenticate: s.authArea().authenticate}
+		docker: s.opts.Docker, viewerRecheckRights: s.viewerArea().viewerRecheckRights, sessionToken: s.authArea().sessionToken, authenticate: s.authArea().authenticate,
+		nodMine: s.nodMine}
 }
 
 // registerCA registers the certificate (never the key) of the TitanOS
@@ -269,6 +274,13 @@ func (ac appAccessArea) handleAppsMine(w http.ResponseWriter, r *http.Request) {
 	out := []dockerApp{}
 	for _, a := range ac.dockerApps(r) {
 		if (a.URL != "" || a.WebUI != "") && ac.allowsApp(r, a.App) {
+			out = append(out, a)
+		}
+	}
+	// 1.69 (PLAN §149): the account's own Nod, opened like an app with its
+	// own stream (directly under its name).
+	if ac.nodMine != nil {
+		if a, ok := ac.nodMine(r); ok {
 			out = append(out, a)
 		}
 	}

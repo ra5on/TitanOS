@@ -47,3 +47,57 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
   - Der Browser-Container erreicht das Heimnetz. Nod sperrt das nur in seinem eigenen Code.
   - Der Server-Container erreicht das Heimnetz; das braucht er für Ollama und MCP.
 - **Nicht geprüft:** ein echtes Modell (gpt-oss:20b) und RAM unter Last.
+
+## Betrieb
+
+- **Einschalten:** Benutzerverwaltung › Konto › Programme › Schalter „Eigener Nod“, nur Besitzer und Administratoren. Im Dialog wählt man das Modell:
+  - Ollama dieses NAS, wenn TitanOS eine laufende Ollama-App findet (`ollama/ollama`); der Server von Nod tritt deren Docker-Netz bei.
+  - Einen Modell-Server im Heimnetz mit OpenAI-Schnittstelle, z. B. Ollama auf einem anderen Rechner.
+  - Einen Cloud-Anbieter, den das Konto beim ersten Öffnen in Nod selbst einträgt.
+
+  Nod braucht mindestens 64 000 Token Kontext. Ollama muss dafür mit `OLLAMA_CONTEXT_LENGTH=65536` oder mehr laufen; TitanOS ändert das nicht selbst. Ist der MCP-Server aus, schaltet ihn der Dialog nur mit Haken ein.
+- **Was titand dann tut:**
+  - Es lädt die vier Images per Digest (Server, Browser, Arbeitsrechner, PostgreSQL).
+  - Es schreibt Compose-Datei, Geheimnisse (`nod.env`, 0600) und Ordner unter `<Docker-Volume>/.titanos/nod/<id>/`; `<id>` sind 10 Hexziffern aus Name, UID und Anlegezeit des Kontos.
+  - Es startet den Docker-Zugang (unten) und den Stapel und wartet, bis Nod antwortet.
+  - Einmal trägt es über Nods Schnittstelle das Modell ein und verbindet den MCP-Server von TitanOS mit einem neuen API-Token des Kontos (Name „Nod“, alle Bereiche, die die Rolle haben darf).
+  - Es veröffentlicht den Namen `nod-<id>` im App-Proxy.
+- **Gespeichert:** `/config/nod/settings.json` (wer einen Nod hat, Port, Geheimnisse, Modell, Kennung des Tokens), nur bei Änderungen geschrieben. Alles Laufende liegt im RAM. Nach einem Neustart von titand startet jeder Nod wieder, sobald Docker läuft.
+- **Öffnen:** Das Konto hat im Arbeitsplatz das Programm „Nod“. Es öffnet direkt unter `https://nod-<id>.<Name>` wie eine App mit eigenem Bildschirmstrom; „In eigenem Tab“ geht auch.
+- **Nur das eigene Konto:**
+  - Ein Nod-Name lässt jede Anfrage – Seite, fetch, WebSocket, Server-Sent Events – nur mit dem Pass genau seines Kontos durch. Erst dann gibt der Proxy das Zugangstoken von Nod mit (`Authorization: Bearer`).
+  - Ohne Pass erreicht keine Anfrage den Nod, und das Token verlässt titand nicht.
+  - Kein Besitzer und kein Administrator kommt hinein (`appaccess.Manager.Owner`), denn hinter dem Nod steht ein Token mit den Rechten des Kontos.
+- **MCP:**
+  - Nod erreicht TitanOS unter `https://nod-<id>.<Name>/.titanos/mcp`. Diese Anfragen beantwortet der App-Proxy selbst mit dem MCP-Server, nur mit einem Token des Kontos.
+  - So geht Nod durch die Firewall-Freigabe „Apps“ wie jede App.
+  - Der Server-Container kennt den Namen über `extra_hosts` (`host-gateway`) und vertraut der Zertifizierungsstelle von TitanOS (`NODE_EXTRA_CA_CERTS`, Kopie im Ordner des Nods).
+- **Docker-Zugang:**
+  - Nods eigener Stapel gibt einem Container den Docker-Socket. Bei TitanOS bekommt kein Nod-Container den Socket.
+  - titand beantwortet je Nod einen eigenen Unix-Socket (`/run/titanos/nod/<id>/docker.sock`, nur UID 1000) und lässt genau durch, was Nods eigener Filter (`deployment/self-host/docker-proxy.mjs`) durchlässt, und nur für Arbeitsrechner und Browser dieses Nods: Browser-Brücke als `node`, Befehle im Arbeitsrechner als `node` bzw. Nods Werkzeug-Nutzer in `/var/tmp` oder `/workspace/<uuid>`, nie privilegiert, mit TTY, losgelöst oder mit Umgebung.
+  - Alles andere: 403 (`nod/gate.go`).
+- **Container:**
+  - Label `titanos.nod=<id>`; Namen `titanos-nod-<id>-server|postgres|wsnet`, `nod-workspace-titanos-<id>`, `nod-browser-titanos-<id>`. Nod verlangt die Anfänge `nod-workspace-` und `nod-browser-`.
+  - Sie sind keine Apps: Sie stehen nicht in der Übersicht, es gibt kein Auto-Update, keine Sicherung und keine App-Aktionen über MCP oder den Agenten.
+  - Compose-Dateien von Apps, die Netze oder Container `titanos-nod-…` nennen, werden abgelehnt.
+  - Die Docker-Bereinigung lässt die festgenagelten Images, solange ein Konto einen Nod hat.
+  - Grenzen wie bei Nod: Server 2 GB, Browser 3 GB, Arbeitsrechner 2 GB, Datenbank 512 MB; ohne Capabilities, `no-new-privileges`; bei der Datenbank nur die Rechte, die ihr Einstiegsskript braucht.
+- **Gesperrtes Konto:** Der Nod hält an, mit seinen Zeitplänen; nach dem Entsperren startet er wieder.
+- **Gelöschtes Konto:** Der Nod geht mit seinen Daten, das Token wird widerrufen.
+- **Ausschalten:** Der Dialog fragt, ob die Daten bleiben. Der Stapel wird entfernt.
+  - Mit Löschen gehen Daten, Geheimnisse und das Token.
+  - Ohne Löschen bleiben Daten, Geheimnisse und Token; der Name verschwindet aus dem App-Proxy. Beim Wiedereinschalten läuft derselbe Nod weiter, das Modell bleibt wie eingerichtet.
+- **Neues Passwort:** Ein neues Passwort beendet die Tokens des Kontos. titand merkt das innerhalb einer Minute, stellt ein neues Token aus, trennt in Nod die alte Verbindung zu TitanOS und verbindet neu.
+- **Update:**
+  - Kommt mit einem TitanOS-Release eine neuere Nod-Version, zeigt der Schalter „Auf Nod x aktualisieren“.
+  - Das Update sichert zuerst die Datenbank jedes Nods (`pg_dump`, die letzten drei unter `backups/`) und startet dann den Stapel mit den neuen Images.
+  - Nod baut die Datenbank dabei um und kennt keinen Rückweg auf eine ältere Version. Zurück geht es nur über die Sicherung.
+
+## Grenzen
+
+- Nod ist eine Testversion von n8n labs. Die Schnittstellen, die titand nutzt, sind nicht dokumentiert und werden je Version von der Probe geprüft.
+- Die Freigaben in Nod entscheidet ein Modell (Nods „Trust check“), nicht TitanOS. Für alles am NAS gelten die Rechte des Kontos und die Werkzeug-Einstellungen des MCP-Servers.
+- App-Anbindungen in Nod laufen ab Werk über Composio, einen fremden Dienst. Nutzungsdaten an n8n schaltet TitanOS aus (`NOD_ANALYTICS_ENABLED=false`, `NOD_FEEDBACK_ENABLED=false`).
+- Nod sperrt private Adressen im Browser nur im eigenen Code. TitanOS legt deshalb eine eigene nft-Tabelle `inet titanos_nod` an (`nod/guard.go`, unabhängig von der Firewall): Von den Browser-Netzen (`tnb*`) nimmt das NAS nur Antworten an, und nichts wird an private, Link-local-, CGNAT- (Tailscale) oder ULA-Adressen weitergeleitet. Ohne diese Regel startet kein Nod. Auf echter Hardware noch nicht geprüft (nur der Regelsatz im Test).
+- Die Fernansicht kann einen Nod nicht zeigen: Er ist keine Docker-App mit Web-Container. Er öffnet direkt oder im eigenen Tab.
+- Nicht auf echter NAS-Hardware geprüft: ein echtes Modell, RAM unter Last, das Fenster im Arbeitsplatz, der MCP-Weg über den App-Proxy mit dem Zertifikat der Zertifizierungsstelle.

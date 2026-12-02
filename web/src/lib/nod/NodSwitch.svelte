@@ -1,0 +1,322 @@
+<script lang="ts">
+	// 1.69 (PLAN §149, owner 01.12.2026: "in der Benutzerverwaltung … User XYZ
+	// bekommt ein Nod und dann wird es automatisch für den installiert und
+	// freigegeben"): the switch "Eigener Nod" of an account. Switching on asks
+	// for the model once (Ollama of this NAS, a model server, or a cloud
+	// provider chosen in Nod) and, if needed, to switch the MCP server on;
+	// TitanOS does the rest. Switching off asks whether the data go too.
+	import { api } from '#lib/api.ts';
+	import Dialog from '#lib/components/Dialog.svelte';
+	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+
+	type Model = { kind: 'ollama' | 'url' | 'later'; url?: string; model?: string };
+	type Status = {
+		state: string;
+		error?: string;
+		version: string;
+		update: boolean;
+		memory?: number;
+		model: Model;
+	};
+	type Info = {
+		available: boolean;
+		ready: boolean;
+		version: string;
+		mcp: boolean;
+		docker?: boolean;
+		proxy?: boolean;
+		ollama?: { network: string; host: string };
+		nod?: Status;
+	};
+
+	let { name, locked = false }: { name: string; locked?: boolean } = $props();
+	let info = $state<Info | null>(null);
+	let error = $state('');
+	let busy = $state(false);
+	let enabling = $state(false);
+	let disabling = $state(false);
+	let purge = $state(false);
+	let kind = $state<Model['kind']>('later');
+	let url = $state('');
+	let model = $state('gpt-oss:20b');
+	let mcpOn = $state(false);
+
+	const path = $derived(`/users/${encodeURIComponent(name)}/nod`);
+	const on = $derived(!!info?.nod);
+	const blocked = $derived(
+		!info?.ready
+			? t('nod169.notReady')
+			: info.docker === false
+				? t('nod169.noDocker')
+				: info.proxy === false
+					? t('nod169.noProxy')
+					: '',
+	);
+
+	async function load() {
+		try {
+			info = await api.get<Info>(path);
+		} catch {
+			info = null; // an older NAS or no right: no switch
+		}
+	}
+	$effect(() => {
+		void name;
+		info = null;
+		error = '';
+		void load();
+	});
+	// While something happens the state changes on the NAS: look again.
+	$effect(() => {
+		const state = info?.nod?.state;
+		if (!state || state === 'running' || state === 'failed' || state === 'stopped') return;
+		const timer = setTimeout(() => void load(), 3000);
+		return () => clearTimeout(timer);
+	});
+
+	function ask(checked: boolean, input: HTMLInputElement) {
+		// The switch shows the stored state until the dialog decides.
+		input.checked = on;
+		error = '';
+		if (checked) {
+			kind = info?.ollama ? 'ollama' : 'later';
+			mcpOn = false;
+			enabling = true;
+		} else {
+			purge = false;
+			disabling = true;
+		}
+	}
+
+	async function enable() {
+		busy = true;
+		error = '';
+		try {
+			const m: Model = { kind };
+			if (kind === 'url') m.url = url.trim();
+			if (kind !== 'later' && model.trim()) m.model = model.trim();
+			info = await api.put<Info>(path, { enabled: true, model: m, enableMCP: mcpOn });
+			enabling = false;
+		} catch (err) {
+			error = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function disable() {
+		busy = true;
+		error = '';
+		try {
+			info = await api.put<Info>(path, { enabled: false, purge });
+			disabling = false;
+		} catch (err) {
+			error = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function update() {
+		busy = true;
+		error = '';
+		try {
+			await api.post('/nod/update', {});
+			await load();
+		} catch (err) {
+			error = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function stateLine(s: Status): string {
+		const parts = [stateText(s), t('nod169.version', { version: s.version })];
+		if (s.memory) parts.push(t('nod169.memory', { mib: Math.round(s.memory / 1048576) }));
+		return parts.join(' · ');
+	}
+
+	function stateText(s: Status): string {
+		if (s.state === 'failed') return t('nod169.state.failed', { step: s.error ?? '' });
+		return t(('nod169.state.' + s.state) as MessageKey);
+	}
+</script>
+
+{#if info?.available}
+	<div class="apps nod-app">
+		<label class="app">
+			<input
+				type="checkbox"
+				class="switch"
+				role="switch"
+				checked={on}
+				disabled={busy || (!on && (!!blocked || locked))}
+				onchange={(event) => ask(event.currentTarget.checked, event.currentTarget)}
+			/>
+			<span class="app-icon" aria-hidden="true"
+				><img src="/icons/nod.svg" alt="" width="22" height="22" /></span
+			>
+			<span>{t('nod169.title')}</span>
+		</label>
+	</div>
+	<p class="muted part nod-hint">{t('nod169.hint')}</p>
+	{#if info.nod}
+		<p class="part nod-state" role="status">
+			{stateLine(info.nod)}
+		</p>
+		{#if info.nod.update}
+			<p class="part">
+				<button class="btn" disabled={busy} onclick={update}
+					>{t('nod169.update', { version: info.version })}</button
+				>
+			</p>
+			<p class="muted part">{t('nod169.updateHint')}</p>
+		{/if}
+	{:else if locked}
+		<p class="muted part">{t('nod169.locked')}</p>
+	{:else if blocked}
+		<p class="muted part">{blocked}</p>
+	{/if}
+	{#if error && !enabling && !disabling}<p class="notice-error part" role="alert">{error}</p>{/if}
+{/if}
+
+{#if enabling && info}
+	<Dialog
+		title={t('nod169.enableTitle', { name })}
+		locked={busy}
+		onclose={() => (enabling = false)}
+	>
+		<form
+			class="nod-form"
+			onsubmit={(e) => {
+				e.preventDefault();
+				void enable();
+			}}
+		>
+			<fieldset>
+				<legend>{t('nod169.model')}</legend>
+				{#if info.ollama}
+					<label class="choice"
+						><input type="radio" name="nod-model" value="ollama" bind:group={kind} />
+						<span
+							><b>{t('nod169.model.ollama')}</b><small
+								>{t('nod169.model.ollamaHint', { host: info.ollama.host })}</small
+							></span
+						></label
+					>
+				{/if}
+				<label class="choice"
+					><input type="radio" name="nod-model" value="url" bind:group={kind} />
+					<span><b>{t('nod169.model.url')}</b><small>{t('nod169.model.urlHint')}</small></span
+					></label
+				>
+				<label class="choice"
+					><input type="radio" name="nod-model" value="later" bind:group={kind} />
+					<span><b>{t('nod169.model.later')}</b><small>{t('nod169.model.laterHint')}</small></span
+					></label
+				>
+			</fieldset>
+			{#if kind === 'url'}
+				<label class="field-row"
+					>{t('nod169.model.urlLabel')}<input
+						class="field"
+						type="url"
+						required
+						maxlength="300"
+						placeholder="http://192.168.10.5:11434"
+						bind:value={url}
+					/></label
+				>
+			{/if}
+			{#if kind !== 'later'}
+				<label class="field-row"
+					>{t('nod169.model.name')}<input
+						class="field"
+						type="text"
+						maxlength="200"
+						placeholder={t('nod169.model.namePlaceholder')}
+						bind:value={model}
+					/></label
+				>
+			{/if}
+			{#if !info.mcp}
+				<p class="hint">{t('nod169.mcpOff')}</p>
+				<label class="choice"
+					><input type="checkbox" bind:checked={mcpOn} /><span>{t('nod169.mcpOn')}</span></label
+				>
+			{/if}
+			<p class="hint">{t('nod169.rights')}</p>
+			<p class="hint">{t('nod169.memoryHint')}</p>
+			{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+			<div class="dialog-actions">
+				<button type="button" class="btn" disabled={busy} onclick={() => (enabling = false)}
+					>{t('common.cancel')}</button
+				>
+				<button type="submit" class="btn btn-primary" disabled={busy || (!info.mcp && !mcpOn)}
+					>{t('nod169.enable')}</button
+				>
+			</div>
+		</form>
+	</Dialog>
+{/if}
+
+{#if disabling}
+	<Dialog
+		title={t('nod169.disableTitle', { name })}
+		locked={busy}
+		onclose={() => (disabling = false)}
+	>
+		<p>{t('nod169.disableText')}</p>
+		<label class="choice"
+			><input type="checkbox" bind:checked={purge} /><span>{t('nod169.purge')}</span></label
+		>
+		{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+		<div class="dialog-actions">
+			<button type="button" class="btn" disabled={busy} onclick={() => (disabling = false)}
+				>{t('common.cancel')}</button
+			>
+			<button type="button" class="btn btn-danger" disabled={busy} onclick={disable}
+				>{purge ? t('nod169.disablePurge') : t('nod169.disable')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
+<style>
+	.nod-form {
+		display: grid;
+		gap: 12px;
+	}
+	.nod-form fieldset {
+		border: 0;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 8px;
+	}
+	.nod-form legend {
+		padding: 0;
+		margin-bottom: 6px;
+		font-weight: 600;
+	}
+	.choice {
+		display: flex;
+		gap: 10px;
+		align-items: flex-start;
+	}
+	.choice span {
+		display: grid;
+		gap: 2px;
+		overflow-wrap: anywhere;
+	}
+	.choice small {
+		color: var(--muted);
+	}
+	.field-row {
+		display: grid;
+		gap: 5px;
+	}
+	.nod-state {
+		overflow-wrap: anywhere;
+	}
+</style>

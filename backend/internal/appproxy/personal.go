@@ -1,0 +1,113 @@
+package appproxy
+
+// Names of one account (PLAN §149, Nod): titand gives an account's Nod a
+// name of its own (nod-<id>), in RAM only like the automatic names. Unlike
+// an app's name it is not guarded on page loads alone: every request –
+// pages, fetch, WebSocket, server-sent events – needs the pass of exactly
+// the account it belongs to, because the proxy hands the app that
+// account's access token (Authorization: Bearer). Without the pass the
+// request never reaches the app and the token never leaves titand. No
+// owner or administrator of the NAS gets in (appaccess.Manager.Owner).
+
+import (
+	"maps"
+	"net/http"
+	"slices"
+)
+
+// Personal is what the proxy needs to know of an account's name.
+type Personal struct {
+	// Port is the app's port on 127.0.0.1.
+	Port int
+	// Bearer is the app's own access token, sent only with the owner's pass.
+	Bearer string
+	// Owner is the account the name belongs to.
+	Owner string
+}
+
+// PersonalMCPPath is where a personal name answers TitanOS's MCP itself
+// (nod.MCPPath): the app reaches the NAS there with a token of its owner,
+// through the firewall's "apps" like every app, never through the app.
+const PersonalMCPPath = "/.titanos/mcp"
+
+// personalGatekeeper is the gate of personal names: the pass of a browser
+// and the account it was made for (appaccess.Manager.AdmitUser).
+type personalGatekeeper interface {
+	AdmitUser(cookie, app string) (string, bool)
+}
+
+// SetPersonal sets the names of single accounts (app → port and token).
+// An app of the same name in proxy.json or among the automatic names
+// gives way. Only a change publishes the names anew.
+func (m *Manager) SetPersonal(apps map[string]Personal) {
+	m.mu.Lock()
+	routes := map[string]Route{}
+	for app, p := range apps {
+		if !appRE.MatchString(app) || p.Port < 1 || p.Port > 65535 || slices.Contains(m.Reserved, p.Port) || p.Bearer == "" {
+			continue
+		}
+		routes[app] = Route{Enabled: true, Name: DNSLabel(app), Port: p.Port, LocalOnly: true}
+	}
+	same := maps.EqualFunc(routes, m.personalRoutes, func(a, b Route) bool { return a.Name == b.Name && a.Port == b.Port })
+	m.personal = maps.Clone(apps)
+	m.personalRoutes = routes
+	if !same {
+		m.proxies = map[string]*appHandler{}
+		m.recomputeAuto()
+	}
+	m.mu.Unlock()
+	if !same {
+		m.changed()
+	}
+}
+
+// personalFor returns the personal name of an app.
+func (m *Manager) personalFor(app string) (Personal, bool) {
+	if app == "" {
+		return Personal{}, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, ok := m.personalRoutes[app]; !ok {
+		return Personal{}, false
+	}
+	p, ok := m.personal[app]
+	return p, ok
+}
+
+// personalGate lets a request of a personal name through only with a
+// valid pass of its account; it answers the others itself.
+func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app string) bool {
+	if r.URL.Path == PersonalMCPPath {
+		p, _ := m.personalFor(app)
+		if m.PersonalMCP == nil || p.Owner == "" {
+			http.NotFound(w, r)
+			return false
+		}
+		in := r.Clone(r.Context())
+		in.URL.Path, in.URL.RawPath = "/mcp", ""
+		in.RequestURI = ""
+		m.PersonalMCP(w, in, p.Owner)
+		return false
+	}
+	gate, ok := m.Access.(personalGatekeeper)
+	if m.Access == nil || !ok {
+		http.Error(w, "This name is not available.", http.StatusForbidden)
+		return false
+	}
+	if r.URL.Path == EnterPath {
+		m.enter(w, r, app)
+		return false
+	}
+	if cookie, err := r.Cookie(gateCookie); err == nil {
+		if _, ok := gate.AdmitUser(cookie.Value, app); ok {
+			return true
+		}
+	}
+	if pageLoad(r) {
+		m.refuse(w, r, app)
+		return false
+	}
+	http.Error(w, "Sign in to TitanOS and open this app from there.", http.StatusForbidden)
+	return false
+}

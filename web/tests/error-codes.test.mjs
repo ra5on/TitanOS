@@ -33,6 +33,7 @@ const NOT_SHOWN = new Map([
 	['method_not_allowed', 'MCP endpoint, not called by the UI'],
 	['mcp_disabled', 'MCP endpoint, not called by the UI'],
 	['token_scope_required', 'requests with an API token (MCP, scripts)'],
+	['token_account', 'MCP on the name of a Nod: Nod asks, not the UI'],
 	// Codes of the tool catalog (catalog.go): they go into the tool result
 	// of an MCP client or of the agent's model, never into an API error.
 	['file_failed', 'tool result of the catalog'],

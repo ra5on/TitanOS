@@ -165,8 +165,13 @@ jobs:
           git commit -m "Nod $VERSION: Images festnageln"
           git push --force origin "$branch"
           gh label create nod-images --color 0E8A16 --description 'Pinned Nod images' 2>/dev/null || true
-          gh pr create --base main --head "$branch" --label nod-images --title "Nod $TAG: Images festnageln" --body \
-            "Neue Nod-Version $TAG (https://github.com/n8n-io/nod/releases/tag/$TAG), gebaut aus Commit $COMMIT und geprüft (scripts/nod/probe.py, Zusammenfassung im Lauf ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). Die Images liegen unter ghcr.io/$owner/titanos-nod-*; das NAS bekommt sie mit dem nächsten TitanOS-Release (Nod › Update)."
+          body="Neue Nod-Version $TAG (https://github.com/n8n-io/nod/releases/tag/$TAG), gebaut aus Commit $COMMIT und geprüft (scripts/nod/probe.py, Zusammenfassung im Lauf ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). Die Images liegen unter ghcr.io/$owner/titanos-nod-*; das NAS bekommt sie mit dem nächsten TitanOS-Release (Nod › Update)."
+          # The repository may not let Actions open pull requests: then an
+          # issue names the branch, and the owner (or Claude) opens it.
+          if ! gh pr create --base main --head "$branch" --label nod-images --title "Nod $TAG: Images festnageln" --body "$body"; then
+            gh issue create --label nod-images --title "Nod $TAG: Images bereit (Zweig $branch)" \
+              --body "$body Pull Request bitte von Hand öffnen: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...$branch"
+          fi
 
       - name: Issue on failure
         if: failure()

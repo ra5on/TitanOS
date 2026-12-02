@@ -103,6 +103,11 @@ type Manager struct {
 	// (auth.SessionID) still exists for the account and is not locked
 	// (auth.Sessions.Usable). Without it no pass is taken.
 	SessionUsable func(id, user string) bool
+	// Owner names the one account a personal app belongs to (Nod, PLAN
+	// §149): only that account may use it – no owner or administrator of
+	// the NAS, because behind it stands a token with that account's
+	// rights. ok is false for every other app. nil: no personal apps.
+	Owner func(app string) (owner string, ok bool)
 
 	mu       sync.RWMutex
 	settings Settings
@@ -217,6 +222,11 @@ func (m *Manager) Allows(user, app string) bool {
 	if !ok || account.Disabled {
 		return false
 	}
+	if m.Owner != nil {
+		if owner, personal := m.Owner(app); personal {
+			return owner != "" && owner == user
+		}
+	}
 	if account.Admin {
 		return true
 	}
@@ -232,6 +242,11 @@ func (m *Manager) Allows(user, app string) bool {
 // Gated tells whether page loads in a browser need the TitanOS login for
 // an app ("Anmeldung im Browser prüfen", on unless switched off).
 func (m *Manager) Gated(app string) bool {
+	if m.Owner != nil {
+		if _, personal := m.Owner(app); personal {
+			return true // a personal app is never open without its account
+		}
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return !m.settings.Apps[app].NoGate
@@ -375,4 +390,14 @@ func (m *Manager) use(nonce string, expiry time.Time) bool {
 func (m *Manager) Admit(cookie, app string) bool {
 	p, ok := m.verify("gate", cookie, app)
 	return ok && m.Allows(p.user, app)
+}
+
+// AdmitUser is Admit that also names the account the cookie was made for
+// (the proxy of a personal app passes its token on for that one only).
+func (m *Manager) AdmitUser(cookie, app string) (string, bool) {
+	p, ok := m.verify("gate", cookie, app)
+	if !ok || !m.Allows(p.user, app) {
+		return "", false
+	}
+	return p.user, true
 }

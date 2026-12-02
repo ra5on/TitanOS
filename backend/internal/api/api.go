@@ -55,6 +55,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/monitoring"
 	"github.com/ra5on/TitanOS/backend/internal/netbird"
 	"github.com/ra5on/TitanOS/backend/internal/network"
+	"github.com/ra5on/TitanOS/backend/internal/nod"
 	"github.com/ra5on/TitanOS/backend/internal/notes"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	"github.com/ra5on/TitanOS/backend/internal/nvr"
@@ -139,7 +140,9 @@ type Options struct {
 	// AppAccess holds which accounts may use which Docker app (PLAN 61);
 	// nil gives every app to owners and administrators only.
 	AppAccess *appaccess.Manager
-	Catalog   *catalog.Manager
+	// Nod gives single accounts a Nod of their own (PLAN §149); nil: none.
+	Nod     *nod.Manager
+	Catalog *catalog.Manager
 	// Terminal hands out the shell on the NAS and knows whether consoles are allowed.
 	Terminal *terminal.Manager
 	// Viewer runs the remote view of Docker apps (PLAN 63); nil leaves it out.
@@ -365,6 +368,7 @@ func New(opts Options) *Server {
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.devices = newDevices(opts, s.rateLimiter)
 	s.appDevices = newAppDevices(opts, func() int { return s.sessionStore().Stay() })
+	s.wireNod()
 	s.pimLive, s.pimCache = newPIMHub(), newPIMCache()
 	s.reminders = newCalendarReminders()
 	if s.sessions == nil {

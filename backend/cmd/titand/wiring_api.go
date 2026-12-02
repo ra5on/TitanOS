@@ -62,6 +62,7 @@ func (w *titand) wireAPI() error {
 		Docker:             w.containers,
 		AppProxy:           w.routes,
 		AppAccess:          w.appRights,
+		Nod:                w.nods,
 		Catalog:            w.appCatalog,
 		Terminal:           w.shells,
 		Viewer:             w.remoteView,
