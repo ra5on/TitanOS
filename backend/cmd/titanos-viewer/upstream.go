@@ -131,7 +131,9 @@ func startUpstream(ctx context.Context, c config) (pin, rule string, err error) 
 	srv := &http.Server{
 		Handler:           upstreamProxy(target, c.UpstreamHost, c.UpstreamBearer),
 		ReadHeaderTimeout: 10 * time.Second,
-		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		// HTTP/1.1 only: WebSocket stays an Upgrade the proxy passes on
+		// (no WebSocket over HTTP/2).
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}},
 	}
 	go func() {
 		if err := srv.ServeTLS(ln, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {

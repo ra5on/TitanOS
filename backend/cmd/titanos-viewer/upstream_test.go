@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +27,8 @@ const testBearer = "nod-token-0123456789abcdefghijklmnopqrstuvwxyz"
 // public host, only its own origin, only with the token.
 func fakeNod(t *testing.T, host string) *httptest.Server {
 	t.Helper()
+	echoed := make(chan struct{})
+	var once sync.Once
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host {
 			http.Error(w, "This host is not permitted.", http.StatusForbidden)
@@ -48,11 +51,29 @@ func fakeNod(t *testing.T, host string) *httptest.Server {
 			typ, data, err := c.Read(r.Context())
 			if err == nil {
 				_ = c.Write(r.Context(), typ, append([]byte("echo "), data...))
+				once.Do(func() { close(echoed) })
 			}
 			c.Close(websocket.StatusNormalClosure, "")
 			return
 		}
-		io.WriteString(w, "<!doctype html><title>Nod</title><p id=ok>Nod da</p>")
+		if r.URL.Path == "/slow" {
+			// Holds the page's load event until the socket answered, so
+			// that --dump-dom sees its message.
+			select {
+			case <-echoed:
+				time.Sleep(300 * time.Millisecond)
+			case <-time.After(5 * time.Second):
+			}
+			w.Header().Set("Content-Type", "image/gif")
+			w.Write([]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"))
+			return
+		}
+		io.WriteString(w, `<!doctype html><title>Nod</title><p id=ok>Nod da</p><p id=ws>-</p><img src="/slow" alt=""><script>
+const s = new WebSocket("wss://" + location.host + "/ws");
+s.onopen = () => s.send("aus Chromium");
+s.onmessage = (e) => { document.getElementById("ws").textContent = e.data; };
+s.onerror = () => { document.getElementById("ws").textContent = "ws error"; };
+</script>`)
 	}))
 }
 
@@ -196,5 +217,9 @@ func TestUpstreamRealChromium(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "Nod da") {
 		t.Fatalf("page: %s", out)
+	}
+	// The page's own WebSocket, through the proxy, with the token.
+	if !strings.Contains(string(out), "echo aus Chromium") {
+		t.Fatalf("websocket from Chromium: %s", out)
 	}
 }
