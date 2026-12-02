@@ -3,8 +3,8 @@
   "tag": "nod-v0.10.6",
   "commit": "0c6e9b53eee0a69da117caa13f75706ebd2712f2",
   "images": {
-    "server": "",
-    "browser": "",
-    "workspace": ""
+    "server": "ghcr.io/ra5on/titanos-nod-server@sha256:5017da8d21eec69f3baab4ff21370505d09e6ac647d63956a559fac853702884",
+    "browser": "ghcr.io/ra5on/titanos-nod-browser@sha256:db3aafb3790f7066a42ab2e75c482893c3c97127e9e9bc0c2bd1d7583b3b46f3",
+    "workspace": "ghcr.io/ra5on/titanos-nod-workspace@sha256:35baeddb4bc660c99c8e4af0f67a77d13b07dd019ee668450952da715fed8a06"
   }
 }
