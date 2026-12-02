@@ -19,7 +19,8 @@
 	import { clearFrameCommands } from './menubar/state.svelte.ts';
 	import { sources } from './sources.svelte.ts';
 	import DirectView from './DirectView.svelte';
-	import { chooseDirect, directChosen, hasOwnStream } from './direct.ts';
+	import { chooseDirect, directChosen, hasOwnStream, onlyDirect } from './direct.ts';
+	import DirectOnly from './DirectOnly.svelte';
 	import { registerWindowMenu } from './window-commands.ts';
 	import { WindowDrag } from './window-drag.svelte.ts';
 	import { hookDeskKeys } from './window-keys.ts';
@@ -327,12 +328,13 @@
 	// PLAN 75-14: an app with its own desktop stream shows it directly; the
 	// remote view when the account chose it or the app was not reached.
 	const dockerApp = $derived(win.app.startsWith('docker:') ? win.app.slice('docker:'.length) : '');
-	const ownStream = $derived(
-		!!dockerApp && hasOwnStream(sources.mine?.find((m) => m.app === dockerApp)?.stream),
-	);
+	const stream = $derived(sources.mine?.find((m) => m.app === dockerApp)?.stream);
+	const ownStream = $derived(!!dockerApp && hasOwnStream(stream));
+	// 1.71: Nod never takes the remote view (it cannot show it).
+	const directOnly = $derived(!!dockerApp && onlyDirect(stream));
 	let directOn = $state(directChosen(untrack(() => win.app.replace(/^docker:/, ''))));
 	let directFailed = $state(false);
-	const direct = $derived(ownStream && directOn && !directFailed);
+	const direct = $derived(ownStream && (directOn || directOnly) && !directFailed);
 	function switchDirect(on: boolean) {
 		chooseDirect(dockerApp, on);
 		directOn = on;
@@ -444,7 +446,7 @@
 					{external}
 					{webapp}
 					{view}
-					{ownStream}
+					ownStream={ownStream && !directOnly}
 					{direct}
 					{directOn}
 					{directFailed}
@@ -520,6 +522,12 @@
 								name={win.title}
 							/>{/snippet}
 					</DirectView>
+				{:else if directOnly}
+					<DirectOnly
+						title={win.title}
+						onretry={() => (directFailed = false)}
+						onopentab={openTab}
+					/>
 				{:else}
 					{#await import('./RemoteView.svelte') then { default: RemoteView }}
 						<RemoteView
