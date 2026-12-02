@@ -100,6 +100,10 @@ func chromeArgs(cfg config, w, h int, scale float64) []string {
 		// Only this one key: every other certificate is checked as before.
 		args = append(args, "--ignore-certificate-errors-spki-list="+cfg.TrustKey)
 	}
+	if cfg.HostRules != "" {
+		// 1.72: the app's public name goes to the agent's own proxy.
+		args = append(args, "--host-resolver-rules="+cfg.HostRules)
+	}
 	return append(args, cfg.URL)
 }
 

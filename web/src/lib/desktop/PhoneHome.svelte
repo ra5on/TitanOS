@@ -46,8 +46,7 @@
 		type PhonePrefs,
 	} from './phone-home.ts';
 	import { openTab, programs, vmScreens, type Program } from './programs.svelte.ts';
-	import { sources, watchSources } from './sources.svelte.ts';
-	import { onlyDirect } from './direct.ts';
+	import { watchSources } from './sources.svelte.ts';
 	import { desktop, loadDesktop, savePrefs } from './wm.svelte.ts';
 	import { dayTint, wallpaperCss } from './wallpapers.ts';
 	import { WIDGET_TEXT } from './widget-text.ts';
@@ -142,10 +141,6 @@
 	// PLAN 63: a Docker app opens full screen in its remote view (a history
 	// entry of its own, so the phone's Back returns to the grid).
 	const remote = $derived(page.state.remote ? (byKey.get(page.state.remote) ?? null) : null);
-	// 1.71: Nod opens directly under its own name; the remote view cannot show it.
-	const remoteDirect = $derived(
-		!!remote && onlyDirect(sources.mine?.find((m) => 'docker:' + m.app === remote.key)?.stream),
-	);
 	function open(p: Program, from?: HTMLElement | null) {
 		void openPhoneProgram(p, from);
 	}
@@ -527,30 +522,17 @@
 
 {#if remote}
 	<div class="remote-full">
-		{#if remoteDirect}
-			{#await import('./PhoneDirect.svelte') then { default: PhoneDirect }}
-				<PhoneDirect
-					app={remote.key.replace(/^docker:/, '')}
-					title={remote.label}
-					onback={() => history.back()}
-					onopentab={() => remote && openTab(remote.key, remote.href)}
-				/>
-			{:catch}
-				<p class="load-failed">{t('desktop.window.loadFailed')}</p>
-			{/await}
-		{:else}
-			{#await import('./RemoteView.svelte') then { default: RemoteView }}
-				<RemoteView
-					app={remote.key.replace(/^docker:/, '')}
-					title={remote.label}
-					phone
-					onback={() => history.back()}
-					onopentab={() => remote && openTab(remote.key, remote.href)}
-				/>
-			{:catch}
-				<p class="load-failed">{t('desktop.window.loadFailed')}</p>
-			{/await}
-		{/if}
+		{#await import('./RemoteView.svelte') then { default: RemoteView }}
+			<RemoteView
+				app={remote.key.replace(/^docker:/, '')}
+				title={remote.label}
+				phone
+				onback={() => history.back()}
+				onopentab={() => remote && openTab(remote.key, remote.href)}
+			/>
+		{:catch}
+			<p class="load-failed">{t('desktop.window.loadFailed')}</p>
+		{/await}
 	</div>
 {/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->

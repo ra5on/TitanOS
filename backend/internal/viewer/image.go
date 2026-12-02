@@ -139,6 +139,14 @@ func (m *Manager) PrepareImage() {
 // there is none; it starts getting the image of this release (once at a
 // time). Until that one is ready, an earlier image that is still loaded
 // stands in.
+// currentImage tells whether image is the one of this release (not the
+// stand-in of an earlier release).
+func (m *Manager) currentImage(image string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return image != "" && image == m.image.id && m.image.status.State == "ready"
+}
+
 func (m *Manager) readyImage() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -290,8 +290,6 @@
 	"desktop.direct.useRemote": "Show through remote view",
 	"desktop.direct.useDirect": "Show directly",
 	"desktop.direct.notReached": "Not reachable directly (e.g. through Cloudflare or opened by IP): remote view.",
-	"desktop.direct.only.title": "Not reachable directly",
-	"desktop.direct.only.text": "{app} opens only under its own name. That does not work through this address (e.g. an IP address or Cloudflare). Open it in a tab of its own or reach TitanOS by its name.",
 	"desktop.window.restore": "Restore",
 	"desktop.window.unfold": "Unfold side bar",
 	"desktop.side.images": "Images",

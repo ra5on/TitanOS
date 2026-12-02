@@ -11,12 +11,6 @@ export function hasOwnStream(stream: string | undefined): boolean {
 	return stream === 'novnc' || stream === 'selkies' || stream === 'kasmvnc' || stream === 'nod';
 }
 
-/** 1.71: Nod has no web container, so the remote view can never show it;
- * it opens only directly (window, phone full screen) or in a tab of its own. */
-export function onlyDirect(stream: string | undefined): boolean {
-	return stream === 'nod';
-}
-
 function read(): Record<string, 'direct' | 'remote'> {
 	try {
 		const raw = JSON.parse(localStorage.getItem(key) ?? '{}');
