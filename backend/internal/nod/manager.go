@@ -338,6 +338,9 @@ func (m *Manager) bring(user string, wait bool) {
 		}
 	}
 	m.setState(user, "starting", "")
+	// The name comes first: write asks the proxy for it (the public
+	// address of Nod), and the proxy knows only published names.
+	m.publish()
 	file, err := m.write(e)
 	if err != nil {
 		fail("files", err)
@@ -354,7 +357,6 @@ func (m *Manager) bring(user string, wait bool) {
 			return
 		}
 	}
-	m.publish()
 	args := []string{"up", "--detach", "--remove-orphans"}
 	if wait {
 		args = append(args, "--wait", "--wait-timeout", "300")
