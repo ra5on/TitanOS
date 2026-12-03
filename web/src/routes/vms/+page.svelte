@@ -433,7 +433,8 @@
 		position: fixed;
 		inset: 0;
 		z-index: 60;
-		padding-top: env(safe-area-inset-top);
+		/* 1.81: held sideways the notch is at a side (mobile review). */
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 		background: var(--screen-bg);
 	}
 	.screen-area.full .frame {

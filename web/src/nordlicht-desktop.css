@@ -195,7 +195,8 @@
 /* The glass rim remains visible around a dialog, while the fields and log
    output have a reliable background. Keyboard focus stays inside the native dialog. */
 [data-nord-desktop] dialog.tile:not(.as-menu) {
-	background: color-mix(in srgb, var(--nord-paper) 88%, var(--dialog-bg));
+	--dialog-actions-bg: color-mix(in srgb, var(--nord-paper) 88%, var(--dialog-bg));
+	background: var(--dialog-actions-bg);
 	border-color: var(--nord-line);
 }
 [data-nord-desktop] dialog.tile > h2 {

@@ -2373,3 +2373,75 @@ export function cutTextIn() {
   }
   return found;
 }
+
+/**
+ * 1.81 (mobile review): the tap targets of the page that are smaller than
+ * 44 × 44 px. Run in the page with page.evaluate. A target is a button, a
+ * link (not one inside running text), a tab, a switch, a check box or radio
+ * (measured as its label when it is in one) and a summary. Its hit area is
+ * its box or a larger invisible ::before/::after (positioned absolutely on
+ * it), the way a touch reaches it. Hidden targets, those inside a closed
+ * part and the A–Z register's letters (one target together) are left out.
+ * Returns { total, small: [description …] }.
+ */
+export function smallTapTargets() {
+  const MIN = 43.5;
+  const sel = [
+    "button",
+    "a[href]",
+    '[role="button"]',
+    '[role="tab"]',
+    '[role="switch"]',
+    '[role="menuitem"]',
+    "summary",
+    'input[type="checkbox"]',
+    'input[type="radio"]',
+  ].join(",");
+  const name = (el) =>
+    el.tagName.toLowerCase() +
+    (typeof el.className === "string" && el.className.trim()
+      ? "." + el.className.trim().split(/\s+/).filter((c) => !c.startsWith("svelte-")).slice(0, 2).join(".")
+      : "") +
+    ` "${(el.getAttribute("aria-label") || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 24)}"`;
+  /** The box of an absolutely positioned pseudo element on el, if any. */
+  const pseudo = (el, which, r) => {
+    const cs = getComputedStyle(el, which);
+    if (cs.content === "none" || cs.content === "normal" || cs.display === "none") return null;
+    if (cs.position !== "absolute") return null;
+    // Placed against the padding box of el: its size from the insets.
+    const own = getComputedStyle(el);
+    const px = (v) => (v.endsWith("px") ? parseFloat(v) : NaN);
+    const [t, rt, b, l] = [px(cs.top), px(cs.right), px(cs.bottom), px(cs.left)];
+    const padW = r.width - parseFloat(own.borderLeftWidth) - parseFloat(own.borderRightWidth);
+    const padH = r.height - parseFloat(own.borderTopWidth) - parseFloat(own.borderBottomWidth);
+    const w = !isNaN(l) && !isNaN(rt) ? padW - l - rt : px(cs.width);
+    const h = !isNaN(t) && !isNaN(b) ? padH - t - b : px(cs.height);
+    return { width: w || 0, height: h || 0 };
+  };
+  const seen = new Set();
+  let total = 0;
+  const small = [];
+  for (let el of document.querySelectorAll(sel)) {
+    if (el.closest('[aria-hidden="true"], [inert], .sr-only, [data-contact-index]')) continue;
+    if ((el.type === "checkbox" || el.type === "radio") && el.closest("label")) el = el.closest("label");
+    if (seen.has(el)) continue;
+    seen.add(el);
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1 || cs.visibility !== "visible" || +cs.opacity === 0) continue;
+    // A link in running text is no tap target of its own (WCAG 2.5.8 "inline").
+    if (el.tagName === "A" && cs.display === "inline" && el.closest("p, .hint, .muted, small")) continue;
+    total++;
+    let w = r.width;
+    let h = r.height;
+    for (const p of ["::before", "::after"]) {
+      const box = pseudo(el, p, r);
+      if (box) {
+        w = Math.max(w, box.width);
+        h = Math.max(h, box.height);
+      }
+    }
+    if (w < MIN || h < MIN) small.push(`${name(el)} ${Math.round(w)}×${Math.round(h)}`);
+  }
+  return { total, small };
+}

@@ -40,4 +40,10 @@
 		color: var(--text);
 		font-weight: 500;
 	}
+	/* 1.81 (mobile review): by touch the languages are 44 px high. */
+	@media (pointer: coarse) {
+		button {
+			height: 44px;
+		}
+	}
 </style>

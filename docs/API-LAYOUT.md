@@ -102,7 +102,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | tmail | `tmail.go`, `tmail_messages.go`, `tmail_unified.go` | `tmailArea` | 3 |
 | tokens | `tokens.go` | `tokensArea` | 2 |
 | tool | `tool_env.go` | – | 0 |
-| ui | `ui.go` | – | 0 |
+| ui | `ui.go` | – | 1 |
 | update | `update.go` | `updateArea` | 0 |
 | ups | `ups.go` | `upsArea` | 0 |
 | usb | `usb.go` | `usbArea` | 0 |

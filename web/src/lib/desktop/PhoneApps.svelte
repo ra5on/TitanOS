@@ -308,4 +308,10 @@
 			backdrop-filter: none;
 		}
 	}
+	/* 1.81 (mobile review): by touch the filters are at least 44 px high. */
+	@media (pointer: coarse) {
+		.chips button {
+			min-height: 44px;
+		}
+	}
 </style>

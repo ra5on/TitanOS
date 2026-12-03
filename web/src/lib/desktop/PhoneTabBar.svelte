@@ -56,7 +56,8 @@
 
 <style>
 	:global(body:has(dialog[open])) .tabbar,
-	:global(body:has(.phone-bar [aria-haspopup='menu'][aria-expanded='true'])) .tabbar {
+	:global(body:has(.phone-bar [aria-haspopup='menu'][aria-expanded='true'])) .tabbar,
+	:global(:root[data-keyboard]) .tabbar {
 		visibility: hidden;
 	}
 	.tabbar {
@@ -110,6 +111,27 @@
 	a:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: -2px;
+	}
+	/* 1.81 (mobile review: 140 of 390 px held sideways went to the two
+	   bars): a phone held sideways gets a flat bar, symbol and name side by
+	   side, 44 px high like its targets, just above the home indicator. */
+	@media (pointer: coarse) and (max-height: 500px) {
+		.tabbar {
+			bottom: calc(2px + env(safe-area-inset-bottom));
+			padding: 0;
+			border: 0;
+			box-shadow:
+				inset 0 0 0 1px rgb(220 247 255 / 0.28),
+				inset 0 1px 1px rgb(255 255 255 / 0.2),
+				0 4px 14px rgb(1 9 17 / 0.34);
+		}
+		a {
+			flex-direction: row;
+			gap: 6px;
+			min-height: 44px;
+			border-radius: 22px;
+			font-size: 0.8125rem;
+		}
 	}
 	@media (prefers-reduced-transparency: reduce) {
 		.tabbar {

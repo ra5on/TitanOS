@@ -10,6 +10,8 @@
 	import '../nordlicht-phone.css';
 	import '../nordlicht-desktop.css';
 	import '../ios.css';
+	// 1.81: tap targets of at least 44 px by touch (loaded last).
+	import '../touch.css';
 	import PhoneWallpaper from '#lib/components/PhoneWallpaper.svelte';
 
 	import { onMount } from 'svelte';

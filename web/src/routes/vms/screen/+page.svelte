@@ -154,7 +154,14 @@
 		z-index: 40;
 		display: flex;
 		flex-direction: column;
+		/* 1.81 (mobile review): held sideways the notch is at a side; the
+		   picture and the bars stay beside it (viewport-fit=cover, app.html). */
+		padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 		background: var(--bg);
+	}
+	/* The bar below it keeps the home indicator's room, not the key bar between. */
+	.window :global(.keybar) {
+		padding-bottom: var(--space-2);
 	}
 	.screen-bar {
 		flex-wrap: wrap;
@@ -163,7 +170,7 @@
 		align-items: center;
 		gap: var(--space-1);
 		min-height: 28px;
-		padding: var(--space-1) var(--space-4);
+		padding: var(--space-1) var(--space-4) calc(var(--space-1) + env(safe-area-inset-bottom));
 		border-top: 1px solid var(--border);
 		/* Style W4 (0.74): the status bar of the window, as in the other views. */
 		background: color-mix(in srgb, var(--surface) 92%, var(--bg));
@@ -191,5 +198,13 @@
 		position: relative;
 		flex: 1 1 auto;
 		min-height: 0;
+	}
+	/* 1.81 (mobile review): by touch the buttons of the bar are 44 px high, not 28. */
+	@media (pointer: coarse) {
+		.screen-bar button {
+			height: auto;
+			min-height: 44px;
+			padding: 0 var(--space-3);
+		}
 	}
 </style>

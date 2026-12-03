@@ -176,9 +176,9 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-		min-height: calc(64px + var(--phone-top));
-		padding: calc(12px + var(--phone-top)) calc(var(--space-1-5) + env(safe-area-inset-right)) 0
-			calc(6px + env(safe-area-inset-left));
+		min-height: calc(var(--phone-bar-height) + var(--phone-top));
+		padding: calc(var(--phone-bar-pad) + var(--phone-top))
+			calc(var(--space-1-5) + env(safe-area-inset-right)) 0 calc(6px + env(safe-area-inset-left));
 		border-bottom: 1px solid var(--border);
 		background: var(--header);
 		flex: none;

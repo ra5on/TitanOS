@@ -291,11 +291,19 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);
-		height: calc(64px + var(--phone-top));
-		padding: calc(12px + var(--phone-top)) calc(var(--space-2) + env(safe-area-inset-right)) 0
-			calc(8px + env(safe-area-inset-left));
+		min-height: calc(var(--phone-bar-height) + var(--phone-top));
+		padding: calc(var(--phone-bar-pad) + var(--phone-top))
+			calc(var(--space-2) + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left));
 		background: var(--header);
 		border-bottom: 1px solid var(--border);
+	}
+	/* 1.81: held sideways the bar is just as high as its buttons; the line
+	   below it takes no room. */
+	@media (pointer: coarse) and (max-height: 500px) {
+		.phone-bar {
+			border-bottom: 0;
+			box-shadow: 0 1px 0 var(--border);
+		}
 	}
 	.heading {
 		display: flex;

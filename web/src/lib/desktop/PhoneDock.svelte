@@ -184,7 +184,10 @@
 	:global(body:has(.phone-bar [aria-haspopup='menu'][aria-expanded='true'])) .resting,
 	:global(body:has(dialog[open])) .resting,
 	:global(body:has(.phone-bar [aria-haspopup='menu'][aria-expanded='true'])) .handle,
-	:global(body:has(dialog[open])) .handle {
+	:global(body:has(dialog[open])) .handle,
+	/* 1.81: nor while the keyboard is open (lib/desktop/keyboard.svelte.ts). */
+	:global(:root[data-keyboard]) .resting,
+	:global(:root[data-keyboard]) .handle {
 		visibility: hidden;
 	}
 

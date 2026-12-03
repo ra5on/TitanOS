@@ -168,4 +168,11 @@
 			display: none;
 		}
 	}
+	/* 1.81 (mobile review): by touch the symbol buttons are 44 × 44 px. */
+	@media (pointer: coarse) {
+		.icon-tool {
+			width: 44px;
+			height: 44px;
+		}
+	}
 </style>

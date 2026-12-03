@@ -84,4 +84,10 @@
 		outline-offset: 2px;
 		border-radius: var(--radius-small);
 	}
+	/* 1.81 (mobile review): by touch the switch is at least 44 px high. */
+	@media (pointer: coarse) {
+		.view-switch {
+			min-height: 44px;
+		}
+	}
 </style>

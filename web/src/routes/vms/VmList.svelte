@@ -309,4 +309,11 @@
 			height: 2.75rem;
 		}
 	}
+	/* 1.81 (mobile review): by touch the buttons are 44 × 44 px. */
+	@media (pointer: coarse) {
+		.add {
+			width: 44px;
+			height: 44px;
+		}
+	}
 </style>

@@ -2,13 +2,19 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/base64"
 	"html"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // cspMeta finds the policy SvelteKit writes into index.html (see
@@ -72,9 +78,10 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 		}
 		return narrowFrames(built(), sources)
 	}
-	agentIndex := sync.OnceValues(func() ([]byte, error) { return agentIndexHTML(ui) })
-	notesIndex := sync.OnceValues(func() ([]byte, error) { return homeAppHTML(ui, notesHomeApp) })
-	nodIndex := sync.OnceValues(func() ([]byte, error) { return homeAppHTML(ui, nodHomeApp) })
+	cache := newUIFiles(ui)
+	agentIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(agentIndexHTML(ui)) })
+	notesIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(homeAppHTML(ui, notesHomeApp)) })
+	nodIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(homeAppHTML(ui, nodHomeApp)) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == assistPrefix || strings.HasPrefix(r.URL.Path, assistPrefix+"/") {
 			http.NotFound(w, r)
@@ -112,33 +119,27 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Security-Policy", csp())
 			if name == "agent" || strings.HasPrefix(name, "agent/") {
-				if data, err := agentIndex(); err == nil {
-					w.Header().Set("Content-Type", "text/html; charset=utf-8")
-					if r.Method == http.MethodGet {
-						_, _ = w.Write(data)
-					}
+				if blob, err := agentIndex(); err == nil {
+					blob.serve(w, r)
 					return
 				}
 			}
 			if name == "notizen" || strings.HasPrefix(name, "notizen/") {
-				if data, err := notesIndex(); err == nil {
-					w.Header().Set("Content-Type", "text/html; charset=utf-8")
-					if r.Method == http.MethodGet {
-						_, _ = w.Write(data)
-					}
+				if blob, err := notesIndex(); err == nil {
+					blob.serve(w, r)
 					return
 				}
 			}
 			// 1.80: the account's own Nod as a page of its own (owner: "wie
 			// der Agent eine eigene /-Adresse"), also on the home screen.
 			if name == "nod" || strings.HasPrefix(name, "nod/") {
-				if data, err := nodIndex(); err == nil {
-					w.Header().Set("Content-Type", "text/html; charset=utf-8")
-					if r.Method == http.MethodGet {
-						_, _ = w.Write(data)
-					}
+				if blob, err := nodIndex(); err == nil {
+					blob.serve(w, r)
 					return
 				}
+			}
+			if cache.serve(w, r, "index.html") {
+				return
 			}
 			http.ServeFileFS(w, r, ui, "index.html")
 			return
@@ -152,8 +153,165 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+		if cache.serve(w, r, name) {
+			return
+		}
 		files.ServeHTTP(w, r)
 	})
+}
+
+// 1.81 (mobile review: every page loaded 1.6–1.9 MB of JavaScript, the
+// German texts alone 677 KB, and titand sent all of it uncompressed): the
+// files of the web UI go out gzip-compressed to a browser that accepts it,
+// with an ETag of their content, so that a page loaded again (index.html,
+// the service worker, the manifests have "no-cache") is a 304. Both are made
+// once per file on its first request and kept in RAM; the build has no
+// compressed copies, since titand itself lives in RAM. Brotli would need a
+// library beyond the standard one.
+
+// uiCompressible are the kinds of files that are text and worth compressing.
+var uiCompressible = map[string]bool{
+	".js": true, ".mjs": true, ".css": true, ".json": true, ".svg": true,
+	".html": true, ".webmanifest": true, ".txt": true, ".md": true,
+	".xml": true, ".map": true, ".wasm": true,
+}
+
+// uiMinGzip: smaller files gain less than the work and the extra header cost.
+const uiMinGzip = 1024
+
+// uiBlob is one file of the UI as it goes out: its ETag, its bytes (only
+// kept for the pages put together in titand) and its gzip form (nil when
+// not worth it).
+type uiBlob struct {
+	name  string
+	etag  string
+	ctype string
+	data  []byte
+	gz    []byte
+	text  bool
+}
+
+// uiFiles keeps the uiBlob of each file of ui once it was asked for.
+type uiFiles struct {
+	ui    fs.FS
+	mu    sync.Mutex
+	files map[string]*uiFileEntry
+}
+
+type uiFileEntry struct {
+	once sync.Once
+	blob *uiBlob
+}
+
+func newUIFiles(ui fs.FS) *uiFiles {
+	return &uiFiles{ui: ui, files: map[string]*uiFileEntry{}}
+}
+
+// blob reads name once: its hash and, for text, its gzip form. The bytes
+// themselves stay in the embedded files.
+func (c *uiFiles) blob(name string) *uiBlob {
+	c.mu.Lock()
+	e := c.files[name]
+	if e == nil {
+		e = &uiFileEntry{}
+		c.files[name] = e
+	}
+	c.mu.Unlock()
+	e.once.Do(func() {
+		data, err := fs.ReadFile(c.ui, name)
+		if err != nil {
+			return
+		}
+		b := newUIBlob(name, data)
+		b.data = nil
+		e.blob = b
+	})
+	return e.blob
+}
+
+// serve answers r with the gzip form of the file name of the UI and reports
+// true. Otherwise it only sets the ETag (and Vary for text) and reports
+// false: the caller's file server then sends the plain file and answers
+// If-None-Match with a 304 by that ETag.
+func (c *uiFiles) serve(w http.ResponseWriter, r *http.Request, name string) bool {
+	b := c.blob(name)
+	if b == nil {
+		return false
+	}
+	if b.gz != nil && acceptsGzip(r) {
+		b.serveGzip(w, r)
+		return true
+	}
+	if b.text {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	w.Header().Set("ETag", `"`+b.etag+`"`)
+	return false
+}
+
+func newUIBlob(name string, data []byte) *uiBlob {
+	sum := sha256.Sum256(data)
+	b := &uiBlob{
+		name: name,
+		etag: base64.RawURLEncoding.EncodeToString(sum[:18]),
+		data: data,
+		text: uiCompressible[strings.ToLower(path.Ext(name))],
+	}
+	// The type as the file server would name it: by the extension, else
+	// by the content (which the gzip form would hide).
+	if b.ctype = mime.TypeByExtension(path.Ext(name)); b.ctype == "" {
+		b.ctype = http.DetectContentType(data)
+	}
+	if b.text && len(data) >= uiMinGzip {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		_, _ = zw.Write(data)
+		if zw.Close() == nil && buf.Len() < len(data)*9/10 {
+			b.gz = buf.Bytes()
+		}
+	}
+	return b
+}
+
+// blobOf is the uiBlob of a page put together in titand (index.html with
+// the home-screen links of an app).
+func blobOf(data []byte, err error) (*uiBlob, error) {
+	if err != nil {
+		return nil, err
+	}
+	return newUIBlob("index.html", data), nil
+}
+
+// serve answers r with a page put together in titand.
+func (b *uiBlob) serve(w http.ResponseWriter, r *http.Request) {
+	if b.gz != nil && acceptsGzip(r) {
+		b.serveGzip(w, r)
+		return
+	}
+	if b.text {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	w.Header().Set("ETag", `"`+b.etag+`"`)
+	http.ServeContent(w, r, b.name, time.Time{}, bytes.NewReader(b.data))
+}
+
+// serveGzip sends the gzip form. Its ETag differs from the plain one: the
+// bytes differ, and a cache must not answer one with the other.
+func (b *uiBlob) serveGzip(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Add("Vary", "Accept-Encoding")
+	h.Set("ETag", `"`+b.etag+`-gz"`)
+	h.Set("Content-Encoding", "gzip")
+	// Never the type of the gzip bytes themselves.
+	if h.Get("Content-Type") == "" {
+		h.Set("Content-Type", b.ctype)
+	}
+	// ServeContent leaves out the length of an encoded body; a whole answer
+	// has it (a 304 drops it again, a range names its own).
+	if r.Header.Get("Range") == "" {
+		h.Set("Content-Length", strconv.Itoa(len(b.gz)))
+	}
+	http.ServeContent(w, r, b.name, time.Time{}, bytes.NewReader(b.gz))
 }
 
 func isFile(fsys fs.FS, name string) bool {

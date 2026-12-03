@@ -893,4 +893,23 @@
 			font-size: var(--text-base);
 		}
 	}
+	/* 1.81 (mobile review): by touch the name, the sorting, "Kompakt" and ⋯ take at least 44 × 44 px. */
+	@media (pointer: coarse) {
+		.density {
+			min-height: 44px;
+		}
+		th button {
+			min-width: 44px;
+			min-height: 44px;
+		}
+		.share-name {
+			min-width: 44px;
+			min-height: 44px;
+		}
+		.more {
+			width: 44px;
+			min-width: 44px;
+			min-height: 44px;
+		}
+	}
 </style>

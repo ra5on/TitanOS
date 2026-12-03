@@ -1663,11 +1663,13 @@
 		color: var(--muted);
 		cursor: default;
 	}
+	/* The arrow stands a little into the margin, like iOS; only to the left
+	   (1.81: to both sides the row was 8 px wider than the screen). */
 	.level-head {
 		display: flex;
 		align-items: center;
 		min-height: 44px;
-		margin: 0 calc(-1 * var(--space-2));
+		margin: 0 0 0 calc(-1 * var(--space-2));
 	}
 	.big {
 		margin: 0;
