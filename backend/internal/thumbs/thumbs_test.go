@@ -364,3 +364,17 @@ func TestRealFFmpeg(t *testing.T) {
 		t.Fatalf("heic thumbnail %v", b)
 	}
 }
+
+// 1.75: a TIFF (and the raw formats built on it) gives its date as well.
+func TestReadPhotoTIFF(t *testing.T) {
+	data := exifJPEG(t, 4, 4, 1, "2023:08:15 07:45:00")
+	// The EXIF block of the JPEG is a TIFF: it starts after "Exif\0\0".
+	start := bytes.Index(data, []byte("Exif\x00\x00")) + 6
+	photo := ReadPhoto(bytes.NewReader(data[start:]))
+	if photo.Taken.Year() != 2023 || photo.Taken.Month() != 8 {
+		t.Fatalf("taken: %v", photo.Taken)
+	}
+	if got := ReadPhoto(bytes.NewReader([]byte("II*\x00short"))); !got.Taken.IsZero() {
+		t.Fatalf("broken TIFF dated: %v", got.Taken)
+	}
+}

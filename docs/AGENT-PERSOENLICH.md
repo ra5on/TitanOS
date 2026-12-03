@@ -135,13 +135,13 @@ Inhaber 29.11.2026 (PLAN §133, Ende): Die Agenten (eingebauter KI-Agent und per
 
 ## Bessere Antworten (seit 1.54)
 
-Entscheidungen des Inhabers vom 29.11.2026 (PLAN §142/§143). 1.54 ist der Prüfstein. Bringt es keine deutliche Verbesserung, wird der Agent auf Hermes Agent oder OpenClaw umgebaut.
+Entscheidungen des Inhabers vom 29.11.2026 (PLAN §142/§143). Der eigene Agent bleibt und wird ausgebaut (PLAN §122, §150); Hermes Agent, OpenClaw und Murmur sind gestrichen.
 
 - **Denkstufe und Kontextfenster je Modell:** einstellbar unter Einstellungen › Agent-Berechtigungen › „Modell“, nur für Besitzer und Administratoren. Die Einstellung gilt NAS-weit für alle Konten und auch für den archivierten KI-Agenten, wo dessen eigene Einstellung „Standard“ ist. Gespeichert in `/config/system/personal-agent-tuning.json`, API `GET/PUT /api/v1/personal-agent/tuning`.
   - Ab Werk denken Modelle mit Stufen auf „Mittel“. Modelle, die Denken nur an- und ausschalten, bleiben ab Werk aus wie bisher. Ohne Denken heißt es „vom Modell nicht unterstützt“.
   - Das Fenster ist ab Werk höchstens 16 384 Token; wählbar sind 4096 bis 131 072, bis zur Grenze des Modells.
   - Der Vorschlag ist eine Schätzung: Gewichte plus Cache (Schichten × KV-Köpfe × Kopfgröße × 2 Byte je Token) müssen in 90 % des freien Grafikspeichers passen. Über dem Vorschlag erscheint eine Warnung. Ohne Grafikkarte mit Speicherangabe gibt es keinen Vorschlag.
-  - Eine Antwort darf seitdem 8 Minuten dauern (4 je Runde), 8 Runden, 14 Aufrufe und 64 000 Zeichen Ergebnisse umfassen.
+  - Eine Antwort darf seit 1.75 15 Minuten dauern (4 je Runde), 24 Runden, 48 Aufrufe und 240 000 Zeichen Ergebnisse umfassen (vorher 8 Minuten, 8 Runden, 14 Aufrufe, 64 000 Zeichen); siehe „Lange Aufgaben“.
 - **Wetter (`weather`, Recht `web.weather`) und Fußball (`football`, Recht `web.football`):** beide ab Werk „Auto“ und folgen der Internetregel der Websuche.
   - Das Wetter kommt von Open-Meteo. Eine Postleitzahl (DE fünfstellig, AT/CH vierstellig) wird über Zippopotam aufgelöst, weil die Ortssuche von Open-Meteo keine Postleitzahlen findet (live geprüft am 29.11.2026). Ein Ortsname läuft über die Ortssuche von Open-Meteo. Gewählt wird der größte Ort dieses Namens, die anderen werden genannt; „Ort, Bundesland“ wählt genau.
   - Ohne Ort fragt der Agent nach oder nimmt den Heimatort aus „Was der Agent über dich weiß“. Er nimmt nie einen Ort an.
@@ -149,7 +149,7 @@ Entscheidungen des Inhabers vom 29.11.2026 (PLAN §142/§143). 1.54 ist der Prü
   - Fußball kommt von OpenLigaDB (1., 2. und 3. Liga, DFB-Pokal). Die Anstoßzeiten rechnet TitanOS aus UTC in die Zone des NAS um; das Modell rechnet nichts.
 - **Abläufe:** je Art der Frage (Wetter, Fußball, Termine, Recherche, NAS prüfen, Ping) ein kurzer Ablauf im Systemprompt. Mitgegeben werden nur die passenden, höchstens zwei.
   - Mit einem Ablauf bekommt das Modell statt des Kerns nur dessen Werkzeuge. Der Rest bleibt über `tools_load` erreichbar.
-  - Recherche und Ping haben zusätzlich das Werkzeug `plan`: Der Plan steht unter „Details“.
+  - Seit 1.75 hat jede Antwort das Werkzeug `plan` (vorher nur Recherche und Ping): Der Plan steht unter „Details“.
   - Unter Agent › Einstellungen › Antworten lässt sich jeder Ablauf ansehen und abschalten (`routinesOff`).
 - **Quellen:** Für Zeiten, Ergebnisse, Preise und Nachrichten aus dem Web braucht eine Antwort mindestens 2 erfolgreich gelesene, übereinstimmende Seiten. Unter Agent › Einstellungen › Antworten lässt sich das auf 1–5 stellen (`sources`).
   - Eine Seite mit Fehler (403) oder ohne Text zählt nicht.
@@ -174,6 +174,22 @@ Test des Inhabers vom 30.11.2026 (PLAN §144): Wetter, VM-Ping und Termin stimmt
 - **Gesperrte Notizen (seit 1.62):** `notes_read` und `notes_update` antworten „gesperrt“; `notes_search` nennt nur Titel und `locked`. Der Agent liest und ändert gesperrte Notizen nie, auch nicht mit Freigabe.
 - **Folgefragen (seit 1.58, PLAN §146):** Die Bereiche der letzten drei Fragen und Antworten im selben Chat kommen mit („füge noch hinzu“ nach einer Notiz bringt die Notiz-Werkzeuge mit). Sagt eine Antwort ohne Karte, sie habe etwas hinzugefügt, angelegt oder geändert, steht darunter „Nicht ausgeführt: In dieser Antwort wurde nichts geändert.“
 - **Dauer unter „Details“:** die Zeit jeder Runde mit dem Modell und die Summe samt Denkstufe. Bei „Hoch“ und mehr als einer Minute steht dort, dass „Mittel“ für einfache Fragen reicht; unter Einstellungen › „Modell“ warnt „Hoch“, dass es deutlich länger dauert.
+
+## Lange Aufgaben und Dateien ordnen (seit 1.75)
+
+Wunsch des Inhabers vom 03.12.2026 (PLAN §150): „wirklich agentische Funktionen … lange Aufgaben bearbeiten, eigenständig arbeiten“, Beispiel „Fotos nach Jahr sortieren“. Grundlage ist die Recherche vom selben Tag (Anthropic „Writing tools for agents“, „Effective context engineering“, „Long-running agents“, Modellkarten von Qwen und Gemma, Ollama-Doku).
+
+- **`files_organize` (Recht `nas.files.change`, immer mit Karte, auch über MCP):** sortiert die Dateien eines Ordners (auch in Unterordnern) in Jahres- oder Monatsordner (`by`: `year` → `2026`, `month` → `2026/03`), nach dem Aufnahmedatum (EXIF `DateTimeOriginal` von JPEG, TIFF und den gängigen RAW-Formaten; sonst die Änderungszeit, `date`: `taken`) oder nur nach der Änderungszeit (`modified`). `extension` ab Werk `images` (wie `files_search`), `target` ab Werk der Ordner selbst. Das Modell gibt nur die Regel; TitanOS sucht die Dateien (höchstens 50 000 durchsucht, 20 000 je Karte) und rechnet jede Verschiebung selbst aus.
+  - Die Karte zeigt die Anzahl, die Zielordner mit ihrer Zahl, wie viele nach EXIF und wie viele nach Änderungszeit eingeordnet werden, schon einsortierte und Namenskonflikte, dazu drei Beispiele.
+  - **Nie ersetzt:** Liegt am Ziel schon eine Datei dieses Namens (auch zweimal in einem Plan), bleibt die Datei, wo sie ist, und wird als Konflikt genannt.
+  - Nach der Freigabe rechnet `POST /api/v1/files/organize` neu: Was seitdem dazukam, wird mit einsortiert, solange es höchstens 10 % (+20) mehr sind als auf der Karte; sonst `organize_changed` und nichts geschieht. Fehlende Ordner werden angelegt, beim ersten Fehler hält der Lauf und sagt, wie weit er kam (`organize_failed`).
+- **Plan mit Fortschritt:** `plan` nimmt `steps` (bis 12) und danach `done` (Nummern erledigter Schritte). Unter jeder neuen Werkzeugantwort steht der Plan mit ☐/☑; sind alle Schritte erledigt, soll das Modell das Ergebnis mit einem lesenden Werkzeug prüfen und dann antworten.
+- **Kleiner Kontext trotz langer Aufgaben:** Sobald Werkzeugantworten und Denkinhalte zusammen mehr Zeichen haben als das Kontextfenster Token, werden ältere Werkzeugantworten auf 700 Zeichen gekürzt (die vier neuesten bleiben ganz) und das Denken älterer Runden fällt weg. Der Hinweis „gekürzt … bei Bedarf das Werkzeug erneut aufrufen“ steht dabei. Die Belegprüfung liest weiterhin alle Antworten ungekürzt.
+- **Denkinhalt bleibt erhalten:** Zwischen den Werkzeugrunden geht der Denkinhalt des Modells mit seinen Aufrufen zurück an Ollama (wie Ollama und die Modellkarten es verlangen); vorher fiel er weg.
+- **Sampling nach Herstellerangabe:** Qwen 3/3.5/3.6 mit Denken `temperature` 0,6, `top_p` 0,95, `top_k` 20, ohne Denken 0,7/0,8/20; Gemma 4 1,0/0,95/64. Andere Modelle behalten ihre eigenen Werte.
+- **`notify_me`:** Der Agent kann seinem Konto eine kurze Mitteilung schicken (Glocke für Besitzer und Administratoren, Push, solange kein Agent-Fenster offen ist), höchstens drei je Antwort, nie an andere Konten. Art `personal_agent_message`, Link auf den Chat.
+- **Systemprompt:** nennt `files_organize` für „viele Dateien ordnen“, den Ablauf für Aufgaben mit mehreren Schritten (planen, abhaken, prüfen) und für Fehler (Zustand, Meldungen und Protokolle lesen, dann das Handbuch). Die Wörter „Foto“, „Bilder“, „sortieren“, „aufräumen“ bringen die Datei-Werkzeuge mit.
+- Geprüft: `catalog_organize_test.go` (EXIF- und Änderungsjahr, schon Einsortiertes, Namenskonflikt ohne Ersetzen, Monatsordner in anderem Ziel, Ablehnung bei viel mehr Dateien als auf der Karte), `personal_agent_long_test.go` (Kürzen ohne zerschnittene Zeichen, Plan mit Fortschritt, Sampling), `personal_notify_test.go`. Nicht geprüft: ein echtes Modell mit einer langen Aufgabe und ein echter Fotobestand mit HEIC (HEIC hat kein lesbares EXIF in TitanOS und wird nach Änderungszeit einsortiert).
 
 ## Gedächtnis (seit 1.59)
 
