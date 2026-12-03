@@ -409,6 +409,10 @@ func (hass haArea) handleHAStorageAdd(w http.ResponseWriter, r *http.Request) {
 		res["password"] = password
 	}
 	if req.Register {
+		// Home Assistant mounts at once: Samba must know the share, the
+		// account and its password first (1.80; before, the first try
+		// failed and "enter again" worked).
+		hass.haSettle(r.Context())
 		// The new password goes to every entry, or the others stop working.
 		res["results"] = hass.haRegisterAll(r.Context(), ha, setup, password)
 	}
@@ -510,9 +514,19 @@ func (hass haArea) handleHAStorageRegister(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	hass.haSettle(r.Context())
 	results := hass.haRegisterAll(r.Context(), ha, setup, password)
 	slog.Info("storage entered in Home Assistant again", "entries", len(setup.Entries), "by", currentUser(r).Name, "ip", remoteIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"setup": setup, "password": password, "results": results})
+}
+
+// haSettle waits (at most half a minute) until Samba offers what was just
+// changed; if it does not, Home Assistant is asked all the same and its
+// answer says what failed.
+func (hass haArea) haSettle(ctx context.Context) {
+	if hass.shares != nil && !hass.shares.Settle(ctx, 30*time.Second) {
+		slog.Warn("Samba not updated in time; entering the storage in Home Assistant all the same")
+	}
 }
 
 // haRegisterAll enters every entry in Home Assistant with this password:
