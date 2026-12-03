@@ -1,5 +1,15 @@
 <script lang="ts" module>
 	export type MailItem = { folder: string; uid: number; account?: string };
+
+	// 1.74: the last list of each folder in this tab, shown at once when the
+	// folder opens again while titand compares (a few folders, never stored).
+	type Shown = { rows: unknown[]; next: number | string | null; total: number };
+	const lastLists = new Map<string, Shown>();
+	function keepShown(key: string, value: Shown) {
+		lastLists.delete(key);
+		lastLists.set(key, value);
+		while (lastLists.size > 12) lastLists.delete(lastLists.keys().next().value as string);
+	}
 </script>
 
 <script lang="ts">
@@ -246,6 +256,7 @@
 					if (!older.length) next = page.next || null;
 				}
 				total = page.total;
+				if (plainFolder()) keepShown(where, { rows, next, total });
 			}
 			loaded = true;
 			now = new Date();
@@ -267,20 +278,44 @@
 	const where = $derived(`${accountId}\u0000${folder}`);
 	const asking = $derived(`${scope}\u0000${JSON.stringify(filters)}`);
 
-	// A new folder, search, filter or scope starts from the top.
+	/** The folder as it is, without search or filter: what is kept and shown at once. */
+	const plainFolder = () => !unified && scope === 'folder' && !hasCriteria;
+
+	// 1.74: what titand kept of the folder, while the real list compares.
+	async function early(key: string, n: number) {
+		try {
+			const page = await mailApi.cachedMessages(accountId, folder);
+			if (!page || n !== asked || loaded || rows.length || where !== key) return;
+			rows = page.messages.map((m) => ({ ...m, folder }));
+			next = page.next || null;
+			total = page.total;
+		} catch {
+			// the real list answers anyway
+		}
+	}
+
+	// A new folder, search, filter or scope starts from the top; a folder
+	// seen before shows its last list at once (1.74).
 	$effect(() => {
 		void where;
 		void asking;
 		untrack(() => {
-			rows = [];
-			next = null;
+			const before = plainFolder() ? lastLists.get(where) : undefined;
+			rows = before ? (before.rows as Row[]) : [];
+			next = before ? before.next : null;
+			if (before) total = before.total;
 			loaded = false;
 			picked = new Set();
 			notice = '';
 			actionError = '';
-			void load(false);
+			void load(false, !!before);
+			if (plainFolder() && !before) void early(where, asked);
 		});
 	});
+	// Changes made here (read, moved, deleted) go with the kept list.
+	$effect(
+		() => () => untrack(() => plainFolder() && loaded && keepShown(where, { rows, next, total })),
+	);
 	// Another folder forgets a search in all folders with its words and
 	// filters (a search in one folder stays, as before 1.12).
 	$effect(() => {

@@ -82,6 +82,11 @@ type ListQuery struct {
 	Until      time.Time
 }
 
+// plain is a query without search or filter: the list as the folder shows it.
+func (q ListQuery) Plain() bool {
+	return q.Q == "" && !q.Unread && !q.Flagged && q.From == "" && !q.Attachment && q.Since.IsZero() && q.Until.IsZero()
+}
+
 // validFilter checks the texts of a query.
 func (q ListQuery) validFilter() bool {
 	for _, text := range []string{q.Q, q.From} {
@@ -320,17 +325,20 @@ func (m *Manager) List(ctx context.Context, user, id string, q ListQuery) (Page,
 		return Page{}, ErrInvalid
 	}
 	page := Page{Messages: []Summary{}}
-	var pick []uint32
+	var pick, fresh []uint32
+	var validity uint32
 	err := m.withIMAP(ctx, user, id, commandTimeout, func(c *imapclient.Client, s *session) error {
-		if _, err := selectFolder(c, s, q.Folder); err != nil {
-			return err
-		}
-		data, err := uidSearch(c, searchCriteria(q), true)
+		data, err := selectFolder(c, s, q.Folder)
 		if err != nil {
 			return err
 		}
-		page.Total = uidCount(data.All)
-		pick = uidsDesc(data.All, q.Before, q.Limit+1)
+		validity = folderValidity(data, s)
+		found, err := uidSearch(c, searchCriteria(q), true)
+		if err != nil {
+			return err
+		}
+		page.Total = uidCount(found.All)
+		pick = uidsDesc(found.All, q.Before, q.Limit+1)
 		if len(pick) > q.Limit {
 			pick = pick[:q.Limit]
 			page.Next = pick[len(pick)-1]
@@ -338,7 +346,33 @@ func (m *Manager) List(ctx context.Context, user, id string, q ListQuery) (Page,
 		if len(pick) == 0 {
 			return nil
 		}
-		msgs, err := collect(c.Fetch(uidSet(pick...), listFetch()))
+		// 1.74: mails listed before (same UIDVALIDITY) need only their
+		// flags; the full summary is fetched for new ones alone.
+		known := m.keptSummaries(user, id, q.Folder, validity, pick)
+		var stale []uint32
+		for _, uid := range pick {
+			if _, ok := known[uid]; ok {
+				stale = append(stale, uid)
+			} else {
+				fresh = append(fresh, uid)
+			}
+		}
+		if len(stale) > 0 {
+			msgs, err := collect(c.Fetch(uidSet(stale...), &imap.FetchOptions{UID: true, Flags: true}))
+			if err != nil {
+				return err
+			}
+			for _, b := range msgs {
+				if sum, ok := known[uint32(b.UID)]; ok {
+					sum.Flags = flagsOf(b.Flags)
+					page.Messages = append(page.Messages, sum)
+				}
+			}
+		}
+		if len(fresh) == 0 {
+			return nil
+		}
+		msgs, err := collect(c.Fetch(uidSet(fresh...), listFetch()))
 		if err != nil {
 			return err
 		}
@@ -347,10 +381,15 @@ func (m *Manager) List(ctx context.Context, user, id string, q ListQuery) (Page,
 		}
 		return nil
 	})
-	if errors.Is(err, ErrTooLarge) && len(pick) > 0 {
-		page.Messages, err = m.fallback(ctx, user, id, q.Folder, pick)
+	if errors.Is(err, ErrTooLarge) && len(fresh) > 0 {
+		var more []Summary
+		more, err = m.fallback(ctx, user, id, q.Folder, fresh)
+		page.Messages = append(page.Messages, more...)
 	}
 	slices.SortFunc(page.Messages, func(a, b Summary) int { return int(int64(b.UID) - int64(a.UID)) })
+	if err == nil {
+		m.keepList(user, id, q.Folder, validity, page, q.Before == 0 && q.Plain(), m.clock())
+	}
 	return page, err
 }
 
@@ -1015,9 +1054,28 @@ func (m *Manager) SetFlags(ctx context.Context, user, id, folder string, uids []
 		return nil
 	})
 	if err == nil {
+		m.keptFlags(user, id, folder, uids, func(f *Flags) {
+			list := flagList(*f)
+			list = slices.DeleteFunc(append(list, addFlags...), func(x imap.Flag) bool { return slices.Contains(removeFlags, x) })
+			*f = flagsOf(list)
+		})
 		m.events.publish(user, Event{Type: "flags", Data: map[string]any{"account": id, "folder": folder, "uids": uids}})
 	}
 	return err
+}
+
+// flagList is the opposite of flagsOf.
+func flagList(f Flags) []imap.Flag {
+	var out []imap.Flag
+	for _, x := range []struct {
+		on   bool
+		flag imap.Flag
+	}{{f.Seen, imap.FlagSeen}, {f.Flagged, imap.FlagFlagged}, {f.Answered, imap.FlagAnswered}, {f.Forwarded, flagForwarded}} {
+		if x.on {
+			out = append(out, x.flag)
+		}
+	}
+	return out
 }
 
 // Move moves mails to another folder.
@@ -1036,6 +1094,7 @@ func (m *Manager) Move(ctx context.Context, user, id, folder string, uids []uint
 		return err
 	})
 	if err == nil {
+		m.forgetKept(user, id, folder, uids)
 		m.events.publish(user, Event{Type: "flags", Data: map[string]any{"account": id, "folder": folder, "uids": uids}})
 	}
 	return err
@@ -1062,6 +1121,7 @@ func (m *Manager) Delete(ctx context.Context, user, id, folder string, uids []ui
 		return expunge(c, uids)
 	})
 	if err == nil {
+		m.forgetKept(user, id, folder, uids)
 		m.events.publish(user, Event{Type: "flags", Data: map[string]any{"account": id, "folder": folder, "uids": uids}})
 	}
 	return err

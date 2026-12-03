@@ -67,6 +67,9 @@ type Servers struct {
 	// SlowFetch delays every FETCH before it is served (\Seen of an opened
 	// mail is set after the pause).
 	SlowFetch atomic.Int64
+	// fullFetches are the sets of every FETCH that asked for envelopes
+	// (whole summaries), oldest first (FullFetches).
+	fullFetches []string
 	// Faults for the SMTP response after DATA and the separate IMAP sent copy.
 	RejectData     atomic.Bool
 	LoseDataReply  atomic.Bool
@@ -150,6 +153,15 @@ func (s *Servers) Count(folder string) int {
 		s.t.Fatal(err)
 	}
 	return int(*st.NumMessages)
+}
+
+// FullFetches returns the sets fetched with envelopes so far and forgets them.
+func (s *Servers) FullFetches() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.fullFetches
+	s.fullFetches = nil
+	return out
 }
 
 // Sent returns the mails the SMTP server took.
@@ -256,6 +268,11 @@ func (x *slowSession) Append(mailbox string, r imap.LiteralReader, options *imap
 
 func (x *slowSession) Fetch(w *imapserver.FetchWriter, numSet imap.NumSet, options *imap.FetchOptions) error {
 	wait(&x.s.SlowFetch)
+	if options.Envelope {
+		x.s.mu.Lock()
+		x.s.fullFetches = append(x.s.fullFetches, numSet.String())
+		x.s.mu.Unlock()
+	}
 	return x.UserSession.Fetch(w, numSet, options)
 }
 

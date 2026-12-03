@@ -132,6 +132,12 @@ export const mailApi = noteLimits({
 			})}`,
 			signal,
 		),
+	/** 1.74: the newest page as titand kept it in RAM, without IMAP; undefined when none is kept. */
+	cachedMessages: (id: string, folder: string, signal?: AbortSignal) =>
+		api.get<MessagePage | undefined>(
+			`${acc(id)}/messages${query({ folder, limit: PAGE_SIZE, cached: 1 })}`,
+			signal,
+		),
 	/** 1.15 (115-4): "Alle Posteingänge" and "Markiert" over all mailboxes. */
 	unified: (
 		kind: 'inbox' | 'flagged',

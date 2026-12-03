@@ -108,6 +108,18 @@ func (a tmailArea) handleMessages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// 1.74: cached=1 answers at once from the list kept in RAM (no IMAP);
+	// 204 when nothing is kept. The web UI shows it, then asks again.
+	if queryBool(r, "cached") {
+		page, ok := a.mail.CachedList(currentUser(r).Name, r.PathValue("id"), q.Folder, q.Limit)
+		if !ok || q.Before != 0 || !q.Plain() {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, page)
+		return
+	}
 	page, err := a.mail.List(r.Context(), currentUser(r).Name, r.PathValue("id"), q)
 	if err != nil {
 		a.mailError(w, r, err)
