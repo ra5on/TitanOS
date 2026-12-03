@@ -283,6 +283,44 @@ for (const [name, state, text] of [
   await ctx.close();
 }
 
+// 6. A large iPhone held sideways (932 × 430) gets the phone's frame, not
+// the desktop with 250 px windows; a laptop of the same width keeps it.
+{
+  const state = { mine: [nod()] };
+  const { ctx, page } = await open(932, true, state, "/?phone=apps");
+  await page.setViewportSize({ width: 932, height: 430 });
+  await page.locator("[data-phone-apps]").waitFor({ timeout: 15000 });
+  assert.equal(await page.locator(".dock").count(), 0, "no desktop sideways");
+  await shot(page, "06-iphone-quer");
+  await page.setViewportSize({ width: 932, height: 800 });
+  await page.locator(".dock").first().waitFor({ timeout: 15000 });
+  await ctx.close();
+}
+
+// 7. The phone's start page shows the account's Nod among the favorites.
+{
+  const state = { mine: [nod()] };
+  const { ctx, page } = await open(390, true, state, "/");
+  await page.locator(".apps").getByText("Nod", { exact: true }).waitFor({ timeout: 15000 });
+  await shot(page, "07-handy-start-nod");
+  await ctx.close();
+}
+
+// 8. A failed Nod stays on the phone with its state; a tap opens /nod,
+// which says why instead of an empty view.
+{
+  const state = { mine: [nod({ running: false, state: "failed" })] };
+  const { ctx, page } = await open(390, true, state, "/?phone=apps");
+  const row = page.locator("[data-phone-apps] li", { hasText: "Nod" });
+  await row.waitFor({ timeout: 15000 });
+  await row.getByText("Nod konnte nicht starten").waitFor();
+  await row.getByRole("button").first().click();
+  await page.waitForURL("**/nod");
+  await page.getByText("TitanOS versucht es nach einer Pause selbst wieder", { exact: false }).waitFor();
+  await shot(page, "08-handy-nod-fehler");
+  await ctx.close();
+}
+
 await browser.close();
 assert.deepEqual(errors, [], errors.join("\n"));
 console.log("ok");

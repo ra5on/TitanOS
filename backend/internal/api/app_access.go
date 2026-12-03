@@ -54,13 +54,16 @@ func nodApp(status nod.Status) (dockerApp, bool) {
 		return dockerApp{}, false
 	}
 	a := dockerApp{App: status.App, Icon: "/icons/nod.svg", URL: status.URL, Stream: "nod", Title: "Nod"}
+	// 1.80 (owner: Nod "fehlt ganz" on the phone): a Nod that does not run
+	// (failed, locked, stopped) stays listed with its state, so the account
+	// sees it and why; only one being removed goes.
 	switch status.State {
 	case "running":
 		a.Running = true
-	case "starting", "updating", "installing":
-		a.State = status.State
-	default:
+	case "removing":
 		return dockerApp{}, false
+	default:
+		a.State = status.State
 	}
 	return a, true
 }

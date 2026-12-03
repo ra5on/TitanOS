@@ -276,9 +276,9 @@ func TestNodApp(t *testing.T) {
 		{"starting", "https://nod-a1.nas.local", true, false},
 		{"updating", "https://nod-a1.nas.local", true, false},
 		{"installing", "https://nod-a1.nas.local", true, false},
-		{"failed", "https://nod-a1.nas.local", false, false},
-		{"stopped", "https://nod-a1.nas.local", false, false},
-		{"locked", "https://nod-a1.nas.local", false, false},
+		{"failed", "https://nod-a1.nas.local", true, false},
+		{"stopped", "https://nod-a1.nas.local", true, false},
+		{"locked", "https://nod-a1.nas.local", true, false},
 		{"removing", "https://nod-a1.nas.local", false, false},
 		{"running", "", false, false},
 	} {

@@ -16,7 +16,7 @@
 	import AppWaiting from '#lib/desktop/AppWaiting.svelte';
 	import DesktopIcon from '#lib/desktop/DesktopIcon.svelte';
 	import DirectView from '#lib/desktop/DirectView.svelte';
-	import { comingUp, directChosen, isNodApp } from '#lib/desktop/direct.ts';
+	import { comingUp, directChosen, isNodApp, stuck } from '#lib/desktop/direct.ts';
 	import { mode } from '#lib/desktop/mode.svelte.ts';
 	import { nodPageURL } from '#lib/desktop/programs.svelte.ts';
 	import { hurrySources, sources, watchSources } from '#lib/desktop/sources.svelte.ts';
@@ -40,6 +40,12 @@
 	// Not listed: why, in words (GET /nod/mine knows a locked or failed Nod).
 	let why = $state<'none' | 'locked' | 'failed' | 'stopped' | ''>('');
 	$effect(() => {
+		// 1.80: a Nod that does not run is listed with its state.
+		const halted = stuck(entry);
+		if (halted) {
+			why = halted;
+			return;
+		}
 		if (!sources.loaded || sources.mine === null || entry) {
 			why = '';
 			return;
@@ -89,7 +95,7 @@
 			text={t('desktop.direct.busyText', { app: 'Nod' })}
 			{splash}
 		/>
-	{:else if !entry}
+	{:else if !entry || why}
 		{#if why}
 			<AppWaiting
 				title={t(`nodpage.${why}.title` as MessageKey)}

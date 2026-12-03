@@ -1125,9 +1125,9 @@ func (m *Manager) Status(ctx context.Context, user string, memory bool) (Status,
 		s.Version = v.Version
 	}
 	s.Update = e.Version != "" && e.Version != v.Version && v.Ready()
-	// 1.80: the name is known while Nod comes up too, so the dock keeps
-	// it (as "starting") instead of losing it until Nod answers.
-	if s.State == "running" || s.State == "starting" || s.State == "updating" || s.State == "installing" {
+	// 1.80: the name is known in every state but removal, so the dock and
+	// the phone keep the Nod and show its state instead of losing it.
+	if s.State != "removing" {
 		s.URL = m.URL(App(e.ID))
 	}
 	if s.State == "running" {

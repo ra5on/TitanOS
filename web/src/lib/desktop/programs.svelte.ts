@@ -110,6 +110,10 @@ function busyBadge(state: string | undefined): Program['badge'] {
 			return { busy: true, title: t('desktop.badge.updating') };
 		case 'installing':
 			return { busy: true, title: t('desktop.badge.installing') };
+		case 'failed':
+			return { dot: 'off', title: t('nodpage.failed.title') };
+		case 'locked':
+			return { dot: 'off', title: t('nodpage.locked.title') };
 	}
 	return null;
 }

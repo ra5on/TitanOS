@@ -301,7 +301,7 @@
 	"nodpage.locked.title": "Nod ist angehalten",
 	"nodpage.locked.text": "Das Konto ist gesperrt. Nod läuft wieder, sobald es entsperrt ist.",
 	"nodpage.failed.title": "Nod konnte nicht starten",
-	"nodpage.failed.text": "Ein Administrator kann ihn unter Benutzer › Konto › Programme erneut starten.",
+	"nodpage.failed.text": "TitanOS versucht es nach einer Pause selbst wieder. Ein Administrator kann ihn unter Benutzer › Konto › Programme auch sofort neu starten.",
 	"nodpage.stopped.title": "Nod läuft gerade nicht",
 	"nodpage.stopped.text": "Diese Seite zeigt Nod, sobald er wieder läuft.",
 	"nodpage.home": "Zu TitanOS",

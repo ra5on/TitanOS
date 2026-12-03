@@ -301,7 +301,7 @@
 	"nodpage.locked.title": "Nod is paused",
 	"nodpage.locked.text": "The account is locked. Nod runs again as soon as it is unlocked.",
 	"nodpage.failed.title": "Nod could not start",
-	"nodpage.failed.text": "An administrator can start it again under Users › Account › Programs.",
+	"nodpage.failed.text": "TitanOS tries again by itself after a pause. An administrator can also start it again at once under Users › Account › Programs.",
 	"nodpage.stopped.title": "Nod is not running right now",
 	"nodpage.stopped.text": "This page shows Nod as soon as it runs again.",
 	"nodpage.home": "To TitanOS",

@@ -23,6 +23,7 @@
 	import {
 		chooseDirect,
 		comingUp,
+		stuck,
 		directChosen,
 		hasOwnStream,
 		isNodApp,
@@ -349,6 +350,8 @@
 			untrack(() => closeWindow(win.id));
 	});
 	const busy = $derived(comingUp(listed));
+	// Failed, locked or stopped: the window says so (the texts of /nod).
+	const halted = $derived(stuck(listed));
 	$effect(() => {
 		if (busy) return hurrySources();
 	});
@@ -539,6 +542,20 @@
 				<AppWaiting
 					title={t(`desktop.direct.busy.${busy}` as MessageKey, { app: win.title })}
 					text={t('desktop.direct.busyText', { app: win.title })}
+				>
+					{#snippet splash()}<DesktopIcon
+							{glyph}
+							{gradient}
+							{image}
+							size={72}
+							name={win.title}
+						/>{/snippet}
+				</AppWaiting>
+			{:else if external && halted}
+				<AppWaiting
+					busy={false}
+					title={t(`nodpage.${halted}.title` as MessageKey)}
+					text={t(`nodpage.${halted}.text` as MessageKey)}
 				>
 					{#snippet splash()}<DesktopIcon
 							{glyph}

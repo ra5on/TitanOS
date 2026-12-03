@@ -82,3 +82,9 @@ export function comingUp(entry: Listed | undefined): '' | 'starting' | 'updating
 	const state = entry?.state;
 	return state === 'starting' || state === 'updating' || state === 'installing' ? state : '';
 }
+
+/** 1.80: a listed Nod that does not run and will not by itself soon. */
+export function stuck(entry: Listed | undefined): '' | 'failed' | 'locked' | 'stopped' {
+	const state = entry?.state;
+	return state === 'failed' || state === 'locked' || state === 'stopped' ? state : '';
+}
