@@ -93,7 +93,7 @@ func (b *agentToolbox) mailTools() []*agentTool {
 				"before": map[string]any{"type": "integer", "minimum": 1, "description": "Next page: the value next of the last answer."}}),
 			own: b.mailList, prepare: b.pimCheckArgs},
 		{name: "mail_search", area: area, kind: agent.KindRead, untrusted: true,
-			description: "Search the mails of all folders of a mailbox for words (subject, sender, text), newest first, at most 50.",
+			description: "Search the mails of all folders for words (subject, sender, text), newest first, at most 50 per mailbox. Without account: every mailbox of the person. Each mail has its account and folder.",
 			params: schema(map[string]any{"account": account, "query": map[string]any{"type": "string", "maxLength": 256, "description": "Words to look for."},
 				"from":   map[string]any{"type": "string", "maxLength": 256, "description": "Only from this sender (name or address)."},
 				"unread": map[string]any{"type": "boolean", "description": "Only unread mails."},
@@ -120,7 +120,7 @@ func (b *agentToolbox) mailTools() []*agentTool {
 		// 1.15 (115-1): deleting asks always, with a card that names the
 		// mails; there is nothing to edit, so it is never a draft.
 		{name: "mail_delete", area: area, kind: agent.KindChange, action: agent.ActMailMove,
-			description: "Delete mails: into the trash of the mailbox (TitanOS finds it); mails already in the trash are deleted for good. Always asks the person with a card.",
+			description: "Delete mails: into the trash of the mailbox (TitanOS finds it); mails already in the trash are deleted for good. Give the account and folder each mail has in mail_search or mail_list, one call per account and folder. Always asks the person with a card.",
 			params:      schema(map[string]any{"account": account, "folder": folder, "uids": uids}, "folder", "uids"),
 			own:         b.mailDelete, prepare: b.mailDeletePrepare, logged: b.mailLogged},
 	}
@@ -271,9 +271,20 @@ func (b *agentToolbox) mailSearch(ctx context.Context, _ *agent.Chat, args json.
 	if err := agentMailArgs(args, &a); err != nil {
 		return agent.Outcome{}, err
 	}
-	mb, err := b.mailBox(a.Account)
-	if err != nil {
-		return agent.Outcome{}, err
+	// 1.80: without an account, every mailbox of the person (it has two,
+	// owner 03.12.2026); each row names its account and folder.
+	boxes := []tmail.MailboxView{}
+	if strings.TrimSpace(a.Account) == "" {
+		boxes = b.mail().Mailboxes(b.mailUser())
+		if len(boxes) == 0 {
+			return agent.Outcome{}, toolcatalog.Errorf("the person has no mailbox in Mail yet")
+		}
+	} else {
+		mb, err := b.mailBox(a.Account)
+		if err != nil {
+			return agent.Outcome{}, err
+		}
+		boxes = append(boxes, mb)
 	}
 	q := tmail.ListQuery{Q: a.Query, From: a.From, Unread: a.Unread, Limit: agentMailList}
 	for _, d := range []struct {
@@ -292,15 +303,43 @@ func (b *agentToolbox) mailSearch(ctx context.Context, _ *agent.Chat, args json.
 	if strings.TrimSpace(a.Query) == "" && strings.TrimSpace(a.From) == "" && !a.Unread && q.Since.IsZero() && q.Until.IsZero() {
 		return agent.Outcome{}, toolcatalog.Errorf("give query, from, unread or a span; mail_list shows the newest mails")
 	}
-	res, err := b.mail().Search(ctx, b.mailUser(), mb.ID, q)
-	if err != nil {
-		return agent.Outcome{}, b.mailError(err)
-	}
 	rows := []agentMailRow{}
-	for _, h := range res.Messages {
-		rows = append(rows, mailRow(mb.ID, h.Folder, h.Summary))
+	total, truncated := 0, false
+	var folders any
+	accounts, unsearched := []string{}, []string{}
+	for _, mb := range boxes {
+		res, err := b.mail().Search(ctx, b.mailUser(), mb.ID, q)
+		if err != nil {
+			if len(boxes) == 1 {
+				return agent.Outcome{}, b.mailError(err)
+			}
+			// One mailbox that does not answer does not hide the others;
+			// the answer says which one was not searched.
+			unsearched = append(unsearched, mb.ID)
+			continue
+		}
+		for _, h := range res.Messages {
+			rows = append(rows, mailRow(mb.ID, h.Folder, h.Summary))
+		}
+		total += res.Total
+		truncated = truncated || res.Truncated
+		accounts = append(accounts, mb.ID)
+		if len(boxes) == 1 {
+			folders = res.Folders
+		}
 	}
-	return pimJSON(map[string]any{"account": mb.ID, "mails": rows, "total": res.Total, "folders": res.Folders, "truncated": res.Truncated})
+	out := map[string]any{"mails": rows, "total": total, "truncated": truncated,
+		"note": "Each mail has its account and folder; mail_delete and mail_move take one account and one folder per call."}
+	if len(boxes) == 1 {
+		out["account"] = boxes[0].ID
+		out["folders"] = folders
+	} else {
+		out["accounts"] = accounts
+		if len(unsearched) > 0 {
+			out["notSearched"] = unsearched
+		}
+	}
+	return pimJSON(out)
 }
 
 func (b *agentToolbox) mailRead(ctx context.Context, _ *agent.Chat, args json.RawMessage) (agent.Outcome, error) {
@@ -542,6 +581,9 @@ func (b *agentToolbox) mailMovePrepare(ctx context.Context, chat *agent.Chat, na
 	if at < 0 || a.To == folderOr(a.Folder) {
 		return "", toolcatalog.Errorf("there is no folder %q to move to; mail_folders names them", a.To)
 	}
+	if err := b.mailMissing(ctx, mb, folderOr(a.Folder), a.UIDs); err != nil {
+		return "", err
+	}
 	en := pimEnglish(chat)
 	what := b.mailNames(ctx, en, mb.ID, folderOr(a.Folder), a.UIDs)
 	role := folders[at].Role
@@ -580,6 +622,9 @@ func (b *agentToolbox) mailDeletePrepare(ctx context.Context, chat *agent.Chat, 
 	if at < 0 {
 		return "", toolcatalog.Errorf("there is no folder %q; mail_folders names them", from)
 	}
+	if err := b.mailMissing(ctx, mb, from, a.UIDs); err != nil {
+		return "", err
+	}
 	en := pimEnglish(chat)
 	what := b.mailNames(ctx, en, mb.ID, from, a.UIDs)
 	if folders[at].Role == tmail.RoleTrash {
@@ -601,10 +646,61 @@ func (b *agentToolbox) mailDelete(ctx context.Context, _ *agent.Chat, args json.
 	if err != nil {
 		return agent.Outcome{}, err
 	}
-	if err := b.mail().Delete(ctx, b.mailUser(), mb.ID, folderOr(a.Folder), a.UIDs); err != nil {
+	// Only what is in the folder now (the card was approved a while ago).
+	present, err := b.mailPresent(ctx, mb.ID, folderOr(a.Folder), a.UIDs)
+	if err != nil {
+		return agent.Outcome{}, err
+	}
+	if len(present) == 0 {
+		return agent.Outcome{}, toolcatalog.Errorf("none of these mails is in the folder %q of the account %q (any more); nothing was deleted", folderOr(a.Folder), mb.ID)
+	}
+	if err := b.mail().Delete(ctx, b.mailUser(), mb.ID, folderOr(a.Folder), present); err != nil {
 		return agent.Outcome{}, b.mailError(err)
 	}
-	return pimJSON(map[string]any{"deleted": len(a.UIDs), "note": "Done: the mails are in the trash (or, from the trash, deleted for good)."})
+	return pimJSON(map[string]any{"deleted": len(present), "account": mb.ID, "folder": folderOr(a.Folder), "note": "Done: the mails are in the trash (or, from the trash, deleted for good)."})
+}
+
+// mailPresent are the uids of mails that are in this folder of this
+// mailbox now (1.80, owner 03.12.2026: "alle E-Mails von ImmoScout24
+// löschen … der hat gar nichts gemacht"). The model took the uids of a
+// search over all folders and named the trash as their folder: nothing
+// moved, "done" was said, and mails of the trash with the same numbers
+// could have been deleted for good. A uid counts only in its own folder.
+func (b *agentToolbox) mailPresent(ctx context.Context, box, folder string, uids []uint32) ([]uint32, error) {
+	heads, err := b.mail().Heads(ctx, b.mailUser(), box, folder, uids)
+	if err != nil {
+		return nil, b.mailError(err)
+	}
+	found := map[uint32]bool{}
+	for _, h := range heads {
+		found[h.UID] = true
+	}
+	var out []uint32
+	for _, uid := range uids {
+		if found[uid] {
+			out = append(out, uid)
+		}
+	}
+	return out, nil
+}
+
+// mailMissing refuses a call whose mails are not all in the folder it
+// names, and tells the model how to do it right.
+func (b *agentToolbox) mailMissing(ctx context.Context, mb tmail.MailboxView, folder string, uids []uint32) error {
+	present, err := b.mailPresent(ctx, mb.ID, folder, uids)
+	if err != nil {
+		return err
+	}
+	if len(present) == len(uids) {
+		return nil
+	}
+	var missing []uint32
+	for _, uid := range uids {
+		if !slices.Contains(present, uid) {
+			missing = append(missing, uid)
+		}
+	}
+	return toolcatalog.Errorf("the mails %v are not in the folder %q of the account %q: every row of mail_search and mail_list has its account and folder; call once per account and folder with only its uids", missing, folder, mb.ID)
 }
 
 // mailCount is "1 Mail" / "3 Mails".
@@ -681,8 +777,15 @@ func (b *agentToolbox) mailMove(ctx context.Context, _ *agent.Chat, args json.Ra
 	if err != nil {
 		return agent.Outcome{}, err
 	}
-	if err := b.mail().Move(ctx, b.mailUser(), mb.ID, folderOr(a.Folder), a.UIDs, a.To); err != nil {
+	present, err := b.mailPresent(ctx, mb.ID, folderOr(a.Folder), a.UIDs)
+	if err != nil {
+		return agent.Outcome{}, err
+	}
+	if len(present) == 0 {
+		return agent.Outcome{}, toolcatalog.Errorf("none of these mails is in the folder %q of the account %q (any more); nothing was moved", folderOr(a.Folder), mb.ID)
+	}
+	if err := b.mail().Move(ctx, b.mailUser(), mb.ID, folderOr(a.Folder), present, a.To); err != nil {
 		return agent.Outcome{}, b.mailError(err)
 	}
-	return pimJSON(map[string]any{"moved": len(a.UIDs), "to": a.To})
+	return pimJSON(map[string]any{"moved": len(present), "to": a.To})
 }
