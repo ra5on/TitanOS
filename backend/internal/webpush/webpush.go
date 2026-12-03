@@ -92,6 +92,11 @@ type Device struct {
 	// container of its own with its own subscription; a message opens the
 	// app that got it. Empty, as in older files, is TitanOS.
 	App string `json:"app,omitempty"`
+	// OffGroups (1.79) are the groups of TitanOS messages (notify.Groups:
+	// backup, disks, apps, power, updates, security, usb, other) this
+	// device does not want while it wants KindNAS. Older versions drop the
+	// field when they save; the device then gets every group again.
+	OffGroups []string `json:"offGroups,omitempty"`
 }
 
 // Apps a device can belong to.
@@ -159,6 +164,44 @@ func (m *Manager) SetKinds(user, id string, want map[string]bool) (Device, error
 	return next.Devices[i].Device, nil
 }
 
+// SetGroups switches single groups of TitanOS messages of a device of
+// user (1.79): want names a group and whether the device gets it; groups
+// left out stay as they are. Unknown groups are refused.
+func (m *Manager) SetGroups(user, id string, want map[string]bool, known []string) (Device, error) {
+	for g := range want {
+		if !slices.Contains(known, g) {
+			return Device{}, ErrUnknownGroup
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i := slices.IndexFunc(m.st.Devices, func(d stored) bool { return d.ID == id && d.User == user })
+	if i < 0 {
+		return Device{}, ErrNotFound
+	}
+	var off []string
+	for _, g := range known {
+		on, given := want[g]
+		if !given {
+			on = !slices.Contains(m.st.Devices[i].OffGroups, g)
+		}
+		if !on {
+			off = append(off, g)
+		}
+	}
+	next := m.st
+	next.Devices = slices.Clone(m.st.Devices)
+	next.Devices[i].OffGroups = off
+	if err := m.store.WriteJSON(file, next); err != nil {
+		return Device{}, err
+	}
+	m.st = next
+	return next.Devices[i].Device, nil
+}
+
+// ErrUnknownGroup is a group of messages TitanOS does not know.
+var ErrUnknownGroup = errors.New("unknown group of messages")
+
 type stored struct {
 	Device
 	Endpoint string `json:"endpoint"`
@@ -183,8 +226,11 @@ type Message struct {
 	Urgent bool `json:"-"`
 	// Severity of a NAS message (info, warning, error) for the paired
 	// apps (Mirror); not sent to browsers.
-	Severity string       `json:"-"`
-	Badge    *int         `json:"badge,omitempty"`
+	Severity string `json:"-"`
+	Badge    *int   `json:"badge,omitempty"`
+	// Group of a TitanOS message (notify.GroupOf, 1.79); not sent to
+	// browsers. Empty: every device that wants KindNAS gets it.
+	Group    string       `json:"-"`
 	Approval bool         `json:"-"`
 	Test     *TestReceipt `json:"test,omitempty"`
 }
@@ -416,7 +462,8 @@ func (m *Manager) Devices(user string) []Device {
 func pick(devices []stored, user, app, kind string, msg Message) []stored {
 	var own, other []stored
 	for _, d := range devices {
-		if d.User != user || !d.wants(kind) || (d.PriorityOnly && !msg.Approval && msg.Severity != "error") {
+		if d.User != user || !d.wants(kind) || (d.PriorityOnly && !msg.Approval && msg.Severity != "error") ||
+			kind == KindNAS && msg.Group != "" && slices.Contains(d.OffGroups, msg.Group) {
 			continue
 		}
 		if d.app() == app {
