@@ -1126,7 +1126,11 @@ var (
 	personalClaimNot  = regexp.MustCompile(`(?i)\b(nicht|noch nicht|kein|keine|wird|werden|würde|soll|kannst|möchtest|not|yet|will|would|shall)\b`)
 )
 
-var personalClaimAdded = regexp.MustCompile(`(?i)\b(hinzugefügt|ergänzt|angehängt|eingefügt|geändert|aktualisiert|abgehakt|added|appended|updated|changed)\b`)
+var (
+	personalClaimAdded    = regexp.MustCompile(`(?i)\b(hinzugefügt|ergänzt|angehängt|eingefügt|geändert|aktualisiert|abgehakt|eingetragen|angelegt|gesetzt|notiert|geplant|eingeplant|added|appended|updated|changed)\b`)
+	personalClaimImminent = regexp.MustCompile(`(?i)\b(?:wird|werden)\s+(?:gleich|jetzt|sofort|sogleich)\s+(?:eingetragen|angelegt|gesetzt|erinnert|notiert|eingeplant)\b`)
+	personalClaimDenied   = regexp.MustCompile(`(?i)\b(?:nicht|kein|keine|not)\b`)
+)
 
 // personalClaimsChange reports whether an answer says it changed something.
 func personalClaimsChange(answer string) bool {
@@ -1134,6 +1138,9 @@ func personalClaimsChange(answer string) bool {
 		return true
 	}
 	for _, sentence := range personalSentences.Split(answer, -1) {
+		if personalClaimImminent.MatchString(sentence) && !personalClaimDenied.MatchString(sentence) {
+			return true
+		}
 		if personalClaimAdded.MatchString(sentence) && !personalClaimNot.MatchString(sentence) {
 			return true
 		}

@@ -17,34 +17,32 @@ import (
 var (
 	personalTextCallTag   = regexp.MustCompile(`(?s)<tool_call>\s*(.*?)\s*</tool_call>`)
 	personalTextCallLine  = regexp.MustCompile(`(?m)^[ \t]*(?:functions?|tool_call|call)[ \t]*[:=]?[ \t]*(\{.*\})[ \t]*$`)
-	personalTextCallBare  = regexp.MustCompile(`(?m)^[ \t]*(\{[ \t]*"name"[ \t]*:.*\})[ \t]*$`)
-	personalTextCallFence = regexp.MustCompile("(?s)```(?:json)?\\s*(\\{\\s*\"name\".*?\\})\\s*```")
+	personalTextCallBare  = regexp.MustCompile(`(?m)^[ \t]*(\{[ \t]*"(?:name|action|tool|tool_name|function|fn)"[ \t]*:.*\})[ \t]*$`)
+	personalTextCallFence = regexp.MustCompile("(?s)```(?:json)?\\s*(\\{.*?\\})\\s*```")
 	personalBlankLines    = regexp.MustCompile(`\n{3,}`)
 )
 
 // personalTextCall reads one call written as JSON: {"name":…,"arguments":…}
 // (also "parameters", or a "function" object around both).
 func personalTextCall(text string) (agent.ToolCall, bool) {
-	var raw struct {
-		Name       string          `json:"name"`
-		Arguments  json.RawMessage `json:"arguments"`
-		Parameters json.RawMessage `json:"parameters"`
-		Function   *struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-		} `json:"function"`
-	}
+	var raw map[string]json.RawMessage
 	var call agent.ToolCall
-	dec := json.NewDecoder(strings.NewReader(text))
-	if dec.Decode(&raw) != nil {
+	if json.Unmarshal([]byte(text), &raw) != nil || len(raw) == 0 {
 		return call, false
 	}
-	name, args := raw.Name, raw.Arguments
-	if raw.Function != nil && name == "" {
-		name, args = raw.Function.Name, raw.Function.Arguments
+	name, key := personalTextName(raw)
+	args := personalTextArgs(raw)
+	if name == "" && len(raw["function"]) != 0 {
+		var fn map[string]json.RawMessage
+		if json.Unmarshal(raw["function"], &fn) == nil {
+			name, key = personalTextName(fn)
+			args = personalTextArgs(fn)
+		}
 	}
-	if len(args) == 0 {
-		args = raw.Parameters
+	// These keys also occur in ordinary data. A tool payload is required;
+	// the catalog still checks permission and validates the specific schema.
+	if (key == "action" || key == "tool") && len(args) == 0 {
+		return call, false
 	}
 	// Arguments as a JSON string ("{\"host\":…}") are taken apart once.
 	if len(args) > 0 && args[0] == '"' {
@@ -53,14 +51,34 @@ func personalTextCall(text string) (agent.ToolCall, bool) {
 			args = json.RawMessage(inner)
 		}
 	}
-	if len(bytes.TrimSpace(args)) == 0 {
+	args = bytes.TrimSpace(args)
+	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
-	if name == "" || !json.Valid(args) {
+	if name == "" || args[0] != '{' || !json.Valid(args) {
 		return call, false
 	}
 	call.Function.Name, call.Function.Arguments = name, args
 	return call, true
+}
+
+func personalTextName(fields map[string]json.RawMessage) (string, string) {
+	for _, key := range []string{"name", "action", "tool", "tool_name", "function", "fn"} {
+		var name string
+		if json.Unmarshal(fields[key], &name) == nil && name != "" {
+			return name, key
+		}
+	}
+	return "", ""
+}
+
+func personalTextArgs(fields map[string]json.RawMessage) json.RawMessage {
+	for _, key := range []string{"arguments", "params", "parameters", "args", "input", "payload"} {
+		if args, ok := fields[key]; ok {
+			return bytes.TrimSpace(args)
+		}
+	}
+	return nil
 }
 
 // personalTextCalls finds the calls a model wrote into its text. A call
