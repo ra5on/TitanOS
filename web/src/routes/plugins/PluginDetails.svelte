@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The plugin shown beside the list: what it contains and changes, the
+	// The plugin's details, open right under its row in the list (1.73): what it contains and changes, the
 	// hardware found, its facts, and installing, switching, updating and
 	// removing it.
 	import { api } from '#lib/api.ts';
@@ -13,7 +13,7 @@
 	import TailscaleSettings from '#lib/components/TailscaleSettings.svelte';
 	import { formatBytes } from '#lib/format.ts';
 	import { t } from '#lib/i18n/index.svelte.ts';
-	import { hue, monogram, type Plugin, type Status } from './plugins.ts';
+	import type { Plugin, Status } from './plugins.ts';
 	import type { PluginsPage } from './plugins-page.svelte.ts';
 	import ProblemNotice from './ProblemNotice.svelte';
 
@@ -22,14 +22,11 @@
 
 <!-- PLAN 78-5: the details are no tile: the plugin's name, what it is as
      text under plain headings, its facts and settings as flat rows. -->
-<aside aria-labelledby="plugin-title" bind:this={pg.details}>
+<aside id="plugin-details" aria-labelledby="plugin-title" bind:this={pg.details}>
 	<div class="head">
-		<span class="monogram large" style:background="hsl({hue(current)} 45% 42%)" aria-hidden="true"
-			>{monogram(current)}</span
-		>
 		<div class="about">
-			<h2 id="plugin-title">{current.title}</h2>
-			<span class="description">{pg.text(current.description)}</span>
+			<!-- The row above shows the name, icon and description already. -->
+			<h2 id="plugin-title" class="sr-only">{current.title}</h2>
 			<span class="muted mono meta"
 				>{current.name} · {current.version || '–'} · {formatBytes(current.size)} · {t(
 					current.local
@@ -360,22 +357,6 @@
 		padding: 0;
 		text-align: right;
 	}
-	.monogram {
-		width: 44px;
-		height: 44px;
-		flex: none;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		border-radius: var(--radius-ctl);
-		color: var(--on-monogram);
-		font-weight: 600;
-	}
-	.monogram.large {
-		width: 56px;
-		height: 56px;
-		font-size: var(--text-xl);
-	}
 	.about {
 		flex: 1 1 auto;
 		min-width: 0;
@@ -383,13 +364,12 @@
 		flex-direction: column;
 		gap: 3px;
 	}
-	.description {
-		font-size: var(--text-base);
-		overflow-wrap: anywhere;
-	}
 	aside {
-		flex: 0 1 520px;
+		flex: none;
 		min-width: 0;
+		margin: calc(-1 * var(--space-1)) 0 var(--space-2) 22px;
+		padding: var(--space-1) 0 var(--space-2) var(--space-4);
+		border-left: 2px solid var(--accent);
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-4);

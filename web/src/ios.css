@@ -301,7 +301,7 @@ dialog {
    of the phone shows the wallpaper through its panels and rows, like the
    home screen; "Flach" and less transparency keep them solid. */
 :root[data-nordlicht][data-surface='glass'] {
-	--phone-glass: color-mix(in srgb, var(--surface) 62%, transparent);
+	--phone-glass: var(--phone-surface, color-mix(in srgb, var(--surface) 62%, transparent));
 	--nord-surface: var(--phone-glass);
 }
 /* 1.51 (§138-1, owner 29.11.2026: "unterschiedliche Transparenztöne,

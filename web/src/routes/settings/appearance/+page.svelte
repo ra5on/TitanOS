@@ -26,6 +26,8 @@
 		LIMITS,
 		resolvePalette,
 		type Appearance,
+		glassOf,
+		liquidOf,
 	} from '#lib/theme/themes.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import LoginAppearanceEditor from '#lib/login/LoginAppearanceEditor.svelte';
@@ -210,9 +212,6 @@
 		loginEditor?.discard();
 		extraMessage = null;
 	}
-	/** PLAN 73/80-1: where "Transparenz" lies on the slider from see-through (0) to opaque (100). */
-	const liquidOf = (glass: number) =>
-		Math.max(0, Math.min(100, Math.round((80 - glass) / 0.75 / 5) * 5));
 </script>
 
 <!-- PLAN 78-1: a slider is a row with the slider and its value as control. -->
@@ -374,7 +373,7 @@
 							aria-valuetext={t('look.liquidValue', { value: liquidOf(draft.glass) })}
 							oninput={(e) => {
 								const v = Number(e.currentTarget.value);
-								draft.glass = Math.round((80 - 0.75 * v) / 5) * 5;
+								draft.glass = glassOf(v);
 								draft.blur = Math.round((10 + 0.2 * v) / 2) * 2;
 							}}
 						/><span>{t('look.liquidTinted')}</span></span

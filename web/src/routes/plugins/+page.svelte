@@ -172,8 +172,9 @@
 					<button
 						type="button"
 						class="tile card"
-						aria-pressed={plugin.name === current.name}
-						onclick={() => pg.pick(plugin.name)}
+						aria-expanded={plugin.name === pg.open?.name}
+						aria-controls={plugin.name === pg.open?.name ? 'plugin-details' : undefined}
+						onclick={() => pg.toggleRow(plugin.name)}
 					>
 						<span class="monogram" style:background="hsl({hue(plugin)} 45% 42%)" aria-hidden="true"
 							>{monogram(plugin)}</span
@@ -197,13 +198,14 @@
 						{#if plugin.update}<span class="chip">{t('plugins.updateChip')}</span>{/if}
 						<span class="chip {state.kind}">{state.text}</span>
 					</button>
+					{#if plugin.name === pg.open?.name}
+						<PluginDetails {pg} {status} current={plugin} />
+					{/if}
 				{/each}
 			{:else}
 				<p class="muted note">{t('plugins.noMatch')}</p>
 			{/each}
 		</div>
-
-		<PluginDetails {pg} {status} {current} />
 	</div>
 	<!-- Style W4 (0.74): the figures of the list in the status bar. -->
 	<StatusBar label={t('plugins.statusBar')}>
@@ -360,7 +362,7 @@
 		text-transform: uppercase;
 		color: var(--muted);
 	}
-	.card[aria-pressed='true'] {
+	.card[aria-expanded='true'] {
 		border-color: var(--accent);
 	}
 	.monogram {
