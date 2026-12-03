@@ -753,4 +753,10 @@
 	.agent-data ul {
 		padding-left: 1.25rem;
 	}
+	/* 1.81 (mobile review): by touch "Neues Konto" is at least 44 px high. */
+	@media (pointer: coarse) {
+		.acct.new {
+			min-height: 44px;
+		}
+	}
 </style>

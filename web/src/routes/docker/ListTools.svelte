@@ -107,4 +107,10 @@
 			margin-left: 0;
 		}
 	}
+	/* 1.81 (mobile review): by touch every filter is at least 44 px high. */
+	@media (pointer: coarse) {
+		.segmented button {
+			min-height: 44px;
+		}
+	}
 </style>

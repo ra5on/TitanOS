@@ -877,4 +877,17 @@
 			gap: var(--space-1);
 		}
 	}
+	/* 1.81 (mobile review): by touch every colour dot takes a touch on 44 × 44 px. */
+	@media (pointer: coarse) {
+		/* The colour dots keep their picture; the area around them takes the touch. */
+		.pickdot {
+			position: relative;
+		}
+		.pickdot::after {
+			content: '';
+			position: absolute;
+			inset: -11px;
+			border-radius: 50%;
+		}
+	}
 </style>

@@ -618,4 +618,31 @@
 			flex-wrap: wrap;
 		}
 	}
+	/* 1.81 (mobile review): by touch every button and the app's name take at least 44 × 44 px. */
+	@media (pointer: coarse) {
+		.pill,
+		.round {
+			min-height: 44px;
+			height: 44px;
+		}
+		.round {
+			width: 44px;
+			min-width: 44px;
+		}
+		a.name-link {
+			display: inline-flex;
+			align-items: center;
+			min-height: 44px;
+			min-width: 44px;
+		}
+		/* The small round arrow keeps its picture; the area around it takes the touch. */
+		.twisty {
+			position: relative;
+		}
+		.twisty::after {
+			content: '';
+			position: absolute;
+			inset: -10px;
+		}
+	}
 </style>

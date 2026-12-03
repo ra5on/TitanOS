@@ -138,4 +138,17 @@
 	.help-panel p {
 		margin: var(--space-1) 0 0;
 	}
+	/* 1.81 (mobile review): by touch the "?" takes a touch on 44 × 44 px. */
+	@media (pointer: coarse) {
+		/* The small "?" keeps its picture; the area around it takes the touch. */
+		.help {
+			position: relative;
+		}
+		.help::after {
+			content: '';
+			position: absolute;
+			inset: -13px;
+			border-radius: 50%;
+		}
+	}
 </style>

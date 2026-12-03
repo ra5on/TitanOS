@@ -1,0 +1,43 @@
+/* 1.81 (mobile review of 1.78: one tap target in five was smaller than
+   44 px): with a finger (pointer: coarse) every button, symbol button, link
+   in a list, switch and tab takes a touch on at least 44 × 44 px. A control
+   that may grow does; where the row needs its size, a clear border or
+   padding around it takes the touch and a negative margin keeps its place.
+   Mouse and trackpad keep the desktop's density (no rule here applies).
+   Loaded last; :root:root wins over the iOS look (ios.css) and the rows.
+   Rules of single pages stand in their components; scripts/test-ui-181.mjs
+   measures the share on the main pages (smallTapTargets in
+   scripts/test-ui-fixtures.mjs). */
+@media (pointer: coarse) {
+	/* Buttons a row or a toolbar draws at 32 px (.srow-ctl .btn, app.css). */
+	:root:root .btn {
+		min-height: 44px;
+	}
+	/* A switch keeps its 51 × 31 px: the clear border (whole pixels, which
+	   browsers keep exactly) makes it 65 × 45 to the touch, the margin keeps
+	   its place in the row. */
+	:root:root input.switch {
+		width: 65px;
+		height: 45px;
+		margin: -7px;
+		border: 7px solid transparent;
+		background-clip: padding-box;
+	}
+	/* A part that opens with a tap (details): the line is the target. */
+	:root:root summary {
+		min-height: 44px;
+		align-content: center;
+	}
+	/* A link that is the value of a settings row (Über TitanOS › Quelltext). */
+	:root:root .srow-ctl > a[href] {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
+	/* The arrow that opens a settings row: 28 px to see, 44 px to touch. */
+	:root:root .srow-chev {
+		width: 44px;
+		height: 44px;
+		margin: -8px -14px -8px -8px;
+	}
+}

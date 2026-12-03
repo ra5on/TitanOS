@@ -257,4 +257,10 @@
 			text-align: left;
 		}
 	}
+	/* 1.81 (mobile review): by touch the link-like button is at least 44 px high. */
+	@media (pointer: coarse) {
+		.link {
+			min-height: 44px;
+		}
+	}
 </style>

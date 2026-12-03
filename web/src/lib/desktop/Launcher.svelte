@@ -709,7 +709,7 @@
 		position: fixed;
 		left: calc(8px + env(safe-area-inset-left));
 		right: calc(8px + env(safe-area-inset-right));
-		top: calc(64px + var(--phone-top));
+		top: calc(var(--phone-bar-height) + var(--phone-top));
 		bottom: auto;
 		width: auto;
 		max-height: calc(100dvh - 72px - var(--phone-top) - env(safe-area-inset-bottom));

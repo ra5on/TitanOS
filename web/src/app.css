@@ -270,6 +270,23 @@ html {
 		--phone-top: calc(env(safe-area-inset-top, 0px) + 14px);
 	}
 }
+/* The bar above a page on the phone (PhoneBar, the heads of full-screen
+   apps): its height without the status bar and the room above its buttons. */
+:root {
+	--phone-bar-height: 64px;
+	--phone-bar-pad: 12px;
+}
+/* 1.81 (mobile review: bar and tab bar took 140 of 390 px held sideways):
+   a phone held sideways is low; the bar is as high as its 44 px buttons
+   and the status bar's blur of a home-screen app is not there. The notch
+   is at the side then (safe-area-inset-left/right). */
+@media (pointer: coarse) and (max-height: 500px) {
+	:root {
+		--phone-bar-height: 44px;
+		--phone-bar-pad: 0px;
+		--phone-top: env(safe-area-inset-top, 0px);
+	}
+}
 
 body {
 	margin: 0;

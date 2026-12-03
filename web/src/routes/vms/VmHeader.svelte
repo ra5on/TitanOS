@@ -195,4 +195,12 @@
 			justify-content: center;
 		}
 	}
+	/* 1.81 (mobile review): by touch the pencil takes 44 × 44 px, the line keeps its height. */
+	@media (pointer: coarse) {
+		.edit {
+			width: 44px;
+			height: 44px;
+			margin: -6px;
+		}
+	}
 </style>

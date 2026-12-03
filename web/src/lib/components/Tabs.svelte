@@ -90,4 +90,10 @@
 			padding: 0 var(--space-2);
 		}
 	}
+	/* 1.81 (mobile review): by touch every tab is at least 44 px high. */
+	@media (pointer: coarse) {
+		.tabs button {
+			min-height: 44px;
+		}
+	}
 </style>

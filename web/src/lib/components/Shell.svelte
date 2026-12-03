@@ -39,6 +39,7 @@
 	import { desktop } from '#lib/desktop/wm.svelte.ts';
 	import { phoneChrome } from '#lib/desktop/immersive-phone.svelte.ts';
 	import PhoneBar from '#lib/desktop/PhoneBar.svelte';
+	import { watchKeyboard } from '#lib/desktop/keyboard.svelte.ts';
 	// PLAN 87: gestures (edge = back, pull = refresh) and the notifications pulled down.
 	import PhoneGestures from '#lib/desktop/PhoneGestures.svelte';
 
@@ -202,12 +203,18 @@
 		else delete root.dataset.phone;
 		return () => delete root.dataset.phone;
 	});
+	// 1.81: the phone's keyboard hides the bar at the bottom and the field
+	// being typed into stays in sight (every page, not only Agent and Notizen).
+	$effect(() => {
+		// Untracked: the watcher reads and writes its own state.
+		if (frame === 'phone') return untrack(watchKeyboard);
+	});
 	// Only the phone's bar sticks above a page.
 	$effect(() => {
 		const root = document.documentElement.style;
 		root.setProperty(
 			'--header-height',
-			frame === 'phone' ? 'calc(64px + var(--phone-top))' : '0px',
+			frame === 'phone' ? 'calc(var(--phone-bar-height) + var(--phone-top))' : '0px',
 		);
 		return () => root.removeProperty('--header-height');
 	});
@@ -403,8 +410,20 @@
 		padding: var(--page-pad);
 		min-height: 100dvh;
 	}
+	/* 1.81: held sideways the notch is at a side; the page stays beside it. */
+	.phone-page {
+		padding-left: max(var(--page-pad), env(safe-area-inset-left));
+		padding-right: max(var(--page-pad), env(safe-area-inset-right));
+	}
 	.phone-page:not(.immersive) {
 		padding-bottom: calc(var(--phone-dock-height, 0px) + 45px + env(safe-area-inset-bottom));
+	}
+	/* 1.81: with the keyboard open the last field can still be scrolled up above it. */
+	:global(:root[data-keyboard]) .phone-page:not(.immersive) {
+		padding-bottom: max(
+			calc(var(--phone-dock-height, 0px) + 45px + env(safe-area-inset-bottom)),
+			calc(var(--phone-keyboard, 0px) + var(--space-5))
+		);
 	}
 	/* As an app on the home screen the phone's home indicator lies over
 	   the bottom edge. */

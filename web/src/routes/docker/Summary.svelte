@@ -75,4 +75,12 @@
 		opacity: 0.6;
 		cursor: default;
 	}
+	/* 1.81 (mobile review): by touch the button takes 44 × 44 px, the line keeps its height. */
+	@media (pointer: coarse) {
+		.checked button {
+			width: 44px;
+			height: 44px;
+			margin: -8px;
+		}
+	}
 </style>

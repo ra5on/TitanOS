@@ -434,6 +434,15 @@
 		top: var(--header-height, 0px);
 		z-index: 20;
 	}
+	/* 1.81: a phone held sideways keeps only its bar on top; the page's own
+	   row of buttons scrolls with the page (else three bars filled the low
+	   screen). */
+	@media (pointer: coarse) and (max-height: 500px) {
+		.win-toolbar.sticky.phone {
+			position: relative;
+			top: 0;
+		}
+	}
 	/* Never cut off, never over each other (owner 10.11.2026): the name keeps
 	   its words, the controls keep their width; what does not fit beside
 	   the name takes the next row. */

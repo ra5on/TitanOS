@@ -52,6 +52,10 @@ type appIcons struct {
 	settings appIconSettings
 	files    map[string][]byte
 	version  int
+	// ui answers for the built-in icons: built once, so that its cache of
+	// the UI's files (ui.go) lasts.
+	uiOnce sync.Once
+	ui     http.Handler
 }
 
 // appIconArea is the icon of the web app; an area with narrow dependencies
@@ -215,7 +219,8 @@ func (ic appIconArea) handleAppIconFile(w http.ResponseWriter, r *http.Request) 
 	data := a.files[name]
 	a.mu.Unlock()
 	if _, known := appIconSizes[name]; !known || data == nil {
-		uiHandler(ic.ui, ic.appFrameSources).ServeHTTP(w, r)
+		a.uiOnce.Do(func() { a.ui = uiHandler(ic.ui, ic.appFrameSources) })
+		a.ui.ServeHTTP(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")

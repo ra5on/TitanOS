@@ -62,6 +62,36 @@
 		};
 	});
 
+	// 1.81 (mobile review: "Speichern" and "Abbrechen" scrolled away in 5
+	// dialogs upright and 11 sideways): the row of .dialog-actions stays at the
+	// bottom of the window while the content scrolls above it. Its backing only
+	// shows while the content is longer than the window, so a short dialog
+	// looks as before.
+	let overflows = $state(false);
+	$effect(() => {
+		const check = () => {
+			overflows = dialog.scrollHeight > dialog.clientHeight + 1;
+		};
+		check();
+		// Without it (the component tests' DOM) the buttons only stay sticky.
+		if (typeof ResizeObserver === 'undefined') return;
+		const sizes = new ResizeObserver(check);
+		const watch = () => {
+			sizes.observe(dialog);
+			for (const child of dialog.children) sizes.observe(child);
+		};
+		const parts = new MutationObserver(() => {
+			watch();
+			check();
+		});
+		watch();
+		parts.observe(dialog, { childList: true });
+		return () => {
+			sizes.disconnect();
+			parts.disconnect();
+		};
+	});
+
 	// Beside the window is the backdrop: a click there reaches the dialog
 	// itself, outside of its box.
 	function beside(event: MouseEvent) {
@@ -104,6 +134,8 @@
 	class:wide
 	class:as-menu={surface === 'menu'}
 	class:sheet
+	class:overflows
+	data-overflows={overflows ? '' : undefined}
 	style:max-width={maxWidth ? `${Math.max(320, Math.min(1400, maxWidth))}px` : undefined}
 	aria-labelledby="{id}-title"
 	{onclose}
@@ -162,6 +194,38 @@
 		justify-content: flex-end;
 		gap: var(--space-2);
 	}
+	/* 1.81: the actions stay at the bottom of the window; the content scrolls
+	   above them. A plate behind them (the window's surface, blurred like the
+	   window) covers the content passing below and reaches over the window's
+	   padding at the sides and the bottom (on the phone with the home
+	   indicator's room), so nothing shows beneath the buttons. */
+	dialog {
+		--dialog-pad-bottom: var(--tile-pad);
+	}
+	dialog :global(.dialog-actions) {
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+	}
+	dialog.overflows :global(.dialog-actions) {
+		padding-top: var(--space-3);
+	}
+	dialog.overflows :global(.dialog-actions)::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: 0 calc(-1 * var(--tile-pad)) calc(-1 * var(--dialog-pad-bottom));
+		border-top: 1px solid var(--dialog-border, var(--border));
+		/* Opaque: the window's glass over its solid surface (glass alone let
+		   the text below show through). */
+		--plate: var(--dialog-actions-bg, var(--dialog-bg));
+		background: linear-gradient(var(--plate), var(--plate)), var(--surface);
+		-webkit-backdrop-filter: var(--dialog-backdrop);
+		backdrop-filter: var(--dialog-backdrop);
+	}
+	dialog.as-menu.overflows :global(.dialog-actions)::before {
+		--plate: var(--menu-bg);
+	}
 	/* The dangerous action stands left of "Cancel". Only the picture moves:
 	   in the markup "Cancel" stays first, so it gets the focus and Tab
 	   reaches it before the action. */
@@ -186,10 +250,19 @@
 		max-width: 640px !important;
 		max-height: 90dvh;
 		margin: auto auto 0;
-		padding: var(--space-2) var(--tile-pad) calc(var(--tile-pad) + env(safe-area-inset-bottom));
+		--dialog-pad-bottom: calc(var(--tile-pad) + env(safe-area-inset-bottom));
+		padding: var(--space-2) var(--tile-pad) var(--dialog-pad-bottom);
 		border-radius: 20px 20px 0 0;
 		border-bottom: 0;
 		overscroll-behavior: contain;
+	}
+	/* 1.81: with the keyboard open the sheet stands on it, as high as what
+	   can be seen (lib/desktop/keyboard.svelte.ts); the home indicator is
+	   behind the keyboard then. */
+	:global(:root[data-keyboard]) dialog.sheet {
+		--dialog-pad-bottom: var(--tile-pad);
+		margin-bottom: var(--phone-keyboard, 0px);
+		max-height: calc(100dvh - var(--phone-keyboard, 0px) - var(--space-2));
 	}
 	/* Comes up from the bottom with the effect "Knopfdruck und Menüs" (micro), never with reduced motion. */
 	dialog.sheet[open] {
