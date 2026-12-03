@@ -234,7 +234,7 @@
 	"mail.hint.app_password_2fa": "{name}: Mit Anmeldung in zwei Schritten brauchst du ein App-Passwort, das du in deinem Konto beim Anbieter erzeugst.",
 	"mail.hint.mail_password": "{name}: Nimm das eigene Passwort für E-Mail-Programme, nicht das Passwort deines Kundenkontos.",
 	"mail.hint.oauth_only": "{name} verlangt die Anmeldung beim Anbieter (OAuth), die Mail noch nicht kann.",
-	"push.kindMail": "E-Mail",
+	"push.kindMail": "Jede neue E-Mail",
 	"notify.kind.mail_new.title": "Neue E-Mail",
 	"notify.kind.mail_new.text": "Neue E-Mail in {subject}.",
 	"notify.kind.mail_new_many.title": "Neue E-Mails",

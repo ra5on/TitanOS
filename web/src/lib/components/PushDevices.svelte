@@ -14,6 +14,7 @@
 		currentSubscription,
 		deviceName,
 		pushSupported,
+		PUSH_GROUPS,
 		standalone,
 		subscribe,
 		type PushDevice,
@@ -44,6 +45,20 @@
 				camera: !off.has('camera'),
 				// 1.05: new mail in T-Mail; only sent where T-Mail is released.
 				...(session.services?.mail ? { mail: !off.has('mail') } : {}),
+			});
+			devices = (devices ?? []).map((d) => (d.id === next.id ? next : d));
+		} catch (err) {
+			error = apiErrorText(err);
+		}
+	}
+	// 1.79 (owner 03.12.2026): single groups of TitanOS messages.
+	async function setGroup(device: PushDevice, group: string, on: boolean) {
+		error = '';
+		try {
+			const next = await api.put<PushDevice>(`/notifications/push/${device.id}`, {
+				nas: !device.off?.includes('nas'),
+				agent: !device.off?.includes('agent'),
+				groups: { [group]: on },
 			});
 			devices = (devices ?? []).map((d) => (d.id === next.id ? next : d));
 		} catch (err) {
@@ -219,6 +234,20 @@
 									onchange={(e) => setKinds(device, 'nas', e.currentTarget.checked)}
 								/><span>{t('push.kindNas')}</span></label
 							>{/if}
+						{#if !personal && !device.off?.includes('nas')}
+							<!-- 1.79: which TitanOS messages, by group. -->
+							<fieldset class="groups">
+								<legend class="muted small">{t('push.groups')}</legend>
+								{#each PUSH_GROUPS as group (group)}<label class="check"
+										><input
+											type="checkbox"
+											checked={!device.offGroups?.includes(group)}
+											disabled={busy}
+											onchange={(e) => setGroup(device, group, e.currentTarget.checked)}
+										/><span>{t(`push.group.${group}`)}</span></label
+									>{/each}
+							</fieldset>
+						{/if}
 						<label class="check"
 							><input
 								type="checkbox"
@@ -329,6 +358,21 @@
 	}
 	.devices .row-actions {
 		margin-left: auto;
+	}
+	.groups {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1) var(--space-3);
+		flex-basis: 100%;
+		margin: 0;
+		padding: var(--space-1) 0 var(--space-1) var(--space-4);
+		border: 0;
+		border-left: 2px solid var(--border);
+	}
+	.groups legend {
+		padding: 0;
+		margin-bottom: var(--space-1);
+		flex-basis: 100%;
 	}
 	.kinds {
 		display: flex;

@@ -476,3 +476,43 @@ func TestPriorityDevices(t *testing.T) {
 		}
 	}
 }
+
+// 1.79: a device can switch single groups of TitanOS messages off; other
+// devices and other kinds keep theirs.
+func TestDeviceGroups(t *testing.T) {
+	b := newBrowser(t)
+	m, server, reopen := fixture(t, b)
+	d, _ := m.Subscribe("alex", "a", b.subscription(server.URL+"/a"))
+	known := []string{"backup", "updates", "other"}
+	if _, err := m.SetGroups("alex", d.ID, map[string]bool{"nope": false}, known); !errors.Is(err, ErrUnknownGroup) {
+		t.Fatal("unknown group taken")
+	}
+	if _, err := m.SetGroups("bob", d.ID, map[string]bool{"updates": false}, known); !errors.Is(err, ErrNotFound) {
+		t.Fatal("changed another account's device")
+	}
+	got, err := m.SetGroups("alex", d.ID, map[string]bool{"updates": false}, known)
+	if err != nil || !slices.Equal(got.OffGroups, []string{"updates"}) {
+		t.Fatalf("groups %+v %v", got, err)
+	}
+	// Kept across a restart; a later change leaves the others as they are.
+	m = reopen()
+	got, _ = m.SetGroups("alex", d.ID, map[string]bool{"backup": false}, known)
+	if !slices.Equal(got.OffGroups, []string{"backup", "updates"}) {
+		t.Fatalf("after restart %v", got.OffGroups)
+	}
+	devices := []stored{{Device: Device{ID: "phone", User: "alex", OffGroups: []string{"updates"}}}, {Device: Device{ID: "desktop", User: "alex"}}}
+	for _, tc := range []struct {
+		kind string
+		msg  Message
+		want int
+	}{
+		{KindNAS, Message{Group: "updates"}, 1},
+		{KindNAS, Message{Group: "backup"}, 2},
+		{KindNAS, Message{}, 2},
+		{KindAgent, Message{Group: "updates"}, 2}, // groups are only TitanOS's
+	} {
+		if n := len(pick(devices, "alex", AppTitanOS, tc.kind, tc.msg)); n != tc.want {
+			t.Errorf("%s %s: %d devices, want %d", tc.kind, tc.msg.Group, n, tc.want)
+		}
+	}
+}

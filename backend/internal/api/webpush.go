@@ -78,9 +78,24 @@ func (a pushArea) handlePushKinds(w http.ResponseWriter, r *http.Request) {
 		// Mail is new mail in T-Mail (1.05); left out it stays as it is.
 		Mail         *bool `json:"mail"`
 		PriorityOnly *bool `json:"priorityOnly"`
+		// Groups (1.79) switch single groups of TitanOS messages; left out
+		// they stay as they are.
+		Groups map[string]bool `json:"groups"`
 	}
 	if !readJSON(w, r, &req) {
 		return
+	}
+	if len(req.Groups) > 0 {
+		if _, err := a.push.SetGroups(currentUser(r).Name, r.PathValue("id"), req.Groups, notify.Groups); errors.Is(err, webpush.ErrUnknownGroup) {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		} else if errors.Is(err, webpush.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "push_device_not_found", err.Error())
+			return
+		} else if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "config_unavailable", err.Error())
+			return
+		}
 	}
 	want := map[string]bool{webpush.KindNAS: req.NAS, webpush.KindAgent: req.Agent}
 	if req.Camera != nil {

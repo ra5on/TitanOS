@@ -57,6 +57,13 @@ func TestPushDevices(t *testing.T) {
 	if _, body := ts.request("GET", "/api/v1/notifications/push", nil); !strings.Contains(string(body), device.ID) || strings.Contains(string(body), "p256dh") {
 		t.Fatalf("list after subscribe: %s", body)
 	}
+	// 1.79: single groups of TitanOS messages, unknown ones refused.
+	if res, body := ts.request("PUT", "/api/v1/notifications/push/"+device.ID, map[string]any{"nas": true, "agent": true, "groups": map[string]bool{"updates": false, "usb": false}}); res.StatusCode != 200 || !strings.Contains(string(body), `"offGroups":["updates","usb"]`) {
+		t.Fatalf("groups: %d %s", res.StatusCode, body)
+	}
+	if res, _ := ts.request("PUT", "/api/v1/notifications/push/"+device.ID, map[string]any{"nas": true, "agent": true, "groups": map[string]bool{"nope": false}}); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown group: %d", res.StatusCode)
+	}
 	if res, _ := ts.request("DELETE", "/api/v1/notifications/push/"+device.ID, nil); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("remove: %d", res.StatusCode)
 	}

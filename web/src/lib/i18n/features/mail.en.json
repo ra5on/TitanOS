@@ -234,7 +234,7 @@
 	"mail.hint.app_password_2fa": "{name}: with two-step sign-in you need an app password, which you create in your account at the provider.",
 	"mail.hint.mail_password": "{name}: use the separate password for e-mail programs, not that of your customer account.",
 	"mail.hint.oauth_only": "{name} requires signing in with the provider (OAuth), which Mail cannot do yet.",
-	"push.kindMail": "E-mail",
+	"push.kindMail": "Every new mail",
 	"notify.kind.mail_new.title": "New e-mail",
 	"notify.kind.mail_new.text": "New e-mail in {subject}.",
 	"notify.kind.mail_new_many.title": "New e-mails",

@@ -14,7 +14,21 @@ export type PushDevice = {
 	priorityOnly?: boolean;
 	/** 1.07: the app the device subscribed in; older NAS send none (TitanOS). */
 	app?: PushApp;
+	/** 1.79: groups of TitanOS messages this device does not get. */
+	offGroups?: string[];
 };
+
+/** 1.79: the groups of TitanOS messages a device can switch off (notify.Groups). */
+export const PUSH_GROUPS = [
+	'backup',
+	'disks',
+	'apps',
+	'power',
+	'updates',
+	'security',
+	'usb',
+	'other',
+] as const;
 
 /** The app a device subscribes in (1.07): on the iPhone the KI-Agent on
  *  the home screen is a container of its own with its own subscription. */
