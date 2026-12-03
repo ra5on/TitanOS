@@ -192,5 +192,6 @@ func (s *Server) personalWebModelTools() []*personalModelTool {
 				}
 				return s.personalWebRead(ctx, a.URL)
 			}},
+		s.personalResearchTool(),
 	}
 }
