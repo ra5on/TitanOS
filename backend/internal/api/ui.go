@@ -74,6 +74,7 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 	}
 	agentIndex := sync.OnceValues(func() ([]byte, error) { return agentIndexHTML(ui) })
 	notesIndex := sync.OnceValues(func() ([]byte, error) { return homeAppHTML(ui, notesHomeApp) })
+	nodIndex := sync.OnceValues(func() ([]byte, error) { return homeAppHTML(ui, nodHomeApp) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == assistPrefix || strings.HasPrefix(r.URL.Path, assistPrefix+"/") {
 			http.NotFound(w, r)
@@ -128,6 +129,17 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 					return
 				}
 			}
+			// 1.80: the account's own Nod as a page of its own (owner: "wie
+			// der Agent eine eigene /-Adresse"), also on the home screen.
+			if name == "nod" || strings.HasPrefix(name, "nod/") {
+				if data, err := nodIndex(); err == nil {
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					if r.Method == http.MethodGet {
+						_, _ = w.Write(data)
+					}
+					return
+				}
+			}
 			http.ServeFileFS(w, r, ui, "index.html")
 			return
 		}
@@ -173,6 +185,7 @@ type homeApp struct{ manifest, icon, title string }
 var (
 	agentHomeApp = homeApp{"/agent.webmanifest", "/icons/agent2-180.png", "TitanOS Agent"}
 	notesHomeApp = homeApp{"/notizen.webmanifest", "/icons/notes-180.png", "Notizen"}
+	nodHomeApp   = homeApp{"/nod.webmanifest", "/icons/nod-180.png", "Nod"}
 )
 
 // homeAppHTML is index.html with the home-screen links of app.

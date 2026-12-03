@@ -15,6 +15,8 @@ export type DockerProgram = {
 	/** Where its window points; empty without a web interface. */
 	url: string;
 	running: boolean;
+	/** 1.80: what an app that does not run yet is doing (Nod: starting, updating, installing). */
+	state?: string;
 	updates: number;
 };
 
@@ -28,6 +30,8 @@ export type MineApp = {
 	running?: boolean;
 	/** PLAN 75-14: the desktop stream the app brings itself (novnc, selkies, kasmvnc). */
 	stream?: string;
+	/** 1.80: an account's Nod that is coming up: "starting", "updating" or "installing". */
+	state?: string;
 };
 
 export const sources = $state<{
@@ -81,12 +85,41 @@ export function watchSources(): () => void {
 	};
 }
 
+// 1.80: while a window waits for its app to come up (Nod starting or being
+// updated), the list is asked every few seconds instead of every 20, so the
+// window loads again soon after the app is back.
+const SLOW_MS = 20000;
+const FAST_MS = 4000;
+let hurry = 0;
+let lastLoad = 0;
+
+/** Asks the list more often until the returned function is called. */
+export function hurrySources(): () => void {
+	hurry++;
+	let done = false;
+	return () => {
+		if (!done) hurry--;
+		done = true;
+	};
+}
+
+/** Whether the poller asks now (pure, for tests). */
+export function sourcesDue(now: number, last: number, hurried: boolean): boolean {
+	return now - last >= (hurried ? FAST_MS : SLOW_MS) - 50;
+}
+
+function loadNow() {
+	lastLoad = Date.now();
+	return load();
+}
+
 function startSources(): () => void {
-	void load();
+	void loadNow();
 	const timer = setInterval(() => {
-		if (document.visibilityState === 'visible') void load();
-	}, 20000);
-	const visible = () => document.visibilityState === 'visible' && void load();
+		if (document.visibilityState === 'visible' && sourcesDue(Date.now(), lastLoad, hurry > 0))
+			void loadNow();
+	}, FAST_MS);
+	const visible = () => document.visibilityState === 'visible' && void loadNow();
 	document.addEventListener('visibilitychange', visible);
 	return () => {
 		clearInterval(timer);
@@ -113,6 +146,7 @@ export function dockerPrograms(host: string): DockerProgram[] {
 				// Without an HTTPS name the app's port (the window explains why it cannot show it).
 				url: m.url || (m.webui ? appURL(m.webui, host) : ''),
 				running: m.running ?? (group.length ? group.some((c) => c.state === 'running') : true),
+				state: m.state || undefined,
 				updates: group.filter((c) => c.updateAvailable).length,
 			});
 		}

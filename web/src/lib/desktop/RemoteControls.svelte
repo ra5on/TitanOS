@@ -160,15 +160,32 @@
 				>{/if}</span
 		>
 		<span class="fill"></span>
-		<button
-			type="button"
-			class="icon-btn big"
-			onclick={s.toggleMute}
-			aria-pressed={s.prefs.muted}
-			aria-label={s.prefs.muted ? t('viewer.unmute') : t('viewer.mute')}
-			><Icon name="volume" size={19} />{#if s.prefs.muted}<span class="slash" aria-hidden="true"
-				></span>{/if}</button
-		>
+		{#if s.hello?.audio && !s.noAudio}
+			<!-- 1.80 (owner: the floating chips covered the app's buttons): the
+			     volume sheet opens from the bar; the tap also lets the sound start. -->
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<span class="vol-open" onclick={() => s.startAudio()}>
+				<Dropdown label={t('viewer.volume')} kind="panel" align="right">
+					{#snippet trigger()}<span class="vol-icon"
+							><Icon name="volume" size={19} />{#if s.prefs.muted}<span
+									class="slash"
+									aria-hidden="true"
+								></span>{/if}</span
+						><span class="sr-only">{s.volumeText}</span>{/snippet}
+					{#snippet children()}<span class="vol phone-vol"><RemoteVolume {s} /></span>{/snippet}
+				</Dropdown>
+			</span>
+		{:else}
+			<button
+				type="button"
+				class="icon-btn big"
+				onclick={s.toggleMute}
+				aria-pressed={s.prefs.muted}
+				aria-label={s.prefs.muted ? t('viewer.unmute') : t('viewer.mute')}
+				><Icon name="volume" size={19} />{#if s.prefs.muted}<span class="slash" aria-hidden="true"
+					></span>{/if}</button
+			>
+		{/if}
 		<button
 			type="button"
 			class="icon-btn big"
@@ -390,6 +407,17 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-1-5);
+	}
+	.vol-open {
+		display: contents;
+	}
+	.vol-icon {
+		position: relative;
+		display: grid;
+		place-items: center;
+	}
+	.phone-vol {
+		padding: var(--space-1) var(--space-1-5);
 	}
 	.icon-btn {
 		position: relative;

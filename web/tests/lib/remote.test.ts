@@ -362,3 +362,22 @@ test('crisp scaling only for integer enlargements', () => {
 	expect(crispScale(640, 1280, 2)).toBe(false); // 1:1 in device pixels
 	expect(crispScale(0, 1280, 1)).toBe(false);
 });
+
+// 1.80: the app in the remote view asks to open a page on this device (Nod's
+// sign-in at Composio); only https addresses without credentials get through.
+test('"open" takes only https addresses', () => {
+	expect(parseMessage('{"t":"open","url":"https://accounts.google.com/o/oauth2?x=1"}')).toEqual({
+		t: 'open',
+		url: 'https://accounts.google.com/o/oauth2?x=1',
+	});
+	for (const url of [
+		'http://example.org/',
+		'javascript:alert(1)',
+		'data:text/html,x',
+		'https://user:pw@example.org/',
+		'/relative',
+		'https://' + 'a'.repeat(4100) + '.org/',
+		42,
+	])
+		expect(parseMessage(JSON.stringify({ t: 'open', url }))).toBeNull();
+});

@@ -12,6 +12,7 @@ package main
 // browser: it is added here, on the way out.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -23,12 +24,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,6 +66,99 @@ func upstreamConfig(c *config, raw, bearer string) error {
 	return nil
 }
 
+// 1.80 (owner: "ich wollte in Nod Google Mail verbinden … das muss
+// gehen"): Nod opens the sign-in of an app (Composio, Google, Microsoft)
+// in a window of its own, which the view's browser may not open (the
+// policy allows only Nod, the network has no way out). Nod's desktop app
+// gives it window.nodDesktop.openExternal instead; Nod then opens the
+// sign-in through it and asks every few seconds whether the connection
+// stands. The agent gives the pages that function: it asks the browser of
+// the account (proto.Open) to open the page on its own device.
+const (
+	shimPath = "/.titanos-viewer/desktop.js"
+	openPath = "/.titanos-viewer/open"
+)
+
+// shimScript is Nod's bridge of its desktop app with only openExternal;
+// Nod still sees a browser (no settings, no local runtime).
+const shimScript = `(() => {
+  if (window.nodDesktop) return;
+  window.nodDesktop = {
+    openExternal: (url) =>
+      fetch('` + openPath + `', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: String(url) }).then(() => undefined),
+  };
+})();
+`
+
+// openRequests are the pages to open on the account's device; the client
+// sends them on (client.go). Full: the request is dropped.
+var openRequests = make(chan string, 4)
+
+// upstreamHandler is the proxy with the bridge for sign-ins.
+func upstreamHandler(target *url.URL, host, bearer string) http.Handler {
+	proxy := upstreamProxy(target, host, bearer)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case shimPath:
+			h := w.Header()
+			h.Set("Content-Type", "text/javascript; charset=utf-8")
+			h.Set("Cache-Control", "no-store")
+			h.Set("X-Content-Type-Options", "nosniff")
+			_, _ = io.WriteString(w, shimScript)
+		case openPath:
+			// Only the page itself: same origin, POST.
+			if r.Method != http.MethodPost || r.Header.Get("Origin") != "https://"+host {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
+			address, ok := proto.OpenURL(strings.TrimSpace(string(body)))
+			if err != nil || !ok {
+				http.Error(w, "only https addresses", http.StatusBadRequest)
+				return
+			}
+			select {
+			case openRequests <- address:
+			default:
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			proxy.ServeHTTP(w, r)
+		}
+	})
+}
+
+// injectShim puts the bridge's script into an HTML page of the app, first
+// thing in <head>.
+func injectShim(res *http.Response) error {
+	if res.StatusCode != http.StatusOK || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") || res.Header.Get("Content-Encoding") != "" {
+		return nil
+	}
+	page, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	res.Body.Close()
+	if err != nil {
+		return err
+	}
+	tag := []byte(`<script src="` + shimPath + `"></script>`)
+	// After <head …>, else after the doctype (a script before it would put
+	// the page into quirks mode), else first.
+	at := 0
+	start := bytes.ToLower(page[:min(len(page), 4096)])
+	for _, mark := range [][]byte{[]byte("<head"), []byte("<!doctype")} {
+		if i := bytes.Index(start, mark); i >= 0 {
+			if j := bytes.IndexByte(page[i:], '>'); j >= 0 {
+				at = i + j + 1
+				break
+			}
+		}
+	}
+	page = append(page[:at:at], append(tag, page[at:]...)...)
+	res.Body = io.NopCloser(bytes.NewReader(page))
+	res.ContentLength = int64(len(page))
+	res.Header.Set("Content-Length", strconv.Itoa(len(page)))
+	return nil
+}
+
 // upstreamProxy forwards to the app with its token and its public name.
 func upstreamProxy(target *url.URL, host, bearer string) http.Handler {
 	return &httputil.ReverseProxy{
@@ -70,7 +166,11 @@ func upstreamProxy(target *url.URL, host, bearer string) http.Handler {
 			r.SetURL(target)
 			r.Out.Host = host
 			r.Out.Header.Set("Authorization", "Bearer "+bearer)
+			// Uncompressed pages, so the bridge can go into them (the
+			// transport asks for gzip itself and unpacks it).
+			r.Out.Header.Del("Accept-Encoding")
 		},
+		ModifyResponse: injectShim,
 		// Server-sent events and streamed answers go on at once.
 		FlushInterval: -1,
 		ErrorLog:      log.New(log.Writer(), "titanos-viewer: upstream: ", log.LstdFlags),
@@ -129,7 +229,7 @@ func startUpstream(ctx context.Context, c config) (pin, rule string, err error) 
 		return "", "", err
 	}
 	srv := &http.Server{
-		Handler:           upstreamProxy(target, c.UpstreamHost, c.UpstreamBearer),
+		Handler:           upstreamHandler(target, c.UpstreamHost, c.UpstreamBearer),
 		ReadHeaderTimeout: 10 * time.Second,
 		// HTTP/1.1 only: WebSocket stays an Upgrade the proxy passes on
 		// (no WebSocket over HTTP/2).

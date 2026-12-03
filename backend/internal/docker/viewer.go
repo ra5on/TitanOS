@@ -446,6 +446,14 @@ func (m *Manager) AppEndpoints(ctx context.Context, app string) ([]AppEndpoint, 
 // with alias, and returns its address there. attached is false when the
 // container was on the network already: then it is left as it was and
 // ViewerDetach will not take it off.
+// ViewerAppAlias is the app's name on a view's network (1.80). The view's
+// browser opens the app under it, not under its address there: each view
+// gets a new network and the address changes with it, and with the origin
+// the browser's cookies – the app's login – were gone every time (owner
+// 03.12.2026: Immich "muss ich mich jedes Mal erneut anmelden"). The
+// profile is one per account and app, so one name for all apps is enough.
+const ViewerAppAlias = "app"
+
 func (m *Manager) ViewerAttach(ctx context.Context, network, id, alias string) (address string, attached bool, err error) {
 	info, err := m.inspectAny(ctx, id)
 	if err != nil {
@@ -457,7 +465,7 @@ func (m *Manager) ViewerAttach(ctx context.Context, network, id, alias string) (
 	if n, ok := info.NetworkSettings.Networks[network]; ok {
 		return n.IPAddress, false, nil
 	}
-	body := map[string]any{"Container": id, "EndpointConfig": map[string]any{"Aliases": []string{alias}}}
+	body := map[string]any{"Container": id, "EndpointConfig": map[string]any{"Aliases": []string{alias, ViewerAppAlias}}}
 	if err := m.api.sendJSON(ctx, http.MethodPost, "/networks/"+url.PathEscape(network)+"/connect", body, nil); err != nil {
 		return "", false, err
 	}

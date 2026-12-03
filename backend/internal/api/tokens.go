@@ -76,6 +76,10 @@ func (a tokensArea) bearerAccess(next http.Handler) http.Handler {
 			writeError(w, failed.status, failed.code, failed.message)
 			return
 		}
+		if token.MCPOnly {
+			writeError(w, 403, "token_mcp_only", "this API token works only at the MCP server")
+			return
+		}
 		scope := publicScope(r.Method, r.URL.Path)
 		if scope == "" || !slices.Contains(token.Scopes, scope) {
 			writeError(w, 403, "token_scope_required", "API token does not allow this endpoint")

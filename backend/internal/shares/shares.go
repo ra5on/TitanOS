@@ -208,7 +208,9 @@ type Manager struct {
 	gen, appliedGen uint64
 	// lastApplied: when Apply last ended without error (LastApplied).
 	lastApplied time.Time
-	purge       purgeState
+	// rounds counts the ends of Apply without error (Settle).
+	rounds uint64
+	purge  purgeState
 
 	guard guardState
 	// closeAfterApply are shares the guard locked whose open connections

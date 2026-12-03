@@ -133,6 +133,10 @@ type Manager struct {
 	// Guard loads the rule that keeps the browsers out of the home network
 	// (guard.go); nil in tests.
 	Guard func(context.Context) error
+	// MemAvailable is the RAM free for new work in bytes, DiskFree the free
+	// room in the folder of a path; nil: not checked (tests).
+	MemAvailable func() int64
+	DiskFree     func(path string) int64
 	// CA is the TitanOS certificate authority (PEM), nil if there is none.
 	CA func() []byte
 	// Version is the pinned Nod; Pinned() if zero.
@@ -149,6 +153,18 @@ type Manager struct {
 type run struct {
 	state, err string
 	gate       context.CancelFunc
+	// work is the setup, start or update going on (1.80): switching off
+	// or deleting the account cancels it and waits for done.
+	work context.CancelFunc
+	done chan struct{}
+	// failures counts the failed starts in a row, failedAt the last one;
+	// Run tries again after a growing pause.
+	failures int
+	failedAt time.Time
+	// purge: a failed removal took the data too, so its retry does.
+	purge bool
+	// ollama: the stack is in the network of the Ollama app.
+	ollama bool
 }
 
 // Errors the API turns into answers.
@@ -162,6 +178,10 @@ var (
 	ErrModel       = errors.New("nod: invalid model setting")
 	ErrNoAccount   = errors.New("nod: unknown account")
 	ErrUnavailable = errors.New("nod: settings unavailable")
+	// ErrMemory and ErrDisk: the NAS has not enough free RAM or room on
+	// Docker's volume for one more Nod (1.80).
+	ErrMemory = errors.New("nod: not enough free memory")
+	ErrDisk   = errors.New("nod: not enough free space on Docker's volume")
 )
 
 func (m *Manager) version() Version {
@@ -169,6 +189,45 @@ func (m *Manager) version() Version {
 		return m.Version
 	}
 	return Pinned()
+}
+
+// What one more Nod needs before it is switched on (1.80): RAM free for it
+// at rest with some room (docs/NOD.md: about 0.5 GB at rest), and room on
+// Docker's volume for its data, plus the images when they are not there
+// yet (about 7 GB).
+const (
+	needMemory = 1 << 30
+	needData   = 2 << 30
+	needImages = 8 << 30
+)
+
+// roomFor tells whether the NAS has the RAM and disk for one more Nod.
+func (m *Manager) roomFor() error {
+	if m.MemAvailable != nil {
+		if free := m.MemAvailable(); free > 0 && free < needMemory {
+			return ErrMemory
+		}
+	}
+	if m.DiskFree != nil {
+		need := int64(needData)
+		ctx := m.context()
+		for _, ref := range m.version().All() {
+			if !m.Engine.HasImage(ctx, ref) {
+				need += needImages
+				break
+			}
+		}
+		if free := m.DiskFree(filepath.Dir(m.DockerRoot())); free >= 0 && free < need {
+			return ErrDisk
+		}
+	}
+	return nil
+}
+
+// runningChecker is the part of an Engine that knows whether a container
+// runs; Run compares with it what it believes (CLI has it).
+type runningChecker interface {
+	Running(ctx context.Context, container string) (bool, error)
 }
 
 // Load reads who has a Nod; a missing file means nobody.
@@ -221,6 +280,13 @@ func (m *Manager) setState(user, state, err string) {
 		m.state[user] = r
 	}
 	r.state, r.err = state, err
+	switch state {
+	case "failed":
+		r.failures++
+		r.failedAt = time.Now()
+	case "running":
+		r.failures = 0
+	}
 }
 
 // freePort finds a port on 127.0.0.1 no Nod uses; m.mu is held.
@@ -274,6 +340,9 @@ func (m *Manager) Enable(user string, model Model) error {
 	if !ok || account.Disabled {
 		return ErrNoAccount
 	}
+	if err := m.roomFor(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	if old, exists := m.entries[user]; exists {
 		if !old.Off || old.ID != ID(user, account.UID, account.Created) {
@@ -291,7 +360,7 @@ func (m *Manager) Enable(user string, model Model) error {
 		}
 		m.mu.Unlock()
 		m.setState(user, "starting", "")
-		go m.bring(user, true)
+		m.start(user, true)
 		return nil
 	}
 	port, err := m.freePort()
@@ -312,24 +381,109 @@ func (m *Manager) Enable(user string, model Model) error {
 	}
 	m.mu.Unlock()
 	m.setState(user, "installing", "")
-	go m.bring(user, true)
+	m.start(user, true)
 	return nil
 }
 
+// start brings an account's Nod up in the background, unless something
+// already works on it.
+func (m *Manager) start(user string, wait bool) {
+	go m.do(user, func(ctx context.Context) { m.bring(ctx, user, wait, false) })
+}
+
+// do runs fn as the account's work: one at a time, and cancelled by
+// cancelWork (switching off, deleting the account, locking it). false: other
+// work goes on.
+func (m *Manager) do(user string, fn func(ctx context.Context)) bool {
+	m.mu.Lock()
+	r := m.state[user]
+	if r == nil {
+		r = &run{}
+		m.state[user] = r
+	}
+	if r.work != nil {
+		m.mu.Unlock()
+		return false
+	}
+	ctx, cancel := context.WithCancel(m.ctxLocked())
+	done := make(chan struct{})
+	r.work, r.done = cancel, done
+	m.mu.Unlock()
+	defer func() {
+		cancel()
+		m.mu.Lock()
+		if cur := m.state[user]; cur != nil && cur.done == done {
+			cur.work, cur.done = nil, nil
+		}
+		m.mu.Unlock()
+		close(done)
+	}()
+	fn(ctx)
+	return true
+}
+
+// cancelWork stops the account's work and waits until it gave up.
+func (m *Manager) cancelWork(user string) {
+	m.mu.Lock()
+	var done chan struct{}
+	if r := m.state[user]; r != nil && r.work != nil {
+		r.work()
+		done = r.done
+	}
+	m.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(2 * time.Minute):
+			slog.Warn("nod: setup did not stop in time", "user", user)
+		}
+	}
+}
+
+// current tells whether the stored Nod of an account is still e and on.
+func (m *Manager) current(user string, e Entry) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur, ok := m.entries[user]
+	return ok && cur.ID == e.ID && !cur.Off
+}
+
 // bring makes an account's Nod run as stored: images, files, gate, stack,
-// first setup, name.
-func (m *Manager) bring(user string, wait bool) {
-	ctx := m.context()
+// first setup, name. Each step first looks whether the Nod is still wanted
+// (1.80: switched off or deleted meanwhile, the setup stops and leaves
+// nothing behind; Disable takes away what was started).
+//
+// A Nod on an older version gets the version of this release only after a
+// copy of its database (copied: Update made it just before); without the
+// copy it does not start (1.80: before, a restart of titand after a release
+// with a newer Nod took it over without a copy).
+func (m *Manager) bring(ctx context.Context, user string, wait, copied bool) {
 	e, ok := m.entry(user)
-	if !ok {
+	if !ok || e.Off {
 		return
 	}
+	gone := func() bool { return ctx.Err() != nil || !m.current(user, e) }
 	fail := func(step string, err error) {
+		if gone() {
+			return
+		}
 		slog.Warn("nod: could not start", "user", user, "step", step, "err", err)
 		m.setState(user, "failed", step)
 	}
+	if account, ok := m.Lookup(user); !ok || account.Disabled {
+		return
+	}
 	v := m.version()
+	if e.Version != "" && e.Version != v.Version && !copied {
+		if err := m.backup(ctx, e); err != nil {
+			fail("backup", err)
+			return
+		}
+	}
 	for _, ref := range v.All() {
+		if gone() {
+			return
+		}
 		if !m.Engine.HasImage(ctx, ref) {
 			if err := m.Engine.Pull(ctx, ref); err != nil {
 				fail("pull", err)
@@ -337,13 +491,19 @@ func (m *Manager) bring(user string, wait bool) {
 			}
 		}
 	}
+	if gone() {
+		return
+	}
 	m.setState(user, "starting", "")
 	// The name comes first: write asks the proxy for it (the public
 	// address of Nod), and the proxy knows only published names.
 	m.publish()
-	file, err := m.write(e)
+	file, ollama, err := m.write(e)
 	if err != nil {
 		fail("files", err)
+		return
+	}
+	if gone() {
 		return
 	}
 	if err := m.startGate(e); err != nil {
@@ -356,6 +516,9 @@ func (m *Manager) bring(user string, wait bool) {
 			fail("guard", err)
 			return
 		}
+	}
+	if gone() {
+		return
 	}
 	args := []string{"up", "--detach", "--remove-orphans"}
 	if wait {
@@ -370,9 +533,19 @@ func (m *Manager) bring(user string, wait bool) {
 		fail("start", err)
 		return
 	}
-	if !e.Provisioned {
+	if gone() {
+		return
+	}
+	switch {
+	case !e.Provisioned:
 		if err := m.provision(ctx, e, c); err != nil {
 			fail("setup", err)
+			return
+		}
+	case e.MCPToken == "":
+		// Switched off, its token revoked (1.80): on again with a new one.
+		if err := m.provision(ctx, mcpOnly(e), c); err != nil {
+			fail("token", err)
 			return
 		}
 	}
@@ -382,8 +555,20 @@ func (m *Manager) bring(user string, wait bool) {
 		m.entries[user] = cur
 		_ = m.save()
 	}
+	if r := m.state[user]; r != nil {
+		r.ollama = ollama
+	}
 	m.mu.Unlock()
+	if gone() {
+		return
+	}
 	m.setState(user, "running", "")
+}
+
+// mcpOnly is a Nod for provision that gets only TitanOS's MCP anew, not
+// its model.
+func mcpOnly(e Entry) Entry {
+	return Entry{User: e.User, ID: e.ID, Port: e.Port, Token: e.Token, MCPToken: e.MCPToken, Model: Model{Kind: "later"}}
 }
 
 // provision gives a new Nod its model and TitanOS's MCP, once.
@@ -435,36 +620,38 @@ func (m *Manager) host(e Entry) string {
 
 // write puts the folders, secrets and compose file of a Nod in place and
 // returns the file.
-func (m *Manager) write(e Entry) (string, error) {
+// ollama tells whether the stack joins the network of the Ollama app
+// (false while that does not run yet; Run joins it later).
+func (m *Manager) write(e Entry) (file string, ollama bool, err error) {
 	dir := m.dir(e.ID)
 	if dir == "" {
-		return "", ErrNoDocker
+		return "", false, ErrNoDocker
 	}
 	host := m.host(e)
 	if host == "" {
-		return "", ErrNoProxy
+		return "", false, ErrNoProxy
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
+		return "", false, err
 	}
 	// Nod's server, browser and workspace run as UID 1000 (node); the
 	// database's entrypoint takes its folder over itself.
 	for _, sub := range []string{"server", "workspace", "tools", "browser"} {
 		p := filepath.Join(dir, sub)
 		if err := os.MkdirAll(p, 0o700); err != nil {
-			return "", err
+			return "", false, err
 		}
 		if os.Geteuid() == 0 {
 			if err := os.Chown(p, 1000, 1000); err != nil {
-				return "", err
+				return "", false, err
 			}
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "postgres"), 0o700); err != nil {
-		return "", err
+		return "", false, err
 	}
 	env := strings.Join([]string{
 		"NOD_AUTH_TOKEN=" + e.Token, "NOD_VAULT_KEY=" + e.Vault, "POSTGRES_PASSWORD=" + e.DBPass,
@@ -472,14 +659,14 @@ func (m *Manager) write(e Entry) (string, error) {
 	}, "\n")
 	envFile := filepath.Join(dir, "nod.env")
 	if err := writeFile(envFile, []byte(env)); err != nil {
-		return "", err
+		return "", false, err
 	}
 	spec := Spec{ID: e.ID, Version: m.version(), Port: e.Port, PublicURL: "https://" + host, Dir: dir, EnvFile: envFile,
 		RuntimeDir: m.runtimeDir(e.ID), local: m.Version.Tag != "" && !m.Version.Ready()}
 	if ca := m.caPEM(); len(ca) > 0 {
 		spec.CAFile = filepath.Join(dir, "ca.pem")
 		if err := writeFile(spec.CAFile, ca); err != nil {
-			return "", err
+			return "", false, err
 		}
 		if os.Geteuid() == 0 {
 			_ = os.Chmod(spec.CAFile, 0o644)
@@ -487,15 +674,15 @@ func (m *Manager) write(e Entry) (string, error) {
 	}
 	if e.Model.Kind == "ollama" {
 		if network, _, ok := m.Engine.Ollama(m.context()); ok {
-			spec.Ollama = network
+			spec.Ollama, ollama = network, true
 		}
 	}
 	compose, err := Render(spec)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	file := filepath.Join(dir, "compose.json")
-	return file, writeFile(file, []byte(compose))
+	file = filepath.Join(dir, "compose.json")
+	return file, ollama, writeFile(file, []byte(compose))
 }
 
 func (m *Manager) caPEM() []byte {
@@ -577,7 +764,9 @@ func (m *Manager) publish() {
 	m.mu.Lock()
 	var out []Published
 	for user, e := range m.entries {
-		if !e.Off {
+		r := m.state[user]
+		leaving := r != nil && (r.state == "removing" || r.state == "failed" && r.err == "remove")
+		if !e.Off && !leaving {
 			out = append(out, Published{App: App(e.ID), Owner: user, Bearer: e.Token, Port: e.Port})
 		}
 	}
@@ -596,60 +785,126 @@ func (m *Manager) entry(user string) (Entry, bool) {
 func (m *Manager) context() context.Context {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.ctxLocked()
+}
+
+// ctxLocked is the manager's context; m.mu is held.
+func (m *Manager) ctxLocked() context.Context {
 	if m.ctx == nil {
 		return context.Background()
 	}
 	return m.ctx
 }
 
-// Disable takes an account's Nod away: the stack stops and goes, the
-// token is revoked; with purge its data goes too.
+// Disable takes an account's Nod away: the setup still going on stops, the
+// stack stops and goes, the token is revoked (also when the data stay,
+// 1.80: a Nod that is off keeps no way into the NAS); with purge its data
+// go too.
 func (m *Manager) Disable(user string, purge bool) error {
 	e, ok := m.entry(user)
 	if !ok || e.Off && !purge {
 		return ErrUnknown
 	}
-	m.setState(user, "removing", "")
-	go func() {
-		ctx := m.context()
-		if dir := m.dir(e.ID); dir != "" {
-			file := filepath.Join(dir, "compose.json")
-			if _, err := os.Stat(file); err == nil {
-				if _, err := m.Engine.Compose(ctx, Project(e.ID), file, "down", "--remove-orphans", "--timeout", "20"); err != nil {
-					slog.Warn("nod: could not stop", "user", user, "err", err)
-					m.setState(user, "failed", "remove")
-					return
-				}
-			}
-			if purge {
-				if err := m.purge(dir); err != nil {
-					slog.Warn("nod: data not removed", "user", user, "err", err)
-				}
-			}
-		}
-		m.stopGate(user)
-		_ = os.RemoveAll(m.runtimeDir(e.ID))
-		m.mu.Lock()
-		cur, ok := m.entries[user]
-		if ok && !purge && cur.ID == e.ID {
-			// The data stay, and with them what opens them.
-			cur.Off = true
-			m.entries[user] = cur
-		} else {
-			if cur.MCPToken != "" && m.Revoke != nil {
-				m.Revoke(user, cur.MCPToken)
-			}
-			delete(m.entries, user)
-		}
-		delete(m.state, user)
-		err := m.save()
+	m.mu.Lock()
+	if r := m.state[user]; r != nil && r.state == "removing" {
 		m.mu.Unlock()
-		if err != nil {
-			slog.Warn("nod: settings not saved", "err", err)
-		}
-		m.publish()
-	}()
+		return ErrBusy
+	}
+	m.mu.Unlock()
+	m.setState(user, "removing", "")
+	go m.remove(user, e, purge)
 	return nil
+}
+
+// remove is Disable's work.
+func (m *Manager) remove(user string, e Entry, purge bool) {
+	m.cancelWork(user)
+	ctx := m.context()
+	failed := func() {
+		m.setState(user, "failed", "remove")
+		m.mu.Lock()
+		if r := m.state[user]; r != nil {
+			r.purge = purge
+		}
+		m.mu.Unlock()
+	}
+	// The name goes first (publish leaves out what is being removed):
+	// nothing reaches the Nod while it stops.
+	m.publish()
+	if dir := m.dir(e.ID); dir != "" {
+		file := filepath.Join(dir, "compose.json")
+		if _, err := os.Stat(file); err == nil {
+			if _, err := m.Engine.Compose(ctx, Project(e.ID), file, "down", "--remove-orphans", "--timeout", "20"); err != nil {
+				slog.Warn("nod: could not stop", "user", user, "err", err)
+				failed()
+				return
+			}
+		}
+		if purge {
+			if err := m.purge(dir); err != nil {
+				slog.Warn("nod: data not removed", "user", user, "err", err)
+			}
+		}
+	}
+	m.stopGate(user)
+	_ = os.RemoveAll(m.runtimeDir(e.ID))
+	m.mu.Lock()
+	cur, ok := m.entries[user]
+	if cur.MCPToken != "" && m.Revoke != nil {
+		m.Revoke(user, cur.MCPToken)
+	}
+	if ok && !purge && cur.ID == e.ID {
+		// The data stay, and with them what opens them; the token does not.
+		cur.Off, cur.MCPToken = true, ""
+		m.entries[user] = cur
+	} else {
+		delete(m.entries, user)
+	}
+	delete(m.state, user)
+	err := m.save()
+	m.mu.Unlock()
+	if err != nil {
+		slog.Warn("nod: settings not saved", "err", err)
+	}
+	m.publish()
+}
+
+// Retry starts a failed Nod again at once (the button "Erneut versuchen";
+// Run also tries again by itself after a pause).
+func (m *Manager) Retry(user string) error {
+	e, ok := m.entry(user)
+	m.mu.Lock()
+	r := m.state[user]
+	if !ok || e.Off && (r == nil || r.err != "remove") {
+		m.mu.Unlock()
+		return ErrUnknown
+	}
+	if r == nil || r.state != "failed" || r.work != nil {
+		m.mu.Unlock()
+		return ErrBusy
+	}
+	removing, purge := r.err == "remove", r.purge
+	m.mu.Unlock()
+	if removing {
+		m.setState(user, "", "")
+		return m.Disable(user, purge)
+	}
+	if account, ok := m.Lookup(user); !ok || account.Disabled {
+		return ErrNoAccount
+	}
+	m.setState(user, "starting", "")
+	m.start(user, true)
+	return nil
+}
+
+// retryAfter is the pause before Run tries a failed Nod again: one minute,
+// doubled with each failure in a row, at most an hour.
+func retryAfter(failures int) time.Duration {
+	d := time.Minute
+	for i := 1; i < failures && d < time.Hour; i++ {
+		d *= 2
+	}
+	return min(d, time.Hour)
 }
 
 // purge removes a Nod's folder; the database's files belong to its own
@@ -662,54 +917,157 @@ func (m *Manager) purge(dir string) error {
 }
 
 // Run starts the stored Nods and keeps their gates and names while ctx
-// lasts; Docker may start later than titand.
+// lasts; Docker may start later than titand. Each minute it also tries
+// failed Nods again after a pause, compares the running ones with Docker,
+// joins them to Ollama once that runs, and every 15 seconds it loads the
+// rule that keeps the browsers out of the home network again (1.80).
 func (m *Manager) Run(ctx context.Context) {
 	m.mu.Lock()
 	m.ctx = ctx
 	m.mu.Unlock()
+	go m.guardLoop(ctx, 15*time.Second)
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for {
-		if m.DockerRoot() != "" && m.version().Ready() {
-			m.mu.Lock()
-			var todo, gone, locked, renew []string
-			for user, e := range m.entries {
-				account, ok := m.Lookup(user)
-				r := m.state[user]
-				switch {
-				case e.Off && ok && account.Created.Equal(e.Created) && account.UID == e.UID:
-					continue
-				case r != nil && r.state == "running" && e.MCPToken != "" && m.TokenValid != nil && !m.TokenValid(user, e.MCPToken):
-					renew = append(renew, user)
-				case !ok || !account.Created.Equal(e.Created) || account.UID != e.UID:
-					gone = append(gone, user)
-				case account.Disabled:
-					if r != nil && r.state == "running" {
-						locked = append(locked, user)
-					}
-				case r == nil || r.state == "" || r.state == "locked":
-					todo = append(todo, user)
-				}
-			}
-			m.mu.Unlock()
-			for _, user := range gone {
-				m.Forget(user)
-			}
-			for _, user := range locked {
-				m.stop(user)
-			}
-			for _, user := range renew {
-				go m.renew(user)
-			}
-			for _, user := range todo {
-				m.setState(user, "starting", "")
-				go m.bring(user, false)
-			}
-		}
+		m.tick(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+	}
+}
+
+// tick is one round of Run.
+func (m *Manager) tick(ctx context.Context) {
+	if m.DockerRoot() == "" || !m.version().Ready() {
+		return
+	}
+	m.mu.Lock()
+	var todo, gone, locked, renew, check, removeAgain []string
+	purgeAgain := map[string]bool{}
+	for user, e := range m.entries {
+		account, ok := m.Lookup(user)
+		r := m.state[user]
+		same := ok && account.Created.Equal(e.Created) && account.UID == e.UID
+		switch {
+		case r != nil && r.state == "failed" && r.err == "remove":
+			if time.Since(r.failedAt) >= retryAfter(r.failures) {
+				removeAgain = append(removeAgain, user)
+				purgeAgain[user] = r.purge || !same
+			}
+		case !same:
+			if r == nil || r.state != "removing" {
+				gone = append(gone, user)
+			}
+		case e.Off:
+			continue
+		case account.Disabled:
+			if r != nil && (r.work != nil || r.state == "running" || r.state == "failed") {
+				locked = append(locked, user)
+			}
+		case r != nil && r.work != nil:
+			continue
+		case r != nil && r.state == "running" && e.MCPToken != "" && m.TokenValid != nil && !m.TokenValid(user, e.MCPToken):
+			renew = append(renew, user)
+		case r != nil && r.state == "running":
+			check = append(check, user)
+		case r != nil && r.state == "failed":
+			if time.Since(r.failedAt) >= retryAfter(r.failures) {
+				todo = append(todo, user)
+			}
+		case r == nil || r.state == "" || r.state == "locked":
+			todo = append(todo, user)
+		}
+	}
+	m.mu.Unlock()
+	for _, user := range gone {
+		m.Forget(user)
+	}
+	for _, user := range removeAgain {
+		m.setState(user, "", "")
+		_ = m.Disable(user, purgeAgain[user])
+	}
+	for _, user := range locked {
+		m.stop(user)
+	}
+	for _, user := range renew {
+		go m.renew(user)
+	}
+	for _, user := range check {
+		if m.stale(ctx, user) {
+			todo = append(todo, user)
+		}
+	}
+	for _, user := range todo {
+		m.setState(user, "starting", "")
+		m.start(user, false)
+	}
+}
+
+// stale tells whether a Nod shown as running needs bringing up again: its
+// server container does not run in Docker (stopped by hand, crashed for
+// good, gone after Docker's restart), or it waits for an Ollama app that
+// runs now.
+func (m *Manager) stale(ctx context.Context, user string) bool {
+	e, ok := m.entry(user)
+	if !ok || e.Off {
+		return false
+	}
+	if checker, ok := m.Engine.(runningChecker); ok {
+		if up, err := checker.Running(ctx, Server(e.ID)); err == nil && !up {
+			slog.Info("nod: server does not run in Docker, starting it again", "user", user)
+			return true
+		}
+	}
+	if e.Model.Kind == "ollama" {
+		m.mu.Lock()
+		joined := m.state[user] != nil && m.state[user].ollama
+		m.mu.Unlock()
+		if !joined {
+			if _, _, found := m.Engine.Ollama(ctx); found {
+				slog.Info("nod: Ollama runs now, joining its network", "user", user)
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// guardLoop loads the browsers' rule again and again while a Nod is on: a
+// ruleset flushed by hand or by another tool must not let a browser into
+// the home network. When the rule cannot be loaded, the Nods stop until it
+// can (their retry loads it first).
+func (m *Manager) guardLoop(ctx context.Context, every time.Duration) {
+	if m.Guard == nil {
+		return
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		var on []string
+		m.mu.Lock()
+		for user, e := range m.entries {
+			if r := m.state[user]; !e.Off && r != nil && (r.state == "running" || r.state == "starting" || r.state == "updating") {
+				on = append(on, user)
+			}
+		}
+		m.mu.Unlock()
+		if len(on) == 0 {
+			continue
+		}
+		if err := m.Guard(ctx); err != nil {
+			slog.Error("nod: browser rule not loaded, stopping the Nods", "err", err)
+			for _, user := range on {
+				m.cancelWork(user)
+				m.halt(user)
+				m.setState(user, "failed", "guard")
+			}
 		}
 	}
 }
@@ -741,20 +1099,30 @@ func (m *Manager) Status(ctx context.Context, user string, memory bool) (Status,
 		r = *p
 	}
 	m.mu.Unlock()
-	if !ok || e.Off {
+	// A Nod that is off shows only while its removal failed.
+	if !ok || e.Off && !(r.state == "failed" && r.err == "remove") {
 		return Status{}, false
 	}
 	v := m.version()
 	s := Status{User: user, App: App(e.ID), State: r.state, Error: r.err, Version: e.Version, Model: e.Model}
 	if s.State == "" {
+		// Not brought up by this titand yet: after its start Run does
+		// that as soon as Docker runs (1.80: "stopped" closed the windows).
 		s.State = "stopped"
+		if m.DockerRoot() != "" && v.Ready() {
+			s.State = "starting"
+		}
 	}
 	if s.Version == "" {
 		s.Version = v.Version
 	}
 	s.Update = e.Version != "" && e.Version != v.Version && v.Ready()
-	if s.State == "running" {
+	// 1.80: the name is known in every state but removal, so the dock and
+	// the phone keep the Nod and show its state instead of losing it.
+	if s.State != "removing" {
 		s.URL = m.URL(App(e.ID))
+	}
+	if s.State == "running" {
 		if memory {
 			s.Memory = m.Engine.Memory(ctx, e.ID)
 		}
@@ -823,7 +1191,9 @@ func (m *Manager) View(app string) (View, bool) {
 }
 
 // Update brings every Nod to the version of this release: a copy of each
-// database first, then the stack with the new images.
+// database first, then the stack with the new images. A Nod whose copy
+// fails stays on its version and keeps running (1.80: before, it was
+// "failed" for good).
 func (m *Manager) Update() error {
 	v := m.version()
 	if !v.Ready() {
@@ -831,31 +1201,50 @@ func (m *Manager) Update() error {
 	}
 	m.mu.Lock()
 	var users []string
+	before := map[string]string{}
 	for user, e := range m.entries {
-		if e.Version != v.Version {
-			users = append(users, user)
-		}
-		if r := m.state[user]; r != nil && (r.state == "installing" || r.state == "updating" || r.state == "removing") {
+		r := m.state[user]
+		if r != nil && (r.work != nil || r.state == "installing" || r.state == "updating" || r.state == "removing") {
 			m.mu.Unlock()
 			return ErrBusy
 		}
+		if e.Version != v.Version && !e.Off {
+			users = append(users, user)
+			if r != nil {
+				before[user] = r.state
+			}
+		}
 	}
 	m.mu.Unlock()
+	sort.Strings(users)
 	for _, user := range users {
 		m.setState(user, "updating", "")
 	}
 	go func() {
 		for _, user := range users {
-			e, ok := m.entry(user)
-			if !ok {
-				continue
+			ran := m.do(user, func(ctx context.Context) {
+				e, ok := m.entry(user)
+				if !ok || e.Off {
+					return
+				}
+				if err := m.backup(ctx, e); err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					slog.Warn("nod: no copy of the database, not updated", "user", user, "err", err)
+					state := before[user]
+					if state == "" || state == "updating" {
+						state = "running"
+					}
+					m.setState(user, state, "backup")
+					return
+				}
+				m.bring(ctx, user, true, true)
+			})
+			if !ran {
+				// Other work came first (a retry): it brings the Nod up.
+				slog.Info("nod: not updated now, busy", "user", user)
 			}
-			if err := m.backup(m.context(), e); err != nil {
-				slog.Warn("nod: no copy of the database, not updated", "user", user, "err", err)
-				m.setState(user, "failed", "backup")
-				continue
-			}
-			m.bring(user, true)
 		}
 	}()
 	return nil
@@ -900,31 +1289,39 @@ func (m *Manager) renew(user string) {
 		return
 	}
 	slog.Info("nod: new MCP token", "user", user)
-	if err := m.provision(m.context(), Entry{User: e.User, ID: e.ID, Port: e.Port, Token: e.Token, MCPToken: e.MCPToken, Model: Model{Kind: "later"}},
-		client{port: e.Port, host: m.host(e), token: e.Token}); err != nil {
+	if err := m.provision(m.context(), mcpOnly(e), client{port: e.Port, host: m.host(e), token: e.Token}); err != nil {
+		// Nod itself still runs; Run tries again next minute.
 		slog.Warn("nod: new MCP token not given", "user", user, "err", err)
-		m.setState(user, "failed", "setup")
+		m.setState(user, "running", "token")
 	}
 }
 
 // stop halts a locked account's Nod (its schedules too); it starts again
-// when the account is unlocked.
+// when the account is unlocked. A setup going on stops first.
 func (m *Manager) stop(user string) {
+	m.cancelWork(user)
+	if !m.halt(user) {
+		return
+	}
+	m.setState(user, "locked", "")
+}
+
+// halt stops a Nod's stack, its data and name kept.
+func (m *Manager) halt(user string) bool {
 	e, ok := m.entry(user)
 	dir := m.dir(e.ID)
 	if !ok || dir == "" {
-		return
+		return false
 	}
-	if _, err := m.Engine.Compose(m.context(), Project(e.ID), filepath.Join(dir, "compose.json"), "stop", "--timeout", "20"); err != nil {
+	file := filepath.Join(dir, "compose.json")
+	if _, err := os.Stat(file); err != nil {
+		return true
+	}
+	if _, err := m.Engine.Compose(m.context(), Project(e.ID), file, "stop", "--timeout", "20"); err != nil {
 		slog.Warn("nod: could not stop", "user", user, "err", err)
-		return
+		return false
 	}
-	m.setState(user, "", "")
-	m.mu.Lock()
-	if r := m.state[user]; r != nil {
-		r.state = "locked"
-	}
-	m.mu.Unlock()
+	return true
 }
 
 // Forget takes the Nod of an account that is deleted, with its data.

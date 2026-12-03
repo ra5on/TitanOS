@@ -274,7 +274,7 @@
 					e.stopPropagation();
 					if (!preview) onmenu(e, key);
 				}}
-				aria-label={p.label}
+				aria-label={p.badge?.busy && p.badge.title ? `${p.label}, ${p.badge.title}` : p.label}
 				aria-expanded={open && !edit && !preview ? peekOpen : undefined}
 				aria-controls={peekOpen ? dockId + '-windows-' + index : undefined}
 			>
@@ -285,7 +285,10 @@
 					name={p.label}
 					size={Math.round(dock.size * s)}
 				/>
-				{#if p.badge?.count}<span class="badge">{p.badge.count}</span>{/if}
+				{#if p.badge?.count}<span class="badge">{p.badge.count}</span>{:else if p.badge?.busy}<span
+						class="badge busy"
+						title={p.badge.title}><Icon name="clock" size={13} /></span
+					>{/if}
 			</button>
 			{#if peekOpen}
 				<div
@@ -709,6 +712,15 @@
 		font-size: 11px;
 		font-weight: 700;
 		line-height: 20px;
+	}
+	/* 1.80: an app coming up (Nod starting): a clock, its state as title and in the label. */
+	.badge.busy {
+		display: grid;
+		place-items: center;
+		padding: 0;
+		background: var(--surface);
+		color: var(--text);
+		box-shadow: 0 0 0 1px var(--border);
 	}
 	/* While editing the × sits at the top: the badge moves down out of its way. */
 	.edit .badge {

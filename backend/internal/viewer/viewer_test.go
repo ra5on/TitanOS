@@ -498,7 +498,9 @@ func TestContainerSpec(t *testing.T) {
 		t.Fatalf("network %v attached %v", engine.networks, engine.attached)
 	}
 	policy, err := os.ReadFile(spec.Policy)
-	if err != nil || string(policy) != "origin=http://172.30.0.2:3001" {
+	// 1.80: the app's stable name on the view's network, not its address
+	// (which changes with every view, and with it the app's login).
+	if err != nil || string(policy) != "origin=http://app:3001" {
 		t.Fatalf("policy %q %v", policy, err)
 	}
 	if st, _ := os.Stat(spec.Policy); st.Mode().Perm() != 0o444 {
@@ -513,7 +515,7 @@ func TestContainerSpec(t *testing.T) {
 	env := strings.Join(spec.Env, "\n")
 	// The container port behind the published one, on the app's address
 	// in the internal network, with the path of the WebUI label.
-	for _, want := range []string{"VIEWER_URL=http://172.30.0.2:3001/photos", "VIEWER_GPU=cpu", "VIEWER_AUDIO=0"} {
+	for _, want := range []string{"VIEWER_URL=http://app:3001/photos", "VIEWER_GPU=cpu", "VIEWER_AUDIO=0"} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env lacks %s:\n%s", want, env)
 		}

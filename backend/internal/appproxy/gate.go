@@ -100,7 +100,7 @@ func (m *Manager) enter(w http.ResponseWriter, r *http.Request, app string) {
 		// again; a browser that still holds a valid pass for this app
 		// and login simply goes on.
 		if held, err := r.Cookie(gateCookie); err == nil && m.Access.Admit(held.Value, app) {
-			m.entered(w, r)
+			m.entered(w, r, app)
 			return
 		}
 		m.refuse(w, r, app)
@@ -110,14 +110,14 @@ func (m *Manager) enter(w http.ResponseWriter, r *http.Request, app string) {
 		Name: gateCookie, Value: cookie, Path: "/", MaxAge: int(ttl / time.Second),
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteNoneMode, Partitioned: true,
 	})
-	m.entered(w, r)
+	m.entered(w, r, app)
 }
 
 // entered goes on to the app's start page; a direct window first hears
-// that the app was reached (direct.go).
-func (m *Manager) entered(w http.ResponseWriter, r *http.Request) {
+// whether the app answers (direct.go).
+func (m *Manager) entered(w http.ResponseWriter, r *http.Request, app string) {
 	if r.URL.Query().Get(directQuery) == "1" {
-		m.enteredFrame(w)
+		m.enteredFrame(w, m.answers(r.Context(), app, r.Host))
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -127,21 +127,58 @@ func (m *Manager) entered(w http.ResponseWriter, r *http.Request) {
 // and English that leads to TitanOS, which opens the app again.
 func (m *Manager) refuse(w http.ResponseWriter, r *http.Request, app string) {
 	link := m.uiOrigin(hostOnly(r.Host)) + "/api/v1/apps/" + url.PathEscape(app) + "/open?host=" + url.QueryEscape(hostOnly(r.Host))
+	m.notice(w, r, http.StatusForbidden, notice{
+		href:    link,
+		title:   "Diese App über TitanOS öffnen",
+		text:    "Diese App ist durch die TitanOS-Anmeldung geschützt. Melde dich bei TitanOS an und öffne sie dort.",
+		link:    "TitanOS öffnen",
+		titleEN: "Open this app through TitanOS",
+		textEN:  "This app is protected by the TitanOS login. Sign in to TitanOS and open it there.",
+		linkEN:  "Open TitanOS",
+	})
+}
+
+// unanswered answers a page load while the app does not answer (1.80: the
+// proxy's text "The app does not answer" showed in English in a window):
+// a short page in German and English with a link that loads it again.
+func (m *Manager) unanswered(w http.ResponseWriter, r *http.Request) {
+	m.notice(w, r, http.StatusBadGateway, notice{
+		href:    r.URL.RequestURI(),
+		title:   "Die App antwortet nicht",
+		text:    "Sie startet vielleicht gerade oder läuft nicht. Versuche es gleich noch einmal.",
+		link:    "Erneut laden",
+		titleEN: "The app does not answer",
+		textEN:  "It may be starting or is not running. Try again in a moment.",
+		linkEN:  "Load again",
+	})
+}
+
+// notice is what a page of the proxy says, in German and English.
+type notice struct {
+	href                    string
+	title, text, link       string
+	titleEN, textEN, linkEN string
+}
+
+// notice writes a short page of the proxy itself: no script, only its own
+// style, framed by the web UI only (the windows of the desktop).
+func (m *Manager) notice(w http.ResponseWriter, r *http.Request, status int, n notice) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; "+frameAncestors(m.frameOrigins()))
-	w.WriteHeader(http.StatusForbidden)
+	w.WriteHeader(status)
 	if r.Method == http.MethodHead {
 		return
 	}
-	href := html.EscapeString(link)
+	e := html.EscapeString
+	href := e(n.href)
 	_, _ = w.Write([]byte(`<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TitanOS</title>` +
 		`<style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#0f1419;color:#e6e8eb}main{max-width:28rem;padding:24px}h1{font-size:1.25rem;margin:0 0 8px}p{margin:0 0 16px;line-height:1.5;color:#b8bec6}a{display:inline-block;padding:8px 14px;border-radius:8px;background:#3b82f6;color:#fff;text-decoration:none}hr{border:0;border-top:1px solid #2a3139;margin:24px 0}@media (prefers-color-scheme:light){body{background:#f5f6f8;color:#14181d}p{color:#4a525c}hr{border-top-color:#d6dae0}a{background:#1d4ed8}}</style></head><body><main>` +
-		`<h1>Diese App über TitanOS öffnen</h1><p>Diese App ist durch die TitanOS-Anmeldung geschützt. Melde dich bei TitanOS an und öffne sie dort.</p><p><a href="` + href + `" rel="noreferrer">TitanOS öffnen</a></p><hr>` +
-		`<h1 lang="en">Open this app through TitanOS</h1><p lang="en">This app is protected by the TitanOS login. Sign in to TitanOS and open it there.</p><p><a lang="en" href="` + href + `" rel="noreferrer">Open TitanOS</a></p>` +
+		`<h1>` + e(n.title) + `</h1><p>` + e(n.text) + `</p><p><a href="` + href + `" rel="noreferrer">` + e(n.link) + `</a></p><hr>` +
+		`<h1 lang="en">` + e(n.titleEN) + `</h1><p lang="en">` + e(n.textEN) + `</p><p><a lang="en" href="` + href + `" rel="noreferrer">` + e(n.linkEN) + `</a></p>` +
 		`</main></body></html>`))
 }
 

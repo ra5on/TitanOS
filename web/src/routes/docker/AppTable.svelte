@@ -80,7 +80,12 @@
 					{@const primary = stackPrimary(group, p.layout.primaryServices)}
 					{@const links =
 						primary?.state === 'running' ? webLinks(primary, p.host, p.tailscaleHost) : []}
+					<!-- 1.80 (owner 03.12.2026: "da hätte ich lieber die IP mit dem
+					     passenden Port"): "Öffnen" goes to the NAS's address
+					     with the app's port; the HTTPS name (app.<name>.local), which not
+					     every device resolves, stays in the menu. -->
 					{@const link =
+						links.find((item) => item.icon === 'globe') ??
 						links.find((item) => item.icon === 'lock') ??
 						links.find((item) => item.icon === 'external') ??
 						links[0]}

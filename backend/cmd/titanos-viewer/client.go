@@ -356,6 +356,9 @@ func (c *client) control() {
 				}
 				c.lastClip = m.Text
 			}
+		case address := <-openRequests:
+			// 1.80: a sign-in page for the account's device (upstream.go).
+			c.sendJSON(proto.Open{T: "open", URL: address}, true)
 		case <-sizeTimer:
 			sizeTimer = nil
 			if pendingSize != nil {

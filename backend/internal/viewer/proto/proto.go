@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -325,6 +327,27 @@ type Download struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 	ID   string `json:"id"`
+}
+
+// Open asks the browser of the account to open a page on its own device
+// (1.80: an app's sign-in, e.g. Nod's "Connect via Composio", which the
+// view's browser may not open). The browser asks first; only https.
+type Open struct {
+	T   string `json:"t"`
+	URL string `json:"url"`
+}
+
+// OpenURL checks an address for Open: https, a host, at most 4096
+// characters, no credentials and no control characters.
+func OpenURL(raw string) (string, bool) {
+	if len(raw) > 4096 || strings.IndexFunc(raw, func(r rune) bool { return r < ' ' || r == 0x7f }) >= 0 {
+		return "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Opaque != "" {
+		return "", false
+	}
+	return u.String(), true
 }
 
 // Cursor carries the CSS cursor name of the pointer in the remote browser.

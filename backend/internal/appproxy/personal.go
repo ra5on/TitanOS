@@ -30,6 +30,14 @@ type Personal struct {
 // through the firewall's "apps" like every app, never through the app.
 const PersonalMCPPath = "/.titanos/mcp"
 
+// PersonalCallbackPath is where an app's sign-in comes back to Nod
+// (Composio, after Google or Microsoft). It lands in the browser of the
+// device that signed in, which has no pass for the name (owner 03.12.2026:
+// "Ich muss mich connecten können", approved to let it through). Nod
+// checks the one-time secret state there itself; only GET, only this
+// path, and the name stays reachable from the home network only.
+const PersonalCallbackPath = "/api/apps/callback"
+
 // personalGatekeeper is the gate of personal names: the pass of a browser
 // and the account it was made for (appaccess.Manager.AdmitUser).
 type personalGatekeeper interface {
@@ -89,6 +97,9 @@ func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app strin
 		in.RequestURI = ""
 		m.PersonalMCP(w, in, p.Owner)
 		return false
+	}
+	if r.Method == http.MethodGet && r.URL.Path == PersonalCallbackPath && r.URL.RawPath == "" {
+		return true
 	}
 	gate, ok := m.Access.(personalGatekeeper)
 	if m.Access == nil || !ok {

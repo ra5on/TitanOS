@@ -1020,7 +1020,40 @@ func (m *Manager) markApplied(gen uint64) {
 		m.appliedGen = gen
 	}
 	m.lastApplied = time.Now()
+	m.rounds++
 	m.mu.Unlock()
+}
+
+// Settle waits until Samba, NFS and the accounts match what is saved now:
+// a new share, an account or a password (1.80, owner 03.12.2026: storage
+// for Home Assistant failed the first time and worked the second – Home
+// Assistant mounted before Samba knew the share and the account). It
+// waits for two rounds of Run: one that may already be under way with the
+// old state, then one that started after the call. false: not in time.
+func (m *Manager) Settle(ctx context.Context, wait time.Duration) bool {
+	if m.Disabled {
+		return true
+	}
+	deadline := time.Now().Add(wait)
+	m.mu.Lock()
+	start := m.rounds
+	m.mu.Unlock()
+	for _, want := range []uint64{start + 1, start + 2} {
+		m.Kick()
+		for {
+			m.mu.Lock()
+			done := m.rounds >= want
+			m.mu.Unlock()
+			if done {
+				break
+			}
+			if ctx.Err() != nil || time.Now().After(deadline) {
+				return false
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	return true
 }
 
 // LastApplied is when the shares last matched the configuration (files

@@ -3,7 +3,10 @@
 // inside a window of the desktop shows only itself.
 import { inWindow } from './frame.ts';
 
-const QUERY = '(min-width: 900px)';
+// 1.80 (mobile review): a large iPhone held sideways is 932 px wide but
+// only about 430 px high; the desktop's windows would be 250 px high. The
+// desktop wants height too.
+const QUERY = '(min-width: 900px) and (min-height: 520px)';
 
 /** PLAN 65: the UI test scripts open a page alone, the way a window shows it,
  * without desktop or phone frame: localStorage "titanos.layout" = "bare"

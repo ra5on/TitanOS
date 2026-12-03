@@ -22,6 +22,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
+	"github.com/ra5on/TitanOS/backend/internal/nod"
 	"github.com/ra5on/TitanOS/backend/internal/tlscert"
 )
 
@@ -38,6 +39,33 @@ type dockerApp struct {
 	Stream string `json:"stream,omitempty"`
 	// Title is shown instead of the app's name (1.69: "Nod").
 	Title string `json:"title,omitempty"`
+	// State says what an app that is not running is doing (1.80, an
+	// account's Nod): "starting", "updating" or "installing"; the desktop
+	// shows it in words and its window waits. Empty for Docker apps;
+	// older web UIs ignore it.
+	State string `json:"state,omitempty"`
+}
+
+// nodApp is an account's Nod as an app of its desktop: while it runs and
+// while it comes up (starting, updating, installing; then not running,
+// with its state), never when it failed, stopped or is locked.
+func nodApp(status nod.Status) (dockerApp, bool) {
+	if status.URL == "" {
+		return dockerApp{}, false
+	}
+	a := dockerApp{App: status.App, Icon: "/icons/nod.svg", URL: status.URL, Stream: "nod", Title: "Nod"}
+	// 1.80 (owner: Nod "fehlt ganz" on the phone): a Nod that does not run
+	// (failed, locked, stopped) stays listed with its state, so the account
+	// sees it and why; only one being removed goes.
+	switch status.State {
+	case "running":
+		a.Running = true
+	case "removing":
+		return dockerApp{}, false
+	default:
+		a.State = status.State
+	}
+	return a, true
 }
 
 // appStream tells from a container's image (and the container port of its

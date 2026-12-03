@@ -22,7 +22,10 @@ import (
 // appHandler passes the requests of one route on to its app.
 type appHandler struct {
 	route Route
-	proxy *httputil.ReverseProxy
+	// target is the route as the proxy reaches it (the scheme the app's
+	// port answers with); the enter page of a direct window asks it.
+	target Route
+	proxy  *httputil.ReverseProxy
 	// probed: the scheme of the app's port is known (it answered); while
 	// the app does not answer, the next request asks again.
 	probed bool
@@ -150,7 +153,7 @@ func (m *Manager) handlerFor(key string, route Route) *appHandler {
 			effective.Scheme = "https"
 		}
 	}
-	h = &appHandler{route: route, proxy: m.newProxy(key, effective), probed: probed}
+	h = &appHandler{route: route, target: effective, proxy: m.newProxy(key, effective), probed: probed}
 	m.mu.Lock()
 	m.proxies[key] = h
 	m.mu.Unlock()
@@ -269,6 +272,12 @@ func (m *Manager) newProxy(app string, route Route) *httputil.ReverseProxy {
 		Transport: m.transportFor(route),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Warn("app proxy: app does not answer", "app", app, "port", route.Port, "err", err)
+			// 1.80: a page (a tab, a window's frame) gets a short page in
+			// German and English; fetch, WebSocket and the like keep the text.
+			if pageLoad(r) {
+				m.unanswered(w, r)
+				return
+			}
 			http.Error(w, "The app does not answer. Is it running?", http.StatusBadGateway)
 		},
 	}
