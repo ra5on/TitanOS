@@ -359,12 +359,18 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		for _, spec := range req.Tools {
 			allowed[spec.Function.Name] = true
 		}
+		invalidTextCall := false
 		if req.Tools != nil {
-			calls, rest := personalTextCalls(msg.Content, allowed)
+			calls, rest, malformed := personalScanTextCalls(msg.Content, allowed)
+			invalidTextCall = malformed
 			msg.Content = rest
 			seen := make(map[string]bool, len(msg.ToolCalls)+len(calls))
-			for _, c := range msg.ToolCalls {
-				seen[personalCallKey(c)] = true
+			for i := range msg.ToolCalls {
+				c := &msg.ToolCalls[i]
+				if args, ok := personalRepairArguments(c.Function.Arguments); ok {
+					c.Function.Arguments = args
+				}
+				seen[personalCallKey(*c)] = true
 			}
 			for _, c := range calls {
 				key := personalCallKey(c)
@@ -377,6 +383,17 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		}
 		if len(msg.ToolCalls) == 0 || req.Tools == nil {
 			answer = strings.TrimSpace(msg.Content)
+			if invalidTextCall && corrected < 2 && round+1 < personalAgentRounds {
+				corrected++
+				req.Messages = append(req.Messages, agent.Message{Role: "assistant", Content: answer},
+					agent.Message{Role: "user", Content: pick(st.english,
+						"Der Werkzeug-Aufruf war ungültig. Nutze eines der angebotenen Werkzeuge im Werkzeug-Format mit gültigen JSON-Argumenten.",
+						"The tool call was invalid. Use one of the offered tools with valid JSON arguments.")})
+				continue
+			}
+			if invalidTextCall && answer == "" {
+				answer = pick(st.english, "Nicht ausgeführt: Der Werkzeug-Aufruf war ungültig.", "Not done: the tool call was invalid.")
+			}
 			if allowed["tasks_create"] && corrected < 2 && round+1 < personalAgentRounds &&
 				len(st.proposals) == 0 && len(st.remembered) == 0 &&
 				personalReminderRequest.MatchString(strings.TrimSpace(r.Prompt)) && personalClaimsChange(answer) {
@@ -411,7 +428,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			switch {
 			case stop != "":
 				text = `{"error":"not run: the answer waits for the person"}`
-			case !allowed[name]:
+			case !allowed[name] && (name == "plan" || name == "tools_load" || name == "memory_save" || name == "notify_me"):
 				text = personalToolError(errors.New("this tool is not offered in this round"))
 			case ranBefore:
 				text = prior
@@ -447,7 +464,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 					st.facts = true
 				}
 			}
-			if allowed[name] {
+			if stop == "" || !ranBefore {
 				ran[key] = text
 			}
 			st.budget += len(text)
