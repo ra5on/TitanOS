@@ -411,11 +411,12 @@ export function placeIcons(
 	prefs: Pick<DesktopPrefs, 'sort' | 'iconPos'>,
 	rows: number,
 	columns: number,
+	blocked: ReadonlySet<string> = new Set(),
 ): Map<string, { c: number; r: number }> {
 	const out = new Map<string, { c: number; r: number }>();
 	const rowsN = Math.max(1, rows);
 	const colsN = Math.max(1, columns);
-	const taken = new Set<string>();
+	const taken = new Set(blocked);
 	const cell = (c: number, r: number) => c + ':' + r;
 	const take = (key: string, c: number, r: number) => {
 		taken.add(cell(c, r));
@@ -427,6 +428,7 @@ export function placeIcons(
 			const at = prefs.iconPos[key];
 			if (!at) continue;
 			if (at.c >= colsN || at.r >= rowsN) outside.push(key);
+			else if (blocked.has(cell(at.c, at.r))) outside.push(key);
 			// The same cell twice: the later icon goes to the first free cell.
 			else if (!taken.has(cell(at.c, at.r))) take(key, at.c, at.r);
 		}

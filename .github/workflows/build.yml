@@ -96,6 +96,7 @@ jobs:
           curl -sf -H 'Content-Type: application/json' -H "Origin: $UI_URL" \
             -d "{\"name\":\"crawler\",\"password\":\"$password\"}" "$UI_URL/api/v1/setup" > /dev/null
           UI_LOGIN="crawler:$password" node scripts/test-ui-crawl.mjs
+          node scripts/test-ui-182.mjs
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

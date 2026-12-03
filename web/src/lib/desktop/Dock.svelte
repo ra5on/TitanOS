@@ -466,7 +466,8 @@
 		border-radius: calc((var(--size) * 0.36 + 9px) * min(var(--radius-scale, 1), 1.4));
 		background: color-mix(
 			in srgb,
-			color-mix(in srgb, var(--surface) 92%, var(--accent)) var(--plate),
+			color-mix(in srgb, var(--surface) 92%, var(--accent))
+				calc(var(--plate) * var(--desk-alpha, 1)),
 			transparent
 		);
 		/* The global "Glaseffekt" (Settings › Appearance, PLAN 64). */
@@ -478,6 +479,11 @@
 			0 9px 26px rgb(0 0 0 / 0.28);
 		max-width: calc(100% - 24px);
 		max-height: calc(100% - 24px);
+	}
+	:global([data-surface='flat']) .dock {
+		background: var(--surface);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 	.dock.bottom {
 		left: 50%;

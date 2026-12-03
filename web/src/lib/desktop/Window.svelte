@@ -677,10 +677,16 @@
 		background:
 			linear-gradient(var(--desk-surface, var(--bg)), var(--desk-surface, var(--bg))),
 			color-mix(in srgb, var(--surface) 55%, transparent);
-		-webkit-backdrop-filter: blur(max(var(--desk-blur, 0px), 14px)) saturate(1.3);
-		backdrop-filter: blur(max(var(--desk-blur, 0px), 14px)) saturate(1.3);
+		-webkit-backdrop-filter: blur(var(--desk-blur, 0px)) saturate(1.3);
+		backdrop-filter: blur(var(--desk-blur, 0px)) saturate(1.3);
 		border: 1px solid var(--nord-line, var(--border));
 		box-shadow: 0 10px 28px rgb(0 0 0 / 0.35);
+	}
+	:global([data-surface='flat']) .win,
+	:global([data-surface='flat']) .titlebar {
+		background: var(--surface);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 	.win.focused {
 		box-shadow: 0 24px 60px rgb(0 0 0 / 0.45);

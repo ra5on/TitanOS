@@ -182,7 +182,7 @@ test('PLAN 86: the menu of Systemsteuerung – areas open in the column, old are
 			'Netzwerk',
 			'Sicherheit und Zugriff',
 			'Hardware und Energie',
-			'Apps, KI und Smart Home',
+			'Integrationen',
 		],
 	);
 	for (const entry of menu) assert.ok(en[entry.label], entry.label);

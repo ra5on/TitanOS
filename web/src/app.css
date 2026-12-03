@@ -256,7 +256,7 @@
 }
 
 html {
-	font-size: calc(16px * var(--font-scale));
+	font-size: calc(100% * var(--font-scale));
 }
 
 /* 1.48 (§135, owner's photos 29.11.2026): as an app on the iPhone's home
@@ -296,6 +296,10 @@ body {
 	font-family: var(--font-sans);
 	font-size: var(--text-body);
 	line-height: 1.5;
+}
+
+:where(button, input, select, textarea) {
+	font: inherit;
 }
 
 h1,
@@ -1620,6 +1624,11 @@ fieldset.srows {
 	backdrop-filter: blur(var(--desk-blur, 22px)) saturate(1.4);
 	border: 1px solid color-mix(in srgb, #fff 12%, transparent);
 	box-shadow: 0 10px 30px rgb(0 0 0 / 0.3);
+}
+
+[data-surface='flat'] .glass-panel {
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
 }
 
 /* PLAN 87: on the phone (Shell sets data-phone on <html>) menus come up from

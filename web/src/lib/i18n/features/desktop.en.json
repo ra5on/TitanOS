@@ -1,4 +1,9 @@
 {
+	"desktop.menu.categories": "Categories",
+	"desktop.menu.category.data": "Files and data",
+	"desktop.menu.category.compute": "Containers and VMs",
+	"desktop.menu.category.monitor": "Monitoring",
+	"desktop.menu.category.account": "Account and security",
 	"desktop.closeBusyAnyway": "Close anyway",
 	"desktop.closeBusyText": "{app} is still working, for example on an upload. Closing the window stops it.",
 	"desktop.closeBusyTitle": "Something is still running",

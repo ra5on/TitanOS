@@ -91,9 +91,12 @@ test('what the owner looked for is found, best hit first (German)', () => {
 	assert.equal(first('Cluster').href, '/settings/cluster');
 	assert.ok(hrefs('Knoten').includes('/settings/cluster'));
 	assert.equal(first('mehrere NAS').href, '/settings/cluster');
-	// 1.52: the page of speech to text and text to speech is named „Sprache“
-	// (owner 29.11.2026); the language of the interface is found right after.
-	assert.equal(first('Sprache').href, '/settings/speech');
+	// The search keeps speech controls discoverable without taking the first exact language hit.
+	assert.equal(
+		first('Sprache').href,
+		'/settings/appearance?tab=colors#find=Sprache%20und%20Schrift|Sprache',
+	);
+	assert.ok(hrefs('Spracheingabe').includes('/settings/speech'));
 	assert.ok(
 		hrefs('Sprache')
 			.slice(0, 4)
@@ -216,4 +219,9 @@ test('backup restore and live Docker log searches lead to the same destinations 
 		assert.deepEqual(paletteSettings(query, 'user', tDe, settingsIndex, containers), []);
 		assert.deepEqual(findSettings(query, false, tDe, settingsIndex, 80, containers), []);
 	}
+});
+
+test('the exact language query opens interface language rather than speech control', () => {
+	assert.match(first('Sprache').href, /^\/settings\/appearance\?tab=colors#find=/);
+	assert.match(first('Language', true, tEn).href, /^\/settings\/appearance\?tab=colors#find=/);
 });

@@ -17,6 +17,21 @@
 
 	let { p }: { p: DockerPage } = $props();
 	const selected = $derived(p.selected);
+	const PAGE_SIZE = 100;
+	const MEMBER_SIZE = 40;
+	let page = $state(0);
+	let membersPage = $state<Record<string, number>>({});
+	const last = $derived(Math.max(0, Math.ceil(p.shownGroups.length / PAGE_SIZE) - 1));
+	const current = $derived(Math.min(page, last));
+	const shown = $derived(p.shownGroups.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE));
+	$effect(() => {
+		void p.search;
+		void p.filter;
+		page = 0;
+	});
+	function memberAt(id: string, count: number) {
+		return Math.min(membersPage[id] ?? 0, Math.max(0, Math.ceil(count / MEMBER_SIZE) - 1));
+	}
 
 	/** The state of a row in one or a few words (capitalised like a label). */
 	const stateWord = (group: DockerGroup) => {
@@ -64,12 +79,25 @@
 		>{/if}
 {/snippet}
 
+{#snippet pager(at: number, final: number, go: (to: number) => void)}
+	<div class="pager" aria-label={t('docker146.pager.title')} role="group">
+		<button type="button" class="btn" disabled={at === 0} onclick={() => go(at - 1)}
+			>{t('docker146.pager.prev')}</button
+		>
+		<span role="status">{t('docker146.pager.position', { page: at + 1, total: final + 1 })}</span>
+		<button type="button" class="btn" disabled={at === final} onclick={() => go(at + 1)}
+			>{t('docker146.pager.next')}</button
+		>
+	</div>
+{/snippet}
+
 <div class="explorer" class:with-pane={!!selected && p.wide}>
 	<section class="apps" aria-label={t('docker146.list')}>
 		<!-- .table-wrap/.app-table: the names the width check of 1.41 looks for. -->
 		<div class="table-wrap app-table">
+			{#if last > 0}{@render pager(current, last, (to) => (page = to))}{/if}
 			<ul class="app-rows">
-				{#each p.shownGroups as group (group.id)}
+				{#each shown as group (group.id)}
 					{@const state = p.stateOf.get(group.id) ?? 'stopped'}
 					{@const on = p.isOn(group) || state === 'restarting'}
 					{@const app = p.groupApp(group)}
@@ -179,7 +207,17 @@
 						</span>
 					</li>
 					{#if group.members.length > 1 && p.expanded.has(group.id)}
-						{#each group.members as c (c.id)}
+						{@const at = memberAt(group.id, group.members.length)}
+						{#if group.members.length > MEMBER_SIZE}
+							<li class="member-pager">
+								{@render pager(
+									at,
+									Math.ceil(group.members.length / MEMBER_SIZE) - 1,
+									(to) => (membersPage[group.id] = to),
+								)}
+							</li>
+						{/if}
+						{#each group.members.slice(at * MEMBER_SIZE, (at + 1) * MEMBER_SIZE) as c (c.id)}
 							{@const cOn = isRunning(c)}
 							{@const cState = p.memberState(c)}
 							<li class="app-row member" data-container={c.name}>
@@ -271,6 +309,19 @@
 </div>
 
 <style>
+	.pager {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+		padding: var(--space-2);
+		color: var(--muted);
+	}
+	.member-pager {
+		list-style: none;
+		padding-inline-start: var(--space-4);
+	}
+
 	.explorer {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);

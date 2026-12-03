@@ -220,6 +220,11 @@
 		--mb-font: max(0.8125rem, calc(var(--bar-h) * 0.34));
 		font-size: var(--mb-font);
 	}
+	:global([data-surface='flat']) .topbar.glass-panel {
+		background: var(--surface);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
+	}
 	.status {
 		flex: none;
 		display: flex;

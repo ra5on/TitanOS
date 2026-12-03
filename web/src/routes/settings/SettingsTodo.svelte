@@ -5,13 +5,14 @@
 	// `compact` (the NAS column of a window): a row "Nichts zu erledigen" when
 	// all is done. On the phone the group only appears with something in it.
 	import { onMount } from 'svelte';
+	import type { IconName } from '#lib/components/Icon.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import { t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import { noticeLink } from '#lib/notice-link.ts';
 	import { settingsAreas } from '#lib/settings-search.ts';
 	import { settingsStates } from '#lib/settings-states.svelte.ts';
-	import { checkSetup, type SetupTodo } from '#lib/setup-checklist.ts';
+	import { checkSetup, type SetupTodo, type SetupTodoKey } from '#lib/setup-checklist.ts';
 
 	let {
 		admin,
@@ -22,6 +23,19 @@
 	const areaLabel = (id: string) => {
 		const area = settingsAreas.find((a) => a.id === id);
 		return area ? t(area.label) : id;
+	};
+	const setupIcons: Record<SetupTodoKey, IconName> = {
+		'welcome.todoVolume': 'disk',
+		'welcome.todoShare': 'folder',
+		'welcome.todoTwoFactor': 'key',
+		'welcome.todoNotify': 'bell',
+		'welcome.todoStick': 'gear',
+		'welcome.todoApps': 'box',
+		'welcome.todoHardware': 'chip',
+		'welcome.todoDrivers': 'tool',
+		'welcome.todoBackup': 'archive',
+		'welcome.todoRemote': 'globe',
+		'welcome.todoPush': 'phone',
 	};
 	const states = $derived(Object.entries(settingsStates()));
 	let setup = $state<SetupTodo[] | null>(null);
@@ -54,14 +68,18 @@
 			</SettingRow>
 		{/each}
 		{#each states as [area, state] (area)}
-			<SettingRow href="/settings/{area}" icon="bell" title={areaLabel(area)}>
+			<SettingRow
+				href="/settings/{area}"
+				icon={settingsAreas.find((a) => a.id === area)?.icon ?? 'bell'}
+				title={areaLabel(area)}
+			>
 				{#snippet control()}<span class="chip {state.tone}">{t(state.text)}</span>{/snippet}
 			</SettingRow>
 		{/each}
 		{#each open as todo (todo.key)}
 			<SettingRow
 				href={todo.href}
-				icon="list"
+				icon={setupIcons[todo.key]}
 				title={t(todo.key)}
 				desc={t(`${todo.key}Text` as MessageKey)}
 			/>

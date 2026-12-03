@@ -440,11 +440,11 @@
 	.nord-home {
 		position: fixed;
 		inset: 0;
-		background: #0b202a;
+		background: var(--bg);
 		isolation: isolate;
 		display: flex;
 		flex-direction: column;
-		color: #f5f9fb;
+		color: var(--text);
 		--glass: var(--nord-chrome);
 	}
 	.paper,
@@ -467,6 +467,17 @@
 			rgb(4 20 27 / 0.18) 44%,
 			rgb(4 18 24 / 0.44)
 		);
+	}
+	:global([data-mode='light']) .nord-home::before {
+		background: linear-gradient(
+			180deg,
+			color-mix(in srgb, var(--bg) 90%, transparent),
+			color-mix(in srgb, var(--bg) 64%, transparent) 44%,
+			color-mix(in srgb, var(--bg) 90%, transparent)
+		);
+	}
+	:global([data-mode='light']) .body {
+		text-shadow: none;
 	}
 	.body {
 		box-sizing: border-box;
@@ -511,7 +522,7 @@
 		font-weight: 600;
 	}
 	.facts {
-		color: rgb(245 249 251 / 0.85);
+		color: var(--muted);
 		margin-top: 2px;
 	}
 	.dot {
@@ -565,7 +576,7 @@
 		background: #e5534b;
 		color: #fff;
 		font-size: 0.68rem;
-		font-weight: 700;
+		font-weight: 600;
 		display: grid;
 		place-items: center;
 		text-shadow: none;
@@ -608,7 +619,7 @@
 		height: 4px;
 		margin-top: 6px;
 		border-radius: 3px;
-		background: rgb(255 255 255 / 0.14);
+		background: var(--track);
 		overflow: hidden;
 	}
 	.bar > i {
@@ -628,7 +639,7 @@
 	h2 {
 		font-size: 1.08rem;
 		letter-spacing: -0.02em;
-		font-weight: 700;
+		font-weight: 600;
 	}
 	.title-link {
 		display: flex;
@@ -756,7 +767,7 @@
 	.pct {
 		fill: currentColor;
 		font-size: 15px;
-		font-weight: 700;
+		font-weight: 600;
 		text-anchor: middle;
 	}
 	.pct-label {
@@ -867,7 +878,7 @@
 		.surface,
 		.round,
 		.pill {
-			background: #1a3038;
+			background: var(--surface);
 			backdrop-filter: none;
 		}
 	}

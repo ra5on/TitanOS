@@ -2,6 +2,7 @@
 // form made from it, the checks, the compose text, the HTTPS name, and the
 // job of the installation until the app runs. InstallPage and its parts
 // (InstallFields, InstallProgress) get this one object.
+import { appsChanged } from '#lib/desktop/sources.svelte.ts';
 import { guardWindowClose } from '#lib/desktop/unsaved.svelte.ts';
 import { beforeNavigate, goto } from '$app/navigation';
 import { onDestroy, onMount } from 'svelte';
@@ -358,6 +359,7 @@ export class Installer {
 			}
 		}
 		this.phase = 'done';
+		appsChanged();
 	};
 
 	progress = $derived(this.job ? pullProgress(this.job.output) : null);

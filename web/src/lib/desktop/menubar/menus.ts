@@ -14,7 +14,7 @@
 import { layouts as fileLayouts } from '../../file-layouts.ts';
 import type { Role } from '../../api.ts';
 import type { MessageKey } from '../../i18n/index.svelte.ts';
-import { appAllowed, appForPath, SYSTEM_APPS } from '../apps.ts';
+import { appAllowed, appForPath, canonicalSettingsLink, SYSTEM_APPS } from '../apps.ts';
 import {
 	settingsAreas,
 	settingsGroupHref,
@@ -222,7 +222,7 @@ const PROGRAMS: Record<string, Menu[]> = {
 			go('storage.go.cache', 'desktop.side.cache', '/storage/cache'),
 			sep,
 			go('storage.go.manage', 'desktop.side.manage', '/storage/manage'),
-			go('storage.go.memory', 'desktop.side.memory', '/settings/memory'),
+			go('storage.go.memory', 'memoryPolicy.title', '/settings/memory'),
 		]),
 	],
 	docker: [
@@ -347,7 +347,7 @@ const PROGRAMS: Record<string, Menu[]> = {
 			go('backup.go.overview', 'desktop.side.overview', '/settings/backups'),
 			go('backup.go.data', 'desktop.side.data', '/settings/backups/data'),
 			go('backup.go.apps', 'desktop.side.applications', '/settings/backups/applications'),
-			go('backup.go.config', 'menubar.backup.stick', '/settings/backups/configuration'),
+			go('backup.go.config', 'stick.title', '/settings/backups/configuration'),
 			go('backup.go.coverage', 'desktop.side.coverage', '/settings/backups/coverage'),
 			sep,
 			cmd('backup.reload', 'menubar.refresh'),
@@ -506,13 +506,15 @@ const PROGRAMS: Record<string, Menu[]> = {
 	],
 	// PLAN 79-7: the NVR's pages; what only administrators may open is left out for others.
 	nvr: [
+		menu('file', 'menubar.menu.file', [
+			go('nvr.go.add', 'nvr.add.title', '/nvr/cameras?new=1', { roles: ADMIN }),
+		]),
 		menu('view', 'menubar.menu.view', [
 			go('nvr.go.live', 'nvr.menu.live', '/nvr'),
 			go('nvr.go.recordings', 'nvr.menu.recordings', '/nvr/recordings'),
 			go('nvr.go.events', 'nvr.menu.events', '/nvr/events'),
 			sep,
 			go('nvr.go.cameras', 'nvr.menu.cameras', '/nvr/cameras', { roles: ADMIN }),
-			go('nvr.go.add', 'nvr.add.title', '/nvr/cameras?new=1', { roles: ADMIN }),
 			go('nvr.go.settings', 'nvr.menu.settings', '/nvr/settings', { roles: ADMIN }),
 			go('nvr.go.diagnosis', 'nvr.menu.diagnosis', '/nvr/diagnosis', { roles: ADMIN }),
 		]),
@@ -574,7 +576,7 @@ const PROGRAMS: Record<string, Menu[]> = {
 	settings: [
 		menu('file', 'menubar.menu.file', [
 			cmd('settings.search', 'menubar.settings.search'),
-			go('settings.go.config', 'menubar.settings.config', '/settings/backups/configuration', {
+			go('settings.go.config', 'stick.title', '/settings/backups/configuration', {
 				roles: ADMIN,
 			}),
 		]),
@@ -683,7 +685,7 @@ const DOCS: Record<string, string> = {
 	webapp: 'WEBAPPS.md',
 	remote: 'FERNANSICHT.md',
 };
-export const DOCS_BASE = 'https://github.com/ra5on/TitanOS/blob/main/docs/';
+export const DOCS_BASE = '/manual/docs/';
 
 /** The program of a window ("app:files", "docker:immich", "webapp:wordcraft", "vm:win11"). */
 export function programOf(key: string): string {
@@ -803,11 +805,43 @@ function forRole(menus: Menu[], role: Role): Menu[] {
 		.filter((m) => m.items.length > 0);
 }
 
+/**
+ * Page links have one place, regardless of the app. Entries opening a
+ * creation form remain actions in File, as do program-provided commands.
+ */
+function programMenus(menus: Menu[]): Menu[] {
+	const navigation: MenuItem[] = [];
+	const switchesPage = (item: MenuItem): boolean => {
+		if ('sep' in item) return false;
+		if (item.do && 'go' in item.do)
+			return !new URLSearchParams(item.do.go.split('?')[1]).has('new');
+		return (
+			!!item.sub?.some((part) => !('sep' in part)) &&
+			item.sub.every((part) => 'sep' in part || switchesPage(part))
+		);
+	};
+	const primary = menus.map((m) => {
+		if (m.id === 'go') {
+			navigation.push(...m.items);
+			return { ...m, items: [] };
+		}
+		const actions: MenuItem[] = [];
+		for (const item of m.items) {
+			if (switchesPage(item)) navigation.push(item);
+			else actions.push(item);
+		}
+		return { ...m, items: actions };
+	});
+	const at = primary.findIndex((m) => m.id === 'tools' || m.id === 'services');
+	primary.splice(at < 0 ? primary.length : at, 0, menu('go', 'menubar.menu.go', navigation));
+	return primary;
+}
+
 /** The menus of a window's program for an account: the program's, then Fenster and Hilfe. */
 export function menusFor(key: string, role: Role, frame: 'window' | 'phone' = 'window'): Menu[] {
 	const program = programOf(key);
 	const menus = program === 'files' && frame === 'phone' ? PHONE_FILES : (PROGRAMS[program] ?? []);
-	return forRole([...menus, WINDOW_MENU, HELP_MENU], role);
+	return forRole([...programMenus(menus), WINDOW_MENU, HELP_MENU], role);
 }
 
 /** The menus with no window in front. */
@@ -852,6 +886,8 @@ export function goTarget(
 ): { kind: 'here' | 'program'; app: string; href: string } | null {
 	const app = key.startsWith('docker:') ? key.slice(7) : '';
 	const path = href.replace('{app}', encodeURIComponent(app));
+	const canonical = canonicalSettingsLink(path, role, services);
+	if (canonical) return { kind: canonical.app === key ? 'here' : 'program', ...canonical };
 	const target = appForPath(path.split('?')[0]);
 	if (!target || !appAllowed(target, role, services)) return null;
 	if (key === 'app:' + target.id) return { kind: 'here', app: key, href: path };

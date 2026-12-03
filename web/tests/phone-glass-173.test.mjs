@@ -37,3 +37,15 @@ test('flat look keeps the phone solid', () => {
 	const a = sanitizeAppearance({ ...defaultAppearance(), style: 'flat', glass: 0, blur: 0 });
 	assert.equal(phoneAlpha(a, resolvePalette(a, true)), 1);
 });
+
+test('the legacy solid endpoint disables old blur without requiring settings changes', async () => {
+	const { accountLook } = await import('../src/lib/theme/themes.ts');
+	const old = sanitizeAppearance({ ...defaultAppearance(), style: 'glass', glass: 5, blur: 30 });
+	const solid = accountLook(old);
+	assert.equal(solid.style, 'flat');
+	assert.equal(solid.glass, 0);
+	assert.equal(solid.blur, 0);
+	assert.equal(cssVariables(solid, false)['--desk-blur'], '0px');
+	assert.equal(cssVariables(solid, false)['--desk-alpha'], '1.00');
+	assert.equal(accountLook({ ...old, glass: glassOf(95) }).style, 'glass');
+});
