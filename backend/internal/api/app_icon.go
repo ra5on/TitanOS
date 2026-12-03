@@ -73,6 +73,13 @@ func (s *Server) appIconArea() appIconArea {
 
 func (ic appIconArea) register(mux *routeMux, admin func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /icons/{file}", ic.handleAppIconFile)
+	// 1.78: iOS asks for /apple-touch-icon.png when it finds no link in the
+	// page; the same picture as /icons/app-180.png (the chosen one, else the
+	// built-in file of that name in web/static).
+	mux.HandleFunc("GET /apple-touch-icon.png", func(w http.ResponseWriter, r *http.Request) {
+		r.SetPathValue("file", "app-180.png")
+		ic.handleAppIconFile(w, r)
+	})
 	mux.HandleFunc("GET /api/v1/app-icon", admin(ic.handleAppIcon))
 	mux.HandleFunc("PUT /api/v1/app-icon", admin(ic.handlePutAppIcon))
 }

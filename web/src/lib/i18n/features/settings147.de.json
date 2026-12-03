@@ -41,5 +41,5 @@
 	"settings147.intro.timezone": "Die Zeitzone des NAS gilt für Uhrzeit, Zeitpläne und Protokolle.",
 	"settings147.intro.updates": "Neue Versionen von TitanOS finden, installieren und bei Bedarf zur vorigen zurückkehren.",
 	"settings147.intro.firewall": "Was aus welchem Netz das NAS erreichen darf. Ab Werk ist die Firewall aus.",
-	"settings147.intro.agent": "Was der KI-Agent darf und kann: Modelle, Rechte je Konto, Werkzeuge und Gedächtnis."
+	"settings147.intro.agent": "Modell, Websuche und Speedtest des KI-Agenten. Die Rechte stellt jede Person im Agenten ein; was ein Konto darf, steht in der Benutzerverwaltung."
 }

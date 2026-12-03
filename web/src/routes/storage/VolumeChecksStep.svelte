@@ -196,6 +196,11 @@
 </div>
 
 <style>
+	/* A text over the whole width of the card (.set-row is two columns). */
+	.set-row.wide {
+		grid-template-columns: minmax(0, 1fr);
+		margin: 0;
+	}
 	.job {
 		display: flex;
 		flex-wrap: wrap;
