@@ -32,6 +32,8 @@ type session struct {
 	cl       atomic.Pointer[imapclient.Client]
 	fp       string
 	selected string
+	// validity is the UIDVALIDITY of the selected folder (0: unknown).
+	validity uint32
 	last     time.Time
 	// budget limits what the server may send for the next command.
 	budget *budgetConn
@@ -81,6 +83,8 @@ type connPool struct {
 	single map[string]time.Time
 	// folders: the folder counts kept a short while (lanes.go).
 	folders folderCache
+	// lists: the summaries of the last lists (listcache.go, 1.74).
+	lists listCache
 }
 
 // poolKey names a connection of the web UI: the mailbox and its lane.
@@ -136,6 +140,13 @@ func (p *connPool) close(user, id string) {
 		u, i, _ := strings.Cut(k, "\x00")
 		if u == user && (id == "" || i == id) {
 			delete(p.folders.m, k)
+		}
+	}
+	for k := range p.lists.m {
+		u, rest, _ := strings.Cut(k, "\x00")
+		i, _, _ := strings.Cut(rest, "\x00")
+		if u == user && (id == "" || i == id) {
+			p.lists.drop(k)
 		}
 	}
 	p.mu.Unlock()
@@ -425,7 +436,7 @@ func selectFolder(c *imapclient.Client, s *session, folder string) (*imap.Select
 	data, err := c.Select(folder, nil).Wait()
 	if err != nil {
 		if s != nil {
-			s.selected = ""
+			s.selected, s.validity = "", 0
 		}
 		var imapErr *imap.Error
 		if errors.As(err, &imapErr) {
@@ -434,7 +445,19 @@ func selectFolder(c *imapclient.Client, s *session, folder string) (*imap.Select
 		return nil, err
 	}
 	if s != nil {
-		s.selected = folder
+		s.selected, s.validity = folder, data.UIDValidity
 	}
 	return data, nil
+}
+
+// folderValidity is the UIDVALIDITY after selectFolder (data nil: the
+// folder was selected already).
+func folderValidity(data *imap.SelectData, s *session) uint32 {
+	if data != nil {
+		return data.UIDValidity
+	}
+	if s != nil {
+		return s.validity
+	}
+	return 0
 }

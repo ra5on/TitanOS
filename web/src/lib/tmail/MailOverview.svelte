@@ -218,9 +218,10 @@
 		font-weight: 600;
 		overflow-wrap: anywhere;
 	}
+	/* 1.74: plain --muted read 4.16:1 on the light card; a step towards the text keeps 4.5:1. */
 	.subj,
 	.num {
-		color: var(--muted);
+		color: color-mix(in srgb, var(--muted) 75%, var(--text));
 		overflow-wrap: anywhere;
 	}
 	.subj {
