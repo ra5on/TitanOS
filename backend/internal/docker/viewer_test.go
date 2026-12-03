@@ -3,6 +3,7 @@ package docker
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -129,6 +130,11 @@ func viewerEngine(t *testing.T) (*Manager, *[]string) {
 		note("rmi " + r.PathValue("ref") + " force=" + r.URL.Query().Get("force"))
 		w.Write([]byte(`[]`))
 	})
+	mux.HandleFunc("POST /v1.43/networks/{name}/connect", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		note("connect " + r.PathValue("name") + " " + string(body))
+		w.WriteHeader(http.StatusOK)
+	})
 	mux.HandleFunc("POST /v1.43/networks/{name}/disconnect", func(w http.ResponseWriter, r *http.Request) {
 		note("disconnect")
 		w.WriteHeader(http.StatusOK)
@@ -174,6 +180,15 @@ func TestViewerCallsTouchOnlyLabelledContainers(t *testing.T) {
 	if !slices.Equal(*log, []string{"stop v1 t=10", "delete v1"}) {
 		t.Fatalf("calls: %v", *log)
 	}
+	// 1.80: the app joins a view's network with the marker and the stable
+	// name the view's browser opens it under.
+	if _, _, err := m.ViewerAttach(ctx, "titanos-viewer-2", "app1", "titanos-viewer-attached"); err != nil {
+		t.Fatal(err)
+	}
+	if last := (*log)[len(*log)-1]; !strings.Contains(last, `"Aliases":["titanos-viewer-attached","app"]`) {
+		t.Fatalf("connect: %s", last)
+	}
+	*log = (*log)[:2]
 	// Only images with the viewer label are removed, never by force.
 	if err := m.ViewerRemoveImage(ctx, "nginx"); err == nil {
 		t.Fatal("removed an image of an app")

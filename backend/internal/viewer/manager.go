@@ -569,7 +569,9 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 			scheme = "https"
 		}
 	}
-	appURL := fmt.Sprintf("%s://%s%s", scheme, hostPort(appAddress, target.port), target.path)
+	// The app's stable name on the view's network, not its address there
+	// (docker.ViewerAppAlias): the origin, and with it the login, stays.
+	appURL := fmt.Sprintf("%s://%s%s", scheme, hostPort(docker.ViewerAppAlias, target.port), target.path)
 	if personal != nil {
 		appURL = "https://" + personal.Host + "/"
 	}
