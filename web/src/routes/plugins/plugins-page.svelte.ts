@@ -73,6 +73,14 @@ export class PluginsPage {
 	);
 	plugins = $derived(this.status?.plugins ?? []);
 	current = $derived(this.plugins.find((plugin) => plugin.name === this.picked) ?? this.plugins[0]);
+	/** 1.73: the plugin whose details are open under its row; a list of one opens by itself. */
+	open = $derived(
+		this.picked
+			? this.plugins.find((plugin) => plugin.name === this.picked)
+			: this.plugins.length === 1
+				? this.plugins[0]
+				: undefined,
+	);
 	volumes = $derived(
 		(storage.status?.volumes ?? []).filter((entry) => entry.mounted).map((entry) => entry.name),
 	);
@@ -297,11 +305,20 @@ export class PluginsPage {
 		this.picked = name;
 		this.asking = false;
 		this.error = null;
-		// On a phone the details lie below the list: bring them into view.
-		if (window.matchMedia('(max-width: 760px)').matches) {
-			await tick();
-			this.details?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+		// The details open under the plugin's row: bring them into view.
+		await tick();
+		this.details?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+	};
+	/** A click on a row opens its details there, a second click closes them. */
+	toggleRow = async (name: string) => {
+		if (this.busy) return;
+		if (this.open?.name === name) {
+			this.picked = '';
+			this.asking = false;
+			this.error = null;
+			return;
 		}
+		await this.pick(name);
 	};
 
 	constructor() {

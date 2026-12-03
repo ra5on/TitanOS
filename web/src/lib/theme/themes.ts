@@ -494,6 +494,28 @@ export function deskAlpha(a: Appearance, palette: Palette): number {
 	return Math.max(1 - a.glass / 150, palette.dark ? 0.45 : 0.55);
 }
 
+/**
+ * The one glass slider of the appearance page ("Durchsichtig ↔ Deckend",
+ * 0–100 in steps of 5) and the stored `glass` value. Whole percent since
+ * 1.73, so every step comes back as itself (70 used to show 65).
+ */
+export function liquidOf(glass: number): number {
+	return Math.max(0, Math.min(100, Math.round((80 - glass) / 0.75 / 5) * 5));
+}
+export function glassOf(liquid: number): number {
+	return Math.round(80 - 0.75 * liquid);
+}
+
+/**
+ * Opacity of every surface of the phone shell in a light theme (pages, bars,
+ * cards). The dark tone (--nord-chrome) uses --desk-alpha with at least 55 %;
+ * dark text on a light glass needs a little more cover over the wallpaper.
+ */
+export function phoneAlpha(a: Appearance, palette: Palette): number {
+	const alpha = deskAlpha(a, palette);
+	return palette.dark ? alpha : Math.max(alpha, 0.62);
+}
+
 /** The colors of a theme. `systemLight` decides what "auto" means right now. */
 export function resolvePalette(a: Appearance, systemLight: boolean): Palette {
 	// §132: own colours are gone; a stored "eigen" shows Graphit.
@@ -596,6 +618,8 @@ export function cssVariables(a: Appearance, systemLight: boolean): Record<string
 		'--radius-scale': (a.rTile / 14).toFixed(2),
 		'--desk-alpha': deskAlpha(a, p).toFixed(2),
 		'--desk-surface': withAlpha(p.surface, deskAlpha(a, p)),
+		// 1.73: the phone's light glass follows the same slider as its dark tone.
+		'--phone-surface': withAlpha(p.surface, phoneAlpha(a, p)),
 		'--desk-blur': a.style === 'glass' ? `${Math.round(a.blur * 1.2)}px` : '0px',
 		'--wallpaper-filter': `saturate(${((a.saturation ?? 100) / 100).toFixed(2)})`,
 		// Derived values the surface styles in app.css are built from.

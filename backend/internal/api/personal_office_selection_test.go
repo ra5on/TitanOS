@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/files"
@@ -226,6 +227,10 @@ func TestPersonalOfficeOpenedRevision(t *testing.T) {
 	if editorRevisionMatches(replaced, src) {
 		t.Fatal("same-size same-mtime replacement accepted")
 	}
+	// The kernel stamps mtime/ctime with a coarse clock (one tick, up to 10 ms
+	// without multigrain timestamps). An in-place write of the same size in the
+	// tick of the snapshot is indistinguishable by stat, so let the tick pass.
+	waitTimestampTick(t, dir, info.ModTime())
 	if _, err := f.WriteAt([]byte("ccc"), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -236,4 +241,21 @@ func TestPersonalOfficeOpenedRevision(t *testing.T) {
 	if editorRevisionMatches(after, src) {
 		t.Fatal("in-place update after opened snapshot accepted")
 	}
+}
+
+// waitTimestampTick returns once a new file in dir gets a modification time
+// after since, so the next write carries a distinguishable timestamp.
+func waitTimestampTick(t *testing.T, dir string, since time.Time) {
+	t.Helper()
+	probe := filepath.Join(dir, ".tick")
+	defer os.Remove(probe)
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if err := os.WriteFile(probe, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := os.Stat(probe); err == nil && st.ModTime().After(since) {
+			return
+		}
+	}
+	t.Fatal("file timestamps do not advance")
 }

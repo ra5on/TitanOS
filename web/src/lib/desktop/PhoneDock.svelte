@@ -337,7 +337,7 @@
 		left: auto;
 		right: max(12px, env(safe-area-inset-right));
 		border-radius: 18px;
-		background: rgb(20 45 55 / 0.88);
+		background: var(--nord-chrome, rgb(20 45 55 / 0.88));
 		border: 1px solid #ffffff34;
 	}
 	@media (prefers-reduced-transparency: reduce) {

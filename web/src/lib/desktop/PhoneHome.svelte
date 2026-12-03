@@ -1233,7 +1233,7 @@
 		padding: 6px;
 		place-items: center;
 		border-radius: calc(var(--s) * 0.26);
-		background: color-mix(in srgb, var(--surface) 55%, transparent);
+		background: var(--nord-chrome, color-mix(in srgb, var(--surface) 55%, transparent));
 		-webkit-backdrop-filter: blur(var(--desk-blur, 22px));
 		backdrop-filter: blur(var(--desk-blur, 22px));
 		border: 1px solid color-mix(in srgb, #fff 22%, transparent);
