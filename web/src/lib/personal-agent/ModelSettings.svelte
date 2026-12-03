@@ -3,6 +3,7 @@
 	import { api } from '#lib/api.ts';
 	import { t, apiErrorText } from '#lib/i18n/index.svelte.ts';
 	import { modelStatus, type LocalModel } from './model.ts';
+	import { msg } from './labels.ts';
 	let {
 		model,
 		localAllowed,
@@ -18,6 +19,16 @@
 		tools?: boolean;
 		toolsAllowed?: boolean;
 	};
+	type Health = LocalModel & {
+		toolCapable: boolean;
+		contextLength?: number;
+		selfTest?: { passed: number; total: number; milliseconds: number; finished: string };
+	};
+	let health = $state<Health | null>(null);
+	let healthBusy = $state(false);
+	let healthProblem = $state('');
+	let savedLocal = '';
+
 	let profile = $state<Profile | null>(null),
 		models = $state<string[]>([]),
 		problem = $state(''),
@@ -28,10 +39,31 @@
 	onMount(async () => {
 		try {
 			profile = await api.get<Profile>('/personal-agent/model');
+			savedLocal = profile.local;
+			if (localAllowed) void loadHealth(false);
 		} catch (e) {
 			problem = apiErrorText(e);
 		}
 	});
+	async function loadHealth(probe: boolean) {
+		if (healthBusy || !localAllowed) return;
+		healthBusy = true;
+		healthProblem = '';
+		try {
+			health = probe
+				? await api.post<Health>('/personal-agent/model-health/selftest', {})
+				: await api.get<Health>('/personal-agent/model-health');
+		} catch (e) {
+			healthProblem = apiErrorText(e);
+		} finally {
+			healthBusy = false;
+		}
+	}
+	async function refreshHealth(probe: boolean) {
+		await loadHealth(false);
+		if (probe && health?.toolCapable) await loadHealth(true);
+	}
+
 	async function scan() {
 		busy = true;
 		problem = '';
@@ -39,6 +71,7 @@
 		try {
 			onmodelchange();
 			models = await api.get<string[]>('/personal-agent/models');
+			void loadHealth(false);
 			message =
 				models.length === 1
 					? t('papim.model.foundOne')
@@ -66,7 +99,10 @@
 			key = '';
 			forget = false;
 			message = t('papim.model.saved');
+			const changed = savedLocal !== profile.local;
+			savedLocal = profile.local;
 			onmodelchange();
+			if (localAllowed) void refreshHealth(changed);
 		} catch (e) {
 			problem = apiErrorText(e);
 		} finally {
@@ -94,6 +130,29 @@
 				>{#each models as model (model)}<option value={model}></option>{/each}</datalist
 			>
 			<button class="btn" disabled={busy} onclick={scan}>{t('papim.model.scan')}</button>
+
+			<div class="model-health" aria-busy={healthBusy}>
+				<h4>{msg('health.title')}</h4>
+				<p>{msg('health.explainer')}</p>
+				{#if health?.state === 'ready'}
+					<p role="status">{msg(health.toolCapable ? 'health.capable' : 'health.unsupported')}</p>
+					{#if health.selfTest}
+						<p role="status">
+							{t('pa.health.score', {
+								passed: health.selfTest.passed,
+								total: health.selfTest.total,
+								seconds: Math.round(health.selfTest.milliseconds / 100) / 10,
+							})}
+						</p>
+					{/if}
+					{#if health.toolCapable}
+						<button class="btn" disabled={healthBusy || busy} onclick={() => loadHealth(true)}>
+							{msg(healthBusy ? 'health.running' : 'health.test')}
+						</button>
+					{/if}
+				{/if}
+				{#if healthProblem}<p role="alert">{healthProblem}</p>{/if}
+			</div>
 		{:else}<p>{t('papim.model.noAccess')}</p>{/if}
 		<details>
 			<summary>{t('papim.model.cloud')}</summary>
@@ -123,7 +182,9 @@
 				<p class="warn">{t('papim.model.toolsWarn')}</p>
 			{:else}<p>{t('papim.model.toolsOff')}</p>{/if}
 		</details>
-		<button class="btn primary" disabled={busy} onclick={save}>{t('common.save')}</button>
+		<button class="btn primary" disabled={busy || healthBusy} onclick={save}
+			>{t('common.save')}</button
+		>
 	{/if}
 	{#if problem}<p role="alert">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 </section>
@@ -134,6 +195,11 @@
 		gap: 0.7rem;
 		color: inherit;
 	}
+	.model-health {
+		display: grid;
+		gap: 0.45rem;
+	}
+	.model-health h4,
 	.model h3,
 	.model p {
 		margin: 0;

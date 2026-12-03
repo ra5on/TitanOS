@@ -1,4 +1,11 @@
 {
+	"pa.health.title": "Werkzeug-Tauglichkeit",
+	"pa.health.explainer": "Der Selbsttest legt nichts an und liest keine Kontodaten.",
+	"pa.health.capable": "Das lokale Modell unterstützt Werkzeuge.",
+	"pa.health.unsupported": "Dieses Modell kann keine Werkzeuge nutzen.",
+	"pa.health.score": "Bestanden: {passed} von {total} Aufgaben. Dauer: {seconds} s.",
+	"pa.health.running": "Selbsttest läuft",
+	"pa.health.test": "Selbsttest starten",
 	"pa.chat": "Chat",
 	"pa.jobs": "Aufträge",
 	"pa.settings": "Einstellungen",

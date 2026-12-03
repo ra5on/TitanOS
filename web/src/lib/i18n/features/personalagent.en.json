@@ -1,4 +1,11 @@
 {
+	"pa.health.title": "Tool capability",
+	"pa.health.explainer": "The self-test does not create anything or read account data.",
+	"pa.health.capable": "The local model supports tools.",
+	"pa.health.unsupported": "This model cannot use tools.",
+	"pa.health.score": "Passed: {passed} of {total} tasks. Duration: {seconds} s.",
+	"pa.health.running": "Running self-test",
+	"pa.health.test": "Run self-test",
 	"pa.chat": "Chat",
 	"pa.jobs": "Jobs",
 	"pa.settings": "Settings",

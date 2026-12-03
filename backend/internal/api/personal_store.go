@@ -84,7 +84,12 @@ func newPersonalAccount() personalAccount {
 }
 
 type personalRuntime struct {
-	localModel  *agent.Ollama                  // shared loopback connection; model preference remains per account
+	localModel        *agent.Ollama // shared loopback connection; model preference remains per account
+	modelHealthMu     sync.Mutex
+	modelHealth       map[personalModelHealthCacheKey]personalModelHealthCache
+	modelProbeAt      time.Time
+	modelProbeRunning bool
+
 	replyVoices map[*personalReplyRun]struct{} // guarded by mu; live HTTP playback requests
 
 	watch      sync.Mutex

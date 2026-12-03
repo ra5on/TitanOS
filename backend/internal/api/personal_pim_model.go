@@ -52,6 +52,8 @@ func (s *Server) personalModel(u auth.User) (personalModelProfile, error) {
 func (s *Server) registerPersonalPIMRoutes(mux *routeMux) {
 	s.personal.localModel, _ = agent.NewOllama("http://127.0.0.1:11434")
 	mux.HandleFunc("GET /api/v1/personal-agent/model/readiness", s.personalBrowser(s.personalReadiness))
+	mux.HandleFunc("GET /api/v1/personal-agent/model-health", s.personalBrowser(s.personalModelHealth))
+	mux.HandleFunc("POST /api/v1/personal-agent/model-health/selftest", s.personalBrowser(s.personalModelHealth))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs/{id}/speech", s.personalBrowser(s.personalReplyVoice(s.sayPersonalReply)))
 	mux.HandleFunc("GET /api/v1/personal-agent/presentation", s.personalBrowser(func(w http.ResponseWriter, r *http.Request) {
 		var out map[string]any
