@@ -440,14 +440,6 @@ func (m *Manager) cancelWork(user string) {
 	}
 }
 
-// busy tells whether work goes on for an account.
-func (m *Manager) busy(user string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r := m.state[user]
-	return r != nil && r.work != nil
-}
-
 // current tells whether the stored Nod of an account is still e and on.
 func (m *Manager) current(user string, e Entry) bool {
 	m.mu.Lock()
