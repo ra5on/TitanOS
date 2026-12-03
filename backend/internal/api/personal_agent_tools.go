@@ -279,6 +279,10 @@ var personalToolDE = map[string]string{
 	"document_edit":        "Text in einem Word-Dokument ersetzen (die Person gibt frei).",
 	"files_move":           "Dateien verschieben (die Person gibt frei).",
 	"files_organize":       "Dateien nach Jahr oder Monat in Ordner sortieren (die Person gibt frei).",
+	"activity_log":         "Aktivitätsprotokoll des NAS: wer wann was geändert oder getan hat und auf welchem Weg (Web, App, MCP, Agent, Home Assistant, System), neueste zuerst. Für „Wer hat … gelöscht?“, „Was war heute Nacht?“. Beispiel: {\"since\":\"2026-12-02T00:00\",\"search\":\"Fotos\"}",
+	"monitoring_history":   "Verlauf der Auslastung: CPU, Arbeitsspeicher, Platten (Lesen, Schreiben, Wartezeit) und Netz je Stunde über Tag, Woche oder Monat, mit Mittel- und Höchstwert und wann. Für „Warum ist das NAS langsam?“, „Seit wann?“. Beispiel: {\"hours\":168}",
+	"capacity_forecast":    "Wann die Volumes voll sind: belegt, gesamt, Wachstum je Tag, Tage bis 90 % und bis voll, aus den letzten 30 Tagen.",
+	"nvr_events":           "Was die Kameras erkannt haben (Kamera, Person, Auto, Tier …, Zeit, Zone), ohne Bilder, neueste zuerst. Für „Wer war an der Haustür?“.",
 	"file_copy":            "Dateien kopieren (die Person gibt frei).",
 	"docker_list":          "Docker-Container mit Zustand, App, CPU, Speicher und verfügbaren Updates. Beispiel: {}",
 	"container_logs":       "Die neuesten Protokollzeilen eines Containers. Beispiel: {\"container\":\"nextcloud\",\"lines\":50}",
@@ -372,6 +376,7 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	out = append(out, s.personalCatalogModelTools(u)...)
 	out = append(out, s.personalNetModelTools(u)...)
 	out = append(out, s.personalNotesModelTools(u)...)
+	out = append(out, s.personalInsightModelTools(u)...)
 	return out
 }
 

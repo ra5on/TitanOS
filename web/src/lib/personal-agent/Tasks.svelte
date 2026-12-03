@@ -14,11 +14,13 @@
 		changeTask,
 		deleteTask,
 		runTask,
+		EVENT_GROUPS,
 		type Repeat,
 		type Task,
 		type TaskInput,
 	} from './api.ts';
 	import { msg } from './labels.ts';
+	import { session } from '#lib/session.svelte.ts';
 	let { onopen }: { onopen?: (chatId: string) => void } = $props();
 	let tasks = $state<Task[]>([]),
 		error = $state(''),
@@ -27,7 +29,17 @@
 		removing = $state<Task | null>(null),
 		saving = $state(false),
 		formError = $state('');
-	const kinds: Repeat['kind'][] = ['once', 'days', 'weekdays', 'monthly', 'yearly', 'hours'];
+	// 1.76: "Bei Meldungen des NAS" only for owners and administrators.
+	const admin = $derived(!!session.data?.user && session.data.user.role !== 'user');
+	const kinds = $derived<Repeat['kind'][]>([
+		'once',
+		'days',
+		'weekdays',
+		'monthly',
+		'yearly',
+		'hours',
+		...(admin ? (['event'] as const) : []),
+	]);
 	// Monday first, as in the calendar.
 	const week = [1, 2, 3, 4, 5, 6, 0];
 	function today(): string {
@@ -64,11 +76,12 @@
 			title: task.title,
 			prompt: task.prompt,
 			paused: task.paused,
+			on: [...(task.on ?? [])],
 			repeat: {
 				...task.repeat,
 				every: task.repeat.every || 1,
 				days: [...(task.repeat.days ?? [])],
-				times: [...task.repeat.times],
+				times: [...(task.repeat.times ?? [])],
 				end: task.repeat.end || 'never',
 			},
 		};
@@ -78,6 +91,7 @@
 	}
 	function when(task: Task): string {
 		if (task.paused) return msg('task.paused');
+		if (task.repeat.kind === 'event') return msg('task.onEvent');
 		if (!task.next) return msg('task.over');
 		return t('pa.task.next' as MessageKey, {
 			time: new Date(task.next).toLocaleString(undefined, {
@@ -90,8 +104,17 @@
 			}),
 		});
 	}
-	function rule(r: Repeat): string {
-		const times = r.times.join(', ');
+	function toggleGroup(g: string) {
+		if (!editing) return;
+		const on = editing.on ?? [];
+		editing.on = on.includes(g) ? on.filter((x) => x !== g) : [...on, g];
+	}
+	function rule(r: Repeat, on?: string[]): string {
+		if (r.kind === 'event')
+			return t('pa.task.rule.event' as MessageKey, {
+				groups: (on ?? []).map((g) => msg('task.event.' + g)).join(', '),
+			});
+		const times = (r.times ?? []).join(', ');
 		switch (r.kind) {
 			case 'once':
 				return t('pa.task.rule.once' as MessageKey, {
@@ -191,7 +214,9 @@
 		{#each tasks as task (task.id)}<li class="pa-task" class:paused={task.paused}>
 				<button class="pa-task-main" onclick={() => edit(task)}
 					><Icon name={task.paused ? 'pause' : 'clock'} /><span
-						><b>{task.title}</b><small>{rule(task.repeat)}</small><small>{when(task)}</small></span
+						><b>{task.title}</b><small>{rule(task.repeat, task.on)}</small><small
+							>{when(task)}</small
+						></span
 					></button
 				>
 				<div class="pa-task-actions">
@@ -277,73 +302,87 @@
 							)}</button
 						>{/each}
 				</fieldset>{/if}
-			<label class="pa-task-field"
-				>{msg(
-					editing.repeat.kind === 'once'
-						? 'task.date'
-						: editing.repeat.kind === 'monthly' || editing.repeat.kind === 'yearly'
-							? 'task.firstDate'
-							: 'task.start',
-				)}<input class="field" type="date" required bind:value={editing.repeat.start} /></label
-			>
-			<fieldset class="pa-task-times">
-				<legend
-					>{msg(
-						editing.repeat.kind === 'hours'
-							? 'task.firstTime'
-							: editing.repeat.kind === 'once'
-								? 'task.time'
-								: 'task.times',
-					)}</legend
-				>
-				{#each editing.repeat.times as _, i (i)}<div class="pa-task-time">
-						<input
-							class="field"
-							type="time"
-							required
-							aria-label={msg('task.time') + ' ' + (i + 1)}
-							bind:value={editing.repeat.times[i]}
-						/>{#if editing.repeat.times.length > 1}<button
-								type="button"
-								class="pa-icon"
-								aria-label={msg('task.removeTime')}
-								onclick={() => editing && editing.repeat.times.splice(i, 1)}
-								><Icon name="minus" /></button
-							>{/if}
-					</div>{/each}
-				{#if editing.repeat.kind !== 'once' && editing.repeat.kind !== 'hours' && editing.repeat.times.length < 12}<button
-						type="button"
-						class="pa-button"
-						onclick={() => editing && editing.repeat.times.push('12:00')}
-						><Icon name="plus" />{msg('task.addTime')}</button
-					>{/if}
-			</fieldset>
-			{#if editing.repeat.kind !== 'once'}
+			{#if editing.repeat.kind === 'event'}<fieldset class="pa-task-days">
+					<legend>{msg('task.events')}</legend>
+					{#each EVENT_GROUPS as g (g)}<button
+							type="button"
+							aria-pressed={editing.on?.includes(g) ?? false}
+							onclick={() => toggleGroup(g)}
+							>{#if editing.on?.includes(g)}<Icon name="check" size={14} />{/if}{msg(
+								'task.event.' + g,
+							)}</button
+						>{/each}
+				</fieldset>
+				<p class="hint">{msg('task.eventHint')}</p>
+			{:else}
 				<label class="pa-task-field"
-					>{msg('task.end')}<select class="field" bind:value={editing.repeat.end}
-						><option value="never">{msg('task.endNever')}</option><option value="date"
-							>{msg('task.endDate')}</option
-						><option value="count">{msg('task.endCount')}</option></select
-					></label
+					>{msg(
+						editing.repeat.kind === 'once'
+							? 'task.date'
+							: editing.repeat.kind === 'monthly' || editing.repeat.kind === 'yearly'
+								? 'task.firstDate'
+								: 'task.start',
+					)}<input class="field" type="date" required bind:value={editing.repeat.start} /></label
 				>
-				{#if editing.repeat.end === 'date'}<label class="pa-task-field"
-						>{msg('task.endDate')}<input
-							class="field"
-							type="date"
-							required
-							bind:value={editing.repeat.endDate}
-						/></label
-					>{/if}
-				{#if editing.repeat.end === 'count'}<label class="pa-task-field"
-						>{msg('task.runs')}<input
-							class="field"
-							type="number"
-							min="1"
-							max="10000"
-							required
-							bind:value={editing.repeat.endCount}
-						/></label
-					>{/if}
+				<fieldset class="pa-task-times">
+					<legend
+						>{msg(
+							editing.repeat.kind === 'hours'
+								? 'task.firstTime'
+								: editing.repeat.kind === 'once'
+									? 'task.time'
+									: 'task.times',
+						)}</legend
+					>
+					{#each editing.repeat.times as _, i (i)}<div class="pa-task-time">
+							<input
+								class="field"
+								type="time"
+								required
+								aria-label={msg('task.time') + ' ' + (i + 1)}
+								bind:value={editing.repeat.times[i]}
+							/>{#if editing.repeat.times.length > 1}<button
+									type="button"
+									class="pa-icon"
+									aria-label={msg('task.removeTime')}
+									onclick={() => editing && editing.repeat.times.splice(i, 1)}
+									><Icon name="minus" /></button
+								>{/if}
+						</div>{/each}
+					{#if editing.repeat.kind !== 'once' && editing.repeat.kind !== 'hours' && editing.repeat.times.length < 12}<button
+							type="button"
+							class="pa-button"
+							onclick={() => editing && editing.repeat.times.push('12:00')}
+							><Icon name="plus" />{msg('task.addTime')}</button
+						>{/if}
+				</fieldset>
+				{#if editing.repeat.kind !== 'once'}
+					<label class="pa-task-field"
+						>{msg('task.end')}<select class="field" bind:value={editing.repeat.end}
+							><option value="never">{msg('task.endNever')}</option><option value="date"
+								>{msg('task.endDate')}</option
+							><option value="count">{msg('task.endCount')}</option></select
+						></label
+					>
+					{#if editing.repeat.end === 'date'}<label class="pa-task-field"
+							>{msg('task.endDate')}<input
+								class="field"
+								type="date"
+								required
+								bind:value={editing.repeat.endDate}
+							/></label
+						>{/if}
+					{#if editing.repeat.end === 'count'}<label class="pa-task-field"
+							>{msg('task.runs')}<input
+								class="field"
+								type="number"
+								min="1"
+								max="10000"
+								required
+								bind:value={editing.repeat.endCount}
+							/></label
+						>{/if}
+				{/if}
 			{/if}
 			<p class="hint">{msg('task.rights')}</p>
 			{#if formError}<p class="notice-error" role="alert">{formError}</p>{/if}

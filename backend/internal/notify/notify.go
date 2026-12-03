@@ -184,6 +184,9 @@ type Manager struct {
 	// Observer is told about every warning and error (the KI-Agent may
 	// look into it, PLAN 44); nil without. It must not block.
 	Observer func(Message)
+	// Events is told about every message Notify records (1.76: tasks of
+	// the personal Agent that start on messages); nil tells nobody.
+	Events func(Message)
 	// Audience are the accounts that may get notifications of the NAS on
 	// their own channels (owners and administrators); nil sends none.
 	Audience func() []string
@@ -526,6 +529,9 @@ func (m *Manager) Notify(severity, kind, subject string) {
 	// such as updates or USB disks for its events (PLAN 53).
 	if m.Observer != nil {
 		go m.Observer(message)
+	}
+	if m.Events != nil {
+		go m.Events(message)
 	}
 	if rank[severity] >= rank[settings.MinSeverity] {
 		if m.collect(settings, message) {

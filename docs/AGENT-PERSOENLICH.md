@@ -81,7 +81,7 @@ Damit ein kleines Modell mit 16 384 Token nicht alle Werkzeuge auf einmal tragen
 - **Nicht angeboten, auch nicht mit Karte** (`personalExcluded`): Volume anlegen (löscht Platten), Freigabe löschen, Konten und Rollen, Firewallregeln, Plugins installieren, umschalten, aktualisieren, entfernen (volle Systemrechte). Diese Seiten zeigen Warnungen, die eine Karte nicht ersetzt; dafür ist TitanOS selbst da.
 - **Abgelehnt, Stufe `destroy`:** endgültig löschen (auch Dateien in einer Freigabe ohne Papierkorb), App samt Daten oder VM samt Platten entfernen, ein Volume löschen, eine Platte überschreiben, ein Community-Plugin aktualisieren.
 - **Mit `chat.cloud`** (OpenAI) gibt es keine Werkzeuge: Ergebnisse aus dem NAS gehen nie an einen externen Anbieter.
-- **Noch nicht angebunden** (eigene Werkzeuge des alten Agenten außerhalb des Katalogs): geplante Aufträge und Erinnerungsmeldungen (`schedule_*`; der persönliche Agent hat Rezepte), Gedächtnis selbst schreiben, Code-Sandbox, Bilder ansehen, Fotos (Immich), NVR-Ereignisse, Aktivitätsprotokoll, Monitoring-Verlauf und Kapazitätsprognose, Ablageorte, Clusterknoten, Verbindungen zu fremden MCP-Servern. Die Routen der öffentlichen API mit `Tool` bekommt der Agent nicht; der Katalog hat für sie dieselben Aktionen.
+- **Noch nicht angebunden** (eigene Werkzeuge des alten Agenten außerhalb des Katalogs): geplante Aufträge und Erinnerungsmeldungen (`schedule_*`; der persönliche Agent hat Rezepte), Code-Sandbox, Bilder ansehen, Fotos (Immich), Ablageorte, Clusterknoten, Verbindungen zu fremden MCP-Servern. Die Routen der öffentlichen API mit `Tool` bekommt der Agent nicht; der Katalog hat für sie dieselben Aktionen.
 
 ## Ping und Speedtest (seit 1.50)
 
@@ -191,6 +191,27 @@ Wunsch des Inhabers vom 03.12.2026 (PLAN §150): „wirklich agentische Funktion
 - **Systemprompt:** nennt `files_organize` für „viele Dateien ordnen“, den Ablauf für Aufgaben mit mehreren Schritten (planen, abhaken, prüfen) und für Fehler (Zustand, Meldungen und Protokolle lesen, dann das Handbuch). Die Wörter „Foto“, „Bilder“, „sortieren“, „aufräumen“ bringen die Datei-Werkzeuge mit.
 - Geprüft: `catalog_organize_test.go` (EXIF- und Änderungsjahr, schon Einsortiertes, Namenskonflikt ohne Ersetzen, Monatsordner in anderem Ziel, Ablehnung bei viel mehr Dateien als auf der Karte), `personal_agent_long_test.go` (Kürzen ohne zerschnittene Zeichen, Plan mit Fortschritt, Sampling), `personal_notify_test.go`. Nicht geprüft: ein echtes Modell mit einer langen Aufgabe und ein echter Fotobestand mit HEIC (HEIC hat kein lesbares EXIF in TitanOS und wird nach Änderungszeit einsortiert).
 
+## Selbstständig arbeiten: Meldungen, Recherche, Verlauf (seit 1.76)
+
+Fortsetzung von PLAN §150.
+
+- **Aufgaben bei Meldungen des NAS:** Eine geplante Aufgabe kann statt zu einer Uhrzeit starten, wenn das NAS eine Meldung gibt (Wiederholung „Bei Meldungen des NAS“, Feld `on`). Wählbare Gruppen:
+  - `backup`: Sicherung fehlgeschlagen, unvollständig oder überfällig, Prüfung, Replikation, Konfigurationssicherung
+  - `disks`: Volume beeinträchtigt, ausgefallen, fehlt oder voll, Platte ungesund, Verschleiß, zu heiß, Stick
+  - `apps`: Docker-Update fehlgeschlagen, VM-Fehler, Skripte, Wartung, NVR
+  - `power`: USV, unsauberes Herunterfahren, Temperatur, Lüfter, Speicherfehler
+  - `updates`: Update verfügbar, installiert, fehlgeschlagen; automatische App-Updates
+  - `security`: Firewall, Ransomware-Wächter, Zertifikate, DDNS, Clusterknoten
+  - `usb`: USB-Gerät eingesteckt
+
+  Nur Besitzer und Administratoren, die diese Meldungen ohnehin in der Glocke sehen; ein Benutzer bekommt die Wahl nicht, die API lehnt sie ab. Ein Lauf ist ein gewöhnlicher `chat.ask` im Chat der Aufgabe. Die Meldung mit Zeit, Titel und Text steht als „Anlass“ unter der Anweisung. Rechte und Karten gelten wie immer.
+  - Höchstens ein Lauf je Aufgabe in 15 Minuten (`lastEvent`). Eine Meldung liest erst und schreibt nur, wenn ein Konto eine passende Aufgabe hat; ohne sie wird kein Daten-Volume geweckt.
+  - Technik: `notify.Manager.Events` (neu, neben `Observer`) ruft `personalOnEvent` für jede Meldung aus `Notify` auf, `personal_events.go`.
+  - Rückweg: Eine ältere Version liest die Aufgabe weiter, lässt `kind: "event"` aber nie laufen (keine nächste Zeit).
+- **`web_research` (Recht `web.search`, Internetregel wie die Websuche):** 1–5 Suchanfragen zu Teilfragen auf einmal. TitanOS sucht alle gleichzeitig, verteilt die Trefferseiten in der Reihenfolge der Teilfragen (eine Seite, die zwei finden, wird einmal gelesen), liest je Teilfrage die besten 2 Seiten (höchstens 3 gleichzeitig, 3 Minuten insgesamt) mit den Ausschnitten zur Frage. Es gibt dem Modell Notizen mit Titel, Adresse und höchstens 1500 Zeichen je Seite zurück; Seiten mit Fehler stehen mit dem Grund dabei. Gelesene Seiten zählen als Quellen wie bei `web_read`. Der Ablauf „Recherche“ nimmt `web_research` für Fragen mit mehreren Quellen oder Blickwinkeln („recherchiere“, „Vergleich“, „Hintergrund“).
+- **Verlauf lesen (Besitzer und Administratoren):** `activity_log` (Aktivitätsprotokoll, ohne Adressen), `monitoring_history` (Auslastung über Tag, Woche, Monat), `capacity_forecast` (wann die Volumes voll sind) und `nvr_events` (Kamera-Ereignisse) – die Werkzeuge des archivierten KI-Agenten, unter den Rechten `nas.system.read` bzw. `nas.storage.read`. Ist der Monitoring-Verlauf aus, gibt es `monitoring_history` und `capacity_forecast` nicht.
+- Geprüft: `personal_events_test.go` (unbekannte und fehlende Gruppe abgelehnt, fremde Gruppe startet nichts, Lauf mit Anlass, zweite Meldung in 15 Minuten nichts, Weg über `Notify`, die Uhr startet nie), `personal_research_test.go` (zwei Teilfragen, doppelte Seite einmal, 403 mit Grund, Zahl der gelesenen Seiten, Ausschnittlänge), `personal_insight_test.go` (Aktivitätsprotokoll für den Besitzer ohne Adresse, nicht für Benutzer). Nicht geprüft: echte Meldungen auf einem NAS, eine Recherche gegen echte Suchmaschinen.
+
 ## Gedächtnis (seit 1.59)
 
 Entscheidungen des Inhabers vom 30.11.2026 (PLAN §145): „Merkt selbst“, „Liste mit Herkunft“, „Selbst aktualisieren“.
@@ -214,6 +235,7 @@ Entscheidungen des Inhabers vom 29.11.2026 (PLAN §139); am 30.11.2026 ohne Entw
   - monatlich: der 31. läuft in kürzeren Monaten am letzten Tag
   - jährlich
   - alle N Stunden (1–168)
+  - **bei Meldungen des NAS** (seit 1.76, nur Besitzer und Administratoren): siehe „Selbstständig arbeiten“.
 
   Dazu kommen bis zu 12 freie Uhrzeiten, ein Starttag und ein Ende: nie, an einem Datum oder nach N Läufen. Gerechnet wird in der Zeitzone des NAS; bei der Sommerzeit bleibt die Uhrzeit die Uhrzeit.
 - **Ein Lauf** ist ein gewöhnlicher Auftrag `chat.ask` mit der Anweisung, im eigenen Chat der Aufgabe. Ist dieser Chat gelöscht, entsteht ein neuer.

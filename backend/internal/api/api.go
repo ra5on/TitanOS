@@ -457,6 +457,8 @@ func New(opts Options) *Server {
 		}
 	}
 	if s.opts.Notify != nil {
+		// 1.76: scheduled tasks of the personal Agent that start on messages.
+		s.opts.Notify.Events = s.personalOnEvent
 		s.opts.Notify.SetPersonalDataDir(s.notifyDir)
 		if home := s.opts.SystemData; home != nil {
 			s.opts.Notify.SetPersonalDataHold(func() (func(), bool) { return home.Hold("notify") })

@@ -41,6 +41,11 @@ var personalTaskClock = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 // personalTaskCheck checks a repetition and puts it in order.
 func personalTaskCheck(r *pa.Repeat) error {
+	if r.Kind == "event" {
+		// 1.76: started by messages of the NAS, not by the clock.
+		*r = pa.Repeat{Kind: "event", Start: time.Now().Format(time.DateOnly)}
+		return nil
+	}
 	if len(r.Times) == 0 || len(r.Times) > personalTaskTimes {
 		return errPersonalInvalid
 	}
@@ -110,6 +115,9 @@ func personalTaskCheck(r *pa.Repeat) error {
 // zone of the NAS; zero when none is left (once done, end reached).
 func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time {
 	r := t.Repeat
+	if r.Kind == "event" {
+		return time.Time{}
+	}
 	if r.End == "count" && t.Runs >= r.EndCount {
 		return time.Time{}
 	}
@@ -201,6 +209,7 @@ type personalTaskInput struct {
 	Prompt string    `json:"prompt"`
 	Repeat pa.Repeat `json:"repeat"`
 	Paused *bool     `json:"paused"`
+	On     []string  `json:"on"`
 }
 
 func (in *personalTaskInput) check() error {
@@ -208,6 +217,20 @@ func (in *personalTaskInput) check() error {
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > personalTaskTitle || in.Prompt == "" || len(in.Prompt) > personalTaskPrompt ||
 		!utf8.ValidString(in.Title+in.Prompt) || strings.ContainsAny(in.Title, "\r\n\x00") || strings.ContainsRune(in.Prompt, 0) {
 		return errPersonalInvalid
+	}
+	if in.Repeat.Kind == "event" {
+		slices.Sort(in.On)
+		in.On = slices.Compact(in.On)
+		if len(in.On) == 0 {
+			return errPersonalInvalid
+		}
+		for _, g := range in.On {
+			if _, ok := personalEventGroups[g]; !ok {
+				return errPersonalInvalid
+			}
+		}
+	} else {
+		in.On = nil
 	}
 	return personalTaskCheck(&in.Repeat)
 }
@@ -232,7 +255,10 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			if personalCap(s.personal.tools["chat.ask"], a).Effective == pa.Never {
 				return errPersonalDenied
 			}
-			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, Created: time.Now().UTC()}
+			if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
+				return errPersonalDenied // messages of the NAS are for owners and administrators
+			}
+			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: time.Now().UTC()}
 			if in.Paused != nil {
 				t.Paused = *in.Paused
 			}
@@ -283,6 +309,10 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 				if err := in.check(); err != nil {
 					return err
 				}
+				if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
+					return errPersonalDenied
+				}
+				t.On = in.On
 				if in.Repeat.End != t.Repeat.End || in.Repeat.Kind != t.Repeat.Kind || in.Repeat.Start != t.Repeat.Start {
 					t.Runs = 0 // a new repetition counts anew
 				}
@@ -310,7 +340,7 @@ func (s *Server) personalRunTask(w http.ResponseWriter, r *http.Request) {
 		if at < 0 {
 			return errPersonalMissing
 		}
-		j, err := s.personalTaskEnqueue(u, a, &a.Tasks[at], "now:"+strconv.FormatInt(time.Now().UnixNano(), 36), time.Time{})
+		j, err := s.personalTaskEnqueue(u, a, &a.Tasks[at], "now:"+strconv.FormatInt(time.Now().UnixNano(), 36), time.Time{}, "")
 		out = j
 		return err
 	})
@@ -318,7 +348,7 @@ func (s *Server) personalRunTask(w http.ResponseWriter, r *http.Request) {
 }
 
 // personalTaskEnqueue puts one run of a task into the queue, in its chat.
-func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task, mark string, at time.Time) (pa.Job, error) {
+func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task, mark string, at time.Time, reason string) (pa.Job, error) {
 	if t.ChatID != "" && !slices.ContainsFunc(a.Chats, func(c pa.Chat) bool { return c.ID == t.ChatID }) {
 		t.ChatID = "" // the person deleted the chat: a new one
 	}
@@ -326,7 +356,11 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 		t.ChatID = personalID()
 		a.Chats = append(a.Chats, pa.Chat{ID: t.ChatID, Title: t.Title, Created: time.Now().UTC()})
 	}
-	req := pa.Request{Origin: a.TaskOrigins[t.ID], Tool: "chat.ask", Prompt: t.Prompt, ChatID: t.ChatID, RequestID: "task:" + t.ID + ":" + mark, RunAt: at}
+	prompt := t.Prompt
+	if reason != "" {
+		prompt += "\n\n" + reason
+	}
+	req := pa.Request{Origin: a.TaskOrigins[t.ID], Tool: "chat.ask", Prompt: prompt, ChatID: t.ChatID, RequestID: "task:" + t.ID + ":" + mark, RunAt: at}
 	j, err := s.personalEnqueue(u, a, req, []string{"chat.ask"}, false)
 	if err != nil {
 		return j, err
@@ -359,7 +393,7 @@ func (s *Server) personalTaskTick(u auth.User, now time.Time) error {
 			if t.Paused || t.Next.IsZero() || t.Next.After(now) {
 				continue
 			}
-			_, err := s.personalTaskEnqueue(u, a, t, strconv.FormatInt(t.Next.Unix(), 10), time.Time{})
+			_, err := s.personalTaskEnqueue(u, a, t, strconv.FormatInt(t.Next.Unix(), 10), time.Time{}, "")
 			if err != nil && !errors.Is(err, errPersonalConflict) {
 				// The Agent may not answer any more (chat.ask "Nie"): the
 				// task pauses instead of trying every minute.

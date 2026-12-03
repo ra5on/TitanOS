@@ -228,7 +228,7 @@ export function requestId() {
 
 /** A scheduled task made by hand (1.55): an instruction at its times. */
 export type Repeat = {
-	kind: 'once' | 'days' | 'weekdays' | 'monthly' | 'yearly' | 'hours';
+	kind: 'once' | 'days' | 'weekdays' | 'monthly' | 'yearly' | 'hours' | 'event';
 	every?: number;
 	days?: number[];
 	times: string[];
@@ -249,8 +249,27 @@ export type Task = {
 	lastJob?: string;
 	runs?: number;
 	chatId?: string;
+	/** 1.76: groups of NAS messages that start a task of kind "event". */
+	on?: string[];
+	lastEvent?: string;
 };
-export type TaskInput = { title: string; prompt: string; repeat: Repeat; paused?: boolean };
+/** 1.76: the groups of NAS messages a task can start on (owners and administrators). */
+export const EVENT_GROUPS = [
+	'backup',
+	'disks',
+	'apps',
+	'power',
+	'updates',
+	'security',
+	'usb',
+] as const;
+export type TaskInput = {
+	title: string;
+	prompt: string;
+	repeat: Repeat;
+	paused?: boolean;
+	on?: string[];
+};
 export function listTasks() {
 	return api.get<Task[]>(base + '/tasks');
 }

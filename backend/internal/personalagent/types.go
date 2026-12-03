@@ -199,13 +199,19 @@ type Task struct {
 	Runs    int       `json:"runs,omitempty"`
 	// ChatID collects the runs in one chat of the task.
 	ChatID string `json:"chatId,omitempty"`
+	// On are the groups of NAS messages that start the task when Repeat.Kind
+	// is "event" (1.76): backup, disks, apps, power, updates, security, usb.
+	// An older titand never runs such a task (no next time).
+	On []string `json:"on,omitempty"`
+	// LastEvent is when a message last started it (at most every 15 min).
+	LastEvent time.Time `json:"lastEvent,omitzero"`
 }
 
 // Repeat is the repetition of a task, as in the calendar: once, every N
 // days, on chosen weekdays, monthly, yearly or every N hours, at free
 // times, from a start day, ending never, on a day or after N runs.
 type Repeat struct {
-	Kind     string   `json:"kind"` // once, days, weekdays, monthly, yearly, hours
+	Kind     string   `json:"kind"` // once, days, weekdays, monthly, yearly, hours, event (1.76)
 	Every    int      `json:"every,omitempty"`
 	Days     []int    `json:"days,omitempty"` // weekdays 0 (Sunday) … 6
 	Times    []string `json:"times"`          // "07:30"

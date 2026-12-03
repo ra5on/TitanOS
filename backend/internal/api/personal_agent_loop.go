@@ -389,6 +389,15 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 					st.searched = true
 				case name == "web_read" && ok:
 					st.pagesOK++
+				case name == "web_research":
+					// 1.76: its pages read count as sources like web_read.
+					var r struct {
+						PagesRead int `json:"pagesRead"`
+					}
+					if json.Unmarshal([]byte(text), &r) == nil {
+						st.searched = true
+						st.pagesOK += r.PagesRead
+					}
 				case (name == "weather" || name == "football") && step.Error == "" && !step.Asked:
 					st.facts = true
 				}
@@ -526,7 +535,7 @@ var personalAgentWords = map[string]*regexp.Regexp{
 	"files":    regexp.MustCompile(`(?i)datei|ordner|dokument|pdf|word|excel|file|folder|foto|bilder|sortier|aufräum|photo|picture`),
 	"docker":   regexp.MustCompile(`(?i)docker|container|\bapps?\b`),
 	"vms":      regexp.MustCompile(`(?i)\bvms?\b|virtuell|lxc|maschine`),
-	"storage":  regexp.MustCompile(`(?i)platte|volume|speicher|raid|smart|disk|storage`),
+	"storage":  regexp.MustCompile(`(?i)platte|volume|speicher|raid|smart|disk|storage|\bvoll\b|prognose`),
 	"shares":   regexp.MustCompile(`(?i)freigabe|share|smb|nfs`),
 	"backups":  regexp.MustCompile(`(?i)sicherung|backup`),
 	"updates":  regexp.MustCompile(`(?i)update|aktualisier|neu ?start|herunterfahr|ausschalt|reboot|shut ?down`),
@@ -534,7 +543,7 @@ var personalAgentWords = map[string]*regexp.Regexp{
 	"home":     regexp.MustCompile(`(?i)home ?assistant|licht|lampe|heizung|thermostat|schalt|steckdose|sensor|temperatur|rollladen|light`),
 	"accounts": regexp.MustCompile(`(?i)konto|konten|benutzer|account`),
 	"plugins":  regexp.MustCompile(`(?i)plugin`),
-	"system":   regexp.MustCompile(`(?i)zustand|status|cpu|meldung|protokoll|\blogs?\b|usv|ups|hardware`),
+	"system":   regexp.MustCompile(`(?i)zustand|status|cpu|meldung|protokoll|\blogs?\b|usv|ups|hardware|aktivit|wer hat|langsam|auslastung|verlauf|fehler|kamera|haustür`),
 	"help":     regexp.MustCompile(`(?i)handbuch|anleitung|einricht|wie geht|how to|manual`),
 	// 1.54: the services of weather and football come with the question.
 	// Whole words at their start: "Beispiel", "Monitor", "Windows" or
