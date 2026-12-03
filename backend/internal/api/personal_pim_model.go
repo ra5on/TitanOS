@@ -24,6 +24,13 @@ type personalModelProfile struct {
 	Local string `json:"local"`
 	Cloud string `json:"cloud,omitempty"`
 	Key   string `json:"key,omitempty"`
+	// Provider is the cloud of Cloud and Key: "" (OpenAI) or "claude"
+	// (1.77). Tools answers every question with this model and the
+	// Agent's tools, once an administrator allowed it for the account
+	// (personalTuningSettings.CloudTools, PLAN §149/§150): everything the
+	// Agent reads then goes to the provider. Older versions ignore both.
+	Provider string `json:"provider,omitempty"`
+	Tools    bool   `json:"tools,omitempty"`
 }
 
 var profileMu sync.Mutex // preserve an existing key during concurrent partial updates
@@ -70,10 +77,12 @@ func (s *Server) personalModelSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPut {
 		var in struct {
-			Local     string `json:"local"`
-			Cloud     string `json:"cloud"`
-			Key       string `json:"key"`
-			ForgetKey bool   `json:"forgetKey"`
+			Local     string  `json:"local"`
+			Cloud     string  `json:"cloud"`
+			Key       string  `json:"key"`
+			ForgetKey bool    `json:"forgetKey"`
+			Provider  *string `json:"provider"`
+			Tools     *bool   `json:"tools"`
 		}
 		if !readJSON(w, r, &in) {
 			return
@@ -86,6 +95,24 @@ func (s *Server) personalModelSettings(w http.ResponseWriter, r *http.Request) {
 			in.Cloud != "" && (in.Cloud != p.Cloud || in.Key != "") && !s.canUsePersonalModel(u, "chat.cloud") {
 			writeError(w, 403, "personal_agent_denied", "permission for this model connection is required")
 			return
+		}
+		if in.Provider != nil {
+			switch *in.Provider {
+			case "", "openai":
+				p.Provider = ""
+			case "claude":
+				p.Provider = "claude"
+			default:
+				writeError(w, 400, "personal_agent_model_invalid", "invalid model settings")
+				return
+			}
+		}
+		if in.Tools != nil {
+			if *in.Tools && !s.personalCloudToolsAllowed(u) {
+				writeError(w, 403, "personal_agent_denied", "an administrator has to allow a provider with tools for this account")
+				return
+			}
+			p.Tools = *in.Tools
 		}
 		p.Local, p.Cloud = in.Local, in.Cloud
 		switch {
@@ -104,7 +131,12 @@ func (s *Server) personalModelSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, 200, map[string]any{"local": p.Local, "cloud": p.Cloud, "keySet": p.Key != ""})
+	provider := p.Provider
+	if provider == "" {
+		provider = "openai"
+	}
+	writeJSON(w, 200, map[string]any{"local": p.Local, "cloud": p.Cloud, "keySet": p.Key != "", "provider": provider,
+		"tools": p.Tools && p.Cloud != "" && p.Key != "", "toolsAllowed": s.personalCloudToolsAllowed(u)})
 }
 
 type personalLocalStatus struct {
@@ -243,7 +275,7 @@ func (s *Server) inferUsing(ctx context.Context, u auth.User, p personalModelPro
 		if keyErr != nil {
 			return "", errors.New("model credential unavailable")
 		}
-		client, err = agent.NewOpenAI("https://api.openai.com/v1", key)
+		client, err = personalCloudClient(p, key)
 		model = p.Cloud
 	} else {
 		client = s.personal.localModel
@@ -314,7 +346,7 @@ func (s *Server) cloudPrompt(ctx context.Context, u auth.User, r pa.Request) (pa
 }
 
 func cloudPreview(r pa.Request, p personalModelProfile) pa.Preview {
-	return pa.Preview{Title: "Text an OpenAI übermitteln", Text: r.Prompt, Data: jsonPIM(map[string]string{"provider": "OpenAI", "model": p.Cloud, "text": r.Prompt, "credentialRevision": fmt.Sprintf("%x", sha256.Sum256([]byte(p.Key)))})}
+	return pa.Preview{Title: "Text an " + personalProviderName(p) + " übermitteln", Text: r.Prompt, Data: jsonPIM(map[string]string{"provider": personalProviderName(p), "model": p.Cloud, "text": r.Prompt, "credentialRevision": fmt.Sprintf("%x", sha256.Sum256([]byte(p.Key)))})}
 }
 
 func init() {

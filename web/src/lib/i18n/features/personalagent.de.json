@@ -738,6 +738,8 @@
 	"pa.task.kind.monthly": "Monatlich",
 	"pa.task.kind.yearly": "Jährlich",
 	"pa.task.kind.hours": "Alle N Stunden",
+	"pa.cloudTools.title": "Cloud-Anbieter mit Werkzeugen",
+	"pa.cloudTools.note": "Für die eingeschalteten Konten darf der Agent mit einem externen Anbieter (OpenAI oder Claude) und allen seinen Werkzeugen antworten – das Konto schaltet es danach selbst ein und gibt seinen Schlüssel an. Alles, was der Agent dabei liest (Mails, Dateien, Termine, Ergebnisse vom NAS), verlässt dann das NAS. Ab Werk für niemanden.",
 	"pa.task.kind.event": "Bei Meldungen des NAS",
 	"pa.task.events": "Startet bei Meldungen zu",
 	"pa.task.eventHint": "Die Aufgabe startet, sobald das NAS eine Meldung dieser Art gibt (höchstens alle 15 Minuten). Die Meldung steht dabei in der Anweisung.",

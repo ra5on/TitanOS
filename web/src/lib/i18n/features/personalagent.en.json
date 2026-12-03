@@ -738,6 +738,8 @@
 	"pa.task.kind.monthly": "Monthly",
 	"pa.task.kind.yearly": "Yearly",
 	"pa.task.kind.hours": "Every N hours",
+	"pa.cloudTools.title": "Cloud providers with tools",
+	"pa.cloudTools.note": "For the accounts switched on, the Agent may answer with an external provider (OpenAI or Claude) and all its tools – the account then switches it on itself and enters its key. Everything the Agent reads then (mails, files, appointments, results from the NAS) leaves the NAS. Off for everyone by default.",
 	"pa.task.kind.event": "On messages of the NAS",
 	"pa.task.events": "Starts on messages about",
 	"pa.task.eventHint": "The task starts as soon as the NAS gives a message of this kind (at most every 15 minutes). The message is added to the instruction.",

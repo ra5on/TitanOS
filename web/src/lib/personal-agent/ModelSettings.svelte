@@ -8,7 +8,16 @@
 		localAllowed,
 		onmodelchange,
 	}: { model: LocalModel; localAllowed: boolean; onmodelchange: () => void } = $props();
-	type Profile = { local: string; cloud: string; keySet: boolean };
+	// 1.77: provider (OpenAI or Claude) and, where an administrator allowed
+	// it, answers with the provider and the Agent's tools.
+	type Profile = {
+		local: string;
+		cloud: string;
+		keySet: boolean;
+		provider?: 'openai' | 'claude';
+		tools?: boolean;
+		toolsAllowed?: boolean;
+	};
 	let profile = $state<Profile | null>(null),
 		models = $state<string[]>([]),
 		problem = $state(''),
@@ -51,6 +60,8 @@
 				cloud: profile.cloud,
 				key,
 				forgetKey: forget,
+				provider: profile.provider ?? 'openai',
+				...(profile.toolsAllowed ? { tools: !!profile.tools } : {}),
 			});
 			key = '';
 			forget = false;
@@ -87,6 +98,12 @@
 		<details>
 			<summary>{t('papim.model.cloud')}</summary>
 			<p>{t('papim.model.scope')}</p>
+			<label
+				>{t('papim.model.provider')}<select class="field" bind:value={profile.provider}
+					><option value="openai">OpenAI</option><option value="claude">Claude (Anthropic)</option
+					></select
+				></label
+			>
 			<label>{t('papim.model.external')}<input maxlength="128" bind:value={profile.cloud} /></label>
 			<label
 				>{t('papim.model.key')}<input
@@ -99,6 +116,12 @@
 			{#if profile.keySet}<label class="check"
 					><input type="checkbox" bind:checked={forget} />{t('papim.model.forget')}</label
 				>{/if}
+			{#if profile.toolsAllowed}
+				<label class="check"
+					><input type="checkbox" bind:checked={profile.tools} />{t('papim.model.tools')}</label
+				>
+				<p class="warn">{t('papim.model.toolsWarn')}</p>
+			{:else}<p>{t('papim.model.toolsOff')}</p>{/if}
 		</details>
 		<button class="btn primary" disabled={busy} onclick={save}>{t('common.save')}</button>
 	{/if}

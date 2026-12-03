@@ -45,6 +45,8 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/personal-agent/web", admin(s.personalWebSettings))
 	mux.HandleFunc("GET /api/v1/personal-agent/tuning", admin(s.personalTuningPage))
 	mux.HandleFunc("PUT /api/v1/personal-agent/tuning", admin(s.personalTuningPage))
+	mux.HandleFunc("GET /api/v1/personal-agent/cloud-tools", admin(s.personalCloudToolsPage))
+	mux.HandleFunc("PUT /api/v1/personal-agent/cloud-tools", admin(s.personalCloudToolsPage))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs", p(s.personalCreate))
 	mux.HandleFunc("GET /api/v1/personal-agent/jobs/{id}", p(s.personalGetJob))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs/{id}/{action}", p(s.personalAct))
