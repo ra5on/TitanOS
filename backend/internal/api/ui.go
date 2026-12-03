@@ -73,6 +73,7 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 		return narrowFrames(built(), sources)
 	}
 	agentIndex := sync.OnceValues(func() ([]byte, error) { return agentIndexHTML(ui) })
+	notesIndex := sync.OnceValues(func() ([]byte, error) { return homeAppHTML(ui, notesHomeApp) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == assistPrefix || strings.HasPrefix(r.URL.Path, assistPrefix+"/") {
 			http.NotFound(w, r)
@@ -118,6 +119,15 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 					return
 				}
 			}
+			if name == "notizen" || strings.HasPrefix(name, "notizen/") {
+				if data, err := notesIndex(); err == nil {
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					if r.Method == http.MethodGet {
+						_, _ = w.Write(data)
+					}
+					return
+				}
+			}
 			http.ServeFileFS(w, r, ui, "index.html")
 			return
 		}
@@ -145,11 +155,34 @@ func isFile(fsys fs.FS, name string) bool {
 // set by the page afterwards. Opened from a notification, the agent app
 // otherwise starts with an opaque bar and its view slides down.
 func agentIndexHTML(ui fs.FS) ([]byte, error) {
-	data, err := fs.ReadFile(ui, "index.html")
+	data, err := homeAppHTML(ui, agentHomeApp)
 	if err != nil {
 		return nil, err
 	}
 	data = bytes.Replace(data, []byte(`name="apple-mobile-web-app-status-bar-style" content="black"`), []byte(`name="apple-mobile-web-app-status-bar-style" content="black-translucent"`), 1)
 	data = bytes.Replace(data, []byte(`content="width=device-width, initial-scale=1"`), []byte(`content="width=device-width, initial-scale=1, viewport-fit=cover"`), 1)
+	return data, nil
+}
+
+// homeApp is what iOS takes from the HTML when a page goes on the home
+// screen: manifest, icon and name (1.78, owner 03.12.2026: TitanOS and the
+// Agent showed letters instead of their signs). They have to be in the
+// HTML the NAS sends; set only by the page afterwards, iOS did not see them.
+type homeApp struct{ manifest, icon, title string }
+
+var (
+	agentHomeApp = homeApp{"/agent.webmanifest", "/icons/agent2-180.png", "TitanOS Agent"}
+	notesHomeApp = homeApp{"/notizen.webmanifest", "/icons/notes-180.png", "Notizen"}
+)
+
+// homeAppHTML is index.html with the home-screen links of app.
+func homeAppHTML(ui fs.FS, app homeApp) ([]byte, error) {
+	data, err := fs.ReadFile(ui, "index.html")
+	if err != nil {
+		return nil, err
+	}
+	data = bytes.Replace(data, []byte(`<link rel="manifest" href="/manifest.webmanifest"`), []byte(`<link rel="manifest" href="`+app.manifest+`"`), 1)
+	data = bytes.Replace(data, []byte(`<link rel="apple-touch-icon" href="/icons/app-180.png"`), []byte(`<link rel="apple-touch-icon" href="`+app.icon+`"`), 1)
+	data = bytes.Replace(data, []byte(`name="apple-mobile-web-app-title" content="TitanOS"`), []byte(`name="apple-mobile-web-app-title" content="`+app.title+`"`), 1)
 	return data, nil
 }

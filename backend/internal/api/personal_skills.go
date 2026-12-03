@@ -54,7 +54,7 @@ func (s *Server) personalSkillVisible(ctx context.Context, u auth.User, a *perso
 		watch, ok := a.Watches[sk.ID]
 		src, err := watchSource(sk)
 		stamp, e := s.personalGrantRevisions(u, u.Name)
-		if !ok || e != nil || watch.Stamp != stamp || err != nil || s.opts.Mail == nil || !s.opts.Mail.Allowed(u.Name) || personalCap(s.personal.tools["mail.watch"], a).Effective != pa.Auto {
+		if !ok || e != nil || watch.Stamp != stamp || err != nil || s.opts.Mail == nil || !s.opts.Mail.Allowed(u.Name) || personalCap(s.personal.tools["mail.watch"], a, s.personalFresh(u)).Effective != pa.Auto {
 			return false
 		}
 		boxes := s.opts.Mail.Mailboxes(u.Name)
@@ -64,7 +64,7 @@ func (s *Server) personalSkillVisible(ctx context.Context, u auth.User, a *perso
 	}
 	for _, id := range sk.Steps {
 		t, ok := s.personal.tools[id]
-		if !ok || personalCap(t, a).Effective == pa.Never || t.Available != nil && t.Available(u) != nil {
+		if !ok || personalCap(t, a, s.personalFresh(u)).Effective == pa.Never || t.Available != nil && t.Available(u) != nil {
 			return false
 		}
 		if t.Check == nil || sk.Trigger == "mail" && strings.HasPrefix(id, "mail.") {
@@ -184,7 +184,7 @@ func (s *Server) personalSkills(w http.ResponseWriter, r *http.Request) {
 			return errPersonalFull
 		}
 		for _, id := range skill.Steps {
-			if personalCap(s.personal.tools[id], a).Effective == pa.Never {
+			if personalCap(s.personal.tools[id], a, s.personalFresh(u)).Effective == pa.Never {
 				return errPersonalDenied
 			}
 		}

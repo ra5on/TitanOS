@@ -75,7 +75,7 @@ func (s *Server) readableReply(r *http.Request, owner auth.User) (string, error)
 		plan == nil || len(plan.Steps) != 1 || plan.Steps[0] != "chat.ask" {
 		return "", errPersonalConflict
 	}
-	level := personalCap(tool, account).Effective
+	level := personalCap(tool, account, s.personalFresh(u)).Effective
 	if level == pa.Never || (level == pa.Ask && r.Header.Get("X-TitanOS-Play-Reply") != "yes") ||
 		!s.personalRedact(r.Context(), u, account, j) {
 		return "", errPersonalDenied

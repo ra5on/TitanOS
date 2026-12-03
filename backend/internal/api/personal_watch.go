@@ -159,7 +159,7 @@ func (s *Server) personalPollInbox(ctx context.Context, u auth.User, sk pa.Skill
 		if e != nil {
 			return e
 		}
-		if !allowed || stamp != fresh || personalCap(s.personal.tools["mail.watch"], a).Effective != pa.Auto {
+		if !allowed || stamp != fresh || personalCap(s.personal.tools["mail.watch"], a, s.personalFresh(u)).Effective != pa.Auto {
 			// A regrant requires a newly enabled recipe rather than importing mail that
 			// arrived while this rule lacked permission.
 			delete(a.Watches, sk.ID)

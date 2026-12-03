@@ -73,7 +73,6 @@ func TestPersonalDeliveryMailCalendarDraftAndApprovedSend(t *testing.T) {
 		s.personal.tools[tool.ID] = tool
 	}
 	rights := map[string]string{"mail.event": "auto", "calendar.free": "auto", "mail.reply": "auto", "mail.send": "auto"}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": rights})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": rights})
 	sources := []pa.Source{{Kind: "mail", ID: box + "/INBOX/1", Ref: map[string]string{"account": box, "folder": "INBOX", "uid": "1", "messageId": src.MessageID, "date": src.Date.Format(time.RFC3339Nano)}}, {Kind: "calendar.range", ID: cal, Ref: map[string]string{"collection": cal, "start": "2026-11-30T09:00:00Z", "end": "2026-11-30T12:00:00Z"}}}
 	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/skills/delivery/run", map[string]any{"sources": sources, "requestId": "liefertermin", "prompt": "Liefertermin prüfen"})
@@ -142,7 +141,6 @@ func TestPersonalDeliveryMailCalendarDraftAndApprovedSend(t *testing.T) {
 		s.personal.tools[tool.ID] = tool
 	}
 	rights["office.document"] = "auto"
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": rights})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": rights})
 	target := pa.Source{Kind: "folder", ID: ".", Label: "Docs", Ref: map[string]string{"root": "share/Docs"}}
 	j = personalHTTP[pa.Job](t, ts, ts.client, "POST", "/skills/delivery-document/run", map[string]any{"sources": append(sources, target), "requestId": "liefertermin-dokument", "prompt": "Liefertermin dokumentieren", "args": map[string]string{"name": "Liefertermin.docx"}})
@@ -201,7 +199,6 @@ func TestPersonalInvitationUsesApprovedMailboxIdentity(t *testing.T) {
 	}
 	settings()
 	permissions := map[string]string{"calendar.invite": "auto", "calendar.cancelInvite": "auto"}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": permissions})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": permissions})
 	r := pa.Request{Tool: "calendar.invite", RequestID: "invite-receipt", Sources: []pa.Source{{Kind: "calendar", ID: event, Ref: map[string]string{"collection": cal, "object": event}}}, Args: jsonPIM(map[string]string{"account": box, "to": "chosen@example.test"})}
 	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", r)

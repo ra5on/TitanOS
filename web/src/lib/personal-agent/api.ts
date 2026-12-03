@@ -153,17 +153,6 @@ export function changeJob(id: string, action: Action, token?: string) {
 export function saveSettings(settings: Partial<Settings>) {
 	return api.put<State>(base + '/settings', settings);
 }
-export function capabilityLimits(account: string) {
-	return api.get<{ rights: Record<string, Level>; defaults?: Record<string, Level> }>(
-		base + '/limits/' + esc(account),
-	);
-}
-export function saveLimits(account: string, rights: Record<string, Level>) {
-	return api.put<{ rights: Record<string, Level>; defaults?: Record<string, Level> }>(
-		base + '/limits/' + esc(account),
-		{ rights },
-	);
-}
 export type WebSettings = {
 	searx: string;
 	/** 1.50: the own LibreSpeed server and the default server of the speed test. */

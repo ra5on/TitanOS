@@ -112,7 +112,6 @@ func TestPersonalAgentMailWatchTakesOnlyNewExactSender(t *testing.T) {
 	ts.grantMail("alex")
 	mb := ts.addMailbox(ts.client, mail)
 	u, _ := ts.users.Get("alex")
-	ts.request("PUT", personalBase+"/limits/alex", map[string]any{"rights": map[string]string{"mail.watch": "auto"}})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{"mail.watch": "auto", "mail.summarize": "ask"}})
 	deliver := func(from, id string) {
 		mail.Deliver("INBOX", "From: "+from+"\r\nTo: owner@example.org\r\nSubject: test\r\nMessage-ID: <"+id+"@example.org>\r\nDate: Thu, 26 Nov 2026 10:00:00 +0000\r\n\r\nfixture")

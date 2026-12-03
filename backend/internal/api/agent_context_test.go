@@ -72,3 +72,31 @@ func TestAgentIndexStatusBar(t *testing.T) {
 		t.Fatal("not an agent path")
 	}
 }
+
+// 1.78: the HTML the NAS sends names the home-screen icon, manifest and
+// name of the app the page belongs to (iOS showed letters otherwise).
+func TestHomeAppLinksInHTML(t *testing.T) {
+	ui := fstest.MapFS{"index.html": {Data: []byte(`<link rel="manifest" href="/manifest.webmanifest" /><link rel="apple-touch-icon" href="/icons/app-180.png" /><meta name="apple-mobile-web-app-title" content="TitanOS" />`)}}
+	h := uiHandler(ui)
+	get := func(p string) string {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		return rec.Body.String()
+	}
+	for path, want := range map[string][]string{
+		"/":              {"/manifest.webmanifest", "/icons/app-180.png", `content="TitanOS"`},
+		"/agent":         {"/agent.webmanifest", "/icons/agent2-180.png", `content="TitanOS Agent"`},
+		"/agent/x":       {"/agent.webmanifest", "/icons/agent2-180.png"},
+		"/notizen?app=1": {"/notizen.webmanifest", "/icons/notes-180.png", `content="Notizen"`},
+	} {
+		b := get(path)
+		for _, w := range want {
+			if !strings.Contains(b, w) {
+				t.Fatalf("%s: want %s in %s", path, w, b)
+			}
+		}
+	}
+	if strings.Contains(get("/notizenx"), "notes-180") {
+		t.Fatal("not a Notizen path")
+	}
+}

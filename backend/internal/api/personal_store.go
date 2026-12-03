@@ -55,10 +55,18 @@ type personalAccount struct {
 	Chats       []pa.Chat                    `json:"chats"`
 	Jobs        []pa.Job                     `json:"jobs"`
 	Plans       map[string]*personalPlan     `json:"plans"`
-	Limits      map[string]pa.Level          `json:"limits"`
-	Settings    pa.Settings                  `json:"settings"`
-	Skills      []pa.Skill                   `json:"skills"`
-	Memory      []string                     `json:"memory"`
+	// Limits are the ceilings per tool an administrator set before 1.78;
+	// kept for older versions, not read any more (personalCeiling).
+	Limits map[string]pa.Level `json:"limits"`
+	// NAS and Cloud (1.78) are what an administrator decides per account:
+	// whether the Agent may work on TitanOS itself and use an external
+	// provider. Missing: owners and administrators yes, users no; Cloud
+	// from the limit of chat.cloud of before.
+	NAS      *bool       `json:"nas,omitempty"`
+	Cloud    *bool       `json:"cloud,omitempty"`
+	Settings pa.Settings `json:"settings"`
+	Skills   []pa.Skill  `json:"skills"`
+	Memory   []string    `json:"memory"`
 	// Memories are the entries of 1.59 with who wrote them and when; Memory
 	// keeps their texts for 1.58 and before (personal_memory.go).
 	Memories []pa.MemoryEntry `json:"memories,omitempty"`

@@ -112,7 +112,7 @@ func (s *Server) personalState(w http.ResponseWriter, r *http.Request) {
 func (s *Server) personalRedact(ctx context.Context, u auth.User, a *personalAccount, j *pa.Job) bool {
 	t, ok := s.personal.tools[j.Request.Tool]
 	fresh, active := s.opts.Users.Get(u.Name)
-	visible := active && !fresh.Disabled && personalKey(fresh) == personalKey(u) && ok && personalCap(t, a).Effective != pa.Never
+	visible := active && !fresh.Disabled && personalKey(fresh) == personalKey(u) && ok && personalCap(t, a, s.personalFresh(u)).Effective != pa.Never
 	u = fresh
 	if visible && t.Available != nil {
 		visible = t.Available(u) == nil
@@ -124,7 +124,7 @@ func (s *Server) personalRedact(ctx context.Context, u auth.User, a *personalAcc
 	}
 	for _, tool := range scope {
 		t, ok = s.personal.tools[tool]
-		if !ok || personalCap(t, a).Effective == pa.Never || (t.Available != nil && t.Available(u) != nil) {
+		if !ok || personalCap(t, a, s.personalFresh(u)).Effective == pa.Never || (t.Available != nil && t.Available(u) != nil) {
 			visible = false
 			break
 		}
@@ -218,7 +218,7 @@ func (s *Server) personalSettings(w http.ResponseWriter, r *http.Request) {
 	err := s.personalTxn(u, true, func(a *personalAccount) error {
 		before := maps.Clone(a.Settings.Rights)
 		for id, requested := range patch.Rights {
-			if before[id] != requested && lowerLevel(requested, personalCap(s.personal.tools[id], a).Ceiling) != requested {
+			if before[id] != requested && lowerLevel(requested, personalCap(s.personal.tools[id], a, s.personalFresh(u)).Ceiling) != requested {
 				return errPersonalDenied
 			}
 		}
@@ -299,6 +299,10 @@ func pausePersonalReads(a *personalAccount) {
 		}
 	}
 }
+
+// personalLimits are what an administrator decides for an account (1.78):
+// whether its Agent may work on TitanOS itself and use an external
+// provider. Every other right the person sets in the Agent.
 func (s *Server) personalLimits(w http.ResponseWriter, r *http.Request) {
 	account, ok := s.opts.Users.Get(r.PathValue("account"))
 	if !ok {
@@ -310,40 +314,59 @@ func (s *Server) personalLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Rights map[string]pa.Level `json:"rights"`
+		NAS   *bool `json:"nas"`
+		Cloud *bool `json:"cloud"`
 	}
 	set := r.Method == http.MethodPut
 	if set {
 		if !readPersonalJSON(w, r, &body) {
 			return
 		}
-		if body.Rights == nil || !s.personalValidRights(body.Rights) {
+		if body.NAS == nil && body.Cloud == nil {
 			personalRespond(w, nil, errPersonalInvalid)
 			return
 		}
 	}
+	var out struct {
+		NAS   bool `json:"nas"`
+		Cloud bool `json:"cloud"`
+		// Admin: the role lets the account work on TitanOS at all; for a
+		// user the switch gives only what the role allows.
+		Admin bool `json:"admin"`
+	}
 	var affected map[string]bool
 	err := s.personalTxn(account, set, func(a *personalAccount) error {
-		if set && !maps.Equal(a.Limits, body.Rights) {
-			before := a.Limits
-			a.Limits = maps.Clone(body.Rights)
-			affected = s.invalidatePersonalGrants(account, a, before, a.Limits)
+		if set {
+			before := s.personalCeilings(a, account)
+			if body.NAS != nil {
+				v := *body.NAS
+				a.NAS = &v
+			}
+			if body.Cloud != nil {
+				v := *body.Cloud
+				a.Cloud = &v
+			}
+			if after := s.personalCeilings(a, account); !maps.Equal(before, after) {
+				affected = s.invalidatePersonalGrants(account, a, before, after)
+			}
 		}
-		body.Rights = a.Limits
+		out.NAS, out.Cloud = personalNASAllowed(a, account), personalCloudAllowed(a)
 		return nil
 	})
 	if err == nil && len(affected) > 0 {
 		s.cancelPersonalRuns(account.Name, affected)
 	}
-	defaults := map[string]pa.Level{}
+	out.Admin = account.Role.CanAdminister()
+	personalRespond(w, out, err)
+}
+
+// personalCeilings is the ceiling of every capability for u.
+func (s *Server) personalCeilings(a *personalAccount, u auth.User) map[string]pa.Level {
+	out := make(map[string]pa.Level, len(s.personal.tools))
 	for id, t := range s.personal.tools {
-		if levelValid(t.Default) {
-			defaults[id] = t.Default
-		} else {
-			defaults[id] = pa.Never
-		}
+		out[id] = personalCeiling(t, a, u)
 	}
-	personalRespond(w, map[string]any{"rights": body.Rights, "defaults": defaults}, err)
+	return out
 }
 
 func (s *Server) personalActivity(w http.ResponseWriter, r *http.Request) {

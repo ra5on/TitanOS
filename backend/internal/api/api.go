@@ -807,11 +807,18 @@ func (s *Server) appLifecycle(hold bool, next http.HandlerFunc) http.HandlerFunc
 		if hold {
 			defer gate.Gate.RUnlock()
 		}
-		if gate.Busy() {
+		if reason := gate.BusyReason(); reason != "" {
 			if !hold {
 				gate.Gate.RUnlock()
 			}
-			writeError(w, http.StatusLocked, "application_backup_running", "review the pending application backup before changing applications")
+			switch reason {
+			case "review":
+				writeError(w, http.StatusLocked, "application_backup_review", "review the pending application backup before changing applications")
+			case "checking":
+				writeError(w, http.StatusLocked, "application_backup_checking", "the application backups of the volumes are not looked at yet")
+			default:
+				writeError(w, http.StatusLocked, "application_backup_running", "application backup owns the application lifecycle")
+			}
 			return
 		}
 		if !hold {

@@ -105,8 +105,8 @@
 		{#each groups as group}<h3>{appTitle(group)}</h3>
 			<div class="pa-rights">
 				{#each others.filter((c) => c.app === group) as c (c.id)}
-					<label
-						><span
+					<div class="pa-right-row">
+						<span
 							><b>{capTitle(c)}</b><small
 								>{msg('effective')} · {msg(c.effective)}{reason(c) ? ' · ' + reason(c) : ''}</small
 							></span
@@ -121,8 +121,8 @@
 									value={v}
 									disabled={levels.indexOf(v) > levels.indexOf(c.ceiling)}>{msg(v)}</option
 								>{/each}</select
-						></label
-					>{/each}
+						>
+					</div>{/each}
 			</div>{/each}
 	</details>
 	<details class="pa-settings-card" data-section="model" bind:open={opened.model}>

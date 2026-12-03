@@ -39,7 +39,6 @@ func TestPersonalAgentAutoAfterOwnData151(t *testing.T) {
 			if c.free != "" {
 				rights["change.free"] = c.free
 			}
-			personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": rights})
 			personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": rights})
 			if c.share {
 				if _, err := ts.users.Create("bea", testPassword, "user"); err != nil {

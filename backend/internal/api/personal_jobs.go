@@ -81,7 +81,7 @@ func (s *Server) personalEnqueue(u auth.User, a *personalAccount, r pa.Request, 
 		if !ok || t.Prepare == nil {
 			return pa.Job{}, errPersonalMissing
 		}
-		if personalCap(t, a).Effective == pa.Never {
+		if personalCap(t, a, s.personalFresh(u)).Effective == pa.Never {
 			return pa.Job{}, errPersonalDenied
 		}
 	}

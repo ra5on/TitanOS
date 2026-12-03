@@ -46,8 +46,8 @@
 		</p>
 		<div class="pa-rights">
 			{#each read as c (c.id)}
-				<label
-					><span
+				<div class="pa-right-row">
+					<span
 						><b>{capTitle(c)}</b><small
 							>{msg('effective')} · {msg(c.effective)}{reason(c) ? ' · ' + reason(c) : ''}</small
 						></span
@@ -62,7 +62,7 @@
 								value={v}
 								disabled={levels.indexOf(v) > levels.indexOf(c.ceiling)}>{msg(v)}</option
 							>{/each}</select
-					></label
-				>{/each}
+					>
+				</div>{/each}
 		</div>
 	</section>{/if}

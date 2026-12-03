@@ -243,7 +243,13 @@ func (m *Manager) Status() (*Operation, bool) {
 
 // Busy also fences interrupted work and unreadable recovery pointers. A service
 // restart must not silently permit application changes or an app downgrade.
-func (m *Manager) Busy() bool {
+func (m *Manager) Busy() bool { return m.BusyReason() != "" }
+
+// BusyReason says why Busy is true (1.78, owner's photo 03.12.2026: one
+// message "a backup is running" stood for all of them while none ran):
+// "running", "review" (a run was cut off and waits under Tools › Jobs),
+// "checking" (the volumes are not looked at yet), "" for not busy.
+func (m *Manager) BusyReason() string {
 	m.mu.Lock()
 	scanned := m.scanned
 	m.mu.Unlock()
@@ -254,7 +260,15 @@ func (m *Manager) Busy() bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return !m.loaded || !m.scanned || m.pending != nil || m.active
+	switch {
+	case m.active:
+		return "running"
+	case m.pending != nil:
+		return "review"
+	case !m.loaded || !m.scanned:
+		return "checking"
+	}
+	return ""
 }
 func (m *Manager) save(root *os.Root, op *Operation) error {
 	if err := volumedata.WriteJSON(root, op.ID+"/operation.json", op); err != nil {

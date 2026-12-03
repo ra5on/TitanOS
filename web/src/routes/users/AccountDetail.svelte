@@ -8,6 +8,7 @@
 	import DesktopIcon from '#lib/desktop/DesktopIcon.svelte';
 	import Expander from '#lib/components/explorer/Expander.svelte';
 	import NodSwitch from '#lib/nod/NodSwitch.svelte';
+	import AgentAccess from '#lib/personal-agent/AgentAccess.svelte';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 
 	import type { UserCameras } from '#lib/nvr/types.ts';
@@ -387,6 +388,9 @@
 			</div>
 		{/if}
 	</Expander>
+
+	<!-- 1.78: what the Agent of this account may do beyond its own data. -->
+	<AgentAccess name={account.name} />
 
 	<Expander icon="folder" title={t('users.shares')} summary={sharesSummary}>
 		{#if shareError}<p class="notice-error part" role="alert">{shareError}</p>{/if}

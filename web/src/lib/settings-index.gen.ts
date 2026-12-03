@@ -1448,7 +1448,6 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/homeassistant', k: 'ha.mqttInterval', kind: 'sub', in: ['ha.mqtt'] },
 	{ p: '/settings/homeassistant', k: 'ha.accountLabel', kind: 'sub', in: ['ha.mqtt'] },
 	{ p: '/settings/homeassistant', k: 'ha.release', kind: 'row', id: 'release' },
-	{ p: '/settings/agent', k: 'pa.userLimits', kind: 'group', id: 'users' },
 	{ p: '/settings/agent', k: 'pa.webSearch', kind: 'group', id: 'web' },
 	{ p: '/settings/agent', k: 'pa.speedtest.title', kind: 'group', id: 'speedtest' },
 	{ p: '/settings/agent', k: 'pa.speedtest.address', kind: 'row', in: ['pa.speedtest.title'] },

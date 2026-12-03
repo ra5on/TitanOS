@@ -252,7 +252,7 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			if len(a.Tasks) >= personalTasksMax {
 				return errPersonalFull
 			}
-			if personalCap(s.personal.tools["chat.ask"], a).Effective == pa.Never {
+			if personalCap(s.personal.tools["chat.ask"], a, s.personalFresh(u)).Effective == pa.Never {
 				return errPersonalDenied
 			}
 			if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {

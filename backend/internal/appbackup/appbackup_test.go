@@ -279,3 +279,24 @@ func TestBusyLooksItselfAfterTheVolumesSettled(t *testing.T) {
 		t.Fatal("busy although the volumes are settled and hold no pointer")
 	}
 }
+
+// 1.78: why the applications wait is said apart – running, a run that was
+// cut off and waits for review, or volumes not looked at yet.
+func TestBusyReason(t *testing.T) {
+	m := &Manager{}
+	if got := m.BusyReason(); got != "checking" || !m.Busy() {
+		t.Fatalf("not loaded: %q", got)
+	}
+	m.loaded, m.scanned = true, true
+	if got := m.BusyReason(); got != "" || m.Busy() {
+		t.Fatalf("idle: %q", got)
+	}
+	m.pending = &Operation{ID: "x"}
+	if got := m.BusyReason(); got != "review" {
+		t.Fatalf("cut off: %q", got)
+	}
+	m.active = true
+	if got := m.BusyReason(); got != "running" {
+		t.Fatalf("running: %q", got)
+	}
+}

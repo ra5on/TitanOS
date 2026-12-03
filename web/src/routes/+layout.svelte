@@ -213,6 +213,34 @@
 		return [name, host, 'TitanOS'].filter(Boolean).join(' – ');
 	});
 
+	// The KI-Agent and Notizen install as apps of their own (PLAN 44, §140):
+	// their own manifest, icon and name; TitanOS everywhere else. 1.78: the
+	// links are in app.html, as iOS wants them in the HTML it loads (titand
+	// sends the Agent's and Notizen's there); here they only follow a change
+	// of page, never twice. "agent2": iOS keeps the picture of an address it
+	// has seen, so the Agent's sign of 0.95 has an address of its own. The
+	// manifest in the language of the page (1.03).
+	const homeApp = $derived(
+		agentRoute
+			? { manifest: '/agent.webmanifest', icon: '/icons/agent2-180.png', title: 'TitanOS Agent' }
+			: notesRoute
+				? { manifest: '/notizen.webmanifest', icon: '/icons/notes-180.png', title: 'Notizen' }
+				: {
+						manifest: i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest',
+						icon: '/icons/app-180.png',
+						title: 'TitanOS',
+					},
+	);
+	$effect(() => {
+		const set = (selector: string, attribute: string, value: string) => {
+			const el = document.head.querySelector(selector);
+			if (el && el.getAttribute(attribute) !== value) el.setAttribute(attribute, value);
+		};
+		set('link[rel="manifest"]', 'href', homeApp.manifest);
+		set('link[rel="apple-touch-icon"]', 'href', homeApp.icon);
+		set('meta[name="apple-mobile-web-app-title"]', 'content', homeApp.title);
+	});
+
 	// Safari reads the safe-area viewport and status-bar style at launch (app.html).
 	const phoneWorkspace = $derived(
 		!!session.data?.user && !session.data?.setupRequired && !agentRoute && pageFrame === 'phone',
@@ -264,31 +292,6 @@
 
 <svelte:head>
 	<title>{documentTitle}</title>
-	<!-- The KI-Agent installs as an app of its own (PLAN 44): its own
-	     manifest, icon and name on /agent, TitanOS everywhere else. -->
-	{#if agentRoute}
-		<link rel="manifest" href="/agent.webmanifest" />
-		<!-- "agent2": the sign of 0.95 under an address of its own. iOS keeps
-		     the picture of an address it has seen, so the old name went on
-		     showing the old sign on the home screen. -->
-		<link rel="apple-touch-icon" href="/icons/agent2-180.png" />
-		<meta name="apple-mobile-web-app-title" content="TitanOS Agent" />
-	{:else if notesRoute}
-		<!-- 1.56 (PLAN §140): Notizen on the home screen, started without the workplace. -->
-		<link rel="manifest" href="/notizen.webmanifest" />
-		<link rel="apple-touch-icon" href="/icons/notes-180.png" />
-		<meta name="apple-mobile-web-app-title" content="Notizen" />
-	{:else}
-		<!-- The manifest in the language of the page (1.03): the shortcuts
-		     and the description; /manifest.webmanifest stays the German one
-		     for older pages. Same id, start and share target: one app. -->
-		<link
-			rel="manifest"
-			href={i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest'}
-		/>
-		<link rel="apple-touch-icon" href="/icons/app-180.png" />
-		<meta name="apple-mobile-web-app-title" content="TitanOS" />
-	{/if}
 </svelte:head>
 
 {#if phoneWorkspace && page.url.pathname !== '/'}<PhoneWallpaper

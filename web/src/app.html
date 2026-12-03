@@ -6,6 +6,13 @@
 		<link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" />
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta name="mobile-web-app-capable" content="yes" />
+		<!-- 1.78: icon, manifest and name are in the HTML the NAS sends. iOS
+		     shows letters instead of the sign when it does not find them
+		     there; titand swaps them for the Agent and Notizen (api/ui.go),
+		     the layout keeps them right on navigation. -->
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="apple-touch-icon" href="/icons/app-180.png" />
+		<meta name="apple-mobile-web-app-title" content="TitanOS" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<!-- §121: the page has its own dark and light colors (Safari 27.3 leaves such pages as they are). -->
 		<meta name="color-scheme" content="dark light" />

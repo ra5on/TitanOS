@@ -54,7 +54,6 @@
 	import SettingsView from './SettingsView.svelte';
 	import OfficeTools from './OfficeTools.svelte';
 	import './personal.css';
-	import './personal-140.css';
 
 	type Tab = 'chat' | 'jobs' | 'settings';
 	const tabs: { id: Tab; icon: IconName }[] = [
