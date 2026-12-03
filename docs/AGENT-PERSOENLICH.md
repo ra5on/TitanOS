@@ -212,6 +212,20 @@ Fortsetzung von PLAN §150.
 - **Verlauf lesen (Besitzer und Administratoren):** `activity_log` (Aktivitätsprotokoll, ohne Adressen), `monitoring_history` (Auslastung über Tag, Woche, Monat), `capacity_forecast` (wann die Volumes voll sind) und `nvr_events` (Kamera-Ereignisse) – die Werkzeuge des archivierten KI-Agenten, unter den Rechten `nas.system.read` bzw. `nas.storage.read`. Ist der Monitoring-Verlauf aus, gibt es `monitoring_history` und `capacity_forecast` nicht.
 - Geprüft: `personal_events_test.go` (unbekannte und fehlende Gruppe abgelehnt, fremde Gruppe startet nichts, Lauf mit Anlass, zweite Meldung in 15 Minuten nichts, Weg über `Notify`, die Uhr startet nie), `personal_research_test.go` (zwei Teilfragen, doppelte Seite einmal, 403 mit Grund, Zahl der gelesenen Seiten, Ausschnittlänge), `personal_insight_test.go` (Aktivitätsprotokoll für den Besitzer ohne Adresse, nicht für Benutzer). Nicht geprüft: echte Meldungen auf einem NAS, eine Recherche gegen echte Suchmaschinen.
 
+## Cloud-Anbieter mit Werkzeugen (seit 1.77)
+
+Entscheidung des Inhabers vom 01.12.2026 (PLAN §149, „Ja, je Konto, ab Werk aus“), gebaut mit §150.
+
+- **Freigabe:** Besitzer und Administratoren schalten unter Einstellungen › Agent-Berechtigungen › „Cloud-Anbieter mit Werkzeugen“ je Konto frei (`PUT /api/v1/personal-agent/cloud-tools`, `{"accounts": […]}`; gespeichert als `cloudTools` in `/config/system/personal-agent-tuning.json`). Ab Werk ist niemand freigegeben.
+- **Wahl im Konto:** Unter Agent › Einstellungen › „Modellverbindung“ wählt das Konto den Anbieter (`provider`: OpenAI oder Claude), das Modell, den Schlüssel (verschlüsselt wie bisher) und den Schalter „Alle Antworten mit diesem Anbieter und den Werkzeugen des Agenten“ (`tools`). Der Schalter steht nur da, wenn das Konto freigegeben ist; die API lehnt ihn sonst mit 403 ab. Dazu braucht es weiter das Recht `chat.cloud`.
+- **Wirkung:** Mit Freigabe und Schalter beantwortet der Anbieter jede Frage des Kontos mit allen Werkzeugen, die die Rechte des Kontos erlauben. Ollama bleibt der Standard. Alles, was der Agent dabei liest (Mails, Dateien, Termine, Gedächtnis, Ergebnisse vom NAS), geht an den Anbieter. Damit ist die Regel „Ergebnisse aus dem NAS gehen nie an einen externen Anbieter“ für dieses Konto aufgehoben, nur nach beiden Wahlen. Die Seite warnt deutlich davor.
+  - Der Anbieter behält sein eigenes Kontextfenster und Sampling. Die Kürzung älterer Ergebnisse rechnet mit 100 000 Zeichen.
+  - Unter „Details“ steht der Anbieter (`provider`).
+  - Nimmt ein Administrator die Freigabe zurück, antwortet sofort wieder das lokale Modell, auch wenn der Schalter des Kontos noch an ist.
+- **`chat.cloud`** (einzelner Text ohne Werkzeuge) nutzt seit 1.77 ebenfalls den gewählten Anbieter. Die Karte nennt ihn („Text an Claude (Anthropic) übermitteln“).
+- Rückweg: Ältere Versionen ignorieren `provider`, `tools` und `cloudTools`; dort gilt wieder OpenAI ohne Werkzeuge.
+- Geprüft: `personal_cloud_test.go` mit einem nachgebauten OpenAI-Server (Schalter ohne Freigabe abgelehnt, unbekanntes Konto abgelehnt, Antwort mit Werkzeugen über den Anbieter, Anbieter unter „Details“, Rücknahme der Freigabe, ein Benutzer kann sich nicht selbst freigeben). Nicht geprüft: echte Anbieter (OpenAI, Claude) mit einem echten Schlüssel.
+
 ## Gedächtnis (seit 1.59)
 
 Entscheidungen des Inhabers vom 30.11.2026 (PLAN §145): „Merkt selbst“, „Liste mit Herkunft“, „Selbst aktualisieren“.

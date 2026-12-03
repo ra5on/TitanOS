@@ -44,6 +44,9 @@ type personalModelTune struct {
 
 type personalTuningSettings struct {
 	Models map[string]personalModelTune `json:"models,omitempty"`
+	// CloudTools are the accounts allowed to answer with an external
+	// provider and tools (1.77, personal_cloud.go).
+	CloudTools []string `json:"cloudTools,omitempty"`
 }
 
 var personalTuningMu sync.Mutex
@@ -225,7 +228,7 @@ func (s *Server) personalTuningPage(w http.ResponseWriter, r *http.Request) {
 			v := s.personalTuningSettings()
 			cur = &v
 		}
-		next := personalTuningSettings{Models: map[string]personalModelTune{}}
+		next := personalTuningSettings{Models: map[string]personalModelTune{}, CloudTools: cur.CloudTools}
 		for k, v := range cur.Models {
 			next.Models[k] = v
 		}

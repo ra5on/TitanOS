@@ -286,21 +286,42 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		return pa.Preview{}, errors.New("model settings unavailable")
 	}
 	client := s.personal.localModel
-	status := resolvePersonalLocal(ctx, client, p.Local)
-	switch status.State {
-	case "ready":
-	case "offline":
-		return pa.Preview{}, errModelOffline
-	default:
-		return pa.Preview{}, errModelMissing
+	var status personalLocalStatus
+	// 1.77: an account an administrator allowed answers with its external
+	// provider and the tools (personal_cloud.go); everything read goes there.
+	cloud := p.Tools && p.Cloud != "" && p.Key != "" && s.personalCloudToolsAllowed(u)
+	if cloud {
+		key, keyErr := s.openModelKey(u, p.Key)
+		if keyErr != nil {
+			return pa.Preview{}, errors.New("model credential unavailable")
+		}
+		if client, err = personalCloudClient(p, key); err != nil {
+			return pa.Preview{}, errors.New("model provider unavailable")
+		}
+		status = personalLocalStatus{State: "ready", Model: p.Cloud}
+	} else {
+		status = resolvePersonalLocal(ctx, client, p.Local)
+		switch status.State {
+		case "ready":
+		case "offline":
+			return pa.Preview{}, errModelOffline
+		default:
+			return pa.Preview{}, errModelMissing
+		}
 	}
 	input, err := json.Marshal(map[string]any{"request": r.Prompt, "selected_data": map[string]any{"history": history, "memory": memory, "previous_step": limitPersonalText(r.PreviousText, 12000)}})
 	if err != nil || len(input) > 256<<10 {
 		return pa.Preview{}, errors.New("selected text too large")
 	}
 	req := agent.ChatRequest{Model: status.Model, KeepAlive: personalKeepAlive}
-	req.Context, req.Think = s.personalTuning(ctx, client, status.Model)
-	req.Options = personalSampling(status.Model, req.Think)
+	if cloud {
+		// The provider keeps its own window and sampling; the compaction
+		// counts with a large window.
+		req.KeepAlive = ""
+	} else {
+		req.Context, req.Think = s.personalTuning(ctx, client, status.Model)
+		req.Options = personalSampling(status.Model, req.Think)
+	}
 	req.Messages = []agent.Message{
 		{Role: "system", Content: s.personalAgentPrompt(u, caps, len(offered) > 0, personalPromptExtra{routines: routines, sources: need, profile: settings.Profile, english: st.english})},
 		{Role: "user", Content: string(input)},
@@ -322,7 +343,11 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		if req.Tools != nil {
 			req.Tools = append(req.Tools, personalMemorySpec(), personalNotifySpec())
 		}
-		personalCompact(req.Messages, req.Context)
+		window := req.Context
+		if cloud {
+			window = 100000
+		}
+		personalCompact(req.Messages, window)
 		began := time.Now()
 		msg, err := s.personalAgentRound(ctx, client, req)
 		if len(st.rounds) < 32 {
@@ -477,6 +502,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	}
 	if len(unproven) > 0 {
 		data["unproven"] = unproven
+	}
+	if cloud {
+		data["provider"] = personalProviderName(p)
 	}
 	if len(data) > 0 {
 		out.Data = jsonPIM(data)

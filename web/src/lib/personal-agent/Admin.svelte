@@ -19,6 +19,7 @@
 	} from './api.ts';
 	import { msg, capTitle, appTitle } from './labels.ts';
 	import ModelTuning from './ModelTuning.svelte';
+	import CloudToolsAdmin from './CloudToolsAdmin.svelte';
 	import './personal.css';
 	let users = $state<User[]>([]),
 		caps = $state<Capability[]>([]),
@@ -154,6 +155,7 @@
 		</SettingRow>
 	</SettingGroup>
 	<ModelTuning />
+	<CloudToolsAdmin {users} />
 	<SettingGroup id="web" title={t('pa.webSearch')} desc={msg('webSearchNote')}>
 		<SettingRow icon="search" title={msg('searx')} for="pa-admin-searx">
 			{#snippet control()}<input
