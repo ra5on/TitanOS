@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
@@ -33,8 +34,11 @@ func TestPersonalResearch(t *testing.T) {
 		return w
 	}
 	searched := map[string]bool{}
+	var mu sync.Mutex
 	ts.server.agentSearx = func(_ context.Context, _, query string) ([]agent.SearchResult, error) {
+		mu.Lock()
 		searched[query] = true
+		mu.Unlock()
 		switch query {
 		case "Strompreis Wärmepumpe":
 			return []agent.SearchResult{{Title: "A", URL: pages.URL + "/a"}, {Title: "B", URL: pages.URL + "/b"}, {Title: "C", URL: pages.URL + "/c"}}, nil
