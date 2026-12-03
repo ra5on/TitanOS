@@ -457,6 +457,9 @@ type ChatRequest struct {
 	// KeepAlive is how long Ollama keeps the model loaded ("30m", "-1");
 	// empty keeps Ollama's setting.
 	KeepAlive string
+	// Options are sampling options (temperature, top_p, …) sent with
+	// num_ctx; nil keeps the model's own (1.75).
+	Options map[string]any
 }
 
 // Stats are the counters Ollama returns at the end of a round.
@@ -507,8 +510,15 @@ func (o *Ollama) chat(ctx context.Context, r ChatRequest, onChunk func(Chunk)) (
 	if r.Think != nil {
 		body["think"] = r.Think
 	}
+	options := map[string]any{}
+	for k, v := range r.Options {
+		options[k] = v
+	}
 	if r.Context > 0 {
-		body["options"] = map[string]any{"num_ctx": r.Context}
+		options["num_ctx"] = r.Context
+	}
+	if len(options) > 0 {
+		body["options"] = options
 	}
 	if r.KeepAlive != "" {
 		body["keep_alive"] = r.KeepAlive

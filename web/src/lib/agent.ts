@@ -615,6 +615,7 @@ const STEP_WORDS: Record<string, string> = {
 	file_write: 'write',
 	files_write_text: 'write',
 	files_move: 'move',
+	files_organize: 'move',
 	file_copy: 'copy',
 	files_copy: 'copy',
 	files_mkdir: 'folder',
@@ -1135,6 +1136,7 @@ export const ASK_CARDS = [
 	'file.trash',
 	'files.delete',
 	'files.move',
+	'files.organize',
 	'files.restore',
 	'folder.create',
 	'share.create',
@@ -1207,6 +1209,7 @@ export function approvalTitle(p: Pick<Pending, 'tool' | 'args' | 'summary'>): {
 	const nameless = [
 		'apps.updateAll',
 		'files.move',
+		'files.organize',
 		'power.reboot',
 		'power.poweroff',
 		'update.install',

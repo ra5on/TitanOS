@@ -314,7 +314,7 @@ func (s *Server) handleAgentProjectFiles(w http.ResponseWriter, r *http.Request)
 // translation files; TestExportStepWordsMatchThePage keeps them alike).
 var exportStepWords = map[string]string{
 	"files_list": "files", "files_search": "search", "file_read": "read", "document_read": "read", "files_read_text": "read",
-	"file_write": "write", "files_write_text": "write", "files_move": "move", "file_copy": "copy", "files_copy": "copy",
+	"file_write": "write", "files_write_text": "write", "files_move": "move", "files_organize": "move", "file_copy": "copy", "files_copy": "copy",
 	"files_mkdir": "folder", "files_delete": "delete", "docker_list": "docker", "container_logs": "logs", "logs_search": "logs",
 	"vm_list": "vms", "storage_overview": "storage", "shares_list": "shares", "my_shares": "shares", "system_status": "system",
 	"hardware_status": "hardware", "backup_status": "backups", "notifications": "notifications", "web_search": "web",

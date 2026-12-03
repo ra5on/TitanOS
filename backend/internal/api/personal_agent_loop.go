@@ -39,13 +39,16 @@ import (
 // read only the web searches on freely and reads pages whose address stood
 // in the person's words or in an earlier search result.
 
+// 1.75 (PLAN §150, "lange Aufgaben bearbeiten"): more rounds, calls and
+// time for tasks of many steps; what the model sees stays small because
+// older results are shortened (personalCompact), the plan stays in view.
 const (
-	personalAgentRounds    = 8
-	personalAgentCalls     = 14
+	personalAgentRounds    = 24
+	personalAgentCalls     = 48
 	personalAgentProposals = 5
 	personalAgentResult    = 12000
-	personalAgentBudget    = 64000
-	personalAgentTime      = 8 * time.Minute
+	personalAgentBudget    = 240000
+	personalAgentTime      = 15 * time.Minute
 )
 
 // personalNeutral are tools whose results are no account data for the
@@ -87,6 +90,10 @@ type personalTurnState struct {
 	// (weather, football) answered.
 	steps    []personalStep
 	plan     []string
+	planDone []bool
+	// toolLog is every tool answer in full, for the Belegprüfung after
+	// older answers were shortened for the model (1.75).
+	toolLog  strings.Builder
 	pagesOK  int
 	searched bool
 	facts    bool
@@ -97,6 +104,8 @@ type personalTurnState struct {
 	textCalls int
 	// 1.59 (§145): what memory_save kept in this answer.
 	remembered []personalRemembered
+	// notified counts notify_me in this answer (1.75).
+	notified int
 }
 
 func (st *personalTurnState) note(read string) {
@@ -263,10 +272,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			}
 		}
 	}
-	planOn := false
-	for _, rt := range routines {
-		planOn = planOn || rt.Plan
-	}
+	// 1.75: every task of several steps may plan; the plan and its
+	// progress stay in view of the model (personalPlanLine).
+	planOn := true
 	st.profile = settings.Profile
 	need := settings.Sources
 	if need == 0 {
@@ -292,6 +300,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	}
 	req := agent.ChatRequest{Model: status.Model, KeepAlive: personalKeepAlive}
 	req.Context, req.Think = s.personalTuning(ctx, client, status.Model)
+	req.Options = personalSampling(status.Model, req.Think)
 	req.Messages = []agent.Message{
 		{Role: "system", Content: s.personalAgentPrompt(u, caps, len(offered) > 0, personalPromptExtra{routines: routines, sources: need, profile: settings.Profile, english: st.english})},
 		{Role: "user", Content: string(input)},
@@ -300,7 +309,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	nudged := 0
 	ctx = context.WithValue(ctx, personalFocusKey{}, r.Prompt)
 	// 1.57 (§144): calls the model wrote as text, and those already run.
-	known := map[string]bool{"plan": planOn, "tools_load": true, "memory_save": true}
+	known := map[string]bool{"plan": planOn, "tools_load": true, "memory_save": true, "notify_me": true}
 	for name := range offered {
 		known[name] = true
 	}
@@ -311,8 +320,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			req.Tools = nil
 		}
 		if req.Tools != nil {
-			req.Tools = append(req.Tools, personalMemorySpec())
+			req.Tools = append(req.Tools, personalMemorySpec(), personalNotifySpec())
 		}
+		personalCompact(req.Messages, req.Context)
 		began := time.Now()
 		msg, err := s.personalAgentRound(ctx, client, req)
 		if len(st.rounds) < 32 {
@@ -349,7 +359,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			}
 			break
 		}
-		req.Messages = append(req.Messages, agent.Message{Role: "assistant", Content: msg.Content, ToolCalls: msg.ToolCalls})
+		// 1.75: the thinking goes back with the calls, as Ollama and the
+		// model cards ask for (Qwen preserve_thinking, gpt-oss, Gemma 4).
+		req.Messages = append(req.Messages, agent.Message{Role: "assistant", Content: msg.Content, Thinking: msg.Thinking, ToolCalls: msg.ToolCalls})
 		stop := ""
 		for _, call := range msg.ToolCalls {
 			name := call.Function.Name
@@ -364,6 +376,8 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				text = st.notePlan(call.Function.Arguments)
 			case name == "memory_save":
 				text = s.personalRemember(u, st, call.Function.Arguments)
+			case name == "notify_me":
+				text = s.personalNotifyMe(u, st, r, call.Function.Arguments)
 			default:
 				text, stop = s.personalAgentCall(ctx, u, r, caps, offered, st, name, call.Function.Arguments)
 				step, ok := personalStepOf(name, call.Function.Arguments, text, stop != "")
@@ -380,7 +394,12 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				}
 			}
 			st.budget += len(text)
+			st.toolLog.WriteString("\n" + text)
 			req.Messages = append(req.Messages, agent.Message{Role: "tool", ToolName: name, Content: text})
+		}
+		if line := st.planLine(); line != "" && len(req.Messages) > 0 && req.Messages[len(req.Messages)-1].Role == "tool" {
+			last := &req.Messages[len(req.Messages)-1]
+			last.Content += "\n" + line
 		}
 		if stop != "" {
 			answer = stop
@@ -413,11 +432,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		// Of the system prompt only its clock, not the examples of formats.
 		head, _, _ := strings.Cut(req.Messages[0].Content, "\n")
 		corpus.WriteString(head)
-		for _, m := range req.Messages[1:] {
-			if m.Role == "tool" {
-				corpus.WriteString("\n" + m.Content)
-			}
-		}
+		corpus.WriteString(st.toolLog.String())
 		// A change the card shows stands there with its own date and time
 		// ("morgen um 10" became 2026-11-30T10:00).
 		for _, p := range st.proposals {
@@ -508,7 +523,7 @@ var personalAgentWords = map[string]*regexp.Regexp{
 	"mail":      regexp.MustCompile(`(?i)mail|nachricht|posteingang|postfach|inbox|antwort`),
 	// 1.56: Notizen; whole words at their start ("Notizbuch", "notes").
 	"notes":    regexp.MustCompile(`(?i)\b(notiz|merkzettel|checkliste|einkaufsliste|notes?\b)`),
-	"files":    regexp.MustCompile(`(?i)datei|ordner|dokument|pdf|word|excel|file|folder`),
+	"files":    regexp.MustCompile(`(?i)datei|ordner|dokument|pdf|word|excel|file|folder|foto|bilder|sortier|aufräum|photo|picture`),
 	"docker":   regexp.MustCompile(`(?i)docker|container|\bapps?\b`),
 	"vms":      regexp.MustCompile(`(?i)\bvms?\b|virtuell|lxc|maschine`),
 	"storage":  regexp.MustCompile(`(?i)platte|volume|speicher|raid|smart|disk|storage`),
@@ -546,9 +561,10 @@ func personalAgentSpecs(offered map[string]*personalModelTool, active, core map[
 		var spec agent.ToolSpec
 		spec.Type = "function"
 		spec.Function.Name = "plan"
-		spec.Function.Description = "Vor einer Aufgabe mit mehreren Schritten: die Schritte kurz festhalten (die Person sieht sie unter „Details“). Beispiel: {\"steps\":[\"VMs auflisten\",\"IP der VM pingen\"]}"
-		spec.Function.Parameters = schema(map[string]any{"steps": map[string]any{"type": "array", "minItems": 1, "maxItems": 8,
-			"items": map[string]any{"type": "string", "minLength": 1, "maxLength": 200}}}, "steps")
+		spec.Function.Description = "Nur bei einer Aufgabe mit mehreren Schritten: zuerst die Schritte festhalten, danach erledigte Schritte mit done abhaken (Nummern ab 1). Die Person sieht den Plan unter „Details“. Beispiel: {\"steps\":[\"Fotos suchen\",\"Nach Jahr ordnen\",\"Ergebnis prüfen\"]}, später {\"done\":[1]}"
+		spec.Function.Parameters = schema(map[string]any{"steps": map[string]any{"type": "array", "minItems": 1, "maxItems": 12,
+			"items": map[string]any{"type": "string", "minLength": 1, "maxLength": 200}},
+			"done": map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1, "maximum": 12}}})
 		specs = append(specs, spec)
 	}
 	for _, mt := range offered {
@@ -867,21 +883,66 @@ func personalSourcesNudge(read, need int, english bool) string {
 		fmt.Sprintf("Check: you read only %d page(s) with success, %d agreeing ones are needed. Read another result page with web_read (one that did not answer does not count), compare the values, then answer. If they contradict, read up to 4 pages or name the contradiction.", read, need))
 }
 
-// notePlan keeps the plan of the model for "Details" (§143 (d)).
+// notePlan keeps the plan of the model for "Details" (§143 (d)); since
+// 1.75 it also takes steps done, and the plan stays in view (planLine).
 func (st *personalTurnState) notePlan(args json.RawMessage) string {
 	var a struct {
 		Steps []string `json:"steps"`
+		Done  []int    `json:"done"`
 	}
-	if json.Unmarshal(args, &a) != nil || len(a.Steps) == 0 {
-		return personalToolError(errors.New("give steps"))
+	if json.Unmarshal(args, &a) != nil || len(a.Steps) == 0 && len(a.Done) == 0 {
+		return personalToolError(errors.New("give steps, or done with the numbers of finished steps"))
 	}
-	st.plan = nil
-	for _, s := range a.Steps[:min(len(a.Steps), 8)] {
-		if s = strings.TrimSpace(s); s != "" {
-			st.plan = append(st.plan, personalLimitText(s, 200))
+	if len(a.Steps) > 0 {
+		st.plan, st.planDone = nil, nil
+		for _, s := range a.Steps[:min(len(a.Steps), 12)] {
+			if s = strings.TrimSpace(s); s != "" {
+				st.plan = append(st.plan, personalLimitText(s, 200))
+			}
+		}
+		st.planDone = make([]bool, len(st.plan))
+	}
+	if len(st.plan) == 0 {
+		return personalToolError(errors.New("make a plan with steps first"))
+	}
+	for _, n := range a.Done {
+		if n >= 1 && n <= len(st.planDone) {
+			st.planDone[n-1] = true
 		}
 	}
-	return `{"ok":true,"note":"Arbeite die Schritte jetzt ab."}`
+	if len(a.Steps) > 0 && len(a.Done) == 0 {
+		return `{"ok":true,"note":"Arbeite die Schritte jetzt der Reihe nach ab und hake jeden mit done ab."}`
+	}
+	return `{"ok":true}`
+}
+
+// planLine is the plan with its progress, put under the newest tool answer
+// so that a long task does not lose its thread (1.75).
+func (st *personalTurnState) planLine() string {
+	if len(st.plan) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(pick(st.english, "[Plan: ", "[Plan: "))
+	open := 0
+	for i, step := range st.plan {
+		if i > 0 {
+			b.WriteString(" · ")
+		}
+		mark := "☐"
+		if i < len(st.planDone) && st.planDone[i] {
+			mark = "☑"
+		} else {
+			open++
+		}
+		fmt.Fprintf(&b, "%d %s %s", i+1, mark, step)
+	}
+	if open == 0 {
+		b.WriteString(pick(st.english, " – alles erledigt: prüfe das Ergebnis und antworte.]", " – all done: check the result and answer.]"))
+	} else {
+		b.WriteString("]")
+	}
+	return b.String()
 }
 
 // personalFocusKey carries the question to the page reader: of a long
@@ -924,7 +985,9 @@ func (s *Server) personalAgentPrompt(u auth.User, caps map[string]pa.Capability,
 - Internet (web_search, danach web_read von Trefferseiten) für Nachrichten und alles andere Aktuelle. Schreib nie Namen, Inhalte oder Pfade vom NAS in eine Suche.
 - NAS: Zustand, Speicher, Freigaben, Dateien, Apps/Container, VMs, Sicherungen, Updates, Home Assistant – soweit Werkzeuge dafür da sind.
 - Netz: ping (ist ein Host erreichbar, Antwortzeit) und speedtest (Internetgeschwindigkeit) messen vom NAS aus; nenne die gemessenen Werte.
-- Handbuch (docs_search) für „Wie richte ich … ein?“.
+- Handbuch (docs_search) für „Wie richte ich … ein?“ und Fragen zu TitanOS; bei Fehlern zuerst Zustand und Meldungen (system_status, notifications, logs_search) lesen, dann im Handbuch nachsehen.
+- Viele Dateien ordnen („Fotos nach Jahr sortieren“): files_organize mit der Regel (Ordner, by year/month) – TitanOS sucht die Dateien und rechnet jede Verschiebung selbst aus. Nie viele Einzel-Verschiebungen aufzählen.
+Aufgaben mit mehreren Schritten: zuerst plan mit den Schritten, dann Schritt für Schritt arbeiten und jeden mit plan done abhaken; am Ende das Ergebnis mit einem lesenden Werkzeug prüfen, bevor du antwortest. Ältere Werkzeugergebnisse werden gekürzt – brauchst du sie wieder, ruf das Werkzeug erneut auf.
 Fakten: Uhrzeiten, Daten, Ergebnisse, Preise, Wetterwerte und Zahlen nur wörtlich aus einem Werkzeugergebnis – nie schätzen, runden oder aus dem Gedächtnis. Konnte eine Seite nicht gelesen werden (Fehler, 403, leer), sag das und lies eine andere; steht der Wert nirgends, sag das, statt einen zu nennen. `)
 	fmt.Fprintf(&b, "Für Zeiten, Ergebnisse, Preise und Nachrichten aus dem Web brauchst du mindestens %d erfolgreich gelesene, übereinstimmende Seiten; widersprechen sie sich, lies weitere (bis 4) oder nenne den Widerspruch. weather und football sind selbst verlässliche Quellen.\n", extra.sources)
 	b.WriteString(`Änderungen laufen nach den Rechten der Person: Das Ergebnis deines Aufrufs sagt in "note", ob sie gleich danach von selbst ausgeführt wird oder ob die Person sie auf einer Karte freigibt. Sag genau das – „wird gleich eingetragen“ bzw. „vorbereitet – bitte freigeben“ –, nie „erledigt“, und frag nicht im Text nach, ob du darfst.

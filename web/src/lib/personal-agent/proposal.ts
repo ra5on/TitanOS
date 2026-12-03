@@ -190,6 +190,12 @@ function catalogSentence(tool: string, a: Fields): string | null {
 				count: list(a.paths).length,
 				where: where(a.toRoot, a.toDir),
 			});
+		case 'files_organize':
+			return p('organize', {
+				count: typeof a.planned === 'number' ? a.planned : '–',
+				where: where(a.root, a.path),
+				by: p(a.by === 'month' ? 'organizeMonth' : 'organizeYear'),
+			});
 		case 'files_move':
 			return p('sort', {
 				count: Array.isArray(a.moves) ? a.moves.length : 0,

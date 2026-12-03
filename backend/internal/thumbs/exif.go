@@ -24,10 +24,16 @@ type Photo struct {
 // put it first; a thumbnail embedded in it rarely exceeds 64 KiB.
 const exifLimit = 256 << 10
 
-// ReadPhoto reads the EXIF orientation and date of a JPEG. It never fails:
-// a picture without (readable) EXIF data is simply as stored and undated.
+// ReadPhoto reads the EXIF orientation and date of a JPEG, and since 1.75
+// of a TIFF and the raw formats built on it (DNG, NEF, ARW, CR2, ORF, RW2,
+// PEF), whose first IFD is the same. It never fails: a picture without
+// (readable) EXIF data is simply as stored and undated.
 func ReadPhoto(r io.Reader) Photo {
 	data, _ := io.ReadAll(io.LimitReader(r, exifLimit))
+	if len(data) >= 8 && (string(data[:4]) == "II*\x00" || string(data[:4]) == "MM\x00*" ||
+		string(data[:4]) == "IIRO" || string(data[:4]) == "IIU\x00") {
+		return parseTIFF(data)
+	}
 	return parseJPEG(data)
 }
 
