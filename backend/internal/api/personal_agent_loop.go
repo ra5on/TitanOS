@@ -329,12 +329,11 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	answer := ""
 	nudged := 0
 	ctx = context.WithValue(ctx, personalFocusKey{}, r.Prompt)
-	// 1.57 (§144): calls the model wrote as text, and those already run.
-	known := map[string]bool{"plan": planOn, "tools_load": true, "memory_save": true, "notify_me": true}
-	for name := range offered {
-		known[name] = true
-	}
-	ran := map[string]bool{}
+	// Text fallback is admitted only for the tools offered in this round.
+	// Keep one result per canonical call so a native call and its echoed
+	// textual copy cannot apply the same side effect twice.
+	ran := map[string]string{}
+	corrected := 0
 	for round := 0; ; round++ {
 		req.Tools = personalAgentSpecs(offered, active, core, planOn)
 		if round >= personalAgentRounds || st.calls >= personalAgentCalls || st.budget >= personalAgentBudget {
@@ -356,22 +355,38 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		if err != nil {
 			return pa.Preview{}, err
 		}
-		if len(msg.ToolCalls) == 0 {
-			calls, rest := personalTextCalls(msg.Content, known)
+		allowed := make(map[string]bool, len(req.Tools))
+		for _, spec := range req.Tools {
+			allowed[spec.Function.Name] = true
+		}
+		if req.Tools != nil {
+			calls, rest := personalTextCalls(msg.Content, allowed)
 			msg.Content = rest
-			var fresh []agent.ToolCall
-			for _, c := range calls {
-				if !ran[personalCallKey(c)] {
-					fresh = append(fresh, c)
-				}
+			seen := make(map[string]bool, len(msg.ToolCalls)+len(calls))
+			for _, c := range msg.ToolCalls {
+				seen[personalCallKey(c)] = true
 			}
-			if req.Tools != nil && len(fresh) > 0 {
-				msg.ToolCalls = fresh
-				st.textCalls += len(fresh)
+			for _, c := range calls {
+				key := personalCallKey(c)
+				if _, done := ran[key]; !done && !seen[key] {
+					msg.ToolCalls = append(msg.ToolCalls, c)
+					st.textCalls++
+					seen[key] = true
+				}
 			}
 		}
 		if len(msg.ToolCalls) == 0 || req.Tools == nil {
 			answer = strings.TrimSpace(msg.Content)
+			if allowed["tasks_create"] && corrected < 2 && round+1 < personalAgentRounds &&
+				len(st.proposals) == 0 && len(st.remembered) == 0 &&
+				personalReminderRequest.MatchString(strings.TrimSpace(r.Prompt)) && personalClaimsChange(answer) {
+				corrected++
+				req.Messages = append(req.Messages, agent.Message{Role: "assistant", Content: answer},
+					agent.Message{Role: "user", Content: pick(st.english,
+						"Du hast keine Erinnerung angelegt. Rufe tasks_create über das angebotene Werkzeug auf. Behaupte keine Änderung ohne Werkzeug-Ergebnis.",
+						"You did not create a reminder. Call tasks_create using the offered tool. Do not claim a change without a tool result.")})
+				continue
+			}
 			// 1.54 (§142 "2, bei Widerspruch bis 4"): a search answered from
 			// fewer read pages than the person asks for reads on, twice at
 			// most, while rounds and budget are left.
@@ -390,11 +405,16 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		stop := ""
 		for _, call := range msg.ToolCalls {
 			name := call.Function.Name
-			ran[personalCallKey(call)] = true
+			key := personalCallKey(call)
 			text := ""
+			prior, ranBefore := ran[key]
 			switch {
 			case stop != "":
 				text = `{"error":"not run: the answer waits for the person"}`
+			case !allowed[name]:
+				text = personalToolError(errors.New("this tool is not offered in this round"))
+			case ranBefore:
+				text = prior
 			case name == "tools_load":
 				text = personalAgentLoad(offered, active, call.Function.Arguments)
 			case name == "plan":
@@ -426,6 +446,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				case (name == "weather" || name == "football") && step.Error == "" && !step.Asked:
 					st.facts = true
 				}
+			}
+			if allowed[name] {
+				ran[key] = text
 			}
 			st.budget += len(text)
 			st.toolLog.WriteString("\n" + text)
@@ -1127,9 +1150,10 @@ var (
 )
 
 var (
-	personalClaimAdded    = regexp.MustCompile(`(?i)\b(hinzugefügt|ergänzt|angehängt|eingefügt|geändert|aktualisiert|abgehakt|eingetragen|angelegt|gesetzt|notiert|geplant|eingeplant|added|appended|updated|changed)\b`)
-	personalClaimImminent = regexp.MustCompile(`(?i)\b(?:wird|werden)\s+(?:gleich|jetzt|sofort|sogleich)\s+(?:eingetragen|angelegt|gesetzt|erinnert|notiert|eingeplant)\b`)
-	personalClaimDenied   = regexp.MustCompile(`(?i)\b(?:nicht|kein|keine|not)\b`)
+	personalClaimAdded      = regexp.MustCompile(`(?i)\b(hinzugefügt|ergänzt|angehängt|eingefügt|geändert|aktualisiert|abgehakt|eingetragen|angelegt|gesetzt|notiert|geplant|eingeplant|added|appended|updated|changed)\b`)
+	personalClaimImminent   = regexp.MustCompile(`(?i)\b(?:wird|werden)\s+(?:gleich|jetzt|sofort|sogleich)\s+(?:eingetragen|angelegt|gesetzt|erinnert|notiert|eingeplant)\b`)
+	personalClaimDenied     = regexp.MustCompile(`(?i)\b(?:nicht|kein|keine|not)\b`)
+	personalReminderRequest = regexp.MustCompile(`(?i)^(?:bitte[ ,]+)?(?:erinnere\s+mich|remind\s+me)\b`)
 )
 
 // personalClaimsChange reports whether an answer says it changed something.
