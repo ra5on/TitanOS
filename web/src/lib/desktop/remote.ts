@@ -140,6 +140,7 @@ export type ServerMessage =
 	| { t: 'uploaded'; id: number; error?: 'too_large' | 'bad_name' | 'no_space' | 'failed' }
 	| { t: 'bye'; reason: ByeReason; text: string }
 	| { t: 'starting' }
+	| { t: 'open'; url: string }
 	| { t: 'error'; code: string; text: string; image?: ImageStatus; detail?: string };
 
 const VIEWER_ERRORS: ViewerError[] = [
@@ -166,6 +167,23 @@ export function viewerError(text: string | undefined | null): ViewerError | null
 const num = (v: unknown, fallback = 0) =>
 	typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/**
+ * 1.80: a page the app in the remote view wants opened on this device (Nod's
+ * "Connect via Composio": the sign-in of Google and others, which the
+ * browser on the NAS may not reach). Only an https address without a user
+ * or password in it, at most 4096 characters; anything else is dropped.
+ */
+export function openURL(value: unknown): string {
+	if (typeof value !== 'string' || value.length > 4096) return '';
+	try {
+		const url = new URL(value);
+		if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return '';
+		return url.href;
+	} catch {
+		return '';
+	}
+}
 
 /** Parses one text message; unknown or broken messages give null. */
 export function parseMessage(text: string): ServerMessage | null {
@@ -210,6 +228,10 @@ export function parseMessage(text: string): ServerMessage | null {
 		}
 		case 'starting':
 			return { t: 'starting' };
+		case 'open': {
+			const url = openURL(m.url);
+			return url ? { t: 'open', url } : null;
+		}
 		case 'error': {
 			const out: ServerMessage = { t: 'error', code: str(m.code), text: str(m.text) };
 			if (m.image && typeof m.image === 'object') out.image = sanitizeImage(m.image);

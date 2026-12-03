@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"encoding/pem"
 	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
@@ -24,6 +29,15 @@ func (w *titand) wireNod() error {
 		DockerSocket: "/run/docker.sock",
 		RuntimeRoot:  "/run/titanos/nod",
 		Guard:        nod.HostGuard(command.Exec{}),
+		// 1.80: switching on checks the free RAM and room on Docker's volume.
+		MemAvailable: memAvailable,
+		DiskFree: func(path string) int64 {
+			var st syscall.Statfs_t
+			if syscall.Statfs(path, &st) != nil {
+				return -1
+			}
+			return int64(st.Bavail) * int64(st.Bsize)
+		},
 		Lookup: func(name string) (nod.Account, bool) {
 			user, ok := w.users.Get(name)
 			if !ok {
@@ -59,4 +73,24 @@ func (w *titand) wireNod() error {
 	w.containers.KeepImages = keptImages(w.recorder, w.voices, m)
 	w.background(func() { m.Run(ctx) })
 	return nil
+}
+
+// memAvailable is MemAvailable of /proc/meminfo in bytes, 0 if unknown.
+func memAvailable() int64 {
+	f, err := os.Open("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	scan := bufio.NewScanner(f)
+	for scan.Scan() {
+		if rest, ok := strings.CutPrefix(scan.Text(), "MemAvailable:"); ok {
+			kb, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimSpace(rest), " kB"), 10, 64)
+			if err != nil {
+				return 0
+			}
+			return kb << 10
+		}
+	}
+	return 0
 }

@@ -62,6 +62,19 @@ func (CLI) Compose(ctx context.Context, project, file string, args ...string) ([
 	return command(ctx, 10*time.Minute, "docker", append([]string{"compose", "--file", file, "--project-name", project}, args...)...)
 }
 
+// Running tells whether a container runs; an error when Docker cannot say
+// (a missing container is not running).
+func (CLI) Running(ctx context.Context, container string) (bool, error) {
+	out, err := command(ctx, 30*time.Second, "docker", "inspect", "--format", "{{.State.Running}}", container)
+	if err != nil {
+		if strings.Contains(err.Error(), "No such object") || strings.Contains(err.Error(), "no such container") {
+			return false, nil
+		}
+		return false, err
+	}
+	return strings.TrimSpace(string(out)) == "true", nil
+}
+
 func (CLI) Exec(ctx context.Context, container string, cmd ...string) ([]byte, error) {
 	return command(ctx, 30*time.Minute, "docker", append([]string{"exec", container}, cmd...)...)
 }

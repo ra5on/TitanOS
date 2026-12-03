@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
@@ -18,6 +19,7 @@ func (s *Server) registerNod(mux *routeMux) {
 	mux.HandleFunc("POST /api/v1/nod/update", s.requireAdmin(s.handleNodUpdate))
 	mux.HandleFunc("GET /api/v1/users/{name}/nod", s.requireAdmin(s.handleUserNod))
 	mux.HandleFunc("PUT /api/v1/users/{name}/nod", s.requireAdmin(s.handleUserNodSet))
+	mux.HandleFunc("POST /api/v1/users/{name}/nod/retry", s.requireAdmin(s.handleUserNodRetry))
 	mux.HandleFunc("GET /api/v1/nod/mine", s.requireUser(s.handleNodMine))
 }
 
@@ -33,13 +35,18 @@ func (s *Server) wireNod() {
 		if !ok {
 			return "", "", nod.ErrNoAccount
 		}
+		// 1.80: never the scopes of administrators, also for an
+		// administrator's Nod: Nod is a third party's agent whose
+		// approvals a model decides; it does not manage the NAS.
 		var scopes []string
 		for _, scope := range auth.TokenScopes {
-			if user.Role.CanAdminister() || !auth.AdminScope(scope) {
+			if !auth.AdminScope(scope) {
 				scopes = append(scopes, scope)
 			}
 		}
-		token, plain, err := s.tokens.Create(user, "Nod", scopes)
+		// 1.80: the token works only at the MCP server (its tools follow
+		// the scopes and the MCP page), never on the REST API.
+		token, plain, err := s.tokens.CreateMCPOnly(user, "Nod", scopes)
 		return token.ID, plain, err
 	}
 	m.Revoke = func(name, id string) {
@@ -52,7 +59,9 @@ func (s *Server) wireNod() {
 		}
 		for _, token := range s.tokens.List(user) {
 			if token.ID == id {
-				return true
+				// A token of a Nod before 1.80 also opened the REST API
+				// and, for administrators, their scopes: it is replaced.
+				return token.MCPOnly && !slices.ContainsFunc(token.Scopes, auth.AdminScope)
 			}
 		}
 		return false
@@ -88,6 +97,10 @@ func nodError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "nod_model", "invalid model setting")
 	case errors.Is(err, nod.ErrBusy):
 		writeError(w, http.StatusConflict, "nod_busy", "a Nod is being changed")
+	case errors.Is(err, nod.ErrMemory):
+		writeError(w, http.StatusConflict, "nod_memory", "not enough free memory for one more Nod (1 GB)")
+	case errors.Is(err, nod.ErrDisk):
+		writeError(w, http.StatusConflict, "nod_disk", "not enough free space on Docker's volume for one more Nod")
 	case errors.Is(err, nod.ErrNoAccount):
 		writeError(w, http.StatusNotFound, "not_found", "no such account")
 	default:
@@ -220,13 +233,31 @@ func (s *Server) handleUserNodSet(w http.ResponseWriter, r *http.Request) {
 	s.handleUserNod(w, r)
 }
 
+// handleUserNodRetry starts a failed Nod again at once.
+func (s *Server) handleUserNodRetry(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Nod == nil {
+		writeError(w, http.StatusNotFound, "nod_unavailable", "Nod is not available")
+		return
+	}
+	if err := s.opts.Nod.Retry(r.PathValue("name")); err != nil {
+		nodError(w, err)
+		return
+	}
+	s.handleUserNod(w, r)
+}
+
 // handleNodMine is the account's own Nod, for its dock: {nod: {state,
 // app, url}} or no nod.
 func (s *Server) handleNodMine(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{}
 	if s.opts.Nod != nil {
 		if status, ok := s.opts.Nod.Status(r.Context(), currentUser(r).Name, false); ok {
-			out["nod"] = map[string]any{"state": status.State, "app": status.App, "url": status.URL, "model": status.Model.Kind}
+			// 1.80: url exactly while the desktop lists it (also starting).
+			url := ""
+			if a, listed := nodApp(status); listed {
+				url = a.URL
+			}
+			out["nod"] = map[string]any{"state": status.State, "app": status.App, "url": url, "model": status.Model.Kind}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -253,14 +284,15 @@ func (s *Server) nodForgetUser(name string) {
 	}
 }
 
-// nodMine is the account's own Nod for its desktop, once it runs.
+// nodMine is the account's own Nod for its desktop: running, or coming up
+// (1.80: the dock keeps it as "starting"; nodApp in app_access.go).
 func (s *Server) nodMine(r *http.Request) (dockerApp, bool) {
 	if s.opts.Nod == nil {
 		return dockerApp{}, false
 	}
 	status, ok := s.opts.Nod.Status(r.Context(), currentUser(r).Name, false)
-	if !ok || status.URL == "" {
+	if !ok {
 		return dockerApp{}, false
 	}
-	return dockerApp{App: status.App, Icon: "/icons/nod.svg", URL: status.URL, Running: status.State == "running", Stream: "nod", Title: "Nod"}, true
+	return nodApp(status)
 }

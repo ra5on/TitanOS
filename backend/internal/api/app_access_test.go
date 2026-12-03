@@ -13,6 +13,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
+	"github.com/ra5on/TitanOS/backend/internal/nod"
 	"github.com/ra5on/TitanOS/backend/internal/tlscert"
 )
 
@@ -259,5 +260,46 @@ func TestUserApps(t *testing.T) {
 	}
 	if res, body := ts.request("PUT", "/api/v1/users/alex/apps", map[string]any{"newApps": false}); res.StatusCode != http.StatusBadRequest {
 		t.Fatalf("owner changed: %d %s", res.StatusCode, body)
+	}
+}
+
+// 1.80: an account's Nod is on its desktop while it runs and while it comes
+// up (then with its state and not running), never failed, stopped, locked
+// or without a name.
+func TestNodApp(t *testing.T) {
+	for _, c := range []struct {
+		state, url string
+		listed     bool
+		running    bool
+	}{
+		{"running", "https://nod-a1.nas.local", true, true},
+		{"starting", "https://nod-a1.nas.local", true, false},
+		{"updating", "https://nod-a1.nas.local", true, false},
+		{"installing", "https://nod-a1.nas.local", true, false},
+		{"failed", "https://nod-a1.nas.local", false, false},
+		{"stopped", "https://nod-a1.nas.local", false, false},
+		{"locked", "https://nod-a1.nas.local", false, false},
+		{"removing", "https://nod-a1.nas.local", false, false},
+		{"running", "", false, false},
+	} {
+		a, ok := nodApp(nod.Status{App: "nod-a1", State: c.state, URL: c.url})
+		if ok != c.listed || a.Running != c.running {
+			t.Errorf("%s %q: listed %v running %v", c.state, c.url, ok, a.Running)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		wantState := c.state
+		if c.running {
+			wantState = ""
+		}
+		if a.State != wantState || a.Stream != "nod" || a.Title != "Nod" || a.URL != c.url || a.App != "nod-a1" {
+			t.Errorf("%s: %+v", c.state, a)
+		}
+	}
+	data, _ := json.Marshal(dockerApp{App: "immich"})
+	if strings.Contains(string(data), "state") {
+		t.Errorf("a Docker app carries a state: %s", data)
 	}
 }

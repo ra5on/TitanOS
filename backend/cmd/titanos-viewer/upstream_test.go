@@ -68,7 +68,12 @@ func fakeNod(t *testing.T, host string) *httptest.Server {
 			w.Write([]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"))
 			return
 		}
-		io.WriteString(w, `<!doctype html><title>Nod</title><p id=ok>Nod da</p><p id=ws>-</p><img src="/slow" alt=""><script>
+		if r.URL.Path == "/plain" {
+			io.WriteString(w, "kein HTML")
+			return
+		}
+		io.WriteString(w, `<!doctype html><title>Nod</title><p id=ok>Nod da</p><p id=ws>-</p><p id=open>-</p><img src="/slow" alt=""><script>
+if (window.nodDesktop) window.nodDesktop.openExternal("https://accounts.google.com/o/oauth2/auth?x=1").then(() => { document.getElementById("open").textContent = "angefragt"; });
 const s = new WebSocket("wss://" + location.host + "/ws");
 s.onopen = () => s.send("aus Chromium");
 s.onmessage = (e) => { document.getElementById("ws").textContent = e.data; };
@@ -221,5 +226,73 @@ func TestUpstreamRealChromium(t *testing.T) {
 	// The page's own WebSocket, through the proxy, with the token.
 	if !strings.Contains(string(out), "echo aus Chromium") {
 		t.Fatalf("websocket from Chromium: %s", out)
+	}
+	// 1.80: Nod's sign-in goes to the account's device.
+	select {
+	case got := <-openRequests:
+		if got != "https://accounts.google.com/o/oauth2/auth?x=1" {
+			t.Errorf("open %q", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no sign-in asked for: %s", out)
+	}
+}
+
+// 1.80: the bridge for Nod's sign-ins: its script in every page, the
+// request only from the page's own origin and only for https.
+func TestUpstreamSignInBridge(t *testing.T) {
+	host := "nod-ab12.titan.local"
+	c, addr := upstreamFor(t, host)
+	client := pinnedClient(c, addr)
+	get := func(path string) (int, string) {
+		res, err := client.Get("https://" + host + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(body)
+	}
+	if code, body := get("/"); code != 200 || !strings.HasPrefix(body, `<!doctype html><script src="/.titanos-viewer/desktop.js"></script><title>`) {
+		t.Errorf("page %d %.120s", code, body)
+	}
+	if _, body := get("/plain"); body != "kein HTML" {
+		t.Errorf("not a page: %q", body)
+	}
+	if code, body := get("/.titanos-viewer/desktop.js"); code != 200 || !strings.Contains(body, "openExternal") {
+		t.Errorf("script %d %s", code, body)
+	}
+	post := func(origin, address string) int {
+		req, _ := http.NewRequest("POST", "https://"+host+"/.titanos-viewer/open", strings.NewReader(address))
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	for len(openRequests) > 0 {
+		<-openRequests
+	}
+	if code := post("https://"+host, "https://backend.composio.dev/s/abc"); code != http.StatusNoContent {
+		t.Errorf("open: %d", code)
+	}
+	if got := <-openRequests; got != "https://backend.composio.dev/s/abc" {
+		t.Errorf("asked %q", got)
+	}
+	for _, bad := range []struct{ origin, address string }{
+		{"", "https://a.example/"}, {"https://evil.example", "https://a.example/"},
+		{"https://" + host, "http://192.168.1.1/"}, {"https://" + host, "javascript:alert(1)"},
+		{"https://" + host, "https://u:p@a.example/"}, {"https://" + host, "https://a.example/\x01x"},
+	} {
+		if code := post(bad.origin, bad.address); code == http.StatusNoContent {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	if len(openRequests) != 0 {
+		t.Error("a refused request was passed on")
 	}
 }

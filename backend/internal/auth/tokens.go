@@ -38,8 +38,11 @@ type APIToken struct {
 	AccountKey     string    `json:"accountKey,omitempty"`
 	Scopes         []string  `json:"scopes"`
 	Created        time.Time `json:"created"`
-	LastUsed       time.Time `json:"lastUsed,omitempty"`
-	Hash           string    `json:"hash,omitempty"`
+	// MCPOnly: the token works only at the MCP server, never on the REST
+	// API (1.80: the token of an account's Nod).
+	MCPOnly  bool      `json:"mcpOnly,omitempty"`
+	LastUsed time.Time `json:"lastUsed,omitempty"`
+	Hash     string    `json:"hash,omitempty"`
 }
 
 // Tokens are loaded once; use never writes to or polls the boot stick.
@@ -102,6 +105,15 @@ func (t *Tokens) List(user User) []APIToken {
 }
 
 func (t *Tokens) Create(user User, name string, scopes []string) (APIToken, string, error) {
+	return t.create(user, name, scopes, false)
+}
+
+// CreateMCPOnly makes a token that works only at the MCP server.
+func (t *Tokens) CreateMCPOnly(user User, name string, scopes []string) (APIToken, string, error) {
+	return t.create(user, name, scopes, true)
+}
+
+func (t *Tokens) create(user User, name string, scopes []string, mcpOnly bool) (APIToken, string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.loadLocked()
@@ -141,7 +153,7 @@ func (t *Tokens) Create(user User, name string, scopes []string) (APIToken, stri
 	id := hex.EncodeToString(idBytes)
 	plain := "titanos_" + id + "_" + base64.RawURLEncoding.EncodeToString(secret)
 	hash := sha256.Sum256([]byte(plain))
-	token := APIToken{ID: id, Name: name, User: user.Name, AccountCreated: user.Created, AccountKey: TokenAccountKey(user), Scopes: scopes, Created: time.Now().UTC(), Hash: hex.EncodeToString(hash[:])}
+	token := APIToken{ID: id, Name: name, User: user.Name, AccountCreated: user.Created, AccountKey: TokenAccountKey(user), Scopes: scopes, Created: time.Now().UTC(), MCPOnly: mcpOnly, Hash: hex.EncodeToString(hash[:])}
 	// Left-overs of an earlier account of this name go with this write.
 	next := slices.DeleteFunc(slices.Clone(t.tokens), func(old APIToken) bool { return old.User == user.Name && !old.ofAccount(user) })
 	next = append(next, token)

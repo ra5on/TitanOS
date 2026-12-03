@@ -5,7 +5,7 @@
 	// apps always show their remote view (PLAN 63: the app runs in a browser
 	// on the NAS, its picture comes over the TitanOS address).
 	import Icon from '../components/Icon.svelte';
-	import { i18n, t } from '../i18n/index.svelte.ts';
+	import { i18n, t, type MessageKey } from '../i18n/index.svelte.ts';
 	import DesktopIcon from './DesktopIcon.svelte';
 	import { pageDrawsSide, sideActive, SYSTEM_APPS, type SideItem } from './apps.ts';
 	import { frameMessage, ownPath, type FrameMessage } from './frame.ts';
@@ -17,9 +17,17 @@
 	import { baseName } from '../webapps/protocol.ts';
 	import type RemoteViewType from './RemoteView.svelte';
 	import { clearFrameCommands } from './menubar/state.svelte.ts';
-	import { sources } from './sources.svelte.ts';
+	import { hurrySources, sources } from './sources.svelte.ts';
+	import AppWaiting from './AppWaiting.svelte';
 	import DirectView from './DirectView.svelte';
-	import { chooseDirect, directChosen, hasOwnStream } from './direct.ts';
+	import {
+		chooseDirect,
+		comingUp,
+		directChosen,
+		hasOwnStream,
+		isNodApp,
+		nodGone,
+	} from './direct.ts';
 	import { registerWindowMenu } from './window-commands.ts';
 	import { WindowDrag } from './window-drag.svelte.ts';
 	import { hookDeskKeys } from './window-keys.ts';
@@ -317,7 +325,8 @@
 	);
 	function openTab() {
 		if (webappId) return view?.openTab();
-		void openProgramTab(win.app, win.href);
+		// 1.80: a Nod whose window shows the remote view opens it in the tab too.
+		void openProgramTab(win.app, win.href, isNodApp(dockerApp) && !direct);
 	}
 	const EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
@@ -327,9 +336,27 @@
 	// PLAN 75-14: an app with its own desktop stream shows it directly; the
 	// remote view when the account chose it or the app was not reached.
 	const dockerApp = $derived(win.app.startsWith('docker:') ? win.app.slice('docker:'.length) : '');
-	const ownStream = $derived(
-		!!dockerApp && hasOwnStream(sources.mine?.find((m) => m.app === dockerApp)?.stream),
-	);
+	const listed = $derived(dockerApp ? sources.mine?.find((m) => m.app === dockerApp) : undefined);
+	const ownStream = $derived(!!dockerApp && hasOwnStream(listed?.stream));
+	// 1.80: a Nod's window follows its Nod. Switched off, locked or failed it
+	// is no longer listed, and its window closes (a failed request never
+	// does that); starting or being updated, the window says so instead of
+	// showing the old view, and loads it again once Nod runs.
+	let seenAsNod = false;
+	$effect(() => {
+		if (listed?.stream === 'nod') seenAsNod = true;
+		if (sources.loaded && nodGone(dockerApp, sources.mine, seenAsNod))
+			untrack(() => closeWindow(win.id));
+	});
+	const busy = $derived(comingUp(listed));
+	$effect(() => {
+		if (busy) return hurrySources();
+	});
+	// While it waits no view is shown; once Nod runs a fresh one mounts,
+	// and tries the direct way first again.
+	$effect(() => {
+		if (busy) untrack(() => (directFailed = false));
+	});
 	let directOn = $state(directChosen(untrack(() => win.app.replace(/^docker:/, ''))));
 	let directFailed = $state(false);
 	const direct = $derived(ownStream && directOn && !directFailed);
@@ -508,6 +535,19 @@
 				{:else if webapps.loaded}
 					<p class="load-failed">{t('webapps.unknownApp')}</p>
 				{/if}
+			{:else if external && busy}
+				<AppWaiting
+					title={t(`desktop.direct.busy.${busy}` as MessageKey, { app: win.title })}
+					text={t('desktop.direct.busyText', { app: win.title })}
+				>
+					{#snippet splash()}<DesktopIcon
+							{glyph}
+							{gradient}
+							{image}
+							size={72}
+							name={win.title}
+						/>{/snippet}
+				</AppWaiting>
 			{:else if external}
 				<!-- The remote view's player loads with the first Docker app (PLAN 65-6). -->
 				{#if direct}

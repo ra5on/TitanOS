@@ -54,6 +54,8 @@ export class RemoteMedia {
 	prefs: ReturnType<typeof loadView>;
 	noAudio = $state(false);
 	remoteClip = $state('');
+	/** 1.80: a page the app asked to open on this device (Nod's sign-in), until opened or cancelled. */
+	openAsk = $state('');
 	clipDraft = $state('');
 	clipSent = $state(false);
 	copied = $state(false);

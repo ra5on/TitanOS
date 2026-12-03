@@ -392,7 +392,8 @@ async function open(width, height, behave, init) {
   });
   const v = viewer(made.page, behave);
   await made.page.goto(base + "/");
-  await made.page.waitForSelector(".desktop, .home", { timeout: 15000 });
+  // Since 1.37 the phone starts on the Nordlicht page (.nord-home).
+  await made.page.waitForSelector(".desktop, .home, .nord-home", { timeout: 15000 });
   await made.page.waitForTimeout(600);
   return { ...made, v };
 }
@@ -772,6 +773,8 @@ const until = async (fn, what, ms = 5000) => {
 // 3. Phone: full screen with its own bar, tap = click, keyboard, back to the grid.
 {
   const { ctx, page, v } = await open(390, 844, () => "live");
+  // The grid of PLAN 87 is "/?phone=pages" since the Nordlicht start (1.37).
+  await page.goto(base + "/?phone=pages");
   await page.locator(".home .app", { hasText: "immich" }).first().click();
   const view = page.locator(".remote-full .remote.phone");
   await painted(view.locator("canvas"));
@@ -835,8 +838,11 @@ const until = async (fn, what, ms = 5000) => {
     "a swipe is no click",
   );
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  // 1.80 (owner: the floating chips covered the app's buttons): no chips
+  // over the picture; keyboard and volume are in the bar.
+  assert.equal(await view.locator(".chips, .chip-btn").count(), 0, "no chips");
   await view
-    .locator(".chips")
+    .locator(".phone-head")
     .getByRole("button", { name: "Tastatur" })
     .click();
   await page.keyboard.type("Hi");
@@ -853,11 +859,14 @@ const until = async (fn, what, ms = 5000) => {
     () => v.sent.some((m) => m.t === "key" && m.code === "Backspace" && m.down),
     "backspace",
   );
-  await view.getByRole("button", { name: /Lautstärke/ }).click();
   await view
-    .locator(".volume-sheet")
+    .locator(".phone-head")
+    .getByRole("button", { name: "Lautstärke" })
+    .click();
+  await page.getByRole("group", { name: "Lautstärke" })
     .getByRole("slider", { name: "Lautstärke" })
     .waitFor();
+  await page.waitForTimeout(500); // the sheet slides up
   await shot(page, "08-handy-lautstaerke");
   await view.getByRole("button", { name: "Zum Startbildschirm" }).click();
   await page.locator(".home").waitFor();

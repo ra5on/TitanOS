@@ -53,6 +53,24 @@ func TestPersonalName(t *testing.T) {
 	if len(seen) != 0 {
 		t.Fatalf("the app was reached without a pass: %v", seen)
 	}
+	// 1.80: only the return of an app's sign-in comes through without a
+	// pass, GET only, exactly this path; with Nod's token, never the guess.
+	if w := do(PersonalCallbackPath+"?state=s1&code=c", "page", nil); w.Code != http.StatusOK || len(seen) != 1 || seen[0] != "Bearer secret-of-anna|" {
+		t.Fatalf("sign-in return: %d %v", w.Code, seen)
+	}
+	seen = nil
+	for _, path := range []string{PersonalCallbackPath + "/x", "/api/apps/callback2", "/api/apps/%63allback", "/api/apps"} {
+		if w := do(path, "page", nil); w.Code == http.StatusOK {
+			t.Errorf("%s without a pass: %d", path, w.Code)
+		}
+	}
+	post := httptest.NewRequest("POST", "https://nod-a1b2.nas.local"+PersonalCallbackPath, nil)
+	post.RemoteAddr = "192.168.1.5:40000"
+	pw := httptest.NewRecorder()
+	f.h.ServeHTTP(pw, post)
+	if pw.Code == http.StatusOK || len(seen) != 0 {
+		t.Fatalf("POST to the sign-in return: %d %v", pw.Code, seen)
+	}
 	// An administrator's window token does not enter.
 	token, _ := f.access.EnterToken("alex", "nod-a1b2", auth.SessionID(f.logins["alex"]))
 	if w := do(EnterPath+"?t="+url.QueryEscape(token), "page", nil); w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {

@@ -9,7 +9,6 @@
 	import { t } from '../i18n/index.svelte.ts';
 	import RemoteControls from './RemoteControls.svelte';
 	import { RemoteSession } from './remote-session.svelte.ts';
-	import RemoteVolume from './RemoteVolume.svelte';
 
 	let {
 		app,
@@ -40,7 +39,6 @@
 	const s = new RemoteSession(() => app);
 	let dropping = $state(false);
 	let dropNote = $state(false);
-	let showVolume = $state(false);
 
 	/** PLAN 67-1: what the menu bar of the window does with the remote view. */
 	export const menu = s.menu;
@@ -185,24 +183,31 @@
 			</div>
 		{/if}
 	</div>
-	{#if phone && s.live}
-		<div class="chips">
-			{#if s.hello?.audio && !s.noAudio}
+	{#if s.openAsk}
+		{@const host = new URL(s.openAsk).host}
+		<!-- 1.80: the app asks to open a page on this device (Nod's sign-in at
+		     Composio, Google …); opened only by this click (pop-up blockers). -->
+		<div
+			class="open-ask"
+			role="alertdialog"
+			aria-label={t('viewer.open.title', { app: title, host })}
+			data-open-ask
+		>
+			<p class="open-title">{t('viewer.open.title', { app: title, host })}</p>
+			<p class="muted small">{t('viewer.open.text')}</p>
+			<div class="open-actions">
 				<button
 					type="button"
-					class="chip-btn"
-					aria-expanded={showVolume}
+					class="btn btn-primary"
 					onclick={() => {
-						s.startAudio();
-						showVolume = !showVolume;
-					}}>{t('viewer.volumeValue', { value: s.volumeText })}</button
+						window.open(s.openAsk, '_blank', 'noopener,noreferrer');
+						s.openAsk = '';
+					}}>{t('viewer.open.open')}</button
 				>
-			{/if}
-			<button type="button" class="chip-btn" onclick={s.openKeyboard}>{t('viewer.keyboard')}</button
-			>
-			{#if showVolume}
-				<div class="volume-sheet"><RemoteVolume {s} /></div>
-			{/if}
+				<button type="button" class="btn" onclick={() => (s.openAsk = '')}
+					>{t('common.cancel')}</button
+				>
+			</div>
 		</div>
 	{/if}
 </div>
@@ -330,44 +335,6 @@
 	.small {
 		font-size: var(--text-sm);
 	}
-	.chips {
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: calc(18px + env(safe-area-inset-bottom));
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: var(--space-2-5);
-		pointer-events: none;
-	}
-	.chip-btn,
-	.volume-sheet {
-		pointer-events: auto;
-		border: 1px solid var(--border);
-		border-radius: 999px;
-		background: var(--surface);
-		color: var(--text);
-		box-shadow: var(--shadow-menu);
-	}
-	.chip-btn {
-		min-height: 36px;
-		padding: 0 14px;
-		font: inherit;
-		font-size: var(--text-sm);
-		cursor: pointer;
-	}
-	.volume-sheet {
-		flex-basis: 100%;
-		max-width: 320px;
-		display: flex;
-		align-items: center;
-		gap: var(--space-2);
-		padding: var(--space-1-5) var(--space-3);
-	}
-	.volume-sheet :global(.volume) {
-		flex: 1;
-	}
 	@media (prefers-reduced-motion: reduce) {
 		.spinner {
 			animation: none;
@@ -375,6 +342,37 @@
 	}
 	.note.start {
 		gap: var(--space-2-5);
+	}
+	.open-ask {
+		position: absolute;
+		left: 50%;
+		bottom: calc(18px + env(safe-area-inset-bottom));
+		z-index: 4;
+		transform: translateX(-50%);
+		width: min(420px, calc(100% - 32px));
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		padding: var(--space-3) var(--space-4);
+		border: 1px solid var(--border);
+		border-radius: 14px;
+		background: var(--surface);
+		color: var(--text);
+		box-shadow: var(--shadow-menu);
+	}
+	.open-title {
+		margin: 0;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+	.open-ask .muted {
+		margin: 0;
+	}
+	.open-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+		justify-content: flex-end;
 	}
 	.note.start h3 {
 		margin: var(--space-1-5) 0 0;

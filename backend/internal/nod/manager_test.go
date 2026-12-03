@@ -241,18 +241,23 @@ func TestManagerLifecycle(t *testing.T) {
 	if len(dumps) != 1 {
 		t.Errorf("database copy %v", dumps)
 	}
-	// Off without its data: the same Nod comes back, with its secrets and
-	// token, set up as it was.
+	// Off without its data: the same Nod comes back with its secrets, set
+	// up as it was; its token was revoked on switching off (1.80) and it
+	// gets a new one.
 	before, _ := os.ReadFile(filepath.Join(dir, "nod.env"))
 	if err := m.Disable("bea", false); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "off", func() bool { return !m.Has("bea") })
 	pubMu.Lock()
-	if len(published) != 0 || len(revoked) != 0 {
+	if len(published) != 0 || len(revoked) != 1 || revoked[0] != "bea/tok-1" {
 		t.Errorf("off: published %+v revoked %v", published, revoked)
 	}
 	pubMu.Unlock()
+	if e, _ := m.entry("bea"); e.MCPToken != "" || !e.Off {
+		t.Errorf("off keeps a token: %+v", e)
+	}
+	revoked = nil
 	if _, err := os.Stat(filepath.Join(dir, "server")); err != nil {
 		t.Errorf("data gone: %v", err)
 	}
@@ -261,8 +266,8 @@ func TestManagerLifecycle(t *testing.T) {
 	}
 	eventually(t, "on again", func() bool { s, _ := m.Status(t.Context(), "bea", false); return s.State == "running" })
 	after, _ := os.ReadFile(filepath.Join(dir, "nod.env"))
-	if string(before) != string(after) || len(tokens) != 1 {
-		t.Errorf("secrets changed or a new token: %d tokens", len(tokens))
+	if e, _ := m.entry("bea"); string(before) != string(after) || len(tokens) != 2 || e.MCPToken != "tok-1" {
+		t.Errorf("secrets changed or no new token: %d tokens %+v", len(tokens), e)
 	}
 	// A new password ended the token: a new one, the old connection taken away.
 	m.Token = func(user string) (string, string, error) {

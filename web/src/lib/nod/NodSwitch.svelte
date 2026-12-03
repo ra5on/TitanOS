@@ -117,6 +117,18 @@
 		}
 	}
 
+	async function retry() {
+		busy = true;
+		error = '';
+		try {
+			info = await api.post<Info>(path + '/retry', {});
+		} catch (err) {
+			error = apiErrorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+
 	async function update() {
 		busy = true;
 		error = '';
@@ -136,10 +148,22 @@
 		return parts.join(' · ');
 	}
 
+	const STEPS = ['pull', 'files', 'gate', 'guard', 'start', 'setup', 'token', 'remove', 'backup'];
+	function stepText(step: string): string {
+		return STEPS.includes(step) ? t(('nod169.step.' + step) as MessageKey) : step;
+	}
+
 	function stateText(s: Status): string {
-		if (s.state === 'failed') return t('nod169.state.failed', { step: s.error ?? '' });
+		if (s.state === 'failed') return t('nod169.state.failed', { step: stepText(s.error ?? '') });
 		return t(('nod169.state.' + s.state) as MessageKey);
 	}
+	// 1.80: a running Nod with something to say (an update not done, a
+	// token not renewed).
+	const note = $derived(
+		info?.nod?.state === 'running' && (info.nod.error === 'backup' || info.nod.error === 'token')
+			? t(('nod169.note.' + info.nod.error) as MessageKey)
+			: '',
+	);
 </script>
 
 {#if info?.available}
@@ -164,6 +188,13 @@
 		<p class="part nod-state" role="status">
 			{stateLine(info.nod)}
 		</p>
+		{#if note}<p class="part notice-warn nod-note">{note}</p>{/if}
+		{#if info.nod.state === 'failed'}
+			<p class="part">
+				<button class="btn" disabled={busy} onclick={retry}>{t('nod169.retry')}</button>
+			</p>
+			<p class="muted part">{t('nod169.retryHint')}</p>
+		{/if}
 		{#if info.nod.update}
 			<p class="part">
 				<button class="btn" disabled={busy} onclick={update}
@@ -352,7 +383,8 @@
 		display: grid;
 		gap: 5px;
 	}
-	.nod-state {
+	.nod-state,
+	.nod-note {
 		overflow-wrap: anywhere;
 	}
 </style>

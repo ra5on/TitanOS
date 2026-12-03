@@ -4,10 +4,14 @@
 	// says by postMessage that the browser reached the app; no word in time,
 	// or no name the browser can reach (IP address, tunnel), and the window
 	// takes the remote view (onfallback).
+	// 1.80: the enter page asks the app first; "not answering yet" (Nod while
+	// it starts) shows a hint and asks again every few seconds instead of
+	// taking the remote view or showing the proxy's error.
 	import { onDestroy, onMount, type Snippet } from 'svelte';
 	import { api } from '../api.ts';
 	import { t } from '../i18n/index.svelte.ts';
-	import { DIRECT_WAIT_MS, isDirectHello } from './direct.ts';
+	import AppWaiting from './AppWaiting.svelte';
+	import { DIRECT_RETRY_MS, DIRECT_WAIT_MS, directAnswer } from './direct.ts';
 
 	let {
 		app,
@@ -23,47 +27,80 @@
 
 	let src = $state('');
 	let ready = $state(false);
+	let waiting = $state(false);
 	let origin = '';
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	let gone = false;
 
 	function hello(event: MessageEvent) {
-		if (!origin || event.origin !== origin || !isDirectHello(event.data)) return;
-		ready = true;
+		if (!origin || event.origin !== origin) return;
+		const answer = directAnswer(event.data);
+		if (!answer) return;
 		clearTimeout(timer);
+		if (answer === 'ok') {
+			ready = true;
+			waiting = false;
+			return;
+		}
+		// The name was reached, the app does not answer yet: ask again.
+		waiting = true;
+		clearTimeout(retry);
+		retry = setTimeout(enter, DIRECT_RETRY_MS);
 	}
 
-	onMount(() => {
-		window.addEventListener('message', hello);
+	/** A fresh entry (the token of the last one is used up). */
+	function enter() {
+		clearTimeout(retry);
+		clearTimeout(timer);
+		ready = false;
 		api
 			.post<{ url: string }>(`/apps/${encodeURIComponent(app)}/window?direct=1`)
 			.then((res) => {
+				if (gone) return;
 				const url = new URL(res.url);
 				if (url.protocol !== 'https:') throw new Error('not https');
 				origin = url.origin;
 				src = url.href;
 				timer = setTimeout(() => {
-					if (!ready) onfallback();
+					if (!ready && !gone) onfallback();
 				}, DIRECT_WAIT_MS);
 			})
-			.catch(() => onfallback());
+			.catch(() => !gone && onfallback());
+	}
+
+	onMount(() => {
+		window.addEventListener('message', hello);
+		enter();
 	});
 	onDestroy(() => {
+		gone = true;
 		window.removeEventListener('message', hello);
 		clearTimeout(timer);
+		clearTimeout(retry);
 	});
 </script>
 
 <div class="direct">
 	{#if src}
-		<iframe
-			{src}
-			{title}
-			class:hidden={!ready}
-			referrerpolicy="no-referrer"
-			allow="clipboard-read; clipboard-write; fullscreen; autoplay; microphone"
-		></iframe>
+		{#key src}
+			<iframe
+				{src}
+				{title}
+				class:hidden={!ready}
+				referrerpolicy="no-referrer"
+				allow="clipboard-read; clipboard-write; fullscreen; autoplay; microphone"
+			></iframe>
+		{/key}
 	{/if}
-	{#if !ready}
+	{#if waiting && !ready}
+		<AppWaiting
+			title={t('desktop.direct.waiting', { app: title })}
+			text={t('desktop.direct.waitingText', { app: title })}
+			onretry={enter}
+			{splash}
+		/>
+	{:else if !ready}
 		<div class="splash" role="status" aria-live="polite">
 			{@render splash?.()}
 			<span class="muted">{t('desktop.direct.starting')}</span>

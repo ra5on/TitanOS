@@ -38,6 +38,7 @@ const container = (name, o = {}) => ({
   memoryBytes: o.mem ?? 180e6,
   cpuHistory: [],
   webui: o.webui ?? "",
+  ...(o.proxyUrl ? { proxyUrl: o.proxyUrl } : {}),
   publicUrl: "",
   icon: "",
   updateAvailable: !!o.update,
@@ -51,6 +52,7 @@ const containers = () => [
     mem: 1.4e9,
     webui: "2283",
     ports: [port(2283)],
+    proxyUrl: "https://immich.titan.local",
   }),
   container("immich-ml", {
     app: "immich",
@@ -124,6 +126,12 @@ try {
     // One row per app; the stack is one row.
     assert.equal(await table(frame).locator(".app-row[data-app]").count(), 4);
     assert.match(await row(frame, "immich").innerText(), /3 Container/);
+    // 1.80: "Öffnen" goes to the NAS's address with the app's port, not
+    // to the HTTPS name (which stays in the menu).
+    assert.equal(
+      await row(frame, "immich").getByRole("link", { name: "Öffnen" }).getAttribute("href"),
+      "http://192.168.1.20:2283/",
+    );
     assert.match(await row(frame, "frigate").innerText(), /Host-Netz/);
     assert.doesNotMatch(await row(frame, "jellyfin").innerText(), /Host-Netz/);
     // State as text with a mark, never colour alone.

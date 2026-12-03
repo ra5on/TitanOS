@@ -88,6 +88,9 @@ func TestHomeAppLinksInHTML(t *testing.T) {
 		"/agent":         {"/agent.webmanifest", "/icons/agent2-180.png", `content="TitanOS Agent"`},
 		"/agent/x":       {"/agent.webmanifest", "/icons/agent2-180.png"},
 		"/notizen?app=1": {"/notizen.webmanifest", "/icons/notes-180.png", `content="Notizen"`},
+		// 1.80: the account's own Nod as a page of its own.
+		"/nod":   {"/nod.webmanifest", "/icons/nod-180.png", `content="Nod"`},
+		"/nod/x": {"/nod.webmanifest", "/icons/nod-180.png"},
 	} {
 		b := get(path)
 		for _, w := range want {
@@ -98,5 +101,8 @@ func TestHomeAppLinksInHTML(t *testing.T) {
 	}
 	if strings.Contains(get("/notizenx"), "notes-180") {
 		t.Fatal("not a Notizen path")
+	}
+	if strings.Contains(get("/nodes"), "nod-180") {
+		t.Fatal("not a Nod path")
 	}
 }

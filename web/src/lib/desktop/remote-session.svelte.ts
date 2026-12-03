@@ -179,6 +179,10 @@ export class RemoteSession extends RemoteMedia {
 			case 'mode':
 				this.streamMode = msg.mode;
 				break;
+			case 'open':
+				// Never opened by itself: the page shows the address and asks.
+				this.openAsk = msg.url;
+				break;
 			case 'clipboard':
 				this.remoteClip = msg.text;
 				this.copied = false;
