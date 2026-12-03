@@ -411,7 +411,7 @@ func (s *Server) personalFence(ctx context.Context, u auth.User, id, token strin
 		if j.Phase != "ready" || j.Status != "running" || p.Claim != token || a.Settings.Paused {
 			return errPersonalConflict
 		}
-		c := personalCap(s.personal.tools[req.Tool], a)
+		c := personalCap(s.personal.tools[req.Tool], a, s.personalFresh(u))
 		if c.Effective == pa.Never || (c.Effective == pa.Ask && !p.ReadOK) {
 			return errPersonalDenied
 		}

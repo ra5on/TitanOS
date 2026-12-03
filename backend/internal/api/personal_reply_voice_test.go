@@ -55,7 +55,6 @@ func TestPersonalReplyVoiceIsBoundToOneFinishedLocalAnswer(t *testing.T) {
 		t.Helper()
 		personalHTTP[map[string]any](t, ts, ts.client, "PUT", path, map[string]any{"rights": map[string]pa.Level{personalReplyVoiceID: speechLevel, "chat.ask": chatLevel}})
 	}
-	rights("/limits/alex", pa.Auto, pa.Auto)
 	rights("/settings", pa.Ask, pa.Auto)
 	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "voice-original", Tool: "chat.ask", Prompt: "Nur der Auftrag, nicht die vorzulesende Antwort."})
 	path := personalBase + "/jobs/" + j.ID + "/speech"
@@ -128,7 +127,6 @@ func TestPersonalReplyVoiceIsBoundToOneFinishedLocalAnswer(t *testing.T) {
 	if res, _ := ts.do(client, "POST", "/api/v1/login", credentials{Name: guest.Name, Password: testPassword}); res.StatusCode != 200 {
 		t.Fatal(res.StatusCode)
 	}
-	rights("/limits/bea", pa.Ask, pa.Ask)
 	check(playReply(ctx, client, url, "", true), 404)
 	other := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{Tool: "agent.example", RequestID: "not-a-chat"})
 	workOne(t, s)
@@ -173,7 +171,7 @@ func TestPersonalReplyVoiceIsBoundToOneFinishedLocalAnswer(t *testing.T) {
 			rights("/settings", pa.Never, pa.Auto)
 			rights("/settings", pa.Auto, pa.Auto)
 		case "admin-revoke":
-			rights("/limits/alex", pa.Auto, pa.Never)
+			rights("/settings", pa.Auto, pa.Never)
 		case "resource-epoch":
 			s.personalEntitlementsChanged(u.Name)
 		case "client-stop":
@@ -202,7 +200,7 @@ func TestPersonalReplyVoiceIsBoundToOneFinishedLocalAnswer(t *testing.T) {
 		}
 		cancel()
 		if reason == "admin-revoke" {
-			rights("/limits/alex", pa.Auto, pa.Auto)
+			rights("/settings", pa.Auto, pa.Auto)
 		}
 	}
 }

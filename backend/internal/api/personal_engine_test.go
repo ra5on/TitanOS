@@ -101,7 +101,7 @@ func TestPersonalAgentIsolatesAccountsAndPersistsRestart(t *testing.T) {
 	if res, _ := ts.do(client, "GET", personalBase+"/jobs/"+job.ID, nil); res.StatusCode != 404 {
 		t.Fatal(res.StatusCode)
 	}
-	if res, _ := ts.do(client, "PUT", personalBase+"/limits/alex", map[string]any{"rights": map[string]string{}}); res.StatusCode != 403 {
+	if res, _ := ts.do(client, "PUT", personalBase+"/limits/alex", map[string]any{"nas": true}); res.StatusCode != 403 {
 		t.Fatal(res.StatusCode)
 	}
 	if code, _ := s.internalAs(t.Context(), guest, "GET", personalBase+"/state", nil); code != 403 {
@@ -165,12 +165,12 @@ func TestPersonalAgentFreshPreviewRevocationAndDurableFence(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	approve(j.Token)
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{tool.ID: "never"}})
+	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{tool.ID: "never"}})
 	workOne(t, s)
 	if j = get(); j.Status != "failed" || effects != 0 {
 		t.Fatal(j, effects)
 	}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{tool.ID: "auto"}})
+	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{tool.ID: "auto"}})
 	job = personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{Tool: tool.ID, RequestID: "publish-2"})
 	workOne(t, s)
 	approve(get().Token)
@@ -481,7 +481,7 @@ func TestPersonalAgentConsentAtNativeBoundaryAndVerifiedReceipt(t *testing.T) {
 			finished := make(chan error, 1)
 			go func() { _, err := s.personalStep(t.Context(), lease, true); finished <- err }()
 			<-checkpoint
-			personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{tool.ID: "never"}})
+			personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{tool.ID: "never"}})
 			close(proceed)
 			if err := <-finished; err != nil {
 				t.Fatal(err)

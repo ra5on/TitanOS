@@ -61,7 +61,6 @@ func TestPersonalNativeOfficeSelectionIsBoundToRevisionAndRegions(t *testing.T) 
 	}
 	last.Ref["paragraph"] = "1"
 	req := pa.Request{Tool: "office.inspect", Sources: []pa.Source{first, last}, RequestID: "native-region"}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]pa.Level{"office.inspect": pa.Auto}})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]pa.Level{"office.inspect": pa.Auto}})
 	res, body := ts.request("POST", personalBase+"/contexts", map[string]any{"sources": req.Sources, "tool": req.Tool})
 	var handoff map[string]string

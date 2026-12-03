@@ -102,7 +102,7 @@ func (s *Server) personalUpload(w http.ResponseWriter, r *http.Request) {
 	defer root.Close()
 	created := false
 	err = s.personalAccountTx(root, u, true, func(a *personalAccount) error {
-		if personalCap(s.personal.tools["attachment.read"], a).Effective == pa.Never {
+		if personalCap(s.personal.tools["attachment.read"], a, s.personalFresh(currentUser(r))).Effective == pa.Never {
 			return errPersonalDenied
 		}
 		used := 0

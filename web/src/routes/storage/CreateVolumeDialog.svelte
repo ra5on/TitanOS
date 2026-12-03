@@ -16,6 +16,7 @@
 	import SmrWarning from './SmrWarning.svelte';
 	import { isUsable } from './labels.ts';
 	import Segments from '#lib/components/Segments.svelte';
+	import VolumeChecksStep, { type PlannedChecks } from './VolumeChecksStep.svelte';
 
 	type Props = { disks: Disk[]; taken: string[]; onclose: () => void; ondone: () => void };
 	let { disks, taken, onclose, ondone }: Props = $props();
@@ -65,6 +66,15 @@
 			(password.length >= 8 && password.length <= 512 && repeat === password && understood),
 	);
 	let working = $state(false);
+	// 1.78: after creating, the step that plans the chosen checks.
+	let planned = $state<PlannedChecks | null>(null);
+	let created = $state('');
+	let plannedChecks = $state({
+		parity: false,
+		smartShort: false,
+		smartLong: false,
+		snapshots: false,
+	});
 	let error = $state<{ text: string; detail: string } | null>(null);
 
 	const usable = $derived(disks.filter(isUsable));
@@ -135,7 +145,8 @@
 		working = true;
 		error = null;
 		try {
-			await api.post('/storage/volumes', {
+			const sentChecks = { ...checks, snapshots: filesystem === 'btrfs' && checks.snapshots };
+			const answer = await api.post<{ checks?: PlannedChecks } | undefined>('/storage/volumes', {
 				name,
 				level,
 				filesystem,
@@ -143,11 +154,18 @@
 				erase: $state.snapshot(selected),
 				identities: $state.snapshot(selectionIdentities),
 				encrypt: encrypt || undefined,
-				checks: { ...checks, snapshots: filesystem === 'btrfs' && checks.snapshots },
+				checks: sentChecks,
 				password: encrypt ? password : undefined,
 			});
 			password = '';
 			repeat = '';
+			if (answer?.checks && Object.values(sentChecks).some(Boolean)) {
+				created = name;
+				plannedChecks = sentChecks;
+				planned = answer.checks;
+				working = false;
+				return;
+			}
 			ondone();
 		} catch (err) {
 			const code = err instanceof ApiError ? err.code : 'internal';
@@ -164,250 +182,269 @@
 	}
 </script>
 
-<Dialog title={t('create.title')} wide locked={working} {onclose}>
-	<!-- PLAN 72: cards with rows like every settings card (label and hint left, control right). -->
-	<form onsubmit={(event) => event.preventDefault()}>
-		<section class="tile ui-card">
-			<div class="set-row">
-				<label class="set-label" for="volume-name"
-					>{t('create.name')}<small id="volume-name-hint" class="set-hint" class:problem={nameError}
-						>{nameError || t('create.nameHint')}</small
-					></label
-				>
-				<span class="set-control">
-					<!-- svelte-ignore a11y_autofocus -->
-					<input
-						id="volume-name"
-						class="field mono name"
-						type="text"
-						bind:value={name}
-						maxlength="12"
-						autocapitalize="none"
-						spellcheck="false"
-						autofocus
-						aria-describedby="volume-name-hint"
-					/>
-				</span>
-			</div>
-			<div class="set-row">
-				<span class="set-label"
-					><span>{t('create.filesystem')}<HelpTip term="filesystem" /></span><span class="set-hint"
-						>{t(`fs.${filesystem}Desc`)}</span
-					></span
-				>
-				<span class="set-control">
-					<Segments
-						compact
-						label={t('create.filesystem')}
-						options={FILESYSTEMS.map((id) => ({ value: id, label: t(`fs.${id}`) }))}
-						value={filesystem}
-						onchange={pickFilesystem}
-					/>
-				</span>
-			</div>
-			<div class="set-row">
-				<span class="set-label"
-					><span>{t('create.level')}<HelpTip term="raid" /></span><span class="set-hint"
-						>{t(`level.${level}Desc`)}
-						{#if filesystem === 'btrfs'}{t('create.btrfsProfiles')}{:else if level !== 'raid0'}{t(
-								'create.bitmap',
-							)}<HelpTip term="bitmap" />{/if}</span
-					></span
-				>
-				<span class="set-control">
-					<Segments
-						compact
-						label={t('create.level')}
-						options={levels.map((entry) => ({ value: entry.id, label: t(`level.${entry.id}`) }))}
-						bind:value={level}
-					/>
-				</span>
-			</div>
-			{#if level === 'raid0' || level === 'single'}<div class="set-row wide">
-					<p class="notice-warn" role="alert">
-						{t(level === 'single' ? 'create.singleWarning' : 'create.raid0Warning')}
-					</p>
-				</div>{/if}
-		</section>
-
-		<section class="tile ui-card">
-			<div class="card-head">
-				<h3>{t('create.disks')}</h3>
-				<span class="card-meta"
-					>{t('create.capacity')}: <span class="mono">{capacity.text}</span></span
-				>
-			</div>
-			<div class="card-body">
-				<DiskPicker {disks} bind:selected name="volume-disks" onselect={remember} />
-				<SmrWarning {level} {selected} />
-				{#if staleSelection}
-					<p class="notice-warn" role="alert">{t('create.changedDisks')}</p>
-					<button
-						type="button"
-						class="btn"
-						onclick={() => {
-							selected = [];
-							selectionIdentities = {};
-						}}>{t('create.clearSelection')}</button
+<Dialog title={t('create.title')} wide locked={working} onclose={planned ? ondone : onclose}>
+	{#if planned}
+		<div class="step-wrap">
+			<VolumeChecksStep volume={created} checks={plannedChecks} {planned} {ondone} />
+		</div>
+	{:else}
+		<!-- PLAN 72: cards with rows like every settings card (label and hint left, control right). -->
+		<form onsubmit={(event) => event.preventDefault()}>
+			<section class="tile ui-card">
+				<div class="set-row">
+					<label class="set-label" for="volume-name"
+						>{t('create.name')}<small
+							id="volume-name-hint"
+							class="set-hint"
+							class:problem={nameError}>{nameError || t('create.nameHint')}</small
+						></label
 					>
+					<span class="set-control">
+						<!-- svelte-ignore a11y_autofocus -->
+						<input
+							id="volume-name"
+							class="field mono name"
+							type="text"
+							bind:value={name}
+							maxlength="12"
+							autocapitalize="none"
+							spellcheck="false"
+							autofocus
+							aria-describedby="volume-name-hint"
+						/>
+					</span>
+				</div>
+				<div class="set-row">
+					<span class="set-label"
+						><span>{t('create.filesystem')}<HelpTip term="filesystem" /></span><span
+							class="set-hint">{t(`fs.${filesystem}Desc`)}</span
+						></span
+					>
+					<span class="set-control">
+						<Segments
+							compact
+							label={t('create.filesystem')}
+							options={FILESYSTEMS.map((id) => ({ value: id, label: t(`fs.${id}`) }))}
+							value={filesystem}
+							onchange={pickFilesystem}
+						/>
+					</span>
+				</div>
+				<div class="set-row">
+					<span class="set-label"
+						><span>{t('create.level')}<HelpTip term="raid" /></span><span class="set-hint"
+							>{t(`level.${level}Desc`)}
+							{#if filesystem === 'btrfs'}{t('create.btrfsProfiles')}{:else if level !== 'raid0'}{t(
+									'create.bitmap',
+								)}<HelpTip term="bitmap" />{/if}</span
+						></span
+					>
+					<span class="set-control">
+						<Segments
+							compact
+							label={t('create.level')}
+							options={levels.map((entry) => ({ value: entry.id, label: t(`level.${entry.id}`) }))}
+							bind:value={level}
+						/>
+					</span>
+				</div>
+				{#if level === 'raid0' || level === 'single'}<div class="set-row wide">
+						<p class="notice-warn" role="alert">
+							{t(level === 'single' ? 'create.singleWarning' : 'create.raid0Warning')}
+						</p>
+					</div>{/if}
+			</section>
+
+			<section class="tile ui-card">
+				<div class="card-head">
+					<h3>{t('create.disks')}</h3>
+					<span class="card-meta"
+						>{t('create.capacity')}: <span class="mono">{capacity.text}</span></span
+					>
+				</div>
+				<div class="card-body">
+					<DiskPicker {disks} bind:selected name="volume-disks" onselect={remember} />
+					<SmrWarning {level} {selected} />
+					{#if staleSelection}
+						<p class="notice-warn" role="alert">{t('create.changedDisks')}</p>
+						<button
+							type="button"
+							class="btn"
+							onclick={() => {
+								selected = [];
+								selectionIdentities = {};
+							}}>{t('create.clearSelection')}</button
+						>
+					{/if}
+					{#if taken.length === 0}<p class="muted small">{t('create.firstFolders')}</p>{/if}
+				</div>
+			</section>
+
+			<section class="tile ui-card">
+				<div class="card-head"><h3>{t('create.checks')}<HelpTip term="checks" /></h3></div>
+				<p class="set-row wide muted small">{t('create.checksIntro')}</p>
+				<div class="set-row">
+					<label class="set-label" for="check-parity"
+						>{t(filesystem === 'btrfs' ? 'create.checkScrub' : 'create.checkParity')}<span
+							class="set-hint"
+							>{t(
+								filesystem === 'btrfs' ? 'create.checkScrubHint' : 'create.checkParityHint',
+							)}</span
+						></label
+					>
+					<span class="set-control end"
+						><input
+							id="check-parity"
+							type="checkbox"
+							class="switch"
+							bind:checked={checks.parity}
+						/></span
+					>
+				</div>
+				<div class="set-row">
+					<label class="set-label" for="check-short"
+						>{t('create.checkSmartShort')}<span class="set-hint"
+							>{t('create.checkSmartShortHint')}</span
+						></label
+					>
+					<span class="set-control end"
+						><input
+							id="check-short"
+							type="checkbox"
+							class="switch"
+							bind:checked={checks.smartShort}
+						/></span
+					>
+				</div>
+				<div class="set-row">
+					<label class="set-label" for="check-long"
+						>{t('create.checkSmartLong')}<span class="set-hint"
+							>{t('create.checkSmartLongHint')}</span
+						></label
+					>
+					<span class="set-control end"
+						><input
+							id="check-long"
+							type="checkbox"
+							class="switch"
+							bind:checked={checks.smartLong}
+						/></span
+					>
+				</div>
+				<div class="set-row">
+					<label class="set-label" class:unavailable={filesystem !== 'btrfs'} for="check-snapshots"
+						>{t('create.checkSnapshots')}<span class="set-hint" id="no-snapshots"
+							>{t(
+								filesystem === 'btrfs' ? 'create.checkSnapshotsHint' : 'create.noSnapshots',
+							)}</span
+						></label
+					>
+					<span class="set-control end">
+						{#if filesystem === 'btrfs'}<input
+								id="check-snapshots"
+								type="checkbox"
+								class="switch"
+								bind:checked={checks.snapshots}
+							/>{:else}<input
+								id="check-snapshots"
+								type="checkbox"
+								class="switch"
+								checked={false}
+								disabled
+								aria-describedby="no-snapshots"
+							/>{/if}
+					</span>
+				</div>
+			</section>
+
+			<section class="tile ui-card">
+				<div class="set-row">
+					<label class="set-label" for="volume-encrypt"
+						><span>{t('crypt.createEncrypt')}<HelpTip term="luks" /></span><span class="set-hint"
+							>{t('crypt.createEncryptDesc')}</span
+						></label
+					>
+					<span class="set-control end"
+						><input
+							id="volume-encrypt"
+							type="checkbox"
+							class="switch"
+							bind:checked={encrypt}
+						/></span
+					>
+				</div>
+				{#if encrypt}
+					<div class="set-row">
+						<label class="set-label" for="volume-password">{t('crypt.password')}</label>
+						<span class="set-control"
+							><input
+								id="volume-password"
+								class="field"
+								type="password"
+								autocomplete="new-password"
+								bind:value={password}
+								maxlength="512"
+							/></span
+						>
+					</div>
+					<div class="set-row">
+						<label class="set-label" for="volume-repeat"
+							>{t('crypt.repeat')}{#if passwordProblem}<small class="set-hint problem"
+									>{passwordProblem}</small
+								>{/if}</label
+						>
+						<span class="set-control"
+							><input
+								id="volume-repeat"
+								class="field"
+								type="password"
+								autocomplete="new-password"
+								bind:value={repeat}
+								maxlength="512"
+							/></span
+						>
+					</div>
+					<div class="set-row wide">
+						<p class="notice-warn" role="alert">{t('crypt.createWarning')}</p>
+						<label class="confirm">
+							<input type="checkbox" bind:checked={understood} />
+							<span>{t('crypt.createUnderstood')}</span>
+						</label>
+					</div>
 				{/if}
-				{#if taken.length === 0}<p class="muted small">{t('create.firstFolders')}</p>{/if}
-			</div>
-		</section>
+			</section>
 
-		<section class="tile ui-card">
-			<div class="card-head"><h3>{t('create.checks')}<HelpTip term="checks" /></h3></div>
-			<p class="set-row wide muted small">{t('create.checksIntro')}</p>
-			<div class="set-row">
-				<label class="set-label" for="check-parity"
-					>{t(filesystem === 'btrfs' ? 'create.checkScrub' : 'create.checkParity')}<span
-						class="set-hint"
-						>{t(filesystem === 'btrfs' ? 'create.checkScrubHint' : 'create.checkParityHint')}</span
-					></label
-				>
-				<span class="set-control end"
-					><input
-						id="check-parity"
-						type="checkbox"
-						class="switch"
-						bind:checked={checks.parity}
-					/></span
-				>
-			</div>
-			<div class="set-row">
-				<label class="set-label" for="check-short"
-					>{t('create.checkSmartShort')}<span class="set-hint"
-						>{t('create.checkSmartShortHint')}</span
-					></label
-				>
-				<span class="set-control end"
-					><input
-						id="check-short"
-						type="checkbox"
-						class="switch"
-						bind:checked={checks.smartShort}
-					/></span
-				>
-			</div>
-			<div class="set-row">
-				<label class="set-label" for="check-long"
-					>{t('create.checkSmartLong')}<span class="set-hint">{t('create.checkSmartLongHint')}</span
-					></label
-				>
-				<span class="set-control end"
-					><input
-						id="check-long"
-						type="checkbox"
-						class="switch"
-						bind:checked={checks.smartLong}
-					/></span
-				>
-			</div>
-			<div class="set-row">
-				<label class="set-label" class:unavailable={filesystem !== 'btrfs'} for="check-snapshots"
-					>{t('create.checkSnapshots')}<span class="set-hint" id="no-snapshots"
-						>{t(filesystem === 'btrfs' ? 'create.checkSnapshotsHint' : 'create.noSnapshots')}</span
-					></label
-				>
-				<span class="set-control end">
-					{#if filesystem === 'btrfs'}<input
-							id="check-snapshots"
-							type="checkbox"
-							class="switch"
-							bind:checked={checks.snapshots}
-						/>{:else}<input
-							id="check-snapshots"
-							type="checkbox"
-							class="switch"
-							checked={false}
-							disabled
-							aria-describedby="no-snapshots"
-						/>{/if}
-				</span>
-			</div>
-		</section>
+			{#if capacity.ok}
+				<label class="confirm">
+					<input type="checkbox" bind:checked={confirmed} />
+					<span
+						>{t('create.eraseConfirm', { disks: chosen.map((disk) => disk.name).join(', ') })}</span
+					>
+				</label>
+			{/if}
 
-		<section class="tile ui-card">
-			<div class="set-row">
-				<label class="set-label" for="volume-encrypt"
-					><span>{t('crypt.createEncrypt')}<HelpTip term="luks" /></span><span class="set-hint"
-						>{t('crypt.createEncryptDesc')}</span
-					></label
-				>
-				<span class="set-control end"
-					><input id="volume-encrypt" type="checkbox" class="switch" bind:checked={encrypt} /></span
-				>
-			</div>
-			{#if encrypt}
-				<div class="set-row">
-					<label class="set-label" for="volume-password">{t('crypt.password')}</label>
-					<span class="set-control"
-						><input
-							id="volume-password"
-							class="field"
-							type="password"
-							autocomplete="new-password"
-							bind:value={password}
-							maxlength="512"
-						/></span
-					>
-				</div>
-				<div class="set-row">
-					<label class="set-label" for="volume-repeat"
-						>{t('crypt.repeat')}{#if passwordProblem}<small class="set-hint problem"
-								>{passwordProblem}</small
-							>{/if}</label
-					>
-					<span class="set-control"
-						><input
-							id="volume-repeat"
-							class="field"
-							type="password"
-							autocomplete="new-password"
-							bind:value={repeat}
-							maxlength="512"
-						/></span
-					>
-				</div>
-				<div class="set-row wide">
-					<p class="notice-warn" role="alert">{t('crypt.createWarning')}</p>
-					<label class="confirm">
-						<input type="checkbox" bind:checked={understood} />
-						<span>{t('crypt.createUnderstood')}</span>
-					</label>
+			{#if error}
+				<div class="notice-error" role="alert">
+					{error.text}{#if error.detail}<pre>{error.detail}</pre>{/if}
 				</div>
 			{/if}
-		</section>
 
-		{#if capacity.ok}
-			<label class="confirm">
-				<input type="checkbox" bind:checked={confirmed} />
-				<span
-					>{t('create.eraseConfirm', { disks: chosen.map((disk) => disk.name).join(', ') })}</span
+			<div class="dialog-actions">
+				<span class="working" role="status">{working ? t('create.working') : ''}</span>
+				<button type="button" class="btn" onclick={onclose} disabled={working}
+					>{t('common.cancel')}</button
 				>
-			</label>
-		{/if}
-
-		{#if error}
-			<div class="notice-error" role="alert">
-				{error.text}{#if error.detail}<pre>{error.detail}</pre>{/if}
+				<button type="button" class="btn btn-warn" disabled={!ready} onclick={submit}
+					>{t('create.submit')}</button
+				>
 			</div>
-		{/if}
-
-		<div class="dialog-actions">
-			<span class="working" role="status">{working ? t('create.working') : ''}</span>
-			<button type="button" class="btn" onclick={onclose} disabled={working}
-				>{t('common.cancel')}</button
-			>
-			<button type="button" class="btn btn-warn" disabled={!ready} onclick={submit}
-				>{t('create.submit')}</button
-			>
-		</div>
-	</form>
+		</form>
+	{/if}
 </Dialog>
 
 <style>
-	form {
+	form,
+	.step-wrap {
 		display: flex;
 		flex-direction: column;
 		gap: var(--gap, var(--space-4));

@@ -46,8 +46,6 @@ func TestPersonalRecurringInvoiceCreatesOneWorksheetPerMail(t *testing.T) {
 		}
 	}
 	installTools()
-	limits := map[string]string{"mail.watch": "auto", "mail.summarize": "auto", "office.table": "auto"}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": limits})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{"mail.watch": "auto", "mail.summarize": "auto", "office.table": "ask"}})
 	sk := pa.Skill{ID: "recurring-invoices-001", Title: "Rechnungen erfassen", Sender: "billing@example.org", Trigger: "mail", Approval: "inherit",
 		Steps: []string{"mail.summarize", "office.table"}, StepArgs: map[string]json.RawMessage{"office.table": json.RawMessage(`{"name":"Rechnung.xlsx"}`)},

@@ -125,7 +125,7 @@ func (s *Server) personalCommitContext(ctx context.Context, u auth.User, id, tok
 			}
 			for _, tool := range p.Steps[:p.Index+1] {
 				t, ok := s.personal.tools[tool]
-				if !ok || personalCap(t, a).Effective == pa.Never {
+				if !ok || personalCap(t, a, s.personalFresh(current)).Effective == pa.Never {
 					return errPersonalDenied
 				}
 			}

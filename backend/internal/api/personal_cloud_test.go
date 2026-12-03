@@ -39,7 +39,7 @@ func TestPersonalCloudTools(t *testing.T) {
 		json.Unmarshal(data, &out)
 		return res.StatusCode, out
 	}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{"chat.cloud": "ask"}})
+	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"cloud": true})
 	if code, _ := model(map[string]any{"cloud": "gpt-test", "key": "sk-test", "tools": true}); code != http.StatusForbidden {
 		t.Fatalf("tools without the administrator: %d", code)
 	}

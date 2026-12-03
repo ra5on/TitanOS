@@ -28,14 +28,8 @@ func lowerLevel(a, b pa.Level) pa.Level {
 	}
 	return pa.Auto
 }
-func personalCap(t personalTool, a *personalAccount) pa.Capability {
-	ceiling := t.Default
-	if !levelValid(ceiling) {
-		ceiling = pa.Never
-	}
-	if limit, ok := a.Limits[t.ID]; ok {
-		ceiling = limit
-	}
+func personalCap(t personalTool, a *personalAccount, u auth.User) pa.Capability {
+	ceiling := personalCeiling(t, a, u)
 	preferred := personalPreferred(t)
 	pref, ok := a.Settings.Rights[t.ID]
 	if !ok {
@@ -57,12 +51,96 @@ func personalCap(t personalTool, a *personalAccount) pa.Capability {
 	return c
 }
 
+// 1.78 (owner 03.12.2026: "Die ganzen Rechte kommen in den Agent … Admin
+// darf das NAS komplett steuern … die Benutzer nur ihre Daten … TitanOS
+// selber will ich in den Benutzereinstellungen haben"): the person sets
+// every right in the Agent; no ceiling per tool any more. What only an
+// administrator decides per account is whether the Agent may work on
+// TitanOS itself (personalNASCap) and whether it may use an external
+// provider (chat.cloud). Limits of before stay in the file for older
+// versions and are not read any more.
+
+// personalNASCap is a capability on TitanOS itself, not on the person's own
+// data: system, updates, storage, shares, apps, VMs, backups, network,
+// accounts, plugins. Files (nas.files.*) are the person's own; Home
+// Assistant has its own release per device (docs/rules/HOME-ASSISTANT.md).
+func personalNASCap(id string) bool {
+	if id == "backup.status" {
+		return true
+	}
+	if !strings.HasPrefix(id, "nas.") || strings.HasPrefix(id, "nas.files.") || strings.HasPrefix(id, "nas.home.") {
+		return false
+	}
+	return true
+}
+
+// personalNASAllowed says whether the Agent of u may work on TitanOS: an
+// administrator decides per account (ab Werk owners and administrators
+// yes, users no). It never gives more than the account may itself – the
+// routes and the catalog check the role as always.
+func personalNASAllowed(a *personalAccount, u auth.User) bool {
+	if a.NAS != nil {
+		return *a.NAS
+	}
+	return u.Role.CanAdminister()
+}
+
+// personalCloudAllowed says whether an administrator lets the account use
+// an external provider; before 1.78 that was the limit of chat.cloud.
+func personalCloudAllowed(a *personalAccount) bool {
+	if a.Cloud != nil {
+		return *a.Cloud
+	}
+	l, ok := a.Limits["chat.cloud"]
+	return ok && (l == pa.Ask || l == pa.Auto)
+}
+
+// personalFresh is u as the account is now: the role is part of the
+// ceiling. An account that is gone counts as a user (never more).
+func (s *Server) personalFresh(u auth.User) auth.User {
+	if s.opts.Users != nil {
+		if current, ok := s.opts.Users.Get(u.Name); ok && personalKey(current) == personalKey(u) {
+			return current
+		}
+	}
+	u.Role = auth.RoleUser
+	return u
+}
+
+// personalCeiling is the most the person may choose for t.
+func personalCeiling(t personalTool, a *personalAccount, u auth.User) pa.Level {
+	switch {
+	case t.ID == "chat.cloud":
+		if personalCloudAllowed(a) {
+			return pa.Auto
+		}
+		return pa.Never
+	case personalNASCap(t.ID):
+		if personalNASAllowed(a, u) {
+			return pa.Auto
+		}
+		return pa.Never
+	}
+	return pa.Auto
+}
+
+// personalReadFree are the reads that start without a card (1.78, owner:
+// "wenn er sich was ansieht, kann er das grundsätzlich machen … wenn er
+// was ändert, soll der User selber entscheiden"). A list, not "no Apply":
+// mail.watch starts watching at auto, speech records, chat.cloud sends
+// data away.
+var personalReadFree = map[string]bool{
+	"calendar.read": true, "calendar.free": true, "contacts.read": true, "reminders.read": true,
+	"mail.inbox": true, "mail.summarize": true, "mail.reply": true, "mail.event": true, "mail.followup": true, "mail.contact": true,
+	"files.read": true, "files.search": true, "attachment.read": true, "office.inspect": true, "backup.status": true,
+}
+
 // personalPreferred is the personal level of a capability while the account
 // chose none.
 func personalPreferred(t personalTool) pa.Level {
 	// 1.38 (owner 28.11.2026): a question to the local model changes nothing
 	// on the NAS and needs no approval; changes keep theirs.
-	if t.ID == "agent.example" || t.ID == "chat.ask" {
+	if t.ID == "agent.example" || t.ID == "chat.ask" || personalReadFree[t.ID] {
 		return pa.Auto
 	}
 	if levelValid(t.Preferred) {
@@ -75,14 +153,16 @@ func (s *Server) personalEffective(u auth.User, id string) (pa.Capability, error
 	if !ok {
 		return pa.Capability{}, errPersonalMissing
 	}
+	// The current account: its role is part of the ceiling.
+	current, ok := s.opts.Users.Get(u.Name)
+	if !ok || current.Disabled {
+		return pa.Capability{}, errPersonalDenied
+	}
+	u = current
 	var c pa.Capability
-	err := s.personalTxn(u, false, func(a *personalAccount) error { c = personalCap(t, a); return nil })
+	err := s.personalTxn(u, false, func(a *personalAccount) error { c = personalCap(t, a, u); return nil })
 	if err != nil {
 		return c, err
-	}
-	u, ok = s.opts.Users.Get(u.Name)
-	if !ok || u.Disabled {
-		return c, errPersonalDenied
 	}
 	if t.Available != nil {
 		if err := t.Available(u); err != nil {
@@ -95,7 +175,7 @@ func (s *Server) personalEffective(u auth.User, id string) (pa.Capability, error
 func (s *Server) personalCaps(u auth.User, a *personalAccount) []pa.Capability {
 	cs := make([]pa.Capability, 0, len(s.personal.tools))
 	for _, t := range s.personal.tools {
-		c := personalCap(t, a)
+		c := personalCap(t, a, u)
 		if t.Available != nil && t.Available(u) != nil {
 			c.Effective = pa.Never
 			c.Reason = "app"

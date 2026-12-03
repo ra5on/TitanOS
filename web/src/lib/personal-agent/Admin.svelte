@@ -4,28 +4,15 @@
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import { api, type User } from '#lib/api.ts';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
-	import { session } from '#lib/session.svelte.ts';
-	import {
-		agentState,
-		levels,
-		capabilityLimits,
-		saveLimits,
-		webSettings,
-		saveWebSettings,
-		type Level,
-		type Capability,
-	} from './api.ts';
-	import { msg, capTitle, appTitle } from './labels.ts';
+	import { webSettings, saveWebSettings } from './api.ts';
+	import { msg } from './labels.ts';
 	import ModelTuning from './ModelTuning.svelte';
-	import CloudToolsAdmin from './CloudToolsAdmin.svelte';
 	import './personal.css';
-	let users = $state<User[]>([]),
-		caps = $state<Capability[]>([]),
-		account = $state(''),
-		rights = $state<Record<string, Level>>({}),
-		defaults = $state<Record<string, Level>>({});
+	// 1.78 (owner 03.12.2026): the rights of an account are no longer set
+	// here – the person sets them in the Agent, and what an administrator
+	// decides (TitanOS, external AI) is in the account management
+	// (AgentAccess.svelte). This page keeps the model and the internet.
 	// 1.45: the person's own SearXNG for the Agent's web search; empty
 	// searches with DuckDuckGo.
 	let searx = $state(''),
@@ -71,30 +58,6 @@
 			speedBusy = false;
 		}
 	}
-	let busy = $state(false),
-		error = $state(''),
-		dirty = $state(false),
-		saved = $state(false),
-		ready = $state(false);
-	async function select(name: string) {
-		account = name;
-		ready = false;
-		dirty = false;
-		saved = false;
-		error = '';
-		rights = {};
-		if (!name) return;
-		try {
-			const data = await capabilityLimits(name);
-			if (account === name) {
-				rights = data.rights ?? {};
-				defaults = data.defaults ?? {};
-				ready = true;
-			}
-		} catch (e) {
-			if (account === name) error = apiErrorText(e);
-		}
-	}
 	onMount(() => {
 		void webSettings()
 			.then((v) => {
@@ -104,36 +67,7 @@
 				searxReady = true;
 			})
 			.catch((e) => (searxError = apiErrorText(e)));
-		void Promise.all([api.get<User[]>('/users'), agentState()])
-			.then(async ([list, state]) => {
-				users = list.filter((u) => u.role !== 'owner' || session.data?.user?.role === 'owner');
-				caps = state.capabilities;
-				await select(users[0]?.name ?? '');
-			})
-			.catch((e) => (error = apiErrorText(e)));
 	});
-	function choose(id: string, level: string) {
-		const next = { ...rights };
-		if (!level) delete next[id];
-		else next[id] = level as Level;
-		rights = next;
-		dirty = true;
-		saved = false;
-	}
-	async function save() {
-		if (!account || !ready || busy) return;
-		busy = true;
-		error = '';
-		try {
-			await saveLimits(account, rights);
-			dirty = false;
-			saved = true;
-		} catch (e) {
-			error = apiErrorText(e);
-		} finally {
-			busy = false;
-		}
-	}
 </script>
 
 <PageHead title={msg('admin')} />
@@ -142,20 +76,7 @@
      other page of the settings – field or choice at the right of its row,
      the save button below the rows of its group. -->
 <section class="pa-ui pa-admin">
-	<SettingGroup id="users" title={t('pa.userLimits')} desc={msg('limitsNote')}>
-		<SettingRow icon="person" title={msg('account')} for="pa-admin-account">
-			{#snippet control()}<select
-					id="pa-admin-account"
-					class="field"
-					value={account}
-					disabled={busy || dirty}
-					onchange={(e) => void select(e.currentTarget.value)}
-					>{#each users as u (u.name)}<option value={u.name}>{u.name}</option>{/each}</select
-				>{/snippet}
-		</SettingRow>
-	</SettingGroup>
 	<ModelTuning />
-	<CloudToolsAdmin {users} />
 	<SettingGroup id="web" title={t('pa.webSearch')} desc={msg('webSearchNote')}>
 		<SettingRow icon="search" title={msg('searx')} for="pa-admin-searx">
 			{#snippet control()}<input
@@ -222,32 +143,4 @@
 		</div>
 		{#if speedError}<p role="alert" class="notice-error">{speedError}</p>{/if}
 	</SettingGroup>
-	{#if error}<p role="alert" class="notice-error">{error}</p>{/if}
-	{#if ready}
-		{#each [...new Set(caps.map((c) => c.app))] as group (group)}
-			<SettingGroup id="rights-{group}" title={appTitle(group)}>
-				{#each caps.filter((c) => c.app === group) as c (c.id)}
-					<SettingRow title={capTitle(c)} for="pa-right-{c.id}">
-						{#snippet badge()}{#if c.sensitive}<span class="chip warn"
-									><Icon name="lock" size={14} />{msg('sensitive')}</span
-								>{/if}{/snippet}
-						{#snippet control()}<select
-								id="pa-right-{c.id}"
-								class="field"
-								value={rights[c.id] ?? ''}
-								onchange={(e) => choose(c.id, e.currentTarget.value)}
-								><option value="">{msg('default')} · {msg(defaults[c.id] ?? 'never')}</option
-								>{#each levels as level}<option value={level}>{msg(level)}</option>{/each}</select
-							>{/snippet}
-					</SettingRow>
-				{/each}
-			</SettingGroup>
-		{/each}
-		<div class="row-actions">
-			<button class="btn btn-primary" disabled={!dirty || busy} onclick={save}>{msg('save')}</button
-			>{#if dirty}<button class="btn" disabled={busy} onclick={() => select(account)}
-					>{msg('cancel')}</button
-				>{/if}{#if saved}<span class="chip ok" role="status">{msg('saved')}</span>{/if}
-		</div>
-	{/if}
 </section>

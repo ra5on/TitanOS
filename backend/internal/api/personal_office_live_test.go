@@ -79,7 +79,6 @@ func TestOfficeEditorSelectionLive(t *testing.T) {
 		levels["office.copy"] = pa.Ask
 	}
 	rights := map[string]any{"rights": levels}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", rights)
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", rights)
 	liveOfficeWorker(t, ts.server, browser)
 	if browser {

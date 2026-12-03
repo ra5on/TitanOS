@@ -78,7 +78,7 @@ func TestPersonalModelCredentialsAreIsolatedAndSealed(t *testing.T) {
 	if res, _ := ts.request("PUT", personalBase+"/model", in); res.StatusCode != 403 {
 		t.Fatal(res.StatusCode)
 	}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{"chat.cloud": "ask"}})
+	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"cloud": true})
 	view := personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/model", in)
 	b, _ := json.Marshal(view)
 	if strings.Contains(string(b), in["key"]) || view["keySet"] != true {

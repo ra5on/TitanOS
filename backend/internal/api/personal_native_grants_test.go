@@ -33,7 +33,6 @@ func TestPersonalShareRegrantWithUnwritableAgentMarker(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	rights := map[string]any{"rights": map[string]string{"office.compare": "auto"}}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/bea", rights)
 	personalHTTP[pa.State](t, ts, guest, "PUT", "/settings", rights)
 	for _, name := range []string{"A.txt", "B.txt"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("Preis: 15 EUR"), 0600); err != nil {

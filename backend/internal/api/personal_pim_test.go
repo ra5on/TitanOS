@@ -39,7 +39,6 @@ func TestPersonalNativeMailEditedDraftApprovalAndSMTPOutcomes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{"mail.send": "auto"}})
 			personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{"mail.send": "auto"}})
 			req := pa.Request{Tool: "mail.send", RequestID: "native-send", Sources: []pa.Source{ref}, Args: jsonPIM(savedReply{DraftUID: uid, DraftID: d.MessageID, DraftDate: d.Date.Format(time.RFC3339Nano)})}
 			j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", req)

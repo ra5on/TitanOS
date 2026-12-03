@@ -75,7 +75,7 @@ type storageArea struct {
 	smartHistory    *smarthistory.Recorder
 	shares          *shares.Manager
 	webSession      webSessionFunc
-	addVolumeChecks func(ctx context.Context, r *http.Request, req storage.CreateRequest, checks volumeChecks)
+	addVolumeChecks func(ctx context.Context, r *http.Request, req storage.CreateRequest, checks volumeChecks) volumeChecksResult
 }
 
 // storageArea is the area of the server.
@@ -257,8 +257,8 @@ func (a storageArea) handleCreateVolume(w http.ResponseWriter, r *http.Request) 
 		writeStorageError(w, r, "create volume", err)
 		return
 	}
-	a.addVolumeChecks(context.WithoutCancel(r.Context()), r, req, body.Checks)
-	w.WriteHeader(http.StatusCreated)
+	// 1.78: what became of the checks, for the step after creating.
+	writeJSON(w, http.StatusCreated, map[string]any{"checks": a.addVolumeChecks(context.WithoutCancel(r.Context()), r, req, body.Checks)})
 }
 
 func (a volumeUseArea) handleDeleteVolume(w http.ResponseWriter, r *http.Request) {

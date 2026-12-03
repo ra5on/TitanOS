@@ -400,7 +400,6 @@ func TestPersonalAgentUpdateDeleteNeedApproval(t *testing.T) {
 		t.Fatalf("approved update not written: %+v", j)
 	}
 	// Delete is sensitive: even at auto it waits for the card.
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{"calendar.delete": "auto"}})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{"calendar.delete": "auto"}})
 	d := run("del", "calendar_delete", `{"id":"cal:privat/a.ics"}`)
 	if d.Status != "waiting" || d.Phase != "approval" {

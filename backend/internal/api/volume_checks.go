@@ -1,7 +1,9 @@
 package api
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -68,12 +70,29 @@ func (s *Server) volumeUseArea() volumeUseArea {
 		internalAs:   s.internalAs}
 }
 
-// addVolumeChecks adds the chosen checks of a new volume as maintenance
-// jobs, through the same route as the maintenance page so that the same
-// rules apply. A failure is logged; the volume is there either way.
-func (a volumeUseArea) addVolumeChecks(ctx context.Context, r *http.Request, req storage.CreateRequest, checks volumeChecks) {
-	if !checks.any() || a.maintenance() == nil {
-		return
+// volumeChecksResult is what became of the checks of a volume (1.78,
+// owner 03.12.2026: "danach muss ich sie manuell selber anlegen … da wäre
+// so ein Durchlaufdialog … sinnvoll"): the jobs that were planned, for the
+// step after creating where the person sets their times or drops them, or
+// why none could be planned.
+type volumeChecksResult struct {
+	Jobs    []maintenance.Job `json:"jobs"`
+	Error   string            `json:"error,omitempty"`
+	Message string            `json:"message,omitempty"`
+}
+
+// addVolumeChecks adds the chosen checks of a volume as maintenance jobs,
+// through the same route as the maintenance page so that the same rules
+// apply. Checks already planned for the same target are not added twice.
+// The volume is there either way.
+func (a volumeUseArea) addVolumeChecks(ctx context.Context, r *http.Request, req storage.CreateRequest, checks volumeChecks) volumeChecksResult {
+	out := volumeChecksResult{Jobs: []maintenance.Job{}}
+	if !checks.any() {
+		return out
+	}
+	if a.maintenance() == nil {
+		out.Error = "feature_unavailable"
+		return out
 	}
 	settings := a.maintenance().Status().Settings
 	if !settings.Enabled && settings.Volume == "" {
@@ -86,11 +105,67 @@ func (a volumeUseArea) addVolumeChecks(ctx context.Context, r *http.Request, req
 			disks = status.Disks
 		}
 	}
-	settings.Jobs = append(settings.Jobs, volumeCheckJobs(req, checks, disks)...)
+	known := map[string]bool{}
+	for _, j := range settings.Jobs {
+		known[j.ID] = true
+	}
+	added := 0
+	for _, j := range volumeCheckJobs(req, checks, disks) {
+		if slices.ContainsFunc(settings.Jobs, func(o maintenance.Job) bool { return o.Kind == j.Kind && o.Target == j.Target }) {
+			continue
+		}
+		settings.Jobs = append(settings.Jobs, j)
+		added++
+	}
+	if added == 0 {
+		return out
+	}
 	code, answer := a.internalAs(ctx, currentUser(r), http.MethodPut, "/api/v1/maintenance", settings)
 	if code != http.StatusOK {
-		slog.Warn("checks of the new volume not scheduled", "volume", req.Name, "status", code, "answer", answer)
+		slog.Warn("checks of the volume not scheduled", "volume", req.Name, "status", code, "answer", answer)
+		var e struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.Unmarshal([]byte(answer), &e)
+		out.Error, out.Message = cmp.Or(e.Error.Code, "maintenance_failed"), e.Error.Message
+		return out
 	}
+	var status struct {
+		Settings maintenance.Settings `json:"settings"`
+	}
+	if json.Unmarshal([]byte(answer), &status) == nil {
+		for _, j := range status.Settings.Jobs {
+			if !known[j.ID] {
+				out.Jobs = append(out.Jobs, j)
+			}
+		}
+	}
+	return out
+}
+
+// handleVolumeChecks plans the checks of an existing volume again – the
+// step after creating, when planning failed the first time.
+func (a volumeUseArea) handleVolumeChecks(w http.ResponseWriter, r *http.Request) {
+	var checks volumeChecks
+	if !readJSON(w, r, &checks) {
+		return
+	}
+	status, err := a.storage.Status(r.Context())
+	if err != nil {
+		featureError(w, err)
+		return
+	}
+	i := slices.IndexFunc(status.Volumes, func(v storage.Volume) bool { return v.Name == r.PathValue("name") })
+	if i < 0 {
+		writeError(w, http.StatusNotFound, "volume_not_found", "no such volume")
+		return
+	}
+	v := status.Volumes[i]
+	req := storage.CreateRequest{Name: v.Name, Filesystem: v.Filesystem}
+	for _, m := range v.Members {
+		req.Disks = append(req.Disks, m.Disk)
+	}
+	writeJSON(w, http.StatusOK, a.addVolumeChecks(context.WithoutCancel(r.Context()), r, req, checks))
 }
 
 // volumeCheckJobs are the maintenance jobs for the checks of a new volume.

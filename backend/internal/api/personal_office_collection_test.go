@@ -37,7 +37,6 @@ func collectionFixture(t *testing.T, tool string) (*testServer, string, func(str
 	if err := os.Mkdir(filepath.Join(dir, "Ausgabe"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/alex", map[string]any{"rights": map[string]string{tool: "auto"}})
 	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{tool: "auto"}})
 	return ts, dir, func(name string) pa.Source {
 		kind := "file"
@@ -225,7 +224,6 @@ func TestPersonalOfficeCollectionRechecksNativeShare(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	personalHTTP[map[string]any](t, ts, ts.client, "PUT", "/limits/bea", map[string]any{"rights": map[string]string{"office.compare": "auto"}})
 	personalHTTP[pa.State](t, ts, guest, "PUT", "/settings", map[string]any{"rights": map[string]string{"office.compare": "auto"}})
 	j := personalHTTP[pa.Job](t, ts, guest, "POST", "/jobs", pa.Request{Tool: "office.compare", RequestID: "native-share", Args: json.RawMessage(`{"name":"Kopie.xlsx"}`), Sources: []pa.Source{src("1.txt"), src("2.txt"), src("Ausgabe")}})
 	workOne(t, ts.server)
