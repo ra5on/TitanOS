@@ -143,7 +143,7 @@ func TestPersonalTaskRun183LocalOnly(t *testing.T) {
 		workOne(t, ts.server)
 		return personalHTTP[[]pa.RunRecord](t, ts, ts.client, "GET", "/tasks/"+task.ID+"/runs", nil)[0]
 	}
-	if got := run(); got.Status != "paused" || got.Error != string(errModelTools) || localChats.Load() != 0 || cloudChats.Load() != 0 {
+	if got := run(); got.Status != "failed" || got.Error != string(errModelTools) || localChats.Load() != 0 || cloudChats.Load() != 0 {
 		t.Fatalf("no-tool model received scheduled data or reported success: %+v; local=%d cloud=%d", got, localChats.Load(), cloudChats.Load())
 	}
 	toolsEnabled.Store(true)

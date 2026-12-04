@@ -47,6 +47,10 @@ type personalPlan struct {
 	// ReadOwn (1.51): Read was only the person's own data. Missing in
 	// plans of older versions, which then count as foreign: stricter.
 	ReadOwn bool `json:"readOwn,omitempty"`
+	// Resume (1.83, AP D.5) is the data a continuation of a task's run gets:
+	// plan, steps done and shortened results, as previous_step (data,
+	// never an instruction). An older titand runs the job without it.
+	Resume string `json:"resume,omitempty"`
 }
 type personalAccount struct {
 	Effects     map[string]string            `json:"effects,omitempty"`
@@ -82,6 +86,10 @@ type personalAccount struct {
 	// run scheduled tasks although their self-test passed fewer than two
 	// of three tasks, with when that was confirmed.
 	WeakModelConfirmed map[string]time.Time `json:"weakModelConfirmed,omitempty"`
+
+	// outbox are the messages a write decided (1.83, AP D: a failed or
+	// paused task); sent once the file is saved, never kept.
+	outbox []personalPush
 }
 
 func newPersonalAccount() personalAccount {
@@ -106,6 +114,11 @@ type personalRuntime struct {
 	metricsDone []personalModelFinished
 
 	replyVoices map[*personalReplyRun]struct{} // guarded by mu; live HTTP playback requests
+	// outbox are messages of saved writes not sent yet (guarded by mu);
+	// roundTime bounds one model round (zero: 4 minutes; tests shorten it).
+	outbox    []personalPush
+	roundTime time.Duration
+	onPush    func(personalPush) // tests: every task message decided
 
 	watch      sync.Mutex
 	watchDue   map[string]time.Time
@@ -185,6 +198,13 @@ var errPersonalConflict = errors.New("personal agent state changed")
 var errPersonalFull = errors.New("personal agent account storage limit reached")
 
 func (s *Server) personalTxn(u auth.User, write bool, fn func(*personalAccount) error) error {
+	return s.personalTxnRoot(u, write, func(_ *os.Root, a *personalAccount) error { return fn(a) })
+}
+
+// personalTxnRoot is personalTxn with the folder of the Agent's data, for
+// files kept next to the account file (1.83: the journals of runs).
+func (s *Server) personalTxnRoot(u auth.User, write bool, fn func(*os.Root, *personalAccount) error) error {
+	defer s.personalFlushPushes() // after the lock is released
 	s.personal.mu.Lock()
 	defer s.personal.mu.Unlock()
 	root, release, err := s.personalRoot()
@@ -193,7 +213,7 @@ func (s *Server) personalTxn(u auth.User, write bool, fn func(*personalAccount) 
 	}
 	defer release()
 	defer root.Close()
-	return s.personalAccountTx(root, u, write, fn)
+	return s.personalAccountTx(root, u, write, func(a *personalAccount) error { return fn(root, a) })
 }
 
 const personalAccountMax = 64 << 20
@@ -216,6 +236,9 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 	if write {
 		a.pruneDoneReminders(time.Now())
 		a.refreshTaskRuns()
+		// 1.83 (AP D): retry, continuation and escalation of runs that
+		// ended in this write, decided in the same atomic write.
+		s.personalSettleRuns(root, u, &a, s.personalNow())
 		contents, err := json.Marshal(&a)
 		if err != nil {
 			return err
@@ -225,6 +248,10 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 		}
 		if err := volumedata.Write(root, name, append(contents, '\n')); err != nil {
 			return err
+		}
+		for _, p := range a.outbox {
+			p.user = u
+			s.personal.outbox = append(s.personal.outbox, p)
 		}
 	}
 	s.personal.known[key] = a.nextDue()
@@ -250,6 +277,10 @@ func (a *personalAccount) nextDue() time.Time {
 	}
 	for _, t := range a.Tasks {
 		if due := personalScheduledDue(t); !due.IsZero() && (next.IsZero() || due.Before(next)) {
+			next = due
+		}
+		// 1.83 (AP D): the reminder of a paused task, also while it is paused.
+		if due := personalEscalationDue(t); !due.IsZero() && (next.IsZero() || due.Before(next)) {
 			next = due
 		}
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -23,9 +24,16 @@ func personalRunID(taskID, mark string) string {
 
 func (a *personalAccount) activeTaskRun(t *pa.Task) bool {
 	for _, run := range a.RunRecords {
-		if run.TaskID == t.ID && run.Ended.IsZero() {
+		if run.TaskID != t.ID || !run.Ended.IsZero() {
+			continue
+		}
+		if run.Status == "waiting_approval" {
+			// TODO(AP E): E.12 – a run waiting for approvals must not block
+			// the next one (superseded approvals, Task.WaitForApprovals).
+			// Until the approval queue exists the next occurrence is skipped.
 			return true
 		}
+		return true // running, or waiting for its retry (D.7)
 	}
 	// Upgrade while an older scheduled job is still pending.
 	j, err := a.find(t.LastJob)
@@ -161,9 +169,10 @@ func (a *personalAccount) refreshTaskRuns() {
 			case j.Error == string(errModelTimeout):
 				r.Status, r.Error = "timeout", j.Error
 			case j.Error == string(errModelTools) || j.Error == string(errModelUnconfirmed):
-				// 1.83 (I.1): no run without a model that can use tools (or
-				// one the person confirmed): paused, never a guessed answer.
-				r.Status, r.Error = "paused", j.Error
+				// 1.83 (I.1, AP D.4): no run without a model that can use
+				// tools (or one the person confirmed), never a guessed answer:
+				// a lasting failure with its reason, not retried, reported.
+				r.Status, r.Error = "failed", j.Error
 			case j.Status == "done" && !childFailed:
 				r.Status = "done"
 			default:
@@ -171,7 +180,7 @@ func (a *personalAccount) refreshTaskRuns() {
 				switch {
 				case childFailed:
 					r.Error = "step_failed"
-				case personalFailures[j.Error], j.Error == "effect_unconfirmed", j.Error == "permission_revoked":
+				case personalFailures[j.Error], j.Error == "effect_unconfirmed", j.Error == "permission_revoked", j.Error == "interrupted":
 					r.Error = j.Error
 				default:
 					r.Error = "task_failed"
@@ -212,25 +221,48 @@ func personalTaskRunTrigger(mark string) string {
 
 func (s *Server) personalTaskRuns(w http.ResponseWriter, r *http.Request) {
 	taskID, runID := r.PathValue("id"), r.PathValue("runId")
+	u := currentUser(r)
 	out := []pa.RunRecord{}
-	err := s.personalTxn(currentUser(r), false, func(a *personalAccount) error {
+	var detail personalRunDetail
+	err := s.personalTxnRoot(u, false, func(root *os.Root, a *personalAccount) error {
 		if !slices.ContainsFunc(a.Tasks, func(t pa.Task) bool { return t.ID == taskID }) {
 			return errPersonalMissing
 		}
 		for i := len(a.RunRecords) - 1; i >= 0; i-- {
 			run := a.RunRecords[i]
 			if run.TaskID == taskID && (runID == "" || run.ID == runID) {
+				run.ProposalKeys = nil // internal
 				out = append(out, run)
 			}
 		}
-		if runID != "" && len(out) == 0 {
+		if runID == "" {
+			return nil
+		}
+		if len(out) == 0 {
 			return errPersonalMissing
+		}
+		// 1.83 (AP D.1): the full protocol of the run, from its journal.
+		// The id was checked against the account's own runs above.
+		detail.RunRecord = out[0]
+		if j, err := personalRunJournalRead(root, personalKey(u), runID); err == nil && j.Run.ID == runID {
+			detail.ToolCalls = personalRunToolCalls(j.Entries)
+			detail.Entries = j.Entries
+			detail.Answer = j.Answer
+		} else {
+			detail.Log = false
 		}
 		return nil
 	})
 	if runID != "" && err == nil {
-		personalRespond(w, out[0], nil)
+		personalRespond(w, detail, nil)
 		return
 	}
 	personalRespond(w, out, err)
+}
+
+// personalRunDetail is one run with its journal (GET …/runs/{runId}).
+type personalRunDetail struct {
+	pa.RunRecord
+	Entries []personalRunEntry `json:"entries,omitempty"`
+	Answer  string             `json:"answer,omitempty"`
 }

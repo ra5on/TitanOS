@@ -127,3 +127,37 @@ export function failure(job: Job): string {
 			return job.error || '';
 	}
 }
+
+/** 1.83 (AP D): the reason a run of a task failed or was skipped, in words. */
+export function runFailure(code?: string): string {
+	if (!code) return '';
+	return tOr('pa.run.error.' + code, code);
+}
+/** The status of a run as text; the symbol comes from runIcon (never colour alone). */
+export function runStatus(status: string): string {
+	return tOr('pa.run.status.' + status, status);
+}
+export function runIcon(status: string): IconName {
+	switch (status) {
+		case 'done':
+			return 'check';
+		case 'running':
+			return 'clock';
+		case 'waiting_approval':
+			return 'lock';
+		case 'skipped':
+			return 'minus';
+		case 'cancelled':
+			return 'close';
+		case 'paused':
+			return 'pause';
+		default:
+			return 'warning';
+	}
+}
+export function runTrigger(trigger: string): string {
+	return tOr('pa.run.trigger.' + trigger, trigger);
+}
+export function taskState(state?: string): string {
+	return state ? tOr('pa.task.state.' + state, state) : '';
+}

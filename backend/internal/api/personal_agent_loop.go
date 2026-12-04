@@ -122,6 +122,15 @@ type personalTurnState struct {
 	ref time.Time
 	// notified counts notify_me in this answer (1.75).
 	notified int
+	// 1.83 (AP D): the run of a scheduled answer (nil otherwise), its tool
+	// calls for the journal, the limit it reached, whether its time ran
+	// out, the most calls it may make and a plan not saved yet.
+	run       *personalRunCtx
+	trace     []personalRunEntry
+	limited   string
+	timedOut  bool
+	maxCalls  int
+	planDirty bool
 }
 
 // ranTool: a tool of the catalog ran (or was asked for) in this answer;
@@ -213,20 +222,45 @@ func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, str
 }
 
 // personalAgentAnswer answers a question of chat.ask, with tools.
-func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
-	ctx, cancel := context.WithTimeout(ctx, personalAgentTime)
+func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Request) (result pa.Preview, err error) {
+	// 1.83 (AP D.5): a scheduled run follows the limits of its task (time
+	// 1–60 min, rounds up to 48, calls up to 160); else the defaults.
+	maxRounds, maxCalls, maxTime := personalAgentRounds, personalAgentCalls, personalAgentTime
+	rc := personalRunOf(ctx)
+	if rc != nil {
+		if rc.Rounds > 0 {
+			maxRounds = min(rc.Rounds, personalRunRoundsMax)
+		}
+		if rc.Calls > 0 {
+			maxCalls = min(rc.Calls, personalRunCallsMax)
+		}
+		if rc.Time > 0 {
+			maxTime = min(rc.Time, 60*time.Minute)
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, maxTime)
 	defer cancel()
 	defer s.personalActivitySet(u, r.RequestID, pa.Activity{})
 	var history []personalTurn
 	var memory []string
-	var err error
 	if r.ChatID != "" || r.PreviousText == "" {
 		history, memory, err = s.personalChatContext(u, r)
 		if err != nil && !(errors.Is(err, errPersonalMissing) && r.PreviousText != "") {
 			return pa.Preview{}, err
 		}
 	}
-	st := &personalTurnState{keys: map[string]bool{}, results: map[string]string{}, english: personalEnglishOf(r.Prompt), ref: s.personalNow().UTC().Truncate(time.Second)}
+	st := &personalTurnState{keys: map[string]bool{}, results: map[string]string{}, english: personalEnglishOf(r.Prompt), ref: s.personalNow().UTC().Truncate(time.Second),
+		run: rc, maxCalls: maxCalls}
+	traceModel := ""
+	if rc != nil {
+		// The journal of the run: what this answer did, also when it failed.
+		defer func() {
+			if err != nil && errors.Is(err, errModelTimeout) && ctx.Err() == context.DeadlineExceeded {
+				st.timedOut = true
+			}
+			s.personalRunTrace(u, rc, st, traceModel, result.Text, err)
+		}()
+	}
 	caps := map[string]pa.Capability{}
 	var words string
 	var settings pa.Settings
@@ -337,6 +371,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			return pa.Preview{}, errModelMissing
 		}
 	}
+	traceModel = status.Model
 	var thinkLevels []string
 	if !cloud {
 		// 1.83 (I.1): what the model says it can. An Ollama too old to list
@@ -421,8 +456,8 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	failures := map[string]int{}
 	for round := 0; ; round++ {
 		req.Tools = personalAgentSpecs(offered, active, core, planOn)
-		exhausted := round >= personalAgentRounds || st.calls >= personalAgentCalls || st.budget >= personalAgentBudget
-		if exhausted && schemaRetry && corrected < personalAgentCorrections && st.calls < personalAgentCalls && st.budget < personalAgentBudget {
+		exhausted := round >= maxRounds || st.calls >= maxCalls || st.budget >= personalAgentBudget
+		if exhausted && schemaRetry && corrected < personalAgentCorrections && st.calls < maxCalls && st.budget < personalAgentBudget {
 			// A refused call always gets its correction, also in the last round.
 			exhausted = false
 			corrected++
@@ -431,6 +466,16 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		schemaRetry = false
 		if exhausted {
 			req.Tools = nil
+			// 1.83 (AP D.5): the answer ends at a limit; with its plan still
+			// open the run gets a continuation.
+			switch {
+			case round >= maxRounds:
+				st.limited = "rounds"
+			case st.calls >= maxCalls:
+				st.limited = "calls"
+			default:
+				st.limited = "budget"
+			}
 		}
 		if req.Tools != nil {
 			req.Tools = append(req.Tools, personalMemorySpec(), personalNotifySpec())
@@ -555,7 +600,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			// fewer read pages than the person asks for reads on, twice at
 			// most, while rounds and budget are left.
 			if req.Tools != nil && st.searched && !st.facts && st.pagesOK < need && nudged < 2 &&
-				round+1 < personalAgentRounds && st.calls < personalAgentCalls && st.budget < personalAgentBudget {
+				round+1 < maxRounds && st.calls < maxCalls && st.budget < personalAgentBudget {
 				nudged++
 				req.Messages = append(req.Messages, agent.Message{Role: "assistant", Content: msg.Content},
 					agent.Message{Role: "user", Content: personalSourcesNudge(st.pagesOK, need, st.english)})
@@ -573,6 +618,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			text := ""
 			changes := len(st.proposals) + len(st.remembered) + st.notified
 			prior, ranBefore := ran[key]
+			began := time.Now()
 			switch {
 			case stop != "":
 				text = `{"error":"not run: the answer waits for the person"}`
@@ -634,7 +680,17 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			}
 			st.budget += len(text)
 			st.toolLog.WriteString("\n" + text)
+			if st.run != nil && len(st.trace) < personalRunCallsMax+16 {
+				st.trace = append(st.trace, personalRunEntry{Tool: name, OK: personalRunOK(text), MS: int(time.Since(began) / time.Millisecond),
+					Foreign: personalRunForeign(name, offered[name]), Args: string(call.Function.Arguments), Result: text})
+			}
 			req.Messages = append(req.Messages, agent.Message{Role: "tool", ToolName: name, Content: text})
+		}
+		if st.planDirty && st.run != nil {
+			// 1.83 (AP D.6): the plan of a scheduled run is kept with the
+			// run, once per round, for its continuation.
+			st.planDirty = false
+			s.personalRunPlanSave(u, st.run, st.planSteps(true))
 		}
 		if line := st.planLine(); line != "" && len(req.Messages) > 0 && req.Messages[len(req.Messages)-1].Role == "tool" {
 			last := &req.Messages[len(req.Messages)-1]
@@ -752,7 +808,11 @@ func (s *Server) personalOffered(u auth.User, caps map[string]pa.Capability) map
 // personalAgentRound is one round with the model. A model without tool
 // support answers without tools instead of failing.
 func (s *Server) personalAgentRound(ctx context.Context, client *agent.Ollama, req agent.ChatRequest) (agent.Message, error) {
-	round, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	limit := 4 * time.Minute
+	if s.personal.roundTime > 0 {
+		limit = s.personal.roundTime // tests
+	}
+	round, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	msg, _, err := client.Chat(round, req, nil)
 	var status *agent.StatusError
@@ -938,7 +998,7 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		return text, ""
 	}
 	st.calls++
-	if st.calls > personalAgentCalls {
+	if limit := st.maxCalls; st.calls > limit && limit > 0 || limit == 0 && st.calls > personalAgentCalls {
 		return personalToolError(errors.New("enough tools for this answer; answer with what you have")), ""
 	}
 	capID := mt.Cap
@@ -1137,9 +1197,19 @@ func (s *Server) personalEnqueueProposals(u auth.User, a *personalAccount, paren
 	if p := a.Plans[parent.ID]; p != nil {
 		origin = p.Origin
 	}
+	// 1.83 (AP D.8): a change a run of a task already enqueued (before a
+	// restart, a limit or in its earlier attempt) is not proposed again.
+	var run *pa.RunRecord
+	if a.isTaskJob(&parent) {
+		run = a.personalRunForJob(parent.ID)
+	}
 	for i, prop := range props {
 		if i >= personalAgentProposals || len(prop.Steps) == 0 || prop.Steps[0] != prop.Tool {
 			break
+		}
+		propKey := "prop:" + personalDigest([]any{prop.Tool, prop.Args})[:32]
+		if run != nil && slices.Contains(run.ProposalKeys, propKey) {
+			continue
 		}
 		req := pa.Request{Origin: origin, Tool: prop.Tool, Args: prop.Args, Prompt: prop.Prompt, ChatID: parent.Request.ChatID,
 			RequestID: "agent-" + personalDigest([]any{parent.ID, i})[:32]}
@@ -1159,6 +1229,9 @@ func (s *Server) personalEnqueueProposals(u auth.User, a *personalAccount, paren
 			// The preview of the change is the approval; no separate
 			// permission before it is prepared (own data, read-only).
 			plan.ReadOK = true
+		}
+		if run = a.personalRunForJob(parent.ID); run != nil && len(run.ProposalKeys) < 64 {
+			run.ProposalKeys = append(run.ProposalKeys, propKey)
 		}
 		ids = append(ids, j.ID)
 	}
@@ -1208,6 +1281,7 @@ func (st *personalTurnState) notePlan(args json.RawMessage) string {
 	if len(st.plan) == 0 {
 		return personalToolError(errors.New("make a plan with steps first"))
 	}
+	st.planDirty = true
 	for _, n := range a.Done {
 		if n >= 1 && n <= len(st.planDone) {
 			st.planDone[n-1] = true

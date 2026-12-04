@@ -258,6 +258,84 @@ export type Task = {
 	done?: string;
 	/** 1.83: the zone of the NAS the times run in (list only). */
 	zone?: string;
+	/** 1.83 (AP D): derived from the runs. */
+	state?: TaskState;
+	limits?: TaskLimits;
+	failures?: number;
+	escalation?: TaskEscalation;
+};
+export type TaskState = 'idle' | 'running' | 'waiting_approval' | 'failed' | 'paused' | 'done';
+export type TaskLimits = {
+	minutes?: number;
+	rounds?: number;
+	calls?: number;
+	retries?: number;
+	backoff?: number[];
+	pauseAfter?: number;
+};
+export type TaskEscalation = {
+	since: string;
+	run?: string;
+	error?: string;
+	paused?: boolean;
+	next?: string;
+};
+export type RunStatus =
+	| 'running'
+	| 'done'
+	| 'failed'
+	| 'timeout'
+	| 'cancelled'
+	| 'skipped'
+	| 'waiting_approval'
+	| 'paused'
+	| 'uncertain';
+export type RunTrigger = 'time' | 'event' | 'monitor' | 'manual' | 'resume' | 'retry';
+export type RunToolCall = {
+	name: string;
+	ok: boolean;
+	ms: number;
+	argsSummary?: string;
+	resultSummary?: string;
+	foreign?: boolean;
+	attempt?: number;
+};
+export type PlanStep = {
+	text: string;
+	status: 'todo' | 'doing' | 'done' | 'blocked_approval' | 'skipped';
+};
+export type RunRecord = {
+	id: string;
+	taskId: string;
+	trigger: RunTrigger;
+	attempt: number;
+	queued: string;
+	started?: string;
+	ended?: string;
+	status: RunStatus;
+	jobId?: string;
+	chatId?: string;
+	error?: string;
+	pendingApprovals?: string[];
+	corrections?: number;
+	rounds?: number;
+	calls?: number;
+	callsFailed?: number;
+	toolCalls?: RunToolCall[];
+	summary?: string;
+	model?: string;
+	plan?: PlanStep[];
+	limit?: string;
+	attempts?: { at: string; error: string }[];
+	retryAt?: string;
+	resumeOf?: string;
+	resumeCount?: number;
+	recovered?: number;
+	log?: boolean;
+};
+export type RunDetail = RunRecord & {
+	entries?: { attempt: number; tool: string; ok: boolean; ms: number; foreign?: boolean }[];
+	answer?: string;
 };
 /** 1.76: the groups of NAS messages a task can start on (owners and administrators). */
 export const EVENT_GROUPS = [
@@ -277,6 +355,7 @@ export type TaskInput = {
 	on?: string[];
 	action?: TaskAction;
 	text?: string;
+	limits?: TaskLimits;
 };
 export function listTasks() {
 	return api.get<Task[]>(base + '/tasks');
@@ -296,4 +375,24 @@ export function runTask(id: string) {
 
 export function decideReminder(id: string, due: string, action: ReminderDecision) {
 	return api.post<Task>(base + '/tasks/' + encodeURIComponent(id) + '/reminder', { due, action });
+}
+
+/** 1.83 (AP D): the runs of a task, newest first, and one with its journal. */
+export function listTaskRuns(id: string) {
+	return api.get<RunRecord[]>(base + '/tasks/' + encodeURIComponent(id) + '/runs');
+}
+export function getTaskRun(id: string, run: string) {
+	return api.get<RunDetail>(
+		base + '/tasks/' + encodeURIComponent(id) + '/runs/' + encodeURIComponent(run),
+	);
+}
+export function cancelTaskRun(id: string, run: string) {
+	return api.post<RunRecord>(
+		base + '/tasks/' + encodeURIComponent(id) + '/runs/' + encodeURIComponent(run) + '/cancel',
+		{},
+	);
+}
+/** "Gesehen": acknowledges a failure or automatic pause of the task. */
+export function ackTask(id: string) {
+	return api.post<Task>(base + '/tasks/' + encodeURIComponent(id) + '/ack', {});
 }

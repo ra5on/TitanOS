@@ -44,6 +44,12 @@ func (s *Server) personalStepRequest(j *pa.Job, p *personalPlan, tool string) pa
 		req.PreviousText = p.Prior
 		req.PreviousTool = p.Steps[p.Index-1]
 		req.PreviousOwn = p.Read == "" || p.ReadOwn
+	} else if p != nil && p.Index == 0 && p.Resume != "" {
+		// 1.83 (AP D.5): what an interrupted run of the task did. It counts
+		// as foreign content (stricter): its changes ask as after a mail.
+		req.PreviousText = p.Resume
+		req.PreviousTool = personalResumeTool
+		req.PreviousOwn = false
 	}
 	return req
 }

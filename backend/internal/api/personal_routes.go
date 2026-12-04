@@ -35,6 +35,8 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/run", p(s.personalRunTask))
 	mux.HandleFunc("GET /api/v1/personal-agent/tasks/{id}/runs", p(s.personalTaskRuns))
 	mux.HandleFunc("GET /api/v1/personal-agent/tasks/{id}/runs/{runId}", p(s.personalTaskRuns))
+	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/runs/{runId}/cancel", p(s.personalCancelTaskRun))
+	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/ack", p(s.personalAckTask))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/reminder", p(s.personalReminderAction))
 	mux.HandleFunc("PUT /api/v1/personal-agent/memory", p(s.personalMemory))
 	mux.HandleFunc("POST /api/v1/personal-agent/memory/entries", p(s.personalMemoryEntry))

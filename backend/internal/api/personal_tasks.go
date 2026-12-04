@@ -261,6 +261,8 @@ type personalTaskInput struct {
 	On     []string  `json:"on"`
 	Action *string   `json:"action"`
 	Text   *string   `json:"text"`
+	// Limits (1.83, AP D): time, rounds, calls, retries; nil keeps them.
+	Limits *pa.TaskLimits `json:"limits"`
 }
 
 func (in *personalTaskInput) check() error {
@@ -289,6 +291,9 @@ func (in *personalTaskInput) check() error {
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > personalTaskTitle || in.Prompt == "" || len(in.Prompt) > personalTaskPrompt ||
 		!utf8.ValidString(in.Title+in.Prompt) || strings.ContainsAny(in.Title, "\r\n\x00") || strings.ContainsRune(in.Prompt, 0) {
 		return errPersonalInvalid
+	}
+	if err := personalTaskLimitsCheck(in.Limits); err != nil {
+		return err
 	}
 	if in.Repeat.Kind == "event" {
 		slices.Sort(in.On)
@@ -346,7 +351,7 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			}
 			now := time.Now()
 			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC(),
-				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person"}
+				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person", Limits: in.Limits}
 			if in.Paused != nil {
 				t.Paused = *in.Paused
 			}
@@ -370,6 +375,7 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		for _, t := range a.Tasks {
 			if !personalReminderExpired(t, now) {
+				t.State = a.personalTaskStateOf(&t)
 				list = append(list, personalTaskView{Task: t, Zone: zone})
 			}
 		}
@@ -405,6 +411,22 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 			return nil
 		case http.MethodPut:
 			rescheduledOnce := false
+			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && in.Limits != nil {
+				// 1.83 (AP D): the limits of runs only.
+				if t.Action == personalRemindAction {
+					return errPersonalInvalid
+				}
+				if err := personalTaskLimitsCheck(in.Limits); err != nil {
+					return err
+				}
+				t.Limits = personalTaskLimitsOrNil(in.Limits)
+				out = *t
+				return nil
+			}
+			if in.Paused != nil && !*in.Paused && t.Paused {
+				// Continuing a paused task acknowledges what paused it.
+				t.Failures, t.Escalation = 0, nil
+			}
 			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused != nil {
 				// Pause or continue only.
 				t.Paused = *in.Paused
@@ -440,6 +462,9 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 				}
 				t.Title, t.Prompt, t.Repeat = in.Title, in.Prompt, in.Repeat
 				t.Action, t.Text = in.taskAction(), in.taskText()
+				if in.Limits != nil {
+					t.Limits = personalTaskLimitsOrNil(in.Limits)
+				}
 				if in.Paused != nil {
 					t.Paused = *in.Paused
 				}
@@ -479,7 +504,7 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 		return pa.Job{}, errPersonalInvalid // never use a model to deliver a reminder
 	}
 	now := time.Now().UTC()
-	run := pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: personalTaskRunTrigger(mark), Attempt: 1, Queued: now, Status: "running"}
+	run := pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: personalTaskRunTrigger(mark), Attempt: 1, Queued: now, Status: "running", Mark: mark}
 	for _, old := range a.RunRecords {
 		if old.ID == run.ID {
 			if j, err := a.find(old.JobID); err == nil {
@@ -498,6 +523,22 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 	if len(a.RunRecords) >= personalRunsPerAccount && !slices.ContainsFunc(a.RunRecords, func(r pa.RunRecord) bool { return !r.Ended.IsZero() }) {
 		return pa.Job{}, errPersonalFull
 	}
+	prompt := t.Prompt
+	if reason != "" {
+		prompt += "\n\n" + reason
+	}
+	j, err := s.personalTaskJob(u, a, t, "task:"+t.ID+":"+mark, at, prompt, "")
+	if err != nil {
+		return j, err
+	}
+	run.JobID, run.ChatID = j.ID, j.Request.ChatID
+	a.recordTaskRun(run)
+	return j, nil
+}
+
+// personalTaskJob queues the chat.ask job of a run (first try, retry or
+// continuation) in the task's chat. resume is data for a continuation.
+func (s *Server) personalTaskJob(u auth.User, a *personalAccount, t *pa.Task, requestID string, at time.Time, prompt, resume string) (pa.Job, error) {
 	if t.ChatID != "" && !slices.ContainsFunc(a.Chats, func(c pa.Chat) bool { return c.ID == t.ChatID }) {
 		t.ChatID = "" // the person deleted the chat: a new one
 	}
@@ -505,19 +546,25 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 		t.ChatID = personalID()
 		a.Chats = append(a.Chats, pa.Chat{ID: t.ChatID, Title: t.Title, Created: time.Now().UTC()})
 	}
-	prompt := t.Prompt
-	if reason != "" {
-		prompt += "\n\n" + reason
-	}
-	req := pa.Request{Origin: a.TaskOrigins[t.ID], Tool: "chat.ask", Prompt: prompt, ChatID: t.ChatID, RequestID: "task:" + t.ID + ":" + mark, RunAt: at}
+	req := pa.Request{Origin: a.TaskOrigins[t.ID], Tool: "chat.ask", Prompt: prompt, ChatID: t.ChatID, RequestID: requestID, RunAt: at}
 	j, err := s.personalEnqueue(u, a, req, []string{"chat.ask"}, false)
 	if err != nil {
 		return j, err
 	}
+	if p := a.Plans[j.ID]; p != nil && resume != "" {
+		p.Resume = resume
+	}
 	t.LastJob = j.ID
-	run.JobID, run.ChatID = j.ID, j.Request.ChatID
-	a.recordTaskRun(run)
 	return j, nil
+}
+
+// personalTaskLimitsOrNil: limits that are all defaults are no limits.
+func personalTaskLimitsOrNil(l *pa.TaskLimits) *pa.TaskLimits {
+	if l == nil || l.Minutes == 0 && l.Rounds == 0 && l.Calls == 0 && l.Retries == nil && len(l.Backoff) == 0 && l.PauseAfter == 0 {
+		return nil
+	}
+	c := *l
+	return &c
 }
 
 // personalTaskTick queues the runs that are due and moves each task to
@@ -533,6 +580,9 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 			if at := personalScheduledDue(t); !at.IsZero() && !at.After(now) {
 				due = true
 			}
+			if at := personalEscalationDue(t); !at.IsZero() && !at.After(now) {
+				due = true // 1.83 (AP D): a paused task reminds every 6 hours
+			}
 		}
 		return nil
 	}); err != nil || !due {
@@ -544,6 +594,7 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 		if a.Settings.Paused {
 			return nil // "Alle pausieren": the runs wait like every job
 		}
+		personalEscalationTick(a, now)
 		for i := range a.Tasks {
 			t := &a.Tasks[i]
 			if at := personalScheduledDue(*t); at.IsZero() || at.After(now) {
@@ -570,10 +621,17 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 				t.Next = personalTaskNext(*t, now, zone)
 				continue
 			case err != nil:
-				// The Agent may not answer any more (chat.ask "Nie"): the
-				// task pauses instead of trying every minute.
-				t.Paused = true
-				t.Next = time.Time{}
+				// 1.83 (AP D.4): no silent pause any more. The occurrence is a
+				// failed run with its reason; it is reported and counts
+				// towards the pause after failures in a row (personalSettleRuns).
+				why := "task_failed"
+				if errors.Is(err, errPersonalDenied) {
+					why = "permission_never" // chat.ask "Nie": the Agent may not answer
+				}
+				at := time.Now().UTC()
+				a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "time", Attempt: 1, Mark: mark,
+					Queued: at, Ended: at, Status: "failed", Error: why})
+				t.Next = personalTaskNext(*t, now, zone)
 				continue
 			}
 			t.Last, t.Runs = t.Next, t.Runs+1

@@ -126,6 +126,13 @@ func (s *Server) personalNotifyMe(u auth.User, st *personalTurnState, r pa.Reque
 		return personalToolError(errors.New("account unavailable"))
 	}
 	text := personalLimitText(strings.Join(strings.Fields(a.Text), " "), 300)
+	// 1.83 (AP D.8): a run continued after a restart or a limit never sends
+	// the same message twice.
+	runKey := "notify:" + personalDigest(text)[:32]
+	if st.run != nil && st.run.Keys[runKey] {
+		st.notified++
+		return `{"ok":true,"note":"Diese Mitteilung wurde in diesem Lauf schon gesendet."}`
+	}
 	link := "/agent"
 	if r.ChatID != "" {
 		link = "/agent?chat=" + r.ChatID
@@ -143,5 +150,6 @@ func (s *Server) personalNotifyMe(u auth.User, st *personalTurnState, r pa.Reque
 		return `{"ok":false,"note":"Die Person sieht die Antwort gerade selbst; keine Mitteilung nötig."}`
 	}
 	st.notified++
+	s.personalRunKeyAdd(u, st.run, runKey)
 	return `{"ok":true,"note":"Mitteilung gesendet."}`
 }

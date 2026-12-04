@@ -21,8 +21,9 @@
 		type Task,
 		type TaskInput,
 	} from './api.ts';
-	import { msg } from './labels.ts';
+	import { msg, runFailure, taskState } from './labels.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import TaskRuns from './TaskRuns.svelte';
 	let { onopen, taskId }: { onopen?: (chatId: string) => void; taskId?: string } = $props();
 	let tasks = $state<Task[]>([]),
 		error = $state(''),
@@ -33,7 +34,10 @@
 		formError = $state(''),
 		reminderId = $state(''),
 		reminderError = $state(''),
-		filter = $state<'all' | 'remind' | 'agent'>('all');
+		filter = $state<'all' | 'remind' | 'agent'>('all'),
+		historyId = $state('');
+	// 1.83 (AP D): the runs of an agent task (also from a push link ?task=).
+	const history = $derived(tasks.find((task) => task.id === historyId && task.action !== 'remind'));
 	const reminder = $derived(
 		tasks.find((task) => task.id === reminderId && task.action === 'remind'),
 	);
@@ -43,7 +47,10 @@
 	const modes = ['all', 'remind', 'agent'] as const;
 	const decisions: ReminderDecision[] = ['done', '10min', '1h', 'tomorrow'];
 	$effect(() => {
-		if (taskId) reminderId = taskId;
+		if (taskId) {
+			reminderId = taskId;
+			historyId = taskId;
+		}
 	});
 	// 1.76: "Bei Meldungen des NAS" only for owners and administrators.
 	const admin = $derived(!!session.data?.user && session.data.user.role !== 'user');
@@ -298,10 +305,31 @@
 					><Icon name={task.action === 'remind' ? 'bell' : task.paused ? 'pause' : 'clock'} /><span
 						><b>{task.title}</b>{#if task.createdBy === 'agent'}<small
 								>{msg('task.createdByAgent')}</small
-							>{/if}<small>{rule(task.repeat, task.on)}</small><small>{when(task)}</small></span
+							>{/if}<small>{rule(task.repeat, task.on)}</small><small>{when(task)}</small
+						>{#if task.action !== 'remind' && task.state && task.state !== 'idle' && task.state !== 'paused'}<small
+								class="pa-task-state"
+								><Icon
+									name={task.state === 'failed'
+										? 'warning'
+										: task.state === 'waiting_approval'
+											? 'lock'
+											: task.state === 'done'
+												? 'check'
+												: 'clock'}
+									size={14}
+								/>{taskState(task.state)}</small
+							>{/if}{#if task.escalation}<small class="pa-task-state pa-task-alert"
+								><Icon name="warning" size={14} />{runFailure(task.escalation.error)}</small
+							>{/if}</span
 					></button
 				>
 				<div class="pa-task-actions">
+					{#if task.action !== 'remind'}<button
+							class="pa-icon"
+							aria-label={msg('run.history')}
+							title={msg('run.history')}
+							onclick={() => (historyId = task.id)}><Icon name="list" /></button
+						>{/if}
 					{#if task.action !== 'remind'}<button
 							class="pa-icon"
 							disabled={busy === task.id}
@@ -328,6 +356,18 @@
 			</li>{/each}
 	</ul>
 </section>
+
+{#if history}
+	<TaskRuns
+		task={history}
+		onclose={() => (historyId = '')}
+		onchanged={load}
+		onopen={(chatId) => {
+			historyId = '';
+			onopen?.(chatId);
+		}}
+	/>
+{/if}
 
 {#if reminder}
 	<Dialog title={reminder.title} locked={busy === reminder.id} onclose={() => (reminderId = '')}>
@@ -599,6 +639,14 @@
 	}
 	.pa-task-main small {
 		color: var(--pa-muted, inherit);
+	}
+	.pa-task-state {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+	.pa-task-alert {
+		font-weight: 600;
 	}
 	.pa-task-actions {
 		display: flex;

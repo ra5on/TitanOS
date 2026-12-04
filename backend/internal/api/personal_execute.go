@@ -38,16 +38,19 @@ func (s *Server) personalClaim() (string, error) {
 			continue
 		}
 		leaseID := ""
-		var recovered string
+		var recovered, restarted string
 		var notifyRecovery bool
+		// 1.83 (AP D): due times follow the Agent's clock (retries after a
+		// pause, reminders of paused tasks); real time outside tests.
+		now := s.personalNow()
 		rt.mu.Lock()
 		next, known := rt.known[personalKey(u)]
 		rt.mu.Unlock()
-		if known && (next.IsZero() || time.Until(next) > 0) {
+		if known && (next.IsZero() || next.After(now)) {
 			continue
 		}
 		// 1.55: scheduled tasks that are due become jobs first.
-		if err := s.personalTaskTick(u, time.Now()); err != nil {
+		if err := s.personalTaskTick(u, now); err != nil {
 			rt.mu.Lock()
 			rt.known[personalKey(u)] = time.Now().Add(15 * time.Second)
 			rt.mu.Unlock()
@@ -60,7 +63,7 @@ func (s *Server) personalClaim() (string, error) {
 			for i := range a.Jobs {
 				j := &a.Jobs[i]
 				p := a.Plans[j.ID]
-				if j.Status != "planned" && j.Status != "running" || j.Request.RunAt.After(time.Now()) || p == nil {
+				if j.Status != "planned" && j.Status != "running" || j.Request.RunAt.After(now) || p == nil {
 					continue
 				}
 				if p.Claim != "" {
@@ -69,6 +72,11 @@ func (s *Server) personalClaim() (string, error) {
 							continue
 						}
 						delete(rt.leases, p.Claim)
+					} else if j.Status == "running" && j.Phase != "executing" && j.Request.Tool == "chat.ask" && a.personalRunForJob(j.ID) != nil {
+						// 1.83 (AP D.8): an answer of a task's run whose worker
+						// is gone (titand restarted): continued once.
+						restarted = j.ID
+						return nil
 					}
 				}
 				if j.Phase == "executing" {
@@ -96,6 +104,31 @@ func (s *Server) personalClaim() (string, error) {
 			rt.mu.Lock()
 			rt.known[personalKey(u)] = time.Now().Add(15 * time.Second)
 			rt.mu.Unlock()
+			continue
+		}
+		if restarted != "" {
+			_ = s.personalTxn(u, true, func(a *personalAccount) error {
+				j, err := a.find(restarted)
+				if err != nil {
+					return err
+				}
+				p, run := a.Plans[j.ID], a.personalRunForJob(j.ID)
+				if p == nil || run == nil || j.Status != "running" || j.Phase == "executing" {
+					return errPersonalConflict
+				}
+				p.Claim = ""
+				j.Updated = time.Now().UTC()
+				if run.Recovered >= 1 {
+					// A second restart in the same run: it ends, reported.
+					j.Status, j.Phase, j.Error, j.Result, j.Preview = "failed", "complete", "interrupted", nil, nil
+					personalAudit(j, p, "interrupted")
+					return nil
+				}
+				run.Recovered++
+				j.Status, j.Phase = "planned", "queued"
+				personalAudit(j, p, "resumed")
+				return nil
+			})
 			continue
 		}
 		if recovered != "" {
@@ -247,6 +280,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	var approved string
 	var readOK, ask, staleSource, scheduled bool
 	var saved pa.Preview
+	var runCtx *personalRunCtx
 	err = s.personalTxn(u, true, func(a *personalAccount) error {
 		j, err := a.find(l.Job)
 		if err != nil {
@@ -284,6 +318,9 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 		j.Updated = time.Now().UTC()
 		req = s.personalStepRequest(j, p, p.Steps[p.Index])
 		scheduled = req.Tool == "chat.ask" && a.isTaskJob(j)
+		if scheduled {
+			runCtx = a.personalRunCtxFor(j)
+		}
 		approved = p.Approval
 		readOK = p.ReadOK
 		ask = p.Ask
@@ -295,6 +332,9 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	}
 	if scheduled {
 		parent = context.WithValue(parent, personalTaskModelKey{}, true)
+		if runCtx != nil {
+			parent = context.WithValue(parent, personalRunKey{}, runCtx)
+		}
 	}
 	ctx, stop := s.personalWatch(parent, token, u, l.Job, req)
 	defer stop()
@@ -586,6 +626,11 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 		}
 		if j.Status == "done" || j.Status == "waiting" || j.Status == "failed" {
 			j.Seen = false
+		}
+		if notice == "failed" && a.isTaskJob(j) {
+			// 1.83 (AP D.4): a run of a task is retried or reported once,
+			// with its reason, when it ends (personalSettleRuns).
+			notice = ""
 		}
 		if notice == "done" && !a.Settings.Notifications.Result || notice == "failed" && !a.Settings.Notifications.Blocker || notice == "waiting" && !a.Settings.Notifications.Approval {
 			notice = ""

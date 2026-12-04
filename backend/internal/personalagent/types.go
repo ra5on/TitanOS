@@ -216,6 +216,40 @@ type Task struct {
 	// Done (1.83) is when a one-time reminder went off; such a reminder is
 	// hidden and removed 30 days later. Older versions ignore it.
 	Done time.Time `json:"done,omitzero"`
+	// 1.83 (AP D), all optional: State is derived from the runs (idle,
+	// running, waiting_approval, failed, paused, done); Limits bound one run;
+	// Failures counts final failures in a row; Escalation is an unseen
+	// failure or automatic pause the person did not acknowledge yet.
+	State      string          `json:"state,omitempty"`
+	Limits     *TaskLimits     `json:"limits,omitempty"`
+	Failures   int             `json:"failures,omitempty"`
+	Escalation *TaskEscalation `json:"escalation,omitempty"`
+}
+
+// TaskLimits (1.83, AP D) bound one run of a task. Zero (or missing) is the
+// default: 15 minutes, 24 rounds, 48 tool calls, 3 retries after 1, 5 and
+// 15 minutes, pause after 3 failed runs in a row.
+type TaskLimits struct {
+	Minutes int `json:"minutes,omitempty"` // 1–60
+	Rounds  int `json:"rounds,omitempty"`  // 1–48
+	Calls   int `json:"calls,omitempty"`   // 1–160
+	// Retries of a run after a passing failure (0–3); nil is 3.
+	Retries *int `json:"retries,omitempty"`
+	// Backoff are the minutes before each retry (1–240); empty is 1, 5, 15.
+	Backoff []int `json:"backoff,omitempty"`
+	// PauseAfter failed runs in a row pause the task (1–10); 0 is 3.
+	PauseAfter int `json:"pauseAfter,omitempty"`
+}
+
+// TaskEscalation is what the person was told about a failing task and
+// not yet acknowledged ("Gesehen"); a paused task reminds every 6 hours.
+type TaskEscalation struct {
+	Since  time.Time `json:"since"`
+	Run    string    `json:"run,omitempty"`
+	Error  string    `json:"error,omitempty"`
+	Paused bool      `json:"paused,omitempty"`
+	// Next is the next reminder (zero: none).
+	Next time.Time `json:"next,omitzero"`
 }
 
 // RunRecord is the compact, account-scoped history of a scheduled worker job.
@@ -233,8 +267,61 @@ type RunRecord struct {
 	Error            string    `json:"error,omitempty"`
 	PendingApprovals []string  `json:"pendingApprovals,omitempty"`
 	// Corrections (1.83) are the correction rounds the model needed in this
-	// run (AP A.8); filled once runs keep their answers (AP D).
+	// run (AP A.8).
 	Corrections int `json:"corrections,omitempty"`
+	// 1.83 (AP D), all optional. The account file keeps the short form:
+	// counts, the summary, the plan and keys only while they are needed.
+	// ToolCalls with their summaries live in the run's journal file
+	// (runs/<id>.json) and come back only in GET …/runs/{runId}.
+	Mark        string        `json:"mark,omitempty"`
+	Rounds      int           `json:"rounds,omitempty"`
+	Calls       int           `json:"calls,omitempty"`
+	CallsFailed int           `json:"callsFailed,omitempty"`
+	ToolCalls   []RunToolCall `json:"toolCalls,omitempty"`
+	Summary     string        `json:"summary,omitempty"`
+	Model       string        `json:"model,omitempty"`
+	Plan        []PlanStep    `json:"plan,omitempty"`
+	// ProposalKeys are the changes enqueued and messages sent in this run
+	// (personalDigest): a continuation never repeats them.
+	ProposalKeys []string `json:"proposalKeys,omitempty"`
+	// Limit names the bound an answer reached: rounds, calls or time.
+	Limit string `json:"limit,omitempty"`
+	// Attempts are the earlier tries of this logical run with their error.
+	Attempts []RunAttempt `json:"attempts,omitempty"`
+	RetryAt  time.Time    `json:"retryAt,omitzero"`
+	// ResumeOf is the run a continuation picks up (Trigger "resume").
+	ResumeOf    string `json:"resumeOf,omitempty"`
+	ResumeCount int    `json:"resumeCount,omitempty"`
+	// Recovered counts restarts that found the run without its worker.
+	Recovered int `json:"recovered,omitempty"`
+	// Settled: retry, continuation and escalation were decided for the end.
+	Settled bool `json:"settled,omitempty"`
+	// Log: a journal file with the full protocol exists.
+	Log bool `json:"log,omitempty"`
+}
+
+// RunToolCall is one tool call of a run (journal and detail only).
+type RunToolCall struct {
+	Name          string `json:"name"`
+	OK            bool   `json:"ok"`
+	MS            int    `json:"ms"`
+	ArgsSummary   string `json:"argsSummary,omitempty"`   // ≤300
+	ResultSummary string `json:"resultSummary,omitempty"` // ≤500
+	Foreign       bool   `json:"foreign,omitempty"`
+	Attempt       int    `json:"attempt,omitempty"`
+}
+
+// PlanStep is a step of the model's plan: todo, doing, done,
+// blocked_approval or skipped (the last two for the approval queue).
+type PlanStep struct {
+	Text   string `json:"text"`
+	Status string `json:"status"`
+}
+
+// RunAttempt is an earlier try of a run that failed in passing.
+type RunAttempt struct {
+	At    time.Time `json:"at"`
+	Error string    `json:"error"`
 }
 
 // ReminderRun records submission to the configured notification channels,

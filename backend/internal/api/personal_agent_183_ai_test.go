@@ -575,7 +575,7 @@ func TestPersonal183UnattendedAndSelfTest(t *testing.T) {
 	if got := ts.server.personalModelSelfTest("fixture:latest"); got == nil || got.Passed != 1 {
 		t.Fatalf("self-test not stored: %+v", got)
 	}
-	if got := run(); got.Status != "paused" || got.Error != string(errModelUnconfirmed) {
+	if got := run(); got.Status != "failed" || got.Error != string(errModelUnconfirmed) {
 		t.Fatalf("weak model ran unattended: %+v", got)
 	}
 	personalHTTP[map[string]bool](t, ts, ts.client, "PUT", "/model-health/unattended", map[string]bool{"confirmed": true})
