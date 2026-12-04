@@ -112,6 +112,25 @@ func personalParseScheduleRequest(u auth.User, r pa.Request, now time.Time, zone
 	return in, next, ref, err
 }
 
+// personalScheduleRequest reads a proposed schedule: schedule_create, or
+// (1.83, AP H.5) schedule_from_template, which is a schedule_create of kind
+// agent made from a template (with its limits and the template's id).
+func (s *Server) personalScheduleRequest(u auth.User, r pa.Request, now time.Time, zone *time.Location) (in personalTaskInput, next, ref time.Time, err error) {
+	var wrapper personalCall
+	if err := toolcatalog.DecodeArgs(r.Args, &wrapper); err != nil {
+		return in, next, now, err
+	}
+	if wrapper.Tool != "schedule_from_template" {
+		return personalParseScheduleRequest(u, r, now, zone)
+	}
+	if r.Tool != personalScheduleAgent {
+		return in, next, now, errPersonalDenied
+	}
+	ref = personalScheduleRef(wrapper.Ref, now)
+	in, next, err = s.personalScheduleFromTemplate(u, wrapper.Args, personalEnglishOf(r.Prompt), ref, zone)
+	return in, next, ref, err
+}
+
 // personalScheduleNextNow is the first run of a schedule from now on;
 // errPersonalTimePassed when a one-time schedule's moment went by.
 func personalScheduleNextNow(in personalTaskInput, now time.Time, zone *time.Location) (time.Time, error) {
@@ -126,7 +145,7 @@ func personalScheduleNextNow(in personalTaskInput, now time.Time, zone *time.Loc
 }
 
 func (s *Server) personalCheckSchedule(_ context.Context, u auth.User, r pa.Request) error {
-	_, _, _, err := personalParseScheduleRequest(s.personalFresh(u), r, s.personalNow(), s.personalZone())
+	_, _, _, err := s.personalScheduleRequest(s.personalFresh(u), r, s.personalNow(), s.personalZone())
 	return err
 }
 
@@ -158,7 +177,7 @@ func personalScheduleNextText(next time.Time, zone *time.Location, english bool)
 
 func (s *Server) personalPrepareSchedule(_ context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
 	zone, now := s.personalZone(), s.personalNow()
-	in, next, ref, err := personalParseScheduleRequest(s.personalFresh(u), r, now, zone)
+	in, next, ref, err := s.personalScheduleRequest(s.personalFresh(u), r, now, zone)
 	if err != nil {
 		return pa.Preview{}, err
 	}
@@ -226,7 +245,7 @@ func (s *Server) personalApplySchedule(ctx context.Context, u auth.User, r pa.Re
 	}
 	now, zone := s.personalNow(), s.personalZone()
 	fresh := s.personalFresh(u)
-	in, _, _, err := personalParseScheduleRequest(fresh, r, now, zone)
+	in, _, _, err := s.personalScheduleRequest(fresh, r, now, zone)
 	if err != nil {
 		return pa.Result{}, err
 	}
@@ -277,7 +296,9 @@ func (s *Server) personalApplySchedule(ctx context.Context, u auth.User, r pa.Re
 			return errPersonalScheduleQuota
 		}
 		task = pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On,
-			Action: in.taskAction(), Text: in.taskText(), Created: now.UTC(), Next: next.UTC(), CreatedBy: "agent"}
+			Action: in.taskAction(), Text: in.taskText(), Created: now.UTC(), Next: next.UTC(), CreatedBy: "agent",
+			// 1.83 (AP H.5): from a template, its limits and id.
+			Limits: personalTaskLimitsOrNil(in.Limits), Template: in.Template}
 		a.Tasks = append(a.Tasks, task)
 		a.ScheduleQuota.Count++
 		if a.TaskOrigins == nil {

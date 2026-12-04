@@ -7,7 +7,7 @@
 	import { onMount } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import { apiErrorText, i18n, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import {
 		listTasks,
 		addTask,
@@ -21,13 +21,13 @@
 		type Task,
 		type TaskInput,
 		type Job,
-		type TaskTemplate,
-		listTaskTemplates,
 		resumeRun,
+		saveTaskAsTemplate,
 	} from './api.ts';
 	import { msg, runFailure, taskState } from './labels.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import TaskRuns from './TaskRuns.svelte';
+	import TemplatePicker from './TemplatePicker.svelte';
 	let {
 		onopen,
 		taskId,
@@ -52,7 +52,12 @@
 		reminderError = $state(''),
 		filter = $state<'all' | 'remind' | 'agent'>('all'),
 		historyId = $state(''),
-		templates = $state<TaskTemplate[]>([]);
+		// 1.83 (AP H.5): "Neu aus Vorlage"; AP H.2: who wrote the notes of
+		// the task in the editor; "Als Vorlage speichern" and its result.
+		picking = $state(false),
+		notesSource = $state(''),
+		savedTemplate = $state(''),
+		savingTemplate = $state(false);
 	// 1.83 (AP D): the runs of an agent task (also from a push link ?task=).
 	const history = $derived(tasks.find((task) => task.id === historyId && task.action !== 'remind'));
 	const reminder = $derived(
@@ -102,31 +107,20 @@
 			error = apiErrorText(e);
 		}
 	}
-	onMount(() => {
-		void load();
-		// 1.83 (AP F.6): ready tasks; an older server has none.
-		listTaskTemplates()
-			.then((list) => (templates = Array.isArray(list) ? list : []))
-			.catch(() => (templates = []));
-	});
-	/** "Aus Vorlage anlegen": the editor filled with the template; saving creates the task. */
-	function fromTemplate(tpl: TaskTemplate) {
-		const en = i18n.locale === 'en';
-		formError = '';
-		editing = {
-			title: en ? tpl.titleEn : tpl.title,
-			prompt: en ? tpl.promptEn : tpl.prompt,
-			action: 'agent',
-			text: '',
-			repeat: {
-				...tpl.repeat,
-				times: [...tpl.repeat.times],
-				start: today(),
-				end: tpl.repeat.end || 'never',
-			},
-			limits: { ...tpl.limits },
-			template: tpl.id,
-		};
+	onMount(() => void load());
+	/** "Als Vorlage speichern": the instruction, repetition and limits, never the notes. */
+	async function saveAsTemplate(id: string) {
+		if (savingTemplate) return;
+		savingTemplate = true;
+		formError = savedTemplate = '';
+		try {
+			await saveTaskAsTemplate(id);
+			savedTemplate = msg('tpl.saved');
+		} catch (e) {
+			formError = apiErrorText(e);
+		} finally {
+			savingTemplate = false;
+		}
 	}
 	// 1.83 (AP E.3): the state of a task follows its jobs (waiting for
 	// approvals, continued after them).
@@ -137,7 +131,8 @@
 		jobsSeen = seen;
 	});
 	function fresh() {
-		formError = '';
+		formError = savedTemplate = '';
+		notesSource = '';
 		editing = {
 			title: '',
 			prompt: '',
@@ -147,7 +142,8 @@
 		};
 	}
 	function edit(task: Task) {
-		formError = '';
+		formError = savedTemplate = '';
+		notesSource = task.notesSource ?? '';
 		editing = {
 			id: task.id,
 			title: task.title,
@@ -163,6 +159,7 @@
 				times: [...(task.repeat.times ?? [])],
 				end: task.repeat.end || 'never',
 			},
+			notes: task.action === 'remind' ? undefined : (task.notes ?? ''),
 		};
 	}
 	function dayName(d: number): string {
@@ -289,6 +286,7 @@
 		formError = '';
 		const { id, ...input } = editing;
 		if (input.action !== 'remind') delete input.text;
+		if (input.action === 'remind' || !id) delete input.notes;
 		try {
 			if (id) await changeTask(id, input);
 			else await addTask(input);
@@ -341,11 +339,9 @@
 	<div class="pa-title-row">
 		<h2 id="pa-tasks-title">{msg('task.title')}</h2>
 		<button class="pa-button" onclick={fresh}><Icon name="plus" />{msg('task.new')}</button>
-		{#each templates as tpl (tpl.id)}<button class="pa-button" onclick={() => fromTemplate(tpl)}
-				><Icon name="copy" />{t('pa.task.fromTemplate' as MessageKey, {
-					title: i18n.locale === 'en' ? tpl.titleEn : tpl.title,
-				})}</button
-			>{/each}
+		<button class="pa-button" onclick={() => (picking = true)} data-tpl-open
+			><Icon name="copy" />{msg('tpl.title')}</button
+		>
 	</div>
 	<p class="pa-muted">{msg('task.note')}</p>
 	{#if error}<p class="pa-warning" role="alert">{error}</p>{/if}
@@ -635,9 +631,33 @@
 						>{/if}
 				{/if}
 			{/if}
+			{#if editing.id && editing.action !== 'remind'}
+				<label class="pa-task-field"
+					>{msg('task.notes')}<textarea
+						class="field"
+						rows="3"
+						maxlength="4096"
+						bind:value={editing.notes}
+						data-task-notes></textarea></label
+				>
+				{#if notesSource === 'foreign'}<p class="pa-task-state pa-task-alert" data-notes-foreign>
+						<Icon name="warning" size={14} />{msg('task.notesForeign')}
+					</p>{:else if notesSource === 'agent'}<p class="hint">{msg('task.notesAgent')}</p>{/if}
+				<p class="hint">{msg('task.notesHint')}</p>
+			{/if}
 			<p class="hint">{msg('task.rights')}</p>
+			{#if savedTemplate}<p class="pa-task-state" role="status">
+					<Icon name="check" size={14} />{savedTemplate}
+				</p>{/if}
 			{#if formError}<p class="notice-error" role="alert">{formError}</p>{/if}
 			<div class="dialog-actions">
+				{#if editing.id && editing.action !== 'remind' && editing.repeat.kind !== 'once' && editing.repeat.kind !== 'monitor'}<button
+						type="button"
+						class="btn"
+						disabled={saving || savingTemplate}
+						onclick={() => editing?.id && void saveAsTemplate(editing.id)}
+						data-task-save-template><Icon name="copy" size={15} />{msg('tpl.saveAs')}</button
+					>{/if}
 				<button type="button" class="btn" disabled={saving} onclick={() => (editing = null)}
 					>{msg('cancel')}</button
 				>
@@ -645,6 +665,10 @@
 			</div>
 		</form>
 	</Dialog>
+{/if}
+
+{#if picking}
+	<TemplatePicker {admin} onclose={() => (picking = false)} onmade={() => void load()} />
 {/if}
 
 {#if removing}

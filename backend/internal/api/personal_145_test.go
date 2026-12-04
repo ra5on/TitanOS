@@ -732,6 +732,26 @@ func TestPersonalAgentEveryCapability(t *testing.T) {
 			}
 		})
 	}
+	// 1.83 (AP H): the new tools follow the same rules. schedule_from_template
+	// belongs to schedule.create (never above: not offered, refused);
+	// memory_save after foreign content asks through memory.foreign and is
+	// refused at never; task_note_set exists only in a run of a task.
+	st := &personalTurnState{keys: map[string]bool{}, results: map[string]string{}}
+	if text, _ := s.personalAgentCall(t.Context(), u, pa.Request{RequestID: "x", Prompt: "x"}, caps, s.personalOffered(u, caps), st, "schedule_from_template", json.RawMessage(`{"template":"weekly-overview"}`)); !strings.Contains(text, "not allowed") || len(st.proposals) != 0 {
+		t.Fatalf("schedule_from_template at never: %s", text)
+	}
+	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{personalMemoryForeignCap: "never"}})
+	st.foreign, st.textForeign = "private", true
+	if text := s.personalRememberForeign(t.Context(), u, pa.Request{RequestID: "x", Prompt: "x"}, st, json.RawMessage(`{"text":"Anna wohnt in Mainz"}`)); !strings.Contains(text, "not allowed") || len(st.proposals) != 0 {
+		t.Fatalf("memory from foreign content at never: %s", text)
+	}
+	if text := s.personalTaskNoteSet(u, st, json.RawMessage(`{"text":"x"}`)); !strings.Contains(text, "only in a run") {
+		t.Fatalf("task_note_set outside a run: %s", text)
+	}
+	mt := s.personalTemplateModel(u)
+	if mt.Cap != personalScheduleAgent || !mt.Change || toolcatalog.ValidateArguments(mt.Params, json.RawMessage(`{"template":"x","zzz":1}`)) == nil {
+		t.Fatalf("schedule_from_template: %+v", mt)
+	}
 }
 
 // Home Assistant: devices released for MCP are read in the answer, an

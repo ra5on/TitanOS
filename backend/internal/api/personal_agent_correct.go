@@ -139,7 +139,7 @@ func personalToolSupport(info agent.ModelInfo) (known, capable bool) {
 // personalKnownTools are all tool names the Agent of this account has, also
 // those not offered in a round: their calls never show as text (A.9).
 func (s *Server) personalKnownTools(u auth.User) map[string]bool {
-	known := map[string]bool{"plan": true, "tools_load": true, "memory_save": true, "notify_me": true, "schedule_create": true}
+	known := map[string]bool{"plan": true, "tools_load": true, "memory_save": true, "notify_me": true, "schedule_create": true, "task_note_set": true}
 	for name := range personalScheduleManageNames {
 		known[name] = true
 	}

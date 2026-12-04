@@ -399,6 +399,7 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	out = append(out, s.personalMailModelTools(u)...)
 	out = append(out, s.personalInsightModelTools(u)...)
 	out = append(out, personalScheduleCreateModel(u, []string{personalRemindAction, "agent"}))
+	out = append(out, s.personalTemplateModel(u))
 	out = append(out, s.personalScheduleManageModel(u)...)
 	out = append(out, s.personalMonitorModelTools(u)...)
 	return out

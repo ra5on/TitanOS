@@ -29,7 +29,14 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/personal-agent/memory", p(s.personalMemory))
 	mux.HandleFunc("GET /api/v1/personal-agent/routines", p(s.personalRoutinesPage))
 	mux.HandleFunc("GET /api/v1/personal-agent/tasks", p(s.personalTasks))
-	mux.HandleFunc("GET /api/v1/personal-agent/task-templates", p(s.personalTaskTemplatesList))
+	// 1.83 (AP H.5, H.6): templates of tasks (they replace the list of
+	// AP F, GET …/task-templates).
+	mux.HandleFunc("GET /api/v1/personal-agent/templates", p(s.personalTemplatesRoute))
+	mux.HandleFunc("POST /api/v1/personal-agent/templates", p(s.personalTemplatesRoute))
+	mux.HandleFunc("POST /api/v1/personal-agent/templates/import", p(s.personalTemplateImport))
+	mux.HandleFunc("GET /api/v1/personal-agent/templates/{id}/export", p(s.personalTemplateExport))
+	mux.HandleFunc("DELETE /api/v1/personal-agent/templates/{id}", p(s.personalTemplateDelete))
+	mux.HandleFunc("POST /api/v1/personal-agent/tasks/from-template", p(s.personalTaskFromTemplate))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks", p(s.personalTasks))
 	mux.HandleFunc("PUT /api/v1/personal-agent/tasks/{id}", p(s.personalTask))
 	mux.HandleFunc("DELETE /api/v1/personal-agent/tasks/{id}", p(s.personalTask))
@@ -88,6 +95,8 @@ func personalRespond(w http.ResponseWriter, v any, err error) {
 	switch {
 	case errors.Is(err, errPersonalTaskPast):
 		status, code = 400, "agent_task_past"
+	case errors.Is(err, errPersonalNotesSecret):
+		status, code = 400, "agent_secret"
 	case errors.Is(err, errPersonalInvalid):
 		status, code = 400, "agent_invalid"
 	case errors.Is(err, errPersonalMissing):
@@ -222,7 +231,7 @@ func (s *Server) personalMemory(w http.ResponseWriter, r *http.Request) {
 			a.Memory = slices.Clone(data.Items)
 		}
 		personalSetMemory(a, personalMemoryEntries(a))
-		data.Items, data.Entries = a.Memory, a.Memories
+		data.Items, data.Entries = a.Memory, personalMemoryView(a.Memories)
 		return nil
 	})
 	personalRespond(w, data, err)

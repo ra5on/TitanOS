@@ -239,6 +239,10 @@ export type MemoryEntry = {
 	from: 'you' | 'agent';
 	created: string;
 	updated: string;
+	/** 1.83 (AP H.1): in every answer; the others only when they fit the question. */
+	pinned?: boolean;
+	/** 1.83 (AP H.4): where the text came from; foreign only with the person's approval. */
+	source?: 'you' | 'agent' | 'foreign';
 };
 export function getMemory() {
 	return api.get<{ items: string[]; entries?: MemoryEntry[] }>(base + '/memory');
@@ -249,6 +253,11 @@ export function addMemory(text: string) {
 export function changeMemory(id: string, text: string) {
 	return api.put<{ entries: MemoryEntry[] }>(base + '/memory/entries/' + encodeURIComponent(id), {
 		text,
+	});
+}
+export function pinMemory(id: string, pinned: boolean) {
+	return api.put<{ entries: MemoryEntry[] }>(base + '/memory/entries/' + encodeURIComponent(id), {
+		pinned,
 	});
 }
 export function deleteMemory(id: string) {
@@ -343,6 +352,10 @@ export type Task = {
 	/** 1.83 (AP F): the template it was made from; the time limit while it sets none (list only). */
 	template?: string;
 	defaultMinutes?: number;
+	/** 1.83 (AP H.2): what the task keeps between its runs, and who wrote it. */
+	notes?: string;
+	notesSource?: 'you' | 'agent' | 'foreign';
+	notesUpdated?: string;
 };
 export type TaskAutonomy = {
 	enabled: boolean;
@@ -458,21 +471,67 @@ export type TaskInput = {
 	allow?: string[];
 	waitForApprovals?: boolean;
 	template?: string;
+	/** 1.83 (AP H.2): the person's notes; left out, they stay. */
+	notes?: string;
 };
-/** 1.83 (AP F.6): a ready task (AP H takes the table over). */
+/** 1.83 (AP H.5): a value a template asks for. */
+export type TemplateParam = {
+	key: 'time' | 'day' | 'place';
+	default?: string;
+	empty?: string;
+	emptyEn?: string;
+};
+/** 1.83 (AP H.5, H.6): a template of a scheduled task (built in or the person's own). */
 export type TaskTemplate = {
 	id: string;
 	title: string;
-	titleEn: string;
+	titleEn?: string;
+	about?: string;
+	aboutEn?: string;
 	prompt: string;
-	promptEn: string;
-	plan: string[];
-	planEn: string[];
+	promptEn?: string;
+	plan?: string[];
+	planEn?: string[];
 	repeat: Repeat;
+	on?: string[];
+	params?: TemplateParam[];
+	autonomy?: 'read' | 'propose' | 'custom';
 	limits: TaskLimits;
+	risk?: string;
+	riskEn?: string;
+	needs?: ('mail' | 'admin')[];
+	rules?: string[];
+	builtin?: boolean;
+	own?: boolean;
 };
-export function listTaskTemplates() {
-	return api.get<TaskTemplate[]>(base + '/task-templates');
+export type TemplateValues = { time?: string; day?: number; place?: string };
+export function listTemplates() {
+	return api.get<TaskTemplate[]>(base + '/templates');
+}
+export function taskFromTemplate(input: {
+	template: string;
+	params?: TemplateValues;
+	title?: string;
+	lang?: string;
+	rules?: boolean;
+}) {
+	return api.post<{ task: Task; rules?: { id: string }[] }>(base + '/tasks/from-template', input);
+}
+/** "Als Vorlage speichern": the task's instruction, repetition and limits, never its notes. */
+export function saveTaskAsTemplate(task: string) {
+	return api.post<TaskTemplate>(base + '/templates', { task });
+}
+/** Saves the template as a JSON file (without secrets, the server checks). */
+export function exportTemplate(id: string) {
+	return api.download(base + '/templates/' + encodeURIComponent(id) + '/export', 'vorlage.json', {
+		serverName: true,
+	});
+}
+export function importTemplate(doc: Record<string, unknown>) {
+	return api.post<TaskTemplate>(base + '/templates/import', doc);
+}
+export function deleteTemplate(id: string) {
+	return api.delete<{ ok: boolean }>(base + '/templates/' + encodeURIComponent(id));
 }
 export function listTasks() {
 	return api.get<Task[]>(base + '/tasks');

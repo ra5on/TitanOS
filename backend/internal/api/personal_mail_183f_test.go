@@ -59,7 +59,7 @@ func personalDigestCount(out map[string]any) int {
 
 func (f *personalApprovalFixture) mailDigestTask(t *testing.T) pa.Task {
 	t.Helper()
-	return f.task(t, map[string]any{"title": "Täglicher Mail-Überblick", "prompt": personalTaskTemplates[0].Prompt, "template": personalTemplateMailDaily,
+	return f.task(t, map[string]any{"title": "Täglicher Mail-Überblick", "prompt": personalBuiltinTemplates[0].Prompt, "template": personalTemplateMailDaily,
 		"limits": map[string]any{"minutes": 20, "calls": 48}})
 }
 
@@ -549,8 +549,10 @@ func TestPersonalMail183FMailTaskLimits(t *testing.T) {
 		}
 		return nil
 	})
-	tpl := personalHTTP[[]personalTaskTemplate](t, f.ts, f.ts.client, "GET", "/task-templates", nil)
-	if len(tpl) != 1 || tpl[0].ID != personalTemplateMailDaily || tpl[0].Limits.Minutes != 20 || tpl[0].Limits.Calls != 48 || !strings.Contains(tpl[0].Prompt, "mail_digest") {
+	// 1.83 (AP H.5): the template of AP F is one of the built-in templates
+	// (GET …/templates replaces GET …/task-templates).
+	tpl := personalHTTP[[]personalTemplateView](t, f.ts, f.ts.client, "GET", "/templates", nil)
+	if len(tpl) == 0 || tpl[0].ID != personalTemplateMailDaily || tpl[0].Limits.Minutes != 20 || tpl[0].Limits.Calls != 48 || !strings.Contains(tpl[0].Prompt, "mail_digest") {
 		t.Fatalf("templates: %+v", tpl)
 	}
 	if res, _ := f.ts.do(f.ts.client, "POST", personalBase+"/tasks", map[string]any{"title": "x", "prompt": "y", "template": "nope",

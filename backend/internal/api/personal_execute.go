@@ -412,6 +412,11 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	if !again {
 		s.personalDropLease(token)
 	}
+	if err == nil && state == "done" && req.Tool == "chat.ask" && ctx.Err() == nil {
+		// 1.83 (AP H.3): after the answer is saved, a long chat gets its
+		// summary (only when due; the person does not wait for it).
+		s.personalChatSummaryAfter(ctx, u, l.Job)
+	}
 	return again, err
 }
 func (s *Server) personalFence(ctx context.Context, u auth.User, id, token string, req pa.Request, readOK bool, effect string) error {

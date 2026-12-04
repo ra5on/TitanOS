@@ -97,6 +97,9 @@ type personalAccount struct {
 	// administrator, written only when one is saved; their state is in
 	// RAM (personal_monitor_eval.go). An older titand ignores them.
 	MonitorRules []pa.MonitorRule `json:"monitorRules,omitempty"`
+	// Templates (1.83, AP H.6) are the person's own task templates (at
+	// most 50); an older titand ignores them and drops them when it saves.
+	Templates []pa.TaskTemplate `json:"templates,omitempty"`
 
 	// outbox are the messages a write decided (1.83, AP D: a failed or
 	// paused task); sent once the file is saved, never kept.

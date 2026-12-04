@@ -315,6 +315,8 @@ func TestPersonalCapabilityChange(t *testing.T) {
 	slices.Sort(got)
 	want := []string{"calendar.cancelInvite", "calendar.create", "calendar.delete", "calendar.invite", "calendar.update",
 		"contacts.create", "contacts.delete", "contacts.update", "mail.draft", "mail.new", "mail.organize", "mail.send",
+		// 1.83 (AP H.4): an entry from foreign content is a change that asks.
+		personalMemoryForeignCap,
 		"nas.backups.change", "nas.docker.change", "nas.files.change", "nas.home.change", personalMonitorChange, "nas.shares.change", "nas.storage.change",
 		"nas.updates.change", "nas.vms.change", "notes.update", "office.compare", "office.copy", "office.deck", "office.document", "office.pdf-merge",
 		"office.table", "reminders.create", "reminders.delete", "reminders.update", personalScheduleAgent, personalScheduleDelete, personalScheduleRemind, personalScheduleRun, personalScheduleUpdate}

@@ -300,6 +300,8 @@ type personalTaskInput struct {
 	WaitForApprovals *bool `json:"waitForApprovals"`
 	// Template (1.83, AP F.6) names the template a new task comes from.
 	Template string `json:"template,omitempty"`
+	// Notes (1.83, AP H.2): the person's notes of the task; nil keeps them.
+	Notes *string `json:"notes"`
 }
 
 func (in *personalTaskInput) check() error {
@@ -332,8 +334,11 @@ func (in *personalTaskInput) check() error {
 	if err := personalTaskLimitsCheck(in.Limits); err != nil {
 		return err
 	}
-	if _, ok := personalTaskTemplateByID(in.Template); in.Template != "" && (!ok || action == personalRemindAction) {
+	if in.Template != "" && (!personalTemplateIDOK(in.Template) || action == personalRemindAction) {
 		return errPersonalInvalid
+	}
+	if err := in.notesCheck(); err != nil {
+		return err
 	}
 	if in.Allow != nil {
 		if action == personalRemindAction && len(*in.Allow) > 0 {
@@ -362,6 +367,31 @@ func (in *personalTaskInput) check() error {
 	return personalTaskCheck(&in.Repeat)
 }
 
+// notesCheck puts the person's notes in order (H.2): never on a reminder,
+// at most 4 KiB, never a secret.
+func (in *personalTaskInput) notesCheck() error {
+	if in.Notes == nil {
+		return nil
+	}
+	if in.taskAction() == personalRemindAction && *in.Notes != "" {
+		return errPersonalInvalid
+	}
+	notes, err := personalTaskNotesCheck(*in.Notes)
+	if err != nil {
+		return err
+	}
+	in.Notes = &notes
+	return nil
+}
+
+// personalSetTaskNotes keeps notes the person wrote.
+func personalSetTaskNotes(t *pa.Task, notes string) {
+	t.Notes, t.NotesSource, t.NotesUpdated = notes, "you", time.Now().UTC()
+	if notes == "" {
+		t.NotesSource, t.NotesUpdated = "", time.Time{}
+	}
+}
+
 func (in personalTaskInput) taskAction() string {
 	if in.Action == nil {
 		return ""
@@ -387,42 +417,10 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 	err := s.personalTxn(u, write, func(a *personalAccount) error {
 		switch r.Method {
 		case http.MethodPost:
-			if err := in.check(); err != nil {
+			t, err := s.personalTaskAdd(u, a, in, personalOrigin(r), time.Now())
+			if err != nil {
 				return err
 			}
-			if len(a.Tasks) >= personalTasksMax {
-				return errPersonalFull
-			}
-			if in.taskAction() != personalRemindAction && personalCap(s.personal.tools["chat.ask"], a, s.personalFresh(u)).Effective == pa.Never {
-				return errPersonalDenied
-			}
-			if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
-				return errPersonalDenied // messages of the NAS are for owners and administrators
-			}
-			if in.Repeat.Kind == "monitor" {
-				return errPersonalInvalid // only titand makes the task of alarm analyses
-			}
-			now := time.Now()
-			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC(),
-				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person", Limits: in.Limits, Template: in.Template}
-			if in.Allow != nil {
-				t.Allow = *in.Allow
-			}
-			if in.Paused != nil {
-				t.Paused = *in.Paused
-			}
-			if in.WaitForApprovals != nil && t.Action != personalRemindAction {
-				t.WaitForApprovals = *in.WaitForApprovals
-			}
-			t.Next = personalTaskNext(t, now, s.personalZone())
-			if t.Repeat.Kind == "once" && t.Next.IsZero() {
-				return errPersonalTaskPast
-			}
-			a.Tasks = append(a.Tasks, t)
-			if a.TaskOrigins == nil {
-				a.TaskOrigins = map[string]string{}
-			}
-			a.TaskOrigins[t.ID] = personalOrigin(r)
 			out = t
 			return nil
 		}
@@ -479,11 +477,17 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 			return nil
 		case http.MethodPut:
 			rescheduledOnce := false
-			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && (in.Limits != nil || in.Allow != nil || in.WaitForApprovals != nil) {
-				// 1.83 (AP D, AP E): the limits of runs, the Allow list or
-				// "wait for approvals" only.
+			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && (in.Limits != nil || in.Allow != nil || in.WaitForApprovals != nil || in.Notes != nil) {
+				// 1.83 (AP D, AP E, AP H.2): the limits of runs, the Allow
+				// list, "wait for approvals" or the notes only.
 				if t.Action == personalRemindAction {
 					return errPersonalInvalid
+				}
+				if in.Notes != nil {
+					if err := in.notesCheck(); err != nil {
+						return err
+					}
+					personalSetTaskNotes(t, *in.Notes)
 				}
 				if in.WaitForApprovals != nil {
 					t.WaitForApprovals = *in.WaitForApprovals
@@ -560,8 +564,12 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 				if in.WaitForApprovals != nil {
 					t.WaitForApprovals = *in.WaitForApprovals
 				}
+				if in.Notes != nil && *in.Notes != t.Notes {
+					personalSetTaskNotes(t, *in.Notes)
+				}
 				if t.Action == personalRemindAction {
 					t.Allow, t.WaitForApprovals = nil, false
+					t.Notes, t.NotesSource, t.NotesUpdated = "", "", time.Time{}
 				}
 				if in.Paused != nil {
 					t.Paused = *in.Paused

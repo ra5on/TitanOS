@@ -337,7 +337,18 @@ func TestPersonalApproval183EExpiry(t *testing.T) {
 	if code, _ := personalApprovalCode(t, f, "/jobs/"+ap.JobID+"/approve", map[string]string{"token": ap.Job.Token}); code != 409 {
 		t.Fatalf("old card after the tick: %d", code)
 	}
-	if !strings.Contains(f.model.last().Messages[1].Content, "abgelaufen") {
+	// 1.83 (AP H.3): the chat of the task has more than three runs now, so
+	// a summary without tools may follow the continuation; the
+	// continuation is the last request with tools.
+	f.model.mu.Lock()
+	var cont personalModelRequest
+	for _, r := range f.model.requests {
+		if len(r.Tools) > 0 {
+			cont = r
+		}
+	}
+	f.model.mu.Unlock()
+	if !strings.Contains(cont.Messages[1].Content, "abgelaufen") {
 		t.Fatal("the continuation did not learn of the expiry")
 	}
 	f.work(t)

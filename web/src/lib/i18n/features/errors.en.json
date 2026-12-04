@@ -184,5 +184,6 @@
 	"error.whatif_unavailable": "Playing this through is not possible right now.",
 	"error.agent_approval_expired": "The approval has expired and is no longer carried out. Queue the task again.",
 	"error.agent_approval_waits": "This approval still waits for an earlier one.",
-	"error.agent_approval_paused": "The Agent is paused; approvals are carried out afterwards."
+	"error.agent_approval_paused": "The Agent is paused; approvals are carried out afterwards.",
+	"error.agent_secret": "This looks like a secret (password, PIN, key, account number). The Agent never keeps such a thing."
 }

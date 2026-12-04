@@ -61,6 +61,8 @@ var personalCapClasses = map[string]string{
 var personalToolClasses = map[string]string{
 	"tasks_complete": pa.ClassOwnLow, "notes_create": pa.ClassOwnLow, "mail_move": pa.ClassOwnChange,
 	"notify_me": pa.ClassOwnLow, "memory_save": pa.ClassOwnLow,
+	// 1.83 (AP H.2): the notes of the run's own task.
+	"task_note_set": pa.ClassOwnLow,
 }
 
 func personalClassValid(c string) bool { return slices.Contains(pa.Classes, c) }

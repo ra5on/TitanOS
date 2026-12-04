@@ -155,6 +155,15 @@ type personalTurnState struct {
 	planState []string
 	planWait  []string
 	planDeps  [][]int
+	// 1.83 (AP H.4): textForeign is foreign content that can carry text
+	// (everything foreign but a ping's measurement of the home network):
+	// memory_save after it needs the person's approval.
+	textForeign bool
+}
+
+// memoryForeign: a memory entry now would come from foreign content.
+func (st *personalTurnState) memoryForeign() bool {
+	return st.foreign != "" && st.textForeign
 }
 
 // approvalQueue: actions that need the person are queued as approvals
@@ -175,6 +184,16 @@ func (st *personalTurnState) ranTool() bool {
 }
 
 func (st *personalTurnState) note(read, kind string) {
+	st.noteMeasured(read, kind)
+	if read != "" {
+		st.textForeign = true
+	}
+}
+
+// noteMeasured is note for a measurement (a ping of the home network):
+// foreign for the rules of changes, but no text that could carry an
+// instruction into the memory (AP H.4).
+func (st *personalTurnState) noteMeasured(read, kind string) {
 	for _, p := range []*string{&st.read, &st.own, &st.foreign, &st.ownForeign} {
 		if *p != "private" && read != "" {
 			*p = read
@@ -314,6 +333,8 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	caps := map[string]pa.Capability{}
 	var words string
 	var settings pa.Settings
+	var notes map[string]string
+	notesForeign := false
 	err = s.personalTxn(u, false, func(a *personalAccount) error {
 		settings = a.Settings
 		for _, c := range s.personalCaps(u, a) {
@@ -321,15 +342,28 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		}
 		var kinds []string
 		st.read, st.foreign, words, kinds = s.personalChatRead(a, r)
+		st.textForeign = st.foreign != ""
 		for _, k := range kinds {
 			st.markForeign(k)
 		}
 		st.changeFree = caps["change.free"].Effective
 		st.auto = personalUnattendedOf(a.Settings)
+		if rc != nil {
+			// 1.83 (AP H.2): the notes of the task go into its run as data.
+			if i := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == rc.TaskID }); i >= 0 {
+				notes = personalTaskNotesData(a.Tasks[i])
+				notesForeign = a.Tasks[i].NotesSource == "foreign" && notes != nil
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return pa.Preview{}, err
+	}
+	if notesForeign {
+		// Notes written after foreign content may carry its text: the run
+		// treats them like what it came from (changes ask, H.2).
+		st.note("private", personalForeignLog)
 	}
 	// 1.83 (AP E-a): a run without the person follows "Selbstständige
 	// Läufe"; switched off, it does not start (the reason is reported).
@@ -363,6 +397,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	switch {
 	case r.MailTriggered:
 		st.read, st.foreign = "private", "private"
+		st.textForeign = true
 		st.markForeign(personalForeignMail)
 	case r.PreviousText != "" && strings.HasPrefix(r.PreviousTool, "web."):
 		st.note("web", personalForeignWeb)
@@ -372,6 +407,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		st.read = "private"
 		if !personalOwnStep(r.PreviousTool) || !r.PreviousOwn {
 			st.foreign = "private"
+			st.textForeign = true
 			st.markForeign(personalForeignKindOfCap(r.PreviousTool))
 		}
 	}
@@ -465,7 +501,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			}
 			// Reminders, schedules and their management need tools.
 			for name := range offered {
-				if name == "schedule_create" || personalScheduleManageNames[name] != "" {
+				if name == "schedule_create" || name == "schedule_from_template" || personalScheduleManageNames[name] != "" {
 					delete(offered, name)
 				}
 			}
@@ -488,7 +524,11 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			s.personalModelRecord(status.Model, st, time.Now())
 		}()
 	}
-	input, err := json.Marshal(map[string]any{"request": r.Prompt, "selected_data": map[string]any{"history": history, "memory": memory, "previous_step": limitPersonalText(r.PreviousText, 12000)}})
+	selected := map[string]any{"history": history, "memory": memory, "previous_step": limitPersonalText(r.PreviousText, 12000)}
+	if notes != nil {
+		selected["task_notes"] = notes
+	}
+	input, err := json.Marshal(map[string]any{"request": r.Prompt, "selected_data": selected})
 	if err != nil || len(input) > 256<<10 {
 		return pa.Preview{}, errors.New("selected text too large")
 	}
@@ -559,6 +599,10 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		}
 		if req.Tools != nil && (st.unattended == "" || personalUnattendedOffered(st.auto, pa.ClassOwnLow)) {
 			req.Tools = append(req.Tools, personalMemorySpec(), personalNotifySpec())
+			if st.taskNoteOffered() {
+				// 1.83 (AP H.2): only in a run of a task, for that task.
+				req.Tools = append(req.Tools, personalTaskNoteSpec())
+			}
 		}
 		window := req.Context
 		if cloud {
@@ -711,7 +755,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			switch {
 			case stop != "":
 				text = `{"error":"not run: the answer waits for the person"}`
-			case !allowed[name] && (name == "plan" || name == "tools_load" || name == "memory_save" || name == "notify_me"):
+			case !allowed[name] && (name == "plan" || name == "tools_load" || name == "memory_save" || name == "notify_me" || name == "task_note_set"):
 				text = personalToolError(errors.New("this tool is not offered in this round"))
 			case ranBefore:
 				text = prior
@@ -722,13 +766,18 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				text = personalAgentLoad(offered, active, call.Function.Arguments)
 			case name == "plan":
 				text = st.notePlan(call.Function.Arguments)
-			case st.unattended != "" && (name == "memory_save" || name == "notify_me") && !st.builtinFree(name):
+			case name == "memory_save" && st.memoryForeign():
+				// 1.83 (AP H.4): after foreign content only with approval.
+				text = s.personalRememberForeign(ctx, u, r, st, call.Function.Arguments)
+			case st.unattended != "" && (name == "memory_save" || name == "notify_me" || name == "task_note_set") && !st.builtinFree(name):
 				// 1.83 (AP E-a): harmless own actions, but nothing to approve.
 				text = personalToolError(errors.New(personalUnattendedRefusal(st, personalToolClasses[name])))
 			case name == "memory_save":
 				text = s.personalRemember(u, st, call.Function.Arguments)
 			case name == "notify_me":
 				text = s.personalNotifyMe(u, st, r, call.Function.Arguments)
+			case name == "task_note_set":
+				text = s.personalTaskNoteSet(u, st, call.Function.Arguments)
 			default:
 				text, stop = s.personalAgentCall(ctx, u, r, caps, offered, st, name, call.Function.Arguments)
 				step, ok := personalStepOf(name, call.Function.Arguments, text, stop != "")
@@ -933,7 +982,7 @@ var personalAgentCore = map[string]bool{
 
 // personalAgentWords bring an area along when the request names it.
 var personalAgentWords = map[string]*regexp.Regexp{
-	"schedules": regexp.MustCompile(`(?i)zeitplan|geplant|schlummer|schedule|erinner|remind|wiederkehrend`),
+	"schedules": regexp.MustCompile(`(?i)zeitplan|geplant|schlummer|schedule|erinner|remind|wiederkehrend|vorlage|template`),
 	"calendar":  regexp.MustCompile(`(?i)termin|kalender|frei|calendar|meeting`),
 	"reminders": regexp.MustCompile(`(?i)erinner|aufgabe|todo|reminder|task`),
 	"contacts":  regexp.MustCompile(`(?i)kontakt|adresse|telefon|nummer|contact|phone`),
@@ -1062,6 +1111,8 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		capID := personalToolCaps[name]
 		if name == "schedule_create" {
 			capID = personalScheduleRemind
+		} else if name == "schedule_from_template" {
+			capID = personalScheduleAgent
 		} else if scheduled, ok := personalScheduleManageNames[name]; ok {
 			capID = scheduled
 		}
@@ -1124,9 +1175,16 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 			return personalToolInvalid(err, personalDescExample(mt.Description)), ""
 		}
 	}
+	if name == "schedule_from_template" {
+		// 1.83 (AP H.5): an unknown template or a wrong value is said
+		// precisely, like a wrong schedule_create.
+		if _, _, err := s.personalScheduleFromTemplate(s.personalFresh(u), args, st.english, s.personalNow(), s.personalZone()); err != nil {
+			return personalToolInvalid(err, personalDescExample(mt.Description)), ""
+		}
+	}
 	c := caps[capID]
 	call := personalCall{Tool: name, Args: args}
-	if name == "schedule_create" || name == "schedule_update" {
+	if name == "schedule_create" || name == "schedule_update" || name == "schedule_from_template" {
 		// Fehler 1: the schedule is read against the moment it was proposed,
 		// also when the person approves it days later.
 		call.Ref = st.ref.Format(time.RFC3339)
@@ -1200,7 +1258,7 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 	if name == "ping" && (err != nil || personalPingPrivate(text)) {
 		// Second review L4: the home network answered (or the name did
 		// not resolve): data of the NAS for the internet rule.
-		st.note("private", personalForeignLog)
+		st.noteMeasured("private", personalForeignLog)
 	}
 	if err != nil {
 		return personalToolError(err), ""

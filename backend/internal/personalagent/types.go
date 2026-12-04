@@ -166,6 +166,14 @@ type Chat struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
 	Created time.Time `json:"created"`
+	// 1.83 (AP H.3), additive: a long chat (more than 20 turns) and the
+	// chat of a task with more than three runs keep a short summary
+	// (at most 600 characters, made by the local model without tools) of
+	// what fell out of the context; SummaryUpTo is the last job (or run of
+	// the task) it covers. An older version ignores them.
+	Summary     string    `json:"summary,omitempty"`
+	SummaryUpTo string    `json:"summaryUpTo,omitempty"`
+	SummaryAt   time.Time `json:"summaryAt,omitzero"`
 }
 type NoticePrefs struct {
 	Result   bool `json:"result"`
@@ -313,6 +321,60 @@ type Task struct {
 	MailSeen []MailSeen `json:"mailSeen,omitempty"`
 	// Template (1.83, AP F.6) is the template the task was made from.
 	Template string `json:"template,omitempty"`
+	// Notes (1.83, AP H.2) are what the task keeps between its runs (at
+	// most 4 KiB, never a secret): set by the model with task_note_set in
+	// a run of this task, or by the person. The next run gets them as data.
+	// NotesSource: "you" (the person), "agent", or "foreign" when the run
+	// had read foreign content (mail, web, files, logs) before setting
+	// them – passed on with a warning. MailSeen stays the machine state.
+	Notes        string    `json:"notes,omitempty"`
+	NotesSource  string    `json:"notesSource,omitempty"`
+	NotesUpdated time.Time `json:"notesUpdated,omitzero"`
+}
+
+// TaskTemplate (1.83, AP H.5) is a template of a scheduled Agent task:
+// the prompt with its plan, the repetition, parameters, an autonomy
+// profile (advice, never a right), limits of a run and a note on its
+// risk. The built-in ones come with titand (api/personal_templates.go);
+// those of the person (at most 50) are kept in the account file
+// (templates, additive; an older version ignores them).
+type TaskTemplate struct {
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	TitleEN  string          `json:"titleEn,omitempty"`
+	About    string          `json:"about,omitempty"`
+	AboutEN  string          `json:"aboutEn,omitempty"`
+	Prompt   string          `json:"prompt"`
+	PromptEN string          `json:"promptEn,omitempty"`
+	Plan     []string        `json:"plan,omitempty"`
+	PlanEN   []string        `json:"planEn,omitempty"`
+	Repeat   Repeat          `json:"repeat"`
+	On       []string        `json:"on,omitempty"`
+	Params   []TemplateParam `json:"params,omitempty"`
+	// Autonomy: "read" (reads and reports, changes nothing), "propose"
+	// (changes only as approvals) or "custom" (a template of the person).
+	Autonomy string     `json:"autonomy,omitempty"`
+	Limits   TaskLimits `json:"limits"`
+	Risk     string     `json:"risk,omitempty"`
+	RiskEN   string     `json:"riskEn,omitempty"`
+	// Needs: "mail" (T-Mail for the account), "admin" (owners and
+	// administrators: the NAS). Rules are templates of monitoring rules
+	// (AP G) an administrator may create along with the task.
+	Needs   []string  `json:"needs,omitempty"`
+	Rules   []string  `json:"rules,omitempty"`
+	Builtin bool      `json:"builtin,omitempty"`
+	Created time.Time `json:"created,omitzero"`
+}
+
+// TemplateParam is a value the person (or the model) gives when a task is
+// made from a template: "time" (HH:MM, the time of the repetition), "day"
+// (0 Sunday … 6, the weekday) or "place" (a place, put into the prompt
+// for {{place}}; Empty/EmptyEN stand there when none is given).
+type TemplateParam struct {
+	Key     string `json:"key"`
+	Default string `json:"default,omitempty"`
+	Empty   string `json:"empty,omitempty"`
+	EmptyEN string `json:"emptyEn,omitempty"`
 }
 
 // MailSeen is the last mail a task's digest covered in one folder of one
@@ -524,6 +586,13 @@ type MemoryEntry struct {
 	From    string    `json:"from"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+	// 1.83 (AP H.1, H.4), both additive: Pinned entries go into every
+	// answer; the others only when they match the question. Source is
+	// where the text came from: "you", "agent" or "foreign" (kept by the
+	// Agent after foreign content, only with the person's approval). An
+	// entry without Source counts as From ("you" or "agent").
+	Pinned bool   `json:"pinned,omitempty"`
+	Source string `json:"source,omitempty"`
 }
 
 // Profile are fixed facts of the person the Agent uses when a question

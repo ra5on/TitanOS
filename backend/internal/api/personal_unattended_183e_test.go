@@ -101,6 +101,11 @@ func TestPersonalAgentClassesDecided(t *testing.T) {
 			t.Errorf("%s: %q in the list, %q registered", c.ID, c.Class, want)
 		}
 	}
+	// 1.83 (AP H.4): an entry from foreign content is own_low and always
+	// asks, whatever a level says.
+	if mf := s.personal.tools[personalMemoryForeignCap]; mf.Class != pa.ClassOwnLow || mf.MustApprove == nil || !mf.MustApprove(pa.Preview{}) || mf.Apply == nil {
+		t.Errorf("%s: %+v", personalMemoryForeignCap, mf.Class)
+	}
 	// The table of E.2.
 	for id, want := range map[string]string{
 		personalScheduleRemind: pa.ClassOwnLow, personalScheduleAgent: pa.ClassOwnChange, personalScheduleUpdate: pa.ClassOwnChange,
@@ -131,10 +136,16 @@ func TestPersonalAgentClassesDecided(t *testing.T) {
 	}
 	for name, want := range map[string]string{"mail_send": pa.ClassCritical, "mail_delete": pa.ClassCritical, "mail_move": pa.ClassOwnChange,
 		"tasks_complete": pa.ClassOwnLow, "tasks_update": pa.ClassOwnChange, "notes_create": pa.ClassOwnLow, "notes_update": pa.ClassOwnChange,
-		"schedule_delete": pa.ClassCritical, "notify_me": pa.ClassOwnLow, "memory_save": pa.ClassOwnLow} {
+		"schedule_delete": pa.ClassCritical, "notify_me": pa.ClassOwnLow, "memory_save": pa.ClassOwnLow,
+		// 1.83 (AP H): the notes of the run's task, a task from a template
+		// (a card like schedule_create of kind agent).
+		"task_note_set": pa.ClassOwnLow, "schedule_from_template": pa.ClassOwnChange} {
 		capID := personalToolCaps[name]
 		if capID == "" {
 			capID = personalScheduleManageNames[name]
+		}
+		if name == "schedule_from_template" {
+			capID = personalScheduleAgent
 		}
 		if got := ms.server.personalCallClass(name, capID); got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
@@ -144,7 +155,7 @@ func TestPersonalAgentClassesDecided(t *testing.T) {
 		names[mt.Name] = true
 	}
 	for name := range personalToolClasses {
-		if !names[name] && name != "notify_me" && name != "memory_save" {
+		if !names[name] && name != "notify_me" && name != "memory_save" && name != "task_note_set" {
 			t.Errorf("class for an unknown tool %s", name)
 		}
 	}

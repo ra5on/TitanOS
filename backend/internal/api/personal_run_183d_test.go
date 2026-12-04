@@ -679,7 +679,7 @@ func TestPersonalRun183DTaskChatContext(t *testing.T) {
 		a.RunRecords = append(a.RunRecords, pa.RunRecord{ID: fmt.Sprint(i), TaskID: "t", JobID: fmt.Sprint("j", i), Ended: now.Add(time.Duration(i) * time.Hour), Status: "done", Summary: fmt.Sprint("Bericht ", i)})
 	}
 	a.RunRecords = append(a.RunRecords, pa.RunRecord{ID: "x", TaskID: "other", Ended: now, Status: "done", Summary: "fremd"})
-	turns := personalTaskRunTurns(&a, "t", "j4")
+	turns := personalTaskRunTurns(&a, "t", "j4", personalTaskRecentRuns)
 	if len(turns) != 3 || turns[0].Answer != "Bericht 1" || turns[2].Answer != "Bericht 3" {
 		t.Fatalf("turns: %+v", turns)
 	}
