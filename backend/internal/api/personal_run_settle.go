@@ -180,6 +180,11 @@ func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccou
 		if personalRunTransient[why] && len(r.Attempts) < personalTaskRetries(t) && s.personalRunRetry(u, a, t, r, now) {
 			continue
 		}
+		if why == string(errUnattendedOff) {
+			// 1.83 (AP E-a): the person switched runs on their own off. The
+			// run says why; it neither counts towards the pause nor reports.
+			continue
+		}
 		s.personalRunEscalate(a, t, r, why, now)
 	}
 	for _, res := range resumes {

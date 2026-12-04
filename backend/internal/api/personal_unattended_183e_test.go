@@ -436,6 +436,40 @@ func TestPersonalUnattendedRunEndToEnd(t *testing.T) {
 	}
 }
 
+// The report of a run of an account of an older version: after reading the
+// NAS (foreign content) notify_me still goes out, as before 1.83; only what
+// the person set for own_low stops it.
+func TestPersonalUnattendedNotifyAfterForeign(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		section *pa.Unattended
+		refused bool
+	}{
+		{"legacy account", nil, false},
+		{"saved defaults", personalUnattendedNew(), false},
+		{"foreign own_low never", &pa.Unattended{Foreign: map[string]pa.Level{pa.ClassOwnLow: pa.Never}}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newPersonalRunFixture(t)
+			task := f.task(t, nil)
+			personalE183Set(t, f.ts.server, f.user, c.section, nil)
+			f.model.add(personalRunReply{body: personalCallReply("system_status", `{}`)},
+				personalRunReply{body: personalCallReply("notify_me", `{"text":"Der Server läuft ruhig."}`)},
+				personalRunReply{body: personalTextReply("Bericht gesendet.")})
+			personalHTTP[pa.Job](t, f.ts, f.ts.client, "POST", "/tasks/"+task.ID+"/run", nil)
+			workOne(t, f.ts.server)
+			last := f.model.last()
+			if res := last.toolResult("system_status"); res == "" || strings.Contains(res, `"error"`) {
+				t.Fatalf("no foreign read: %s", res)
+			}
+			res := last.toolResult("notify_me")
+			if refused := strings.Contains(res, "runs on its own"); refused != c.refused || !c.refused && !strings.Contains(res, `"ok"`) {
+				t.Fatalf("notify_me: %s", res)
+			}
+		})
+	}
+}
+
 // Origin: only the worker makes a run unattended.
 func TestPersonalUnattendedOriginForged(t *testing.T) {
 	if personalUnattendedOrigin(context.Background()) != "" {
@@ -603,6 +637,19 @@ func TestPersonalUnattendedDisabled(t *testing.T) {
 	runs := f.runs(t, task.ID)
 	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error != string(errUnattendedOff) || len(runs[0].Attempts) != 0 || len(f.model.requests) != 0 {
 		t.Fatalf("run while switched off: %+v (model asked %d times)", runs, len(f.model.requests))
+	}
+	// The person's own choice: no failure count, no pause, no message.
+	for range 3 {
+		personalHTTP[pa.Job](t, f.ts, f.ts.client, "POST", "/tasks/"+task.ID+"/run", nil)
+		workOne(t, f.ts.server)
+	}
+	if now := f.taskNow(t, task.ID); now.Paused || now.Failures != 0 || now.Escalation != nil || f.pushCount() != 0 {
+		t.Fatalf("switched off counted as failure: %+v pushes=%d", now, f.pushCount())
+	}
+	// A partial save does not switch it on again.
+	personalHTTP[pa.State](t, f.ts, f.ts.client, "PUT", "/settings", map[string]any{"unattended": map[string]any{"classes": map[string]string{"critical": "never"}}})
+	if st := personalHTTP[pa.State](t, f.ts, f.ts.client, "GET", "/state", nil); st.Settings.Unattended.Enabled == nil || *st.Settings.Unattended.Enabled {
+		t.Fatalf("partial save switched runs on: %+v", st.Settings.Unattended)
 	}
 	if !strings.Contains(personalRunReason(string(errUnattendedOff), false), "ausgeschaltet") {
 		t.Fatal("no reason")

@@ -694,8 +694,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				text = personalAgentLoad(offered, active, call.Function.Arguments)
 			case name == "plan":
 				text = st.notePlan(call.Function.Arguments)
-			case st.unattended != "" && (name == "memory_save" || name == "notify_me") &&
-				st.unattendedLevel(personalToolClasses[name], pa.Auto) != pa.Auto:
+			case st.unattended != "" && (name == "memory_save" || name == "notify_me") && !st.builtinFree(name):
 				// 1.83 (AP E-a): harmless own actions, but nothing to approve.
 				text = personalToolError(errors.New(personalUnattendedRefusal(st, personalToolClasses[name])))
 			case name == "memory_save":

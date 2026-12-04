@@ -317,6 +317,22 @@ func (st *personalTurnState) unattendedLevel(class string, person pa.Level) pa.L
 	return personalUnattendedLevel(st.auto, class, person, st.foreign != "", st.changeFree)
 }
 
+// builtinFree says whether the loop's own notify_me or memory_save may run
+// in a run without the person. They had no rule after foreign content
+// before 1.83 and get none from change.free (a message to the person is
+// the report of the run); only what the person set for own_low applies.
+func (st *personalTurnState) builtinFree(name string) bool {
+	class := personalToolClasses[name]
+	l, ok := st.auto.Classes[class]
+	if !ok {
+		l = personalUnattendedClasses()[class]
+	}
+	if f, set := st.auto.Foreign[class]; set && st.foreign != "" {
+		l = lowerLevel(l, f)
+	}
+	return l == pa.Auto
+}
+
 // ---------- origin of arguments (E.6, a heuristic) ----------
 
 // personalTargetKeys are arguments that name a destination or an object:
@@ -439,9 +455,28 @@ func (st *personalTurnState) argsBacked(args json.RawMessage) []string {
 // personalUnattendedPatch checks a saved section and keeps it in bounds.
 // The first save of an account fills in the defaults of the table, also
 // for "after foreign content" (E.2: from then on the new rules apply).
+// What a save leaves out keeps its value (never looser by omission); an
+// empty quietHours ("" to "") removes them.
 func personalUnattendedPatch(in *pa.Unattended, before *pa.Unattended) (*pa.Unattended, error) {
 	out := pa.Unattended{Enabled: in.Enabled, ResumeAuto: in.ResumeAuto, ApprovalDays: in.ApprovalDays,
 		MaxPending: in.MaxPending, MaxPendingAccount: in.MaxPendingAccount}
+	if before != nil {
+		if out.Enabled == nil {
+			out.Enabled = before.Enabled
+		}
+		if out.ResumeAuto == nil {
+			out.ResumeAuto = before.ResumeAuto
+		}
+		if out.ApprovalDays == 0 {
+			out.ApprovalDays = before.ApprovalDays
+		}
+		if out.MaxPending == 0 {
+			out.MaxPending = before.MaxPending
+		}
+		if out.MaxPendingAccount == 0 {
+			out.MaxPendingAccount = before.MaxPendingAccount
+		}
+	}
 	if len(in.Classes) > len(pa.Classes) || len(in.Foreign) > len(pa.Classes) {
 		return nil, errPersonalInvalid
 	}
@@ -484,10 +519,17 @@ func personalUnattendedPatch(in *pa.Unattended, before *pa.Unattended) (*pa.Unat
 	if out.MaxPending != 0 && out.MaxPendingAccount != 0 && out.MaxPending > out.MaxPendingAccount {
 		return nil, errPersonalInvalid
 	}
-	if q := in.QuietHours; q != nil {
-		if !personalClockOK(q.From) || !personalClockOK(q.To) || q.From == q.To {
-			return nil, errPersonalInvalid
+	switch q := in.QuietHours; {
+	case q == nil:
+		if before != nil && before.QuietHours != nil {
+			c := *before.QuietHours
+			out.QuietHours = &c
 		}
+	case q.From == "" && q.To == "":
+		// removed
+	case !personalClockOK(q.From) || !personalClockOK(q.To) || q.From == q.To:
+		return nil, errPersonalInvalid
+	default:
 		c := *q
 		out.QuietHours = &c
 	}
