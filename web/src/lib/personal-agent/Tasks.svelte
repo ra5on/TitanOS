@@ -7,7 +7,7 @@
 	import { onMount } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+	import { apiErrorText, i18n, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import {
 		listTasks,
 		addTask,
@@ -21,6 +21,8 @@
 		type Task,
 		type TaskInput,
 		type Job,
+		type TaskTemplate,
+		listTaskTemplates,
 		resumeRun,
 	} from './api.ts';
 	import { msg, runFailure, taskState } from './labels.ts';
@@ -49,7 +51,8 @@
 		reminderId = $state(''),
 		reminderError = $state(''),
 		filter = $state<'all' | 'remind' | 'agent'>('all'),
-		historyId = $state('');
+		historyId = $state(''),
+		templates = $state<TaskTemplate[]>([]);
 	// 1.83 (AP D): the runs of an agent task (also from a push link ?task=).
 	const history = $derived(tasks.find((task) => task.id === historyId && task.action !== 'remind'));
 	const reminder = $derived(
@@ -97,7 +100,32 @@
 			error = apiErrorText(e);
 		}
 	}
-	onMount(() => void load());
+	onMount(() => {
+		void load();
+		// 1.83 (AP F.6): ready tasks; an older server has none.
+		listTaskTemplates()
+			.then((list) => (templates = Array.isArray(list) ? list : []))
+			.catch(() => (templates = []));
+	});
+	/** "Aus Vorlage anlegen": the editor filled with the template; saving creates the task. */
+	function fromTemplate(tpl: TaskTemplate) {
+		const en = i18n.locale === 'en';
+		formError = '';
+		editing = {
+			title: en ? tpl.titleEn : tpl.title,
+			prompt: en ? tpl.promptEn : tpl.prompt,
+			action: 'agent',
+			text: '',
+			repeat: {
+				...tpl.repeat,
+				times: [...tpl.repeat.times],
+				start: today(),
+				end: tpl.repeat.end || 'never',
+			},
+			limits: { ...tpl.limits },
+			template: tpl.id,
+		};
+	}
 	// 1.83 (AP E.3): the state of a task follows its jobs (waiting for
 	// approvals, continued after them).
 	let jobsSeen = '';
@@ -309,6 +337,11 @@
 	<div class="pa-title-row">
 		<h2 id="pa-tasks-title">{msg('task.title')}</h2>
 		<button class="pa-button" onclick={fresh}><Icon name="plus" />{msg('task.new')}</button>
+		{#each templates as tpl (tpl.id)}<button class="pa-button" onclick={() => fromTemplate(tpl)}
+				><Icon name="copy" />{t('pa.task.fromTemplate' as MessageKey, {
+					title: i18n.locale === 'en' ? tpl.titleEn : tpl.title,
+				})}</button
+			>{/each}
 	</div>
 	<p class="pa-muted">{msg('task.note')}</p>
 	{#if error}<p class="pa-warning" role="alert">{error}</p>{/if}

@@ -73,7 +73,12 @@ export type Settings = {
 	routinesOff?: Record<string, boolean>;
 	/** 1.83 (AP E): "Selbstständige Läufe"; missing on accounts of older versions. */
 	unattended?: Unattended;
+	/** 1.83 (AP F.5; AP K adds more): limits per day; missing values are the defaults. */
+	limits?: DayLimits;
 };
+/** Limits per account and day; mailSends: mails the Agent may propose to send (1–100, default 20). */
+export type DayLimits = { mailSends?: number };
+export const MAIL_SENDS_DEFAULT = 20;
 /** The switches of Einstellungen › Mitteilungen; 1.83 (AP J) adds reminder
  * and alarm (on while missing), showContent (off while missing) and the
  * daily limit of notify_me (0 or missing: 20). */
@@ -180,6 +185,9 @@ export type Skill = {
 	builtIn: boolean;
 	expected?: string;
 	sender?: string;
+	/** 1.83 (AP F.4): the senders of a mail watch (sender keeps the first) and a subject it must contain. */
+	senders?: string[];
+	subject?: string;
 	pdfName?: string;
 	watchState?: 'active' | 'paused' | 'retry' | 'revoked';
 	prompt?: string;
@@ -332,6 +340,9 @@ export type Task = {
 	approvals?: number;
 	approvalsRun?: string;
 	resumeRun?: string;
+	/** 1.83 (AP F): the template it was made from; the time limit while it sets none (list only). */
+	template?: string;
+	defaultMinutes?: number;
 };
 export type TaskAutonomy = {
 	enabled: boolean;
@@ -446,7 +457,23 @@ export type TaskInput = {
 	limits?: TaskLimits;
 	allow?: string[];
 	waitForApprovals?: boolean;
+	template?: string;
 };
+/** 1.83 (AP F.6): a ready task (AP H takes the table over). */
+export type TaskTemplate = {
+	id: string;
+	title: string;
+	titleEn: string;
+	prompt: string;
+	promptEn: string;
+	plan: string[];
+	planEn: string[];
+	repeat: Repeat;
+	limits: TaskLimits;
+};
+export function listTaskTemplates() {
+	return api.get<TaskTemplate[]>(base + '/task-templates');
+}
 export function listTasks() {
 	return api.get<Task[]>(base + '/tasks');
 }
@@ -535,8 +562,8 @@ export function listApprovals(query: { state?: string; run?: string } = {}) {
 }
 export function decideApproval(
 	id: string,
-	action: 'approve' | 'reject' | 'requeue',
-	body: { token?: string; reason?: string } = {},
+	action: 'approve' | 'reject' | 'requeue' | 'revise',
+	body: { token?: string; reason?: string; args?: Record<string, unknown> } = {},
 ) {
 	return api.post<Approval | Job>(
 		base + '/approvals/' + encodeURIComponent(id) + '/' + action,

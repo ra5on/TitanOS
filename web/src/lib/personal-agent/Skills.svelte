@@ -32,6 +32,7 @@
 		confirm = $state(''),
 		selectedSources = $state<Source[]>([]);
 	let sender = $state(''),
+		subject = $state(''),
 		expected = $state(''),
 		pdfName = $state(''),
 		prompt = $state(''),
@@ -41,6 +42,18 @@
 		folderPick = $state(false);
 	const watch = $derived(caps.find((c) => c.id === 'mail.watch')?.effective === 'auto');
 	const officeOutput = $derived(steps.find((s) => s === 'office.table' || s === 'office.document'));
+	// 1.83 (AP F.4): one or more senders, one per line or separated by commas.
+	const senders = $derived(
+		sender
+			.split(/[\s,;]+/)
+			.map((x) => x.trim())
+			.filter(Boolean),
+	);
+	const sendersValid = $derived(
+		senders.length > 0 &&
+			senders.length <= 20 &&
+			senders.every((x) => /^[^\s@<>]+@[^\s@<>]+$/.test(x)),
+	);
 	$effect(() => {
 		if (!editor || trigger !== 'mail' || !watch || activeNode()) return;
 		const controller = new AbortController();
@@ -88,6 +101,7 @@
 		runAt = '';
 		trigger = 'manual';
 		sender = '';
+		subject = '';
 		expected = '';
 		pdfName = '';
 		prompt = '';
@@ -122,7 +136,9 @@
 					officeOutput && outputName.trim()
 						? { [officeOutput]: { name: outputName.trim() } }
 						: undefined,
-				sender: trigger === 'mail' ? sender.trim() : undefined,
+				sender: trigger === 'mail' ? senders[0] : undefined,
+				senders: trigger === 'mail' ? senders : undefined,
+				subject: trigger === 'mail' && subject.trim() ? subject.trim() : undefined,
 				expected: expected.trim() || undefined,
 				approval,
 			};
@@ -156,7 +172,12 @@
 {#if error}<p role="alert" class="pa-warning">{error}</p>{/if}
 <div class="pa-row-list">
 	{#each skills as sk (sk.id)}<div class="pa-skill">
-			<strong>{sk.title}</strong>{#if sk.trigger === 'mail' && sk.watchState}<small
+			<strong>{sk.title}</strong
+			>{#if sk.trigger === 'mail' && (sk.senders?.length || sk.sender)}<small
+					>{(sk.senders?.length ? sk.senders : [sk.sender]).join(', ')}{sk.subject
+						? ' · ' + msg('watchSubject') + ': ' + sk.subject
+						: ''}</small
+				>{/if}{#if sk.trigger === 'mail' && sk.watchState}<small
 					>{msg('watch.' + sk.watchState)}{sk.watchState === 'revoked'
 						? ' · ' + msg('newRule')
 						: ''}</small
@@ -215,7 +236,21 @@
 						>{/each}</select
 				></label
 			>
-			<label>{msg('from')}<input required type="email" bind:value={sender} /></label>
+			<label
+				>{msg('watchSenders')}<textarea
+					required
+					rows="2"
+					bind:value={sender}
+					aria-invalid={!!sender.trim() && !sendersValid}
+					placeholder="rechnung@example.org, info@example.org"></textarea><small
+					>{msg('watchSendersHint')}</small
+				></label
+			>
+			<label
+				>{msg('watchSubject')}<input bind:value={subject} maxlength="200" /><small
+					>{msg('watchSubjectHint')}</small
+				></label
+			>
 			<label
 				>{msg('pdfName')}<input
 					bind:value={pdfName}
@@ -286,7 +321,8 @@
 					!title.trim() ||
 					steps.some((s) => !s) ||
 					(!!officeOutput && !selectedSources.some((s) => s.kind === 'folder')) ||
-					(trigger === 'mail' && (!watch || !mailbox || !steps[0]?.startsWith('mail.')))}
+					(trigger === 'mail' &&
+						(!watch || !mailbox || !sendersValid || !steps[0]?.startsWith('mail.')))}
 				>{msg('save')}</button
 			>
 		</div>

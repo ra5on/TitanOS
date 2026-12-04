@@ -1293,6 +1293,12 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 			return string(out)
 		}
 	}
+	if check.Tool == "mail.new" {
+		// 1.83 (AP F.5): a day limit of mails to send (approvals and cards).
+		if err := s.personalMailSendRoom(u, st); err != nil {
+			return personalToolError(err)
+		}
+	}
 	t := s.personal.tools[check.Tool]
 	preview, err := t.Prepare(ctx, u, check)
 	if err != nil {
@@ -1329,13 +1335,16 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 			ask = true
 		}
 	}
-	waits := ask || level == pa.Ask || t.Sensitive || t.MustApprove != nil && t.MustApprove(preview)
+	// 1.83 (AP F.5): sending, moving and deleting mail never run on their
+	// own in a run without the person, whatever a level says.
+	hard := st.unattended != "" && personalAlwaysApprove[mt.Name]
+	waits := ask || hard || level == pa.Ask || t.Sensitive || t.MustApprove != nil && t.MustApprove(preview)
 	prop := pa.Proposal{Tool: check.Tool, Args: check.Args, Steps: []string{check.Tool}, Ask: ask, Change: true, Prompt: r.Prompt}
 	if st.approvalQueue() && (waits || len(st.callAfter) > 0) {
 		// 1.83 (AP E.3.2 (1)): queued for approval, the run goes on. An
 		// action after another approval always waits for the person too.
 		prop.Ask = true
-		sensitive := t.Sensitive || t.MustApprove != nil && t.MustApprove(preview)
+		sensitive := t.Sensitive || hard || t.MustApprove != nil && t.MustApprove(preview)
 		return s.personalQueueApproval(u, st, prop, key, "change", s.personalCallClass(mt.Name, check.Tool), preview.Title, preview.Text, sensitive)
 	}
 	if st.approvalQueue() && len(st.proposals)-len(st.queued) >= personalAgentProposals {

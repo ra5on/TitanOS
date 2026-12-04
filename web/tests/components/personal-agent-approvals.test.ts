@@ -186,3 +186,33 @@ test('paused and decided entries are shown in words, also in English', async () 
 	expect(document.body.textContent).toContain('Rejected: not now');
 	setLocale('de');
 });
+
+// 1.83 (AP F.5): a mail to send warns about a recipient that is neither the
+// sender of the answered mail nor a contact, and "Ändern" edits recipients,
+// subject and text on the card itself (revise of the same waiting job).
+test('a mail to send shows the recipient warning and is edited on the card', async () => {
+	setLocale('de');
+	const job = mailJob('j1', 'x@evil.example', 'Rechnungen', 'Anbei.');
+	(job.preview!.data as Record<string, unknown>).warn = ['x@evil.example'];
+	const posts = serve([approval({ job, summary: 'Mail senden an x@evil.example' })]);
+	const { findByText, getByText, getByLabelText } = render(Approvals, { open: 'run1' });
+	await findByText(
+		'Achtung: x@evil.example ist weder Absender der beantworteten Mail noch in deinen Kontakten.',
+	);
+	await fireEvent.click(getByText('Ändern'));
+	const to = getByLabelText('Empfänger (mit Komma getrennt)') as HTMLInputElement;
+	expect(to.value).toBe('x@evil.example');
+	await fireEvent.input(to, { target: { value: 'anna@example.org, bob@example.org' } });
+	await fireEvent.input(getByLabelText('Betreff'), { target: { value: 'Termin' } });
+	await fireEvent.input(getByLabelText('Text'), { target: { value: 'Hallo Anna' } });
+	await fireEvent.click(getByText('Änderung übernehmen'));
+	await waitFor(() => expect(posts).toHaveLength(1));
+	expect(posts[0].url).toMatch(/\/approvals\/ap1\/revise$/);
+	expect(posts[0].body).toEqual({
+		token: 'tok-j1',
+		args: {
+			tool: 'mail_send',
+			args: { to: ['anna@example.org', 'bob@example.org'], subject: 'Termin', text: 'Hallo Anna' },
+		},
+	});
+});

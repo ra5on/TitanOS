@@ -20,7 +20,7 @@
 		type Job,
 	} from './api.ts';
 	import { msg } from './labels.ts';
-	import { proposalView } from './proposal.ts';
+	import { mailToSend, proposalView } from './proposal.ts';
 	import type { IconName } from '#lib/components/Icon.svelte';
 	let {
 		jobs = [],
@@ -42,7 +42,11 @@
 		busy = $state(false),
 		rejecting = $state(''),
 		reason = $state(''),
-		confirmSensitive = $state(false);
+		confirmSensitive = $state(false),
+		editing = $state(''),
+		editTo = $state(''),
+		editSubject = $state(''),
+		editText = $state('');
 
 	async function load() {
 		try {
@@ -174,6 +178,39 @@
 			reason = '';
 		});
 	const requeue = (a: Approval) => run(() => decideApproval(a.id, 'requeue'));
+	// 1.83 (AP F.5): a mail the Agent wants to send is edited here (recipients,
+	// subject, text) and bound to the same waiting job with "revise"; titand
+	// builds the card again and it waits for the approval once more.
+	function strings(v: unknown): string[] {
+		return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+	}
+	function startEdit(a: Approval) {
+		const mail = mailToSend(a.job);
+		if (!mail) return;
+		editing = a.id;
+		editTo = strings(mail.args.to).join(', ');
+		editSubject = typeof mail.args.subject === 'string' ? mail.args.subject : '';
+		editText = typeof mail.args.text === 'string' ? mail.args.text : '';
+	}
+	const editRecipients = $derived(
+		editTo
+			.split(/[,;\n]/)
+			.map((x) => x.trim())
+			.filter(Boolean),
+	);
+	const saveEdit = (a: Approval) =>
+		run(async () => {
+			const mail = mailToSend(a.job);
+			if (!mail || !a.job?.token) return;
+			await decideApproval(a.id, 'revise', {
+				token: a.job.token,
+				args: {
+					tool: 'mail_send',
+					args: { ...mail.args, to: editRecipients, subject: editSubject, text: editText },
+				},
+			});
+			editing = '';
+		});
 </script>
 
 <section class="pa-approvals" aria-labelledby="pa-approvals-title">
@@ -271,9 +308,55 @@
 									</div>{/each}
 							</dl>
 						{:else if a.summary}<p class="pa-readable">{a.summary}</p>{/if}
+						{#each mailToSend(a.job)?.warn ?? [] as to (to)}<p class="pa-warning" role="note">
+								<Icon name="warning" />{t('pa.approvals.recipientWarn' as MessageKey, { to })}
+							</p>{/each}
 						{#if a.state === 'executed' && a.result}<p class="pa-readable">{a.result}</p>{/if}
 						{#if ready(a)}
-							{#if rejecting === a.id}
+							{#if editing === a.id}
+								<form
+									class="pa-approval-edit"
+									onsubmit={(e) => {
+										e.preventDefault();
+										void saveEdit(a);
+									}}
+								>
+									<label
+										>{msg('approvals.edit.to')}<input
+											class="field"
+											required
+											bind:value={editTo}
+											autocomplete="off"
+										/></label
+									>
+									<label
+										>{msg('approvals.edit.subject')}<input
+											class="field"
+											maxlength="1000"
+											bind:value={editSubject}
+										/></label
+									>
+									<label
+										>{msg('approvals.edit.text')}<textarea
+											class="field"
+											rows="8"
+											bind:value={editText}></textarea></label
+									>
+									<small>{msg('approvals.edit.hint')}</small>
+									<div class="pa-approval-actions">
+										<button
+											type="button"
+											class="pa-button"
+											disabled={busy}
+											onclick={() => (editing = '')}>{msg('back')}</button
+										><button
+											class="pa-primary"
+											disabled={busy || !editRecipients.length || !editText.trim()}
+											><Icon name="check" />{msg('approvals.edit.save')}</button
+										>
+									</div>
+								</form>
+							{:else if rejecting === a.id}
 								<label class="pa-approval-reason"
 									>{msg('approvals.reason')}<textarea class="field" rows="2" bind:value={reason}
 									></textarea></label
@@ -296,7 +379,12 @@
 											rejecting = a.id;
 											reason = '';
 										}}><Icon name="close" />{msg('approvals.reject')}</button
-									>{#if a.job && onselect}<button
+									>{#if mailToSend(a.job)}<button
+											class="pa-button"
+											disabled={busy}
+											onclick={() => startEdit(a)}
+											><Icon name="edit" />{msg('approvals.change')}</button
+										>{:else if a.job && onselect}<button
 											class="pa-button"
 											disabled={busy}
 											onclick={() => {
@@ -372,6 +460,14 @@
 		gap: 0.5rem;
 	}
 	.pa-approval-reason {
+		display: grid;
+		gap: 0.3rem;
+	}
+	.pa-approval-edit {
+		display: grid;
+		gap: 0.5rem;
+	}
+	.pa-approval-edit label {
 		display: grid;
 		gap: 0.3rem;
 	}

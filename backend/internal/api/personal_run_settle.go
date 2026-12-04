@@ -489,7 +489,12 @@ func (a *personalAccount) personalRunCtxFor(j *pa.Job) *personalRunCtx {
 				rc.Rounds, rc.Calls = l.Rounds, l.Calls
 				rc.Time = time.Duration(l.Minutes) * time.Minute
 			}
+			if rc.Time == 0 && personalMailTask(a.Tasks[ti]) {
+				// 1.83 (AP F.3): a mail task has 20 minutes by default.
+				rc.Time = personalMailTaskMinutes * time.Minute
+			}
 			rc.Allow = slices.Clone(a.Tasks[ti].Allow)
+			rc.MailSeen = slices.Clone(a.Tasks[ti].MailSeen)
 		}
 		// 1.83 (AP E.3): the approvals of the chain and how far it went.
 		rc.ApprovalResume = r.ApprovalResume

@@ -201,6 +201,16 @@ type Settings struct {
 	// defaults "after foreign content" apply once the person saves the
 	// section or for an account made from 1.83 on. Older versions ignore it.
 	Unattended *Unattended `json:"unattended,omitempty"`
+	// Limits (1.83) are the account's limits per day. AP F starts it with
+	// the approvals of mails to send; AP K adds its own. Missing: defaults.
+	Limits *DayLimits `json:"limits,omitempty"`
+}
+
+// DayLimits are limits per account and day (zone of the NAS); zero is the
+// default. MailSends bounds the mails the Agent proposes to send per day
+// (approvals and cards of mail_send), 1–100, default 20.
+type DayLimits struct {
+	MailSends int `json:"mailSends,omitempty"`
 }
 
 // Risk classes of capabilities (1.83, AP E.2). Every capability has
@@ -296,6 +306,24 @@ type Task struct {
 	// waits for approvals. Off: a new run starts, and an open approval with
 	// the same content is superseded by the new one.
 	WaitForApprovals bool `json:"waitForApprovals,omitempty"`
+	// MailSeen (1.83, AP F.1) is how far mail_digest read each folder in
+	// this task's runs ("since the last run"), written only in the write
+	// at the end of a successful answer. At most a few entries; older
+	// versions ignore it (and drop it when they save).
+	MailSeen []MailSeen `json:"mailSeen,omitempty"`
+	// Template (1.83, AP F.6) is the template the task was made from.
+	Template string `json:"template,omitempty"`
+}
+
+// MailSeen is the last mail a task's digest covered in one folder of one
+// mailbox: its UID under the folder's UIDVALIDITY and the newest date of
+// arrival (the fallback when the folder was numbered anew).
+type MailSeen struct {
+	Account     string    `json:"account"`
+	Folder      string    `json:"folder"`
+	UIDValidity uint32    `json:"uidValidity"`
+	UID         uint32    `json:"uid"`
+	Time        time.Time `json:"time,omitzero"`
 }
 
 // TaskLimits (1.83, AP D) bound one run of a task. Zero (or missing) is the
@@ -520,13 +548,19 @@ type Skill struct {
 	Args       json.RawMessage            `json:"args,omitempty"`
 	StepArgs   map[string]json.RawMessage `json:"stepArgs,omitempty"`
 	Sender     string                     `json:"sender,omitempty"`
-	Expected   string                     `json:"expected,omitempty"`
-	ID         string                     `json:"id"`
-	Title      string                     `json:"title"`
-	Steps      []string                   `json:"steps"`
-	Trigger    string                     `json:"trigger"`
-	RunAt      time.Time                  `json:"runAt,omitzero"`
-	Sources    []Source                   `json:"sources,omitempty"`
-	Approval   string                     `json:"approval"`
-	BuiltIn    bool                       `json:"builtIn"`
+	// Senders (1.83, AP F.4) are the addresses a mail watch reacts to;
+	// Sender keeps the first for older versions (an old file with Sender
+	// alone reads as a list of one). Subject: only mails whose subject
+	// contains it (older versions ignore it and watch the first sender).
+	Senders  []string  `json:"senders,omitempty"`
+	Subject  string    `json:"subject,omitempty"`
+	Expected string    `json:"expected,omitempty"`
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	Steps    []string  `json:"steps"`
+	Trigger  string    `json:"trigger"`
+	RunAt    time.Time `json:"runAt,omitzero"`
+	Sources  []Source  `json:"sources,omitempty"`
+	Approval string    `json:"approval"`
+	BuiltIn  bool      `json:"builtIn"`
 }

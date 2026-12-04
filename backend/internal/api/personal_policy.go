@@ -290,6 +290,9 @@ type personalPatch struct {
 	// Unattended (1.83, AP E-a) replaces the section "Selbstständige
 	// Läufe"; classes it leaves out keep their level.
 	Unattended *pa.Unattended `json:"unattended"`
+	// Limits (1.83, AP F.5; AP K adds more): limits per day; a value left
+	// out (0) keeps its setting.
+	Limits *pa.DayLimits `json:"limits"`
 }
 
 func (p personalPatch) apply(v *pa.Settings) error {
@@ -362,6 +365,24 @@ func (p personalPatch) apply(v *pa.Settings) error {
 			return err
 		}
 		v.Unattended = u
+	}
+	if p.Limits != nil {
+		l := pa.DayLimits{}
+		if v.Limits != nil {
+			l = *v.Limits
+		}
+		switch n := p.Limits.MailSends; {
+		case n < 0 || n > personalMailSendsDayMax:
+			return errPersonalInvalid
+		case n == personalMailSendsDay:
+			l.MailSends = 0 // the default is not stored
+		case n > 0:
+			l.MailSends = n
+		}
+		v.Limits = &l
+		if l == (pa.DayLimits{}) {
+			v.Limits = nil
+		}
 	}
 	if p.RoutinesOff != nil {
 		off := map[string]bool{}

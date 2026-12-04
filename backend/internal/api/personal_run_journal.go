@@ -88,6 +88,12 @@ type personalRunCtx struct {
 	// approvals in the chain (personalQueueApproval).
 	Approvals      []personalRunApproval
 	ApprovalResume int
+	// MailSeen (1.83, AP F.1) is how far the task's digests read before
+	// this answer; mailNext what the digests of this answer covered. It is
+	// saved with the task in the write at the end of the answer, and only
+	// when the answer ended without error (personalRunTrace).
+	MailSeen []pa.MailSeen
+	mailNext []pa.MailSeen
 }
 
 type personalRunKey struct{}
@@ -285,6 +291,10 @@ func (s *Server) personalRunTrace(u auth.User, rc *personalRunCtx, st *personalT
 	for _, e := range st.trace {
 		e.Attempt = rc.Attempt
 		e.Args = personalRunScrub(personalLimitText(e.Args, personalRunLogArgs))
+		if e.Tool == "mail_digest" {
+			// 1.83 (AP F.1): no word of a mail's text in the journal.
+			e.Result = personalDigestJournal(e.Result)
+		}
 		cap := personalRunLogOwn
 		if e.Foreign {
 			cap = personalRunLogForeign
@@ -321,6 +331,13 @@ func (s *Server) personalRunTrace(u auth.User, rc *personalRunCtx, st *personalT
 		}
 		r.Corrections += len(st.corrections)
 		r.Limit = limit
+		if failure == nil && len(rc.mailNext) > 0 {
+			// 1.83 (AP F.1): "since the last run" moves on only with an
+			// answer that ended well, in this write, never in between.
+			if ti := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == rc.TaskID }); ti >= 0 {
+				a.Tasks[ti].MailSeen = personalMailSeenMerge(a.Tasks[ti].MailSeen, rc.mailNext)
+			}
+		}
 		if err := personalRunJournalWrite(root, key, *r, entries, personalRunScrub(personalByteLimit(answer, 4096)), resume); err == nil {
 			r.Log = true
 		}

@@ -7,6 +7,7 @@
 	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import {
 		levels,
+		MAIL_SENDS_DEFAULT,
 		RISK_CLASSES,
 		type Capability,
 		type Level,
@@ -36,11 +37,16 @@
 	let draft = $state<UnattendedView>(resolveUnattended(undefined)),
 		error = $state(''),
 		saved = $state(false),
-		dirty = $state(false);
+		dirty = $state(false),
+		mailSends = $state(MAIL_SENDS_DEFAULT);
 	// The form follows the account until the person changes something.
 	$effect.pre(() => {
 		const v = resolveUnattended(settings.unattended);
-		if (!dirty) draft = v;
+		const sends = settings.limits?.mailSends || MAIL_SENDS_DEFAULT;
+		if (!dirty) {
+			draft = v;
+			mailSends = sends;
+		}
 	});
 	const changeFree = $derived(caps.find((c) => c.id === 'change.free')?.effective ?? 'ask');
 	const u = (key: string) => msg('unattended.' + key);
@@ -56,7 +62,11 @@
 		error = '';
 		saved = false;
 		try {
-			await onsave({ unattended: unattendedPatch(draft, settings.unattended?.quietHours) });
+			await onsave({
+				unattended: unattendedPatch(draft, settings.unattended?.quietHours),
+				// 1.83 (AP F.5): the day limit of mails to send (AP K adds its own).
+				limits: { mailSends },
+			});
 			dirty = false;
 			saved = true;
 		} catch (e) {
@@ -164,6 +174,21 @@
 					edit();
 				}}
 			/></label
+		>
+		<label class="pa-field"
+			>{u('mailSends')}<input
+				class="field"
+				type="number"
+				min="1"
+				max="100"
+				required
+				value={mailSends}
+				disabled={pending}
+				oninput={(e) => {
+					mailSends = Number(e.currentTarget.value);
+					edit();
+				}}
+			/><small>{u('mailSendsHint')}</small></label
 		>
 	</div>
 	<label class="pa-toggle"

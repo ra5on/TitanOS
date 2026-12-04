@@ -29,6 +29,7 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/personal-agent/memory", p(s.personalMemory))
 	mux.HandleFunc("GET /api/v1/personal-agent/routines", p(s.personalRoutinesPage))
 	mux.HandleFunc("GET /api/v1/personal-agent/tasks", p(s.personalTasks))
+	mux.HandleFunc("GET /api/v1/personal-agent/task-templates", p(s.personalTaskTemplatesList))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks", p(s.personalTasks))
 	mux.HandleFunc("PUT /api/v1/personal-agent/tasks/{id}", p(s.personalTask))
 	mux.HandleFunc("DELETE /api/v1/personal-agent/tasks/{id}", p(s.personalTask))

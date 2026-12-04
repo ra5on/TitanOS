@@ -47,7 +47,8 @@
 		// 1.83 (AP E.6): the Allow list, one entry per line.
 		allow = $state('');
 	$effect.pre(() => {
-		minutes = task.limits?.minutes || 15;
+		// 1.83 (AP F.3): a task about mail has 20 minutes by default.
+		minutes = task.limits?.minutes || task.defaultMinutes || 15;
 		retries = task.limits?.retries ?? 3;
 		pauseAfter = task.limits?.pauseAfter || 3;
 		allow = (task.allow ?? []).join('\n');
@@ -127,7 +128,7 @@
 					await changeTask(task.id, { waitForApprovals });
 				await changeTask(task.id, {
 					limits: {
-						minutes: minutes === 15 ? undefined : minutes,
+						minutes: minutes === (task.defaultMinutes || 15) ? undefined : minutes,
 						retries: retries === 3 ? undefined : retries,
 						pauseAfter: pauseAfter === 3 ? undefined : pauseAfter,
 						rounds: task.limits?.rounds,

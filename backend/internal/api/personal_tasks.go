@@ -258,6 +258,9 @@ type personalTaskView struct {
 	Approvals    int    `json:"approvals,omitempty"`
 	ApprovalsRun string `json:"approvalsRun,omitempty"`
 	ResumeRun    string `json:"resumeRun,omitempty"`
+	// DefaultMinutes (1.83, AP F.3) is the time limit of a run while the
+	// task sets none: 20 for a task about mail, else 15.
+	DefaultMinutes int `json:"defaultMinutes,omitempty"`
 }
 
 // personalTaskApprovals fills in the approvals of a task for the list.
@@ -294,6 +297,8 @@ type personalTaskInput struct {
 	Allow *[]string `json:"allow"`
 	// WaitForApprovals (1.83, AP E.12): nil keeps it.
 	WaitForApprovals *bool `json:"waitForApprovals"`
+	// Template (1.83, AP F.6) names the template a new task comes from.
+	Template string `json:"template,omitempty"`
 }
 
 func (in *personalTaskInput) check() error {
@@ -325,6 +330,9 @@ func (in *personalTaskInput) check() error {
 	}
 	if err := personalTaskLimitsCheck(in.Limits); err != nil {
 		return err
+	}
+	if _, ok := personalTaskTemplateByID(in.Template); in.Template != "" && (!ok || action == personalRemindAction) {
+		return errPersonalInvalid
 	}
 	if in.Allow != nil {
 		if action == personalRemindAction && len(*in.Allow) > 0 {
@@ -392,7 +400,7 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			}
 			now := time.Now()
 			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC(),
-				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person", Limits: in.Limits}
+				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person", Limits: in.Limits, Template: in.Template}
 			if in.Allow != nil {
 				t.Allow = *in.Allow
 			}
@@ -425,6 +433,12 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			if !personalReminderExpired(t, now) {
 				t.State = a.personalTaskStateOf(&t)
 				view := personalTaskView{Task: t, Zone: zone, Autonomy: s.personalAutonomyOf(a, changeFree, t)}
+				if t.Action != personalRemindAction {
+					view.DefaultMinutes = personalRunMinutes
+					if personalMailTask(t) {
+						view.DefaultMinutes = personalMailTaskMinutes
+					}
+				}
 				a.personalTaskApprovals(&view)
 				list = append(list, view)
 			}

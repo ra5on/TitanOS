@@ -104,6 +104,8 @@ func (s *Server) personalSkills(w http.ResponseWriter, r *http.Request) {
 					sk.StepArgs = nil
 					sk.Prompt = ""
 					sk.Sender = ""
+					sk.Senders = nil
+					sk.Subject = ""
 					sk.PDFName = ""
 					sk.Expected = ""
 					if sk.Trigger == "mail" {
@@ -121,6 +123,7 @@ func (s *Server) personalSkills(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	skill.Title = strings.TrimSpace(skill.Title)
+	personalSkillNormalize(&skill)
 	if skill.PDFName != "" && (skill.Trigger != "mail" || len(skill.PDFName) > 240 || path.Base(skill.PDFName) != skill.PDFName || strings.Contains(skill.PDFName, "\\") || strings.ContainsFunc(skill.PDFName, unicode.IsControl) || !strings.EqualFold(path.Ext(skill.PDFName), ".pdf")) {
 		personalRespond(w, nil, errPersonalInvalid)
 		return
@@ -129,7 +132,7 @@ func (s *Server) personalSkills(w http.ResponseWriter, r *http.Request) {
 		personalRespond(w, nil, errPersonalConflict)
 		return
 	}
-	if skill.WatchState != "" || len(skill.Prompt) > 16384 || len(skill.Args) > 32768 || len(skill.Expected) > 2048 || len(skill.StepArgs) > 8 || skill.Sender != "" && skill.Trigger != "mail" || skill.Title == "" || len(skill.Title) > 160 || len(skill.Steps) == 0 || len(skill.Steps) > 8 || validatePersonalSources(skill.Sources) != nil ||
+	if skill.WatchState != "" || len(skill.Prompt) > 16384 || len(skill.Args) > 32768 || len(skill.Expected) > 2048 || len(skill.StepArgs) > 8 || (skill.Sender != "" || len(skill.Senders) > 0 || skill.Subject != "") && skill.Trigger != "mail" || skill.Title == "" || len(skill.Title) > 160 || len(skill.Steps) == 0 || len(skill.Steps) > 8 || validatePersonalSources(skill.Sources) != nil ||
 		!slices.Contains([]string{"manual", "schedule", "mail"}, skill.Trigger) || !slices.Contains([]string{"ask", "inherit"}, skill.Approval) ||
 		(skill.Trigger == "schedule" && (skill.RunAt.IsZero() || skill.RunAt.Before(time.Now()))) || skill.BuiltIn {
 		personalRespond(w, nil, errPersonalInvalid)
