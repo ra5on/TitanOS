@@ -28,6 +28,7 @@
 		open = $bindable(''),
 		onselect,
 		onchanged,
+		pendingCount = $bindable(0),
 	}: {
 		/** The jobs of the account: a change of them reloads the approvals. */
 		jobs?: Job[];
@@ -36,6 +37,8 @@
 		open?: string;
 		onselect?: (job: Job) => void;
 		onchanged?: () => void | Promise<void>;
+		/** 1.83 (AP M): the number of pending approvals, for the badge of the section. */
+		pendingCount?: number;
 	} = $props();
 	let list = $state<Approval[]>([]),
 		error = $state(''),
@@ -62,6 +65,9 @@
 		void load();
 	});
 	const pending = $derived(list.filter((a) => a.state === 'pending'));
+	$effect(() => {
+		pendingCount = pending.length;
+	});
 	const runs = $derived.by(() => {
 		const out: { run: string; title: string; count: number }[] = [];
 		for (const a of pending) {

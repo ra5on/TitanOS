@@ -197,13 +197,18 @@
 						>{#if e.tool}<code>{e.tool}</code>{/if}
 					</p>
 					{#if e.summary}<p class="pa-audit-summary">{e.summary}</p>{/if}
+					<!-- The separators as strings: whitespace at the start of a block is dropped. -->
 					<small
-						>{new Date(e.t).toLocaleString()}{#if e.trigger}
-							· {a('trigger.' + e.trigger)}{/if}{#if taskTitle(e.task)}
-							· {taskTitle(e.task)}{/if}{#if e.foreign?.length}
-							· {a('foreign', {
-								kinds: e.foreign.map((k) => a('kind.' + k)).join(', '),
-							})}{/if}</small
+						>{[
+							new Date(e.t).toLocaleString(),
+							e.trigger ? a('trigger.' + e.trigger) : '',
+							taskTitle(e.task) ?? '',
+							e.foreign?.length
+								? a('foreign', { kinds: e.foreign.map((k) => a('kind.' + k)).join(', ') })
+								: '',
+						]
+							.filter(Boolean)
+							.join(' · ')}</small
 					>
 				</li>{/each}
 		</ul>

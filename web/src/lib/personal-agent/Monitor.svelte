@@ -28,11 +28,14 @@
 	let {
 		jobs = [],
 		poll = 60_000,
+		firingCount = $bindable(0),
 	}: {
 		/** The jobs of the account: a change reloads the state. */
 		jobs?: Job[];
 		/** How often the state is read again (ms); 0: never. */
 		poll?: number;
+		/** 1.83 (AP M): the number of firing rules, for the badge of the section. */
+		firingCount?: number;
 	} = $props();
 
 	let view = $state<MonitorView | null>(null),
@@ -72,6 +75,9 @@
 
 	const rules = $derived(view?.rules ?? []);
 	const firing = $derived(rules.filter((r) => r.status === 'firing').length);
+	$effect(() => {
+		firingCount = firing;
+	});
 
 	const statusIcon: Record<MonitorStatus, IconName> = {
 		ok: 'check',
@@ -222,10 +228,13 @@
 									{#if tv.target}<b>{tv.target}</b>{/if}
 									<span>{tv.known ? tv.text : msg('monitor.unknown')}</span>
 									<small
-										>{phaseText(tv.phase, tv.since)}{#if tv.flapping}
-											· {msg('monitor.flapping')}{/if}{#if tv.held}
-											· {msg('monitor.held.' + tv.held)}{/if}{#if tv.covered}
-											· {msg('monitor.covered.' + tv.covered)}{/if}</small
+										>{phaseText(tv.phase, tv.since)}{#if tv.flapping}{' · '}{msg(
+												'monitor.flapping',
+											)}{/if}{#if tv.held}{' · '}{msg(
+												'monitor.held.' + tv.held,
+											)}{/if}{#if tv.covered}{' · '}{msg(
+												'monitor.covered.' + tv.covered,
+											)}{/if}</small
 									>
 								</span>
 								{#if line(tv.spark)}<svg

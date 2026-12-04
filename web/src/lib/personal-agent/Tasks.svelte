@@ -5,7 +5,7 @@
 	// run now, edit and delete, and an editor whose repetition works as in
 	// the calendar. A reminder instead opens its own notification card.
 	import { onMount } from 'svelte';
-	import Icon from '#lib/components/Icon.svelte';
+	import Icon, { type IconName } from '#lib/components/Icon.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import {
@@ -165,6 +165,15 @@
 	function dayName(d: number): string {
 		return msg('task.day.' + d);
 	}
+	// 1.83 (AP M): every state of a task in words and with its own symbol
+	// (paused says so in place of the next run, with the pause symbol).
+	const stateIcon: Record<string, IconName> = {
+		idle: 'clock',
+		running: 'activity',
+		waiting_approval: 'lock',
+		failed: 'warning',
+		done: 'check',
+	};
 	function when(task: Task): string {
 		if (task.paused) return msg('task.paused');
 		if (task.repeat.kind === 'event') return msg('task.onEvent');
@@ -362,18 +371,11 @@
 						><b>{task.title}</b>{#if task.createdBy === 'agent'}<small
 								>{msg('task.createdByAgent')}</small
 							>{/if}<small>{rule(task.repeat, task.on)}</small><small>{when(task)}</small
-						>{#if task.action !== 'remind' && task.state && task.state !== 'idle' && task.state !== 'paused'}<small
+						>{#if task.action !== 'remind' && task.state && !task.paused && task.state !== 'paused'}<small
 								class="pa-task-state"
-								><Icon
-									name={task.state === 'failed'
-										? 'warning'
-										: task.state === 'waiting_approval'
-											? 'lock'
-											: task.state === 'done'
-												? 'check'
-												: 'clock'}
-									size={14}
-								/>{task.state === 'waiting_approval' && task.approvals
+								data-task-state={task.state}
+								><Icon name={stateIcon[task.state] ?? 'clock'} size={14} />{task.state ===
+									'waiting_approval' && task.approvals
 									? t('pa.task.state.waitingN' as MessageKey, { n: task.approvals })
 									: taskState(task.state)}</small
 							>{/if}{#if task.escalation}<small class="pa-task-state pa-task-alert"
@@ -645,6 +647,24 @@
 					</p>{:else if notesSource === 'agent'}<p class="hint">{msg('task.notesAgent')}</p>{/if}
 				<p class="hint">{msg('task.notesHint')}</p>
 			{/if}
+			{#if editing.id && editing.action !== 'remind'}
+				<!-- 1.83 (AP M): limits, allow list and autonomy profile live with the
+				     run history of the task; the editor leads there. -->
+				<div class="pa-task-more">
+					<button
+						type="button"
+						class="pa-button"
+						disabled={saving}
+						data-task-runs
+						onclick={() => {
+							const id = editing?.id ?? '';
+							editing = null;
+							historyId = id;
+						}}><Icon name="list" size={15} />{msg('task.limitsAutonomy')}</button
+					>
+					<p class="hint">{msg('task.limitsAutonomyHint')}</p>
+				</div>
+			{/if}
 			<p class="hint">{msg('task.rights')}</p>
 			{#if savedTemplate}<p class="pa-task-state" role="status">
 					<Icon name="check" size={14} />{savedTemplate}
@@ -741,6 +761,11 @@
 	}
 	.pa-task-main small {
 		color: var(--pa-muted, inherit);
+	}
+	.pa-task-more {
+		display: grid;
+		gap: 4px;
+		justify-items: start;
 	}
 	.pa-task-state {
 		display: inline-flex;

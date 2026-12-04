@@ -278,8 +278,9 @@
 						<span>
 							<b>{runStatus(run.status)}</b>
 							<small
-								>{when(run.started || run.queued)} · {runTrigger(run.trigger)}{#if duration(run)}
-									· {duration(run)}{/if}</small
+								>{when(run.started || run.queued)} · {runTrigger(
+									run.trigger,
+								)}{#if duration(run)}{' · '}{duration(run)}{/if}</small
 							>
 							{#if run.attempt > 1}<small class="pa-run-tag"
 									><Icon name="refresh" size={12} />{t('pa.run.attempt' as MessageKey, {
@@ -327,8 +328,9 @@
 					)}
 				</div>
 				<p class="pa-status">
-					<Icon name="clock" />{when(detail.started || detail.queued)}{#if detail.ended}
-						– {when(detail.ended)}{/if}
+					<Icon name="clock" />{when(
+						detail.started || detail.queued,
+					)}{#if detail.ended}{' – '}{when(detail.ended)}{/if}
 				</p>
 				{#if detail.error}<p class="pa-warning">
 						<Icon name="info" />{runFailure(detail.error)}
@@ -350,8 +352,10 @@
 					<div>
 						<dt>{msg('run.calls')}</dt>
 						<dd>
-							{detail.calls ?? 0}{#if detail.callsFailed}
-								· {t('pa.run.callsFailed' as MessageKey, { n: detail.callsFailed })}{/if}
+							{detail.calls ?? 0}{#if detail.callsFailed}{' · '}{t(
+									'pa.run.callsFailed' as MessageKey,
+									{ n: detail.callsFailed },
+								)}{/if}
 						</dd>
 					</div>
 					{#if detail.corrections}<div>
@@ -392,8 +396,7 @@
 											>{call.ok ? msg('run.ok') : msg('run.notOk')} · {t(
 												'pa.run.ms' as MessageKey,
 												{ n: call.ms },
-											)}{#if call.foreign}
-												· {msg('run.foreign')}{/if}</small
+											)}{#if call.foreign}{' · '}{msg('run.foreign')}{/if}</small
 										></summary
 									>
 									{#if call.argsSummary}<p><small>{msg('run.args')}</small></p>

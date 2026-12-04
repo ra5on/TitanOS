@@ -1264,5 +1264,9 @@
 	"pa.audit.v.broken.missing_or_inserted": "Chain broken: at entry {line} ({file}) an entry is missing or one was inserted.",
 	"pa.audit.v.broken.tail_missing": "Chain broken: the last entries are missing.",
 	"pa.audit.v.broken.unreadable": "The log cannot be read.",
-	"pa.audit.v.residue": "At the end stands a cut entry (a crash while writing)."
+	"pa.audit.v.residue": "At the end stands a cut entry (a crash while writing).",
+	"pa.section.label": "Sections of jobs",
+	"pa.section.tasks": "Scheduled",
+	"pa.task.limitsAutonomy": "Limits, autonomy and run history",
+	"pa.task.limitsAutonomyHint": "Time limit, retries, allow list and the autonomy profile of this task are with its run history."
 }

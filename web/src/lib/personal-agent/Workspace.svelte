@@ -1194,6 +1194,7 @@
 				onopen={openChat}
 				taskId={page.url.searchParams.get('task') ?? undefined}
 				approvalsRun={page.url.searchParams.get('approvals') ?? undefined}
+				monitorLink={page.url.searchParams.get('monitor') ?? undefined}
 				toggle={() => void save({ paused: !snapshot?.settings.paused }).catch(() => {})}
 			/>
 		{:else}

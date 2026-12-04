@@ -90,8 +90,9 @@
 						aria-valuetext={usedText(it)}
 					></meter>
 					<small
-						>{usedText(it)} · {l('default', { n: it.default })}{#if it.ram}
-							· {l('ram')}{/if}</small
+						>{usedText(it)} · {l('default', { n: it.default })}{#if it.ram}{' · '}{l(
+								'ram',
+							)}{/if}</small
 					>
 					{#if isEditable(it.id)}<label class="pa-field"
 							>{l('limit')}<input

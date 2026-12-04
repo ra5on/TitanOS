@@ -1264,5 +1264,9 @@
 	"pa.audit.v.broken.missing_or_inserted": "Kette unterbrochen: Bei Eintrag {line} ({file}) fehlt ein Eintrag oder einer wurde eingefügt.",
 	"pa.audit.v.broken.tail_missing": "Kette unterbrochen: Die letzten Einträge fehlen.",
 	"pa.audit.v.broken.unreadable": "Das Protokoll ist nicht lesbar.",
-	"pa.audit.v.residue": "Am Ende steht ein abgebrochener Eintrag (Absturz beim Schreiben)."
+	"pa.audit.v.residue": "Am Ende steht ein abgebrochener Eintrag (Absturz beim Schreiben).",
+	"pa.section.label": "Bereiche der Aufträge",
+	"pa.section.tasks": "Geplant",
+	"pa.task.limitsAutonomy": "Limits, Autonomie und Lauf-Verlauf",
+	"pa.task.limitsAutonomyHint": "Zeitlimit, Wiederholungen, Erlaubnisliste und das Autonomieprofil dieser Aufgabe stehen beim Lauf-Verlauf."
 }
