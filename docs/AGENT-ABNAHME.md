@@ -115,7 +115,7 @@ done
 
 Die vier neuen Skripte laufen bei 1280 und 390 px auf Deutsch und bei 1280 px auf Englisch. Sie prüfen auch, dass die Seite nicht seitlich scrollt und kein Text abgeschnitten oder mit „…“ gekürzt wird. `UI_ENGINE` wählt `chromium` (Standard der neuen Skripte) oder `webkit`, `BROWSER_EXECUTABLE` einen vorhandenen Browser, und `UI_OUTPUT` speichert Bilder. Die gemeinsamen Teile stehen in `scripts/test-ui-agent-183-common.mjs`.
 
-Die Abläufe hinter der Oberfläche (Warteschlange, Läufe, Überwachung, Sicherheit, Mitteilungen) prüfen Go-Tests mit nachgestelltem Modell, Uhr, SMTP und IMAP. Sie laufen in `make test`; welche Tests was abdecken, steht in den Abschnitten von [Agent-Betrieb](AGENT-PERSOENLICH.md). Die Evals gegen ein echtes Ollama-Modell startet `TITANOS_OLLAMA=… go -C backend test -run TestPersonalEval ./internal/api` (Aufbau und Schwellen: `docs/validation/agent-evals-1.83.md`).
+Die Abläufe hinter der Oberfläche (Warteschlange, Läufe, Überwachung, Sicherheit, Mitteilungen) prüfen Go-Tests mit nachgestelltem Modell, Uhr, SMTP und IMAP. Sie laufen in `make test`; welche Tests was abdecken, steht in den Abschnitten von [Agent-Betrieb](AGENT-PERSOENLICH.md). Die Evals gegen ein echtes Ollama-Modell startet im Verzeichnis `backend` `TITANOS_OLLAMA=http://<host>:11434 TITANOS_OLLAMA_MODEL=gpt-oss:20b TITANOS_EVAL_RUNS=5 go test ./internal/api -run 'TestPersonalEval$' -v -timeout 180m` (Aufbau und Schwellen: `docs/validation/agent-evals-1.83.md`).
 
 ## Release-Prüfungen
 
