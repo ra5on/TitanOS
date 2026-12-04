@@ -838,7 +838,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				// 1.83 (AP K.3): today's tool calls of the account are used up;
 				// a run ends with day_limit after this round, a chat is told.
 				st.dayLimited, st.decision = true, personalAuditBlocked
-				text = personalToolError(fmt.Errorf("Tageslimit der Werkzeug-Aufrufe erreicht (%d, Einstellungen › Persönliche Rechte › Limits); nichts mehr aufrufen, mit dem Vorhandenen antworten (day limit of tool calls reached)", personalDayCallsOf(settings)))
+				text = personalToolError(personalModelText(fmt.Sprintf("Tageslimit der Werkzeug-Aufrufe erreicht (%d, Einstellungen › Persönliche Rechte › Limits); nichts mehr aufrufen, mit dem Vorhandenen antworten (day limit of tool calls reached)", personalDayCallsOf(settings))))
 			case name == "tools_load":
 				text = personalAgentLoad(offered, active, call.Function.Arguments)
 			case name == "plan":
@@ -1206,6 +1206,13 @@ func personalAgentLoad(offered map[string]*personalModelTool, active map[string]
 	data, _ := json.Marshal(map[string]any{"loaded": names})
 	return string(data)
 }
+
+// personalModelText is an error whose text goes to the model as it is:
+// German first, then English, as full sentences (capitalised, with a full
+// stop), unlike error strings meant for wrapping and logs.
+type personalModelText string
+
+func (t personalModelText) Error() string { return string(t) }
 
 func personalToolError(err error) string {
 	text := "the call failed"

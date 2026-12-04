@@ -289,11 +289,7 @@ func TestPersonal183TaskListZoneAndCreator(t *testing.T) {
 	day := time.Now().In(ts.server.personalZone()).AddDate(0, 0, 2).Format(time.DateOnly)
 	personalHTTP[pa.Task](t, ts, ts.client, "POST", "/tasks", map[string]any{"title": "Backups", "action": "remind", "text": "Backups einrichten",
 		"repeat": map[string]any{"kind": "once", "start": day, "times": []string{"20:25"}}})
-	var rows []struct {
-		pa.Task
-		Zone string `json:"zone"`
-	}
-	rows = personalHTTP[[]struct {
+	rows := personalHTTP[[]struct {
 		pa.Task
 		Zone string `json:"zone"`
 	}](t, ts, ts.client, "GET", "/tasks", nil)

@@ -130,7 +130,6 @@ func (a *personalAccount) personalRunMark(r *pa.RunRecord) string {
 func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccount, now time.Time) {
 	type resume struct {
 		from  string
-		data  string
 		count int
 	}
 	var resumes []resume

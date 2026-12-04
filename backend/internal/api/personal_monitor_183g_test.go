@@ -499,9 +499,8 @@ func TestPersonalMonitor183GStateTable(t *testing.T) {
 				case string:
 					p.State = x
 				}
-				out := st.Phase
 				items := m.step(&c.acc, c.rule, st, p, start.Add(time.Duration(i)*time.Minute), zone, true)
-				out = st.Phase
+				out := st.Phase
 				for _, it := range items {
 					out += ":" + it.Kind
 				}

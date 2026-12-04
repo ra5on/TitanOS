@@ -170,7 +170,7 @@ func (s *Server) personalNotifyMe(u auth.User, st *personalTurnState, r pa.Reque
 	}
 	limit := personalNotifyDailyOf(prefs.Notifications)
 	if !s.personalNotifyCount(key, limit, time.Now()) {
-		return personalToolError(fmt.Errorf("Tageslimit für Mitteilungen erreicht (%d am Tag); nicht erneut versuchen, nenne es in der Antwort. Daily limit of messages reached", limit))
+		return personalToolError(personalModelText(fmt.Sprintf("Tageslimit für Mitteilungen erreicht (%d am Tag); nicht erneut versuchen, nenne es in der Antwort. Daily limit of messages reached", limit)))
 	}
 	// No content of mails or other foreign data in a push unless the person
 	// lets it show (Einstellungen › Mitteilungen).

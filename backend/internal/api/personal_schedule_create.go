@@ -22,7 +22,7 @@ const (
 	personalScheduleDayMax   = 50
 )
 
-var errPersonalScheduleQuota = errors.New("Tageslimit neuer Zeitpläne durch den Agenten erreicht (Einstellungen › Persönliche Rechte › Limits; day limit of new schedules reached)")
+var errPersonalScheduleQuota error = personalModelText("Tageslimit neuer Zeitpläne durch den Agenten erreicht (Einstellungen › Persönliche Rechte › Limits; day limit of new schedules reached)")
 
 // personalScheduleLimitOf is the day limit of schedules the Agent creates.
 func personalScheduleLimitOf(v pa.Settings) int {

@@ -573,7 +573,7 @@ func personalApprovalStateText(state, reason string) string {
 func (s *Server) personalQueueApproval(u auth.User, st *personalTurnState, prop pa.Proposal, key, kind, class, title, summary string, sensitive bool) string {
 	propKey := "prop:" + key[:32]
 	if st.run.ApprovalResume >= personalApprovalResumes {
-		return personalToolError(errors.New("in diesem Auftrag sind keine weiteren Freigaben möglich (höchstens 3 Fortsetzungen); nenne die Aktion im Bericht. No more approvals in this task; name the action in the report."))
+		return personalToolError(personalModelText("in diesem Auftrag sind keine weiteren Freigaben möglich (höchstens 3 Fortsetzungen); nenne die Aktion im Bericht. No more approvals in this task; name the action in the report."))
 	}
 	for _, q := range st.queued {
 		if q.key == propKey {
