@@ -98,7 +98,7 @@ func TestPersonalTimedReminderCatchup183(t *testing.T) {
 			makeTask("crash", -time.Hour)}
 		// Emulate a process that died after persisting the claim, before
 		// it could observe whether any channel accepted the message.
-		if _, ok := personalClaimReminder(&a.Tasks[2], now, s.personalZone()); !ok {
+		if _, ok := personalClaimReminder(a, &a.Tasks[2], now, s.personalZone()); !ok {
 			return fmt.Errorf("fixture failed to claim")
 		}
 		a.Settings.Paused = true

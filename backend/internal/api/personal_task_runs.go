@@ -58,7 +58,9 @@ func (a *personalAccount) recordTaskRun(run pa.RunRecord) {
 		}
 	}
 	for len(a.RunRecords) > personalRunsPerAccount {
-		idx := slices.IndexFunc(a.RunRecords, func(r pa.RunRecord) bool { return !r.Ended.IsZero() })
+		// The record just added stays (1.83: a skipped occurrence at the
+		// limit is logged); the per-task cap above still bounds the list.
+		idx := slices.IndexFunc(a.RunRecords[:len(a.RunRecords)-1], func(r pa.RunRecord) bool { return !r.Ended.IsZero() })
 		if idx < 0 {
 			break // live runs are never evicted (enqueue also has a hard cap)
 		}
@@ -72,6 +74,12 @@ func (a *personalAccount) refreshTaskRuns() {
 	if !slices.ContainsFunc(a.RunRecords, func(r pa.RunRecord) bool { return r.Ended.IsZero() }) {
 		return
 	}
+	reminders := map[string]bool{}
+	for _, t := range a.Tasks {
+		if t.Action == personalRemindAction {
+			reminders[t.ID] = true
+		}
+	}
 	jobs := map[string]*pa.Job{}
 	children := map[string][]*pa.Job{}
 	for i := range a.Jobs {
@@ -84,6 +92,14 @@ func (a *personalAccount) refreshTaskRuns() {
 	for i := range a.RunRecords {
 		r := &a.RunRecords[i]
 		if !r.Ended.IsZero() {
+			continue
+		}
+		if r.JobID == "" && reminders[r.TaskID] {
+			// 1.83 (B.2): a reminder has no job; its dispatch ends the
+			// record. One left open by a stop in between is uncertain.
+			if time.Since(r.Queued) > personalReminderOpen {
+				r.Status, r.Error, r.Ended = "uncertain", "interrupted", time.Now().UTC()
+			}
 			continue
 		}
 		j := jobs[r.JobID]
@@ -127,6 +143,10 @@ func (a *personalAccount) refreshTaskRuns() {
 			if child.Status == "waiting" {
 				r.PendingApprovals = append(r.PendingApprovals, child.ID)
 			}
+		}
+		if r.Started.IsZero() && !personalRunJobActive(j.Status) && len(r.PendingApprovals) == 0 {
+			// The audit of a long job keeps its last 200 entries only.
+			r.Started = r.Queued
 		}
 		switch {
 		case len(r.PendingApprovals) > 0:

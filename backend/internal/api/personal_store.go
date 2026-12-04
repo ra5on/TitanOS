@@ -214,6 +214,7 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 		return err
 	}
 	if write {
+		a.pruneDoneReminders(time.Now())
 		a.refreshTaskRuns()
 		contents, err := json.Marshal(&a)
 		if err != nil {

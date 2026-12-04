@@ -60,6 +60,15 @@ func TestPersonalTaskOnEvent(t *testing.T) {
 	if len(history) != 2 || history[0].Trigger != "event" || history[0].Status != "skipped" || len(jobsOf()) != 1 {
 		t.Fatalf("concurrent event was not skipped: %+v", history)
 	}
+	// 1.83 (Fehler 2): the skipped event is no run.
+	if err := ts.server.personalTxn(u, false, func(a *personalAccount) error {
+		if a.Tasks[0].Runs != 1 {
+			t.Fatalf("skipped event counted: runs=%d", a.Tasks[0].Runs)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs/"+jobs[0].ID+"/cancel", nil)
 	if err := ts.server.personalTxn(u, true, func(a *personalAccount) error {
 		a.Tasks[0].LastEvent = time.Now().Add(-time.Hour)

@@ -759,7 +759,7 @@
 	"pa.task.next": "Next run: {time}",
 	"pa.task.paused": "Paused",
 	"pa.task.over": "No further run",
-	"pa.task.doneAt": "Done on {time} · {status}",
+	"pa.task.doneAt": "Done on {time}",
 	"pa.task.runNow": "Run now",
 	"pa.task.pause": "Pause",
 	"pa.task.resume": "Continue",

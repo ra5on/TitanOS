@@ -213,6 +213,9 @@ type Task struct {
 	SnoozedUntil time.Time    `json:"snoozedUntil,omitzero"`
 	ImmediateAt  time.Time    `json:"immediateAt,omitzero"`
 	CreatedBy    string       `json:"createdBy,omitempty"`
+	// Done (1.83) is when a one-time reminder went off; such a reminder is
+	// hidden and removed 30 days later. Older versions ignore it.
+	Done time.Time `json:"done,omitzero"`
 }
 
 // RunRecord is the compact, account-scoped history of a scheduled worker job.
@@ -229,6 +232,9 @@ type RunRecord struct {
 	ChatID           string    `json:"chatId,omitempty"`
 	Error            string    `json:"error,omitempty"`
 	PendingApprovals []string  `json:"pendingApprovals,omitempty"`
+	// Corrections (1.83) are the correction rounds the model needed in this
+	// run (AP A.8); filled once runs keep their answers (AP D).
+	Corrections int `json:"corrections,omitempty"`
 }
 
 // ReminderRun records submission to the configured notification channels,

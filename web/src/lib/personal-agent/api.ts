@@ -254,6 +254,10 @@ export type Task = {
 	lastReminder?: ReminderRun;
 	snoozedUntil?: string;
 	createdBy?: 'agent' | 'person';
+	/** 1.83: when a one-time reminder went off (hidden after 30 days). */
+	done?: string;
+	/** 1.83: the zone of the NAS the times run in (list only). */
+	zone?: string;
 };
 /** 1.76: the groups of NAS messages a task can start on (owners and administrators). */
 export const EVENT_GROUPS = [

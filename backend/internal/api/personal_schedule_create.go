@@ -77,26 +77,56 @@ func personalScheduleCreateModel(u auth.User, kinds []string) *personalModelTool
 		Description: desc, Params: personalScheduleShape(u, kinds)}
 }
 
-func personalParseScheduleRequest(u auth.User, r pa.Request, now time.Time, zone *time.Location) (personalTaskInput, time.Time, error) {
+// personalScheduleRef is the moment a schedule was proposed (personalCall
+// Ref, 1.83 Fehler 1): "today" and the first run are read against it, so
+// that an approval given days later finds the very same schedule. Without
+// a usable mark – older jobs, a mark in the future or older than 30 days –
+// it is now.
+func personalScheduleRef(ref string, now time.Time) time.Time {
+	t, err := time.Parse(time.RFC3339, ref)
+	if err != nil || t.After(now.Add(time.Minute)) || now.Sub(t) > 30*24*time.Hour {
+		return now
+	}
+	return t
+}
+
+// personalParseScheduleRequest reads a proposed schedule against the moment
+// of the proposal; next is its first run seen from then.
+func personalParseScheduleRequest(u auth.User, r pa.Request, now time.Time, zone *time.Location) (in personalTaskInput, next, ref time.Time, err error) {
 	var wrapper personalCall
 	if err := toolcatalog.DecodeArgs(r.Args, &wrapper); err != nil {
-		return personalTaskInput{}, time.Time{}, err
+		return in, next, now, err
 	}
 	if wrapper.Tool != "schedule_create" {
-		return personalTaskInput{}, time.Time{}, errPersonalInvalid
+		return in, next, now, errPersonalInvalid
 	}
-	var in personalScheduleInput
-	if err := toolcatalog.DecodeArgs(wrapper.Args, &in); err != nil {
-		return personalTaskInput{}, time.Time{}, err
+	var raw personalScheduleInput
+	if err := toolcatalog.DecodeArgs(wrapper.Args, &raw); err != nil {
+		return in, next, now, err
 	}
-	if r.Tool != personalScheduleCap(in.Kind) {
-		return personalTaskInput{}, time.Time{}, errPersonalDenied
+	if r.Tool != personalScheduleCap(raw.Kind) {
+		return in, next, now, errPersonalDenied
 	}
-	return in.task(u, now, zone)
+	ref = personalScheduleRef(wrapper.Ref, now)
+	in, next, err = raw.task(u, ref, zone)
+	return in, next, ref, err
+}
+
+// personalScheduleNextNow is the first run of a schedule from now on;
+// errPersonalTimePassed when a one-time schedule's moment went by.
+func personalScheduleNextNow(in personalTaskInput, now time.Time, zone *time.Location) (time.Time, error) {
+	if in.Repeat.Kind == "event" {
+		return time.Time{}, nil
+	}
+	next := personalTaskNext(pa.Task{Repeat: in.Repeat, On: in.On}, now, zone)
+	if next.IsZero() {
+		return next, errPersonalTimePassed
+	}
+	return next, nil
 }
 
 func (s *Server) personalCheckSchedule(_ context.Context, u auth.User, r pa.Request) error {
-	_, _, err := personalParseScheduleRequest(s.personalFresh(u), r, time.Now(), s.personalZone())
+	_, _, _, err := personalParseScheduleRequest(s.personalFresh(u), r, s.personalNow(), s.personalZone())
 	return err
 }
 
@@ -104,22 +134,40 @@ type personalSchedulePreview struct {
 	Kind  string            `json:"kind"`
 	Input personalTaskInput `json:"input"`
 	Next  time.Time         `json:"next,omitzero"`
+	// Ref is the moment the schedule was read against (1.83).
+	Ref time.Time `json:"ref,omitzero"`
 }
 
-func personalScheduleNextText(next time.Time, zone *time.Location) string {
+var (
+	personalWeekdaysDE = []string{"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"}
+	personalWeekdaysEN = []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+)
+
+// personalScheduleNextText: "nächster Lauf: Fr 04.12.2026 08:00
+// (Europe/Berlin)", in English "next run: Fri 12/04/2026 08:00 (…)".
+func personalScheduleNextText(next time.Time, zone *time.Location, english bool) string {
 	if next.IsZero() {
-		return "bei gewählten NAS-Meldungen"
+		return pick(english, "bei gewählten NAS-Meldungen", "on chosen NAS messages")
 	}
-	return fmt.Sprintf("nächster Lauf: %s (%s)", next.In(zone).Format("02.01.2006 15:04"), zone.String())
+	local := next.In(zone)
+	if english {
+		return fmt.Sprintf("next run: %s %s (%s)", personalWeekdaysEN[local.Weekday()], local.Format("01/02/2006 15:04"), zone.String())
+	}
+	return fmt.Sprintf("nächster Lauf: %s %s (%s)", personalWeekdaysDE[local.Weekday()], local.Format("02.01.2006 15:04"), zone.String())
 }
 
 func (s *Server) personalPrepareSchedule(_ context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
-	zone := s.personalZone()
-	in, next, err := personalParseScheduleRequest(s.personalFresh(u), r, time.Now(), zone)
+	zone, now := s.personalZone(), s.personalNow()
+	in, next, ref, err := personalParseScheduleRequest(s.personalFresh(u), r, now, zone)
 	if err != nil {
 		return pa.Preview{}, err
 	}
-	data, err := json.Marshal(personalSchedulePreview{Kind: in.taskAction(), Input: in, Next: next.UTC()})
+	// The preview stays the same while the approval waits; only a moment
+	// that has gone by meanwhile ends it (Fehler 1).
+	if _, err := personalScheduleNextNow(in, now, zone); err != nil {
+		return pa.Preview{}, err
+	}
+	data, err := json.Marshal(personalSchedulePreview{Kind: in.taskAction(), Input: in, Next: next.UTC(), Ref: ref.UTC()})
 	if err != nil {
 		return pa.Preview{}, err
 	}
@@ -127,7 +175,7 @@ func (s *Server) personalPrepareSchedule(_ context.Context, u auth.User, r pa.Re
 	if in.taskAction() == personalRemindAction {
 		desc = in.taskText()
 	}
-	details := in.Title + " · " + personalScheduleNextText(next, zone) + "\n" + desc
+	details := in.Title + " · " + personalScheduleNextText(next, zone, personalEnglishOf(r.Prompt)) + "\n" + desc
 	if len(in.On) > 0 {
 		details += "\nNAS-Meldungen: " + strings.Join(in.On, ", ")
 	} else {
@@ -176,18 +224,23 @@ func (s *Server) personalApplySchedule(ctx context.Context, u auth.User, r pa.Re
 	if err := ctx.Err(); err != nil {
 		return pa.Result{}, err
 	}
-	now, zone := time.Now(), s.personalZone()
+	now, zone := s.personalNow(), s.personalZone()
 	fresh := s.personalFresh(u)
-	in, next, err := personalParseScheduleRequest(fresh, r, now, zone)
+	in, _, _, err := personalParseScheduleRequest(fresh, r, now, zone)
 	if err != nil {
 		return pa.Result{}, err
 	}
 	var approved personalSchedulePreview
 	if json.Unmarshal(preview.Data, &approved) != nil || approved.Kind != in.taskAction() ||
-		personalScheduleIdentity(approved.Input) != personalScheduleIdentity(in) || !approved.Next.Equal(next) {
-		// In particular: do not change from today's to tomorrow's schedule
-		// between preview and execution, even if both would be valid.
+		personalScheduleIdentity(approved.Input) != personalScheduleIdentity(in) {
+		// Only a change of the content is a conflict: the schedule is read
+		// against the moment of the proposal, so a later approval (past
+		// midnight, days later) finds the same one (1.83, Fehler 1).
 		return pa.Result{}, errPersonalConflict
+	}
+	next, err := personalScheduleNextNow(in, now, zone)
+	if err != nil {
+		return pa.Result{}, errors.Join(pa.ErrNoEffect, err)
 	}
 	var task pa.Task
 	status := "angelegt"
@@ -242,6 +295,6 @@ func (s *Server) personalApplySchedule(ctx context.Context, u auth.User, r pa.Re
 		return pa.Result{}, err // a storage error may be after the durable write
 	}
 	data, err := json.Marshal(task)
-	return pa.Result{Title: task.Title, Text: status + " · " + personalScheduleNextText(task.Next, zone),
+	return pa.Result{Title: task.Title, Text: status + " · " + personalScheduleNextText(task.Next, zone, personalEnglishOf(r.Prompt)),
 		Link: "/agent?task=" + url.QueryEscape(task.ID), Data: data}, err
 }

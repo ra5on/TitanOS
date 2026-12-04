@@ -246,6 +246,12 @@ func personalTaskOnDay(r pa.Repeat, start, d time.Time) bool {
 	return false
 }
 
+// personalTaskView is a task in the list, with the zone of the NAS.
+type personalTaskView struct {
+	pa.Task
+	Zone string `json:"zone,omitempty"`
+}
+
 // personalTaskInput is a task as the page sends it.
 type personalTaskInput struct {
 	Title  string    `json:"title"`
@@ -340,7 +346,7 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			}
 			now := time.Now()
 			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC(),
-				Action: in.taskAction(), Text: in.taskText()}
+				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person"}
 			if in.Paused != nil {
 				t.Paused = *in.Paused
 			}
@@ -356,7 +362,18 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			out = t
 			return nil
 		}
-		out = a.Tasks
+		// 1.83: with the zone of the NAS the times run in; a one-time
+		// reminder done more than 30 days ago is hidden until the next
+		// write removes it.
+		zone := s.personalZone().String()
+		list := []personalTaskView{}
+		now := time.Now()
+		for _, t := range a.Tasks {
+			if !personalReminderExpired(t, now) {
+				list = append(list, personalTaskView{Task: t, Zone: zone})
+			}
+		}
+		out = list
 		return nil
 	})
 	if out == nil {
@@ -533,13 +550,26 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 				continue
 			}
 			if t.Action == personalRemindAction {
-				if item, ok := personalClaimReminder(t, now, zone); ok {
+				if item, ok := personalClaimReminder(a, t, now, zone); ok {
 					reminders = append(reminders, item)
 				}
 				continue
 			}
-			_, err := s.personalTaskEnqueue(u, a, t, strconv.FormatInt(t.Next.Unix(), 10), time.Time{}, "")
-			if err != nil && !errors.Is(err, errPersonalConflict) {
+			mark := strconv.FormatInt(t.Next.Unix(), 10)
+			_, err := s.personalTaskEnqueue(u, a, t, mark, time.Time{}, "")
+			switch {
+			case errors.Is(err, errPersonalConflict), errors.Is(err, errPersonalFull):
+				// 1.83 (Fehler 2, 3): busy or at the limit – this occurrence
+				// is skipped and logged, it is no run (Runs, Last stay) and
+				// the task goes on with its next time instead of pausing.
+				if errors.Is(err, errPersonalFull) {
+					at := time.Now().UTC()
+					a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "time", Attempt: 1,
+						Queued: at, Ended: at, Status: "skipped", Error: "limit_reached"})
+				}
+				t.Next = personalTaskNext(*t, now, zone)
+				continue
+			case err != nil:
 				// The Agent may not answer any more (chat.ask "Nie"): the
 				// task pauses instead of trying every minute.
 				t.Paused = true

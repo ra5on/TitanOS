@@ -136,9 +136,21 @@ func (c personalScheduleChangeInput) changesTime() bool {
 }
 
 func personalDecodeScheduleChange(r pa.Request) (personalScheduleChangeInput, error) {
+	in, _, err := personalDecodeScheduleChangeRef(r)
+	return in, err
+}
+
+// personalDecodeScheduleChangeRef also returns the mark of the proposal
+// (personalCall Ref, 1.83 Fehler 1).
+func personalDecodeScheduleChangeRef(r pa.Request) (personalScheduleChangeInput, string, error) {
 	var call personalCall
+	in, err := personalDecodeScheduleCall(r, &call)
+	return in, call.Ref, err
+}
+
+func personalDecodeScheduleCall(r pa.Request, call *personalCall) (personalScheduleChangeInput, error) {
 	var in personalScheduleChangeInput
-	if err := toolcatalog.DecodeArgs(r.Args, &call); err != nil {
+	if err := toolcatalog.DecodeArgs(r.Args, call); err != nil {
 		return in, err
 	}
 	if capID, ok := personalScheduleManageNames[call.Tool]; !ok || capID != r.Tool || r.Tool == personalScheduleList {
@@ -167,9 +179,24 @@ func personalCheckScheduleMutation(_ context.Context, _ auth.User, r pa.Request)
 }
 
 type personalScheduleMutation struct {
+	// Old is the digest of the content of the schedule as approved – not
+	// of its runs: a run in between is no conflict (1.83, Fehler 1).
 	Old  string  `json:"old"`
 	Kind string  `json:"kind"`
 	Task pa.Task `json:"task"`
+}
+
+// personalScheduleContent is what a person approves of a schedule: kind,
+// texts, rule and pause, never the state of its runs.
+func personalScheduleContent(t pa.Task) pa.Task {
+	out := pa.Task{ID: t.ID, Title: t.Title, Prompt: t.Prompt, Text: t.Text, Repeat: t.Repeat, On: t.On,
+		Paused: t.Paused, Action: personalScheduledKind(t)}
+	out.Repeat.Times, out.Repeat.Days, out.On = slices.Clone(t.Repeat.Times), slices.Clone(t.Repeat.Days), slices.Clone(t.On)
+	return out
+}
+
+func personalScheduleContentDigest(t pa.Task) string {
+	return personalDigest(personalScheduleContent(t))
 }
 
 func personalChangedSchedule(u auth.User, t pa.Task, in personalScheduleChangeInput, now time.Time, zone *time.Location) (pa.Task, error) {
@@ -221,11 +248,12 @@ func personalChangedSchedule(u auth.User, t pa.Task, in personalScheduleChangeIn
 }
 
 func (s *Server) personalPrepareScheduleMutation(_ context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
-	in, err := personalDecodeScheduleChange(r)
+	in, mark, err := personalDecodeScheduleChangeRef(r)
 	if err != nil {
 		return pa.Preview{}, err
 	}
-	now, zone, fresh := time.Now(), s.personalZone(), s.personalFresh(u)
+	now, zone, fresh := s.personalNow(), s.personalZone(), s.personalFresh(u)
+	ref := personalScheduleRef(mark, now)
 	var plan personalScheduleMutation
 	err = s.personalTxn(u, false, func(a *personalAccount) error {
 		idx := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == in.ID })
@@ -233,17 +261,25 @@ func (s *Server) personalPrepareScheduleMutation(_ context.Context, u auth.User,
 			return errPersonalMissing
 		}
 		t := a.Tasks[idx]
-		plan = personalScheduleMutation{Old: personalDigest(t), Kind: personalScheduledKind(t), Task: t}
+		// Only the content goes into the preview: a run of the schedule
+		// while the approval waits changes neither it nor its digest.
+		plan = personalScheduleMutation{Old: personalScheduleContentDigest(t), Kind: personalScheduledKind(t), Task: personalScheduleContent(t)}
 		if r.Tool == personalScheduleRun && (a.Settings.Paused || t.Paused ||
 			t.Repeat.Kind == "event" && !fresh.Role.CanAdminister()) {
 			return errPersonalDenied
 		}
 		if r.Tool == personalScheduleUpdate {
-			next, err := personalChangedSchedule(fresh, t, in, now, zone)
+			next, err := personalChangedSchedule(fresh, t, in, ref, zone)
 			if err != nil {
 				return err
 			}
-			plan.Task = next
+			plan.Task = personalScheduleContent(next)
+			if in.changesTime() {
+				plan.Task.Next = next.Next // seen from the proposal: stable
+				if next.Repeat.Kind == "once" && personalTaskNext(pa.Task{Repeat: next.Repeat}, now, zone).IsZero() {
+					return errPersonalTimePassed
+				}
+			}
 		}
 		return nil
 	})
@@ -252,7 +288,7 @@ func (s *Server) personalPrepareScheduleMutation(_ context.Context, u auth.User,
 	}
 	info := plan.Task.Title
 	if !plan.Task.Next.IsZero() {
-		info += " · " + personalScheduleNextText(plan.Task.Next, zone)
+		info += " · " + personalScheduleNextText(plan.Task.Next, zone, personalEnglishOf(r.Prompt))
 	}
 	switch r.Tool {
 	case personalScheduleUpdate, personalScheduleRun:
@@ -277,12 +313,13 @@ func (s *Server) personalPrepareScheduleMutation(_ context.Context, u auth.User,
 }
 
 func (s *Server) personalApplyScheduleMutation(ctx context.Context, u auth.User, r pa.Request, p pa.Preview) (pa.Result, error) {
-	in, err := personalDecodeScheduleChange(r)
+	in, mark, err := personalDecodeScheduleChangeRef(r)
 	var approved personalScheduleMutation
 	if err != nil || json.Unmarshal(p.Data, &approved) != nil || approved.Task.ID != in.ID {
 		return pa.Result{}, errors.Join(pa.ErrNoEffect, errPersonalInvalid)
 	}
-	now, zone := time.Now(), s.personalZone()
+	now, zone := s.personalNow(), s.personalZone()
+	ref := personalScheduleRef(mark, now)
 	err = s.personalTxn(u, true, func(a *personalAccount) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -296,17 +333,26 @@ func (s *Server) personalApplyScheduleMutation(ctx context.Context, u auth.User,
 			return errPersonalMissing
 		}
 		task := &a.Tasks[idx]
-		if personalDigest(*task) != approved.Old || personalScheduledKind(*task) != approved.Kind {
+		if personalScheduleContentDigest(*task) != approved.Old || personalScheduledKind(*task) != approved.Kind {
 			return errPersonalConflict
 		}
 		switch r.Tool {
 		case personalScheduleUpdate:
-			t, err := personalChangedSchedule(current, *task, in, now, zone)
+			t, err := personalChangedSchedule(current, *task, in, ref, zone)
 			if err != nil {
 				return err
 			}
-			if personalDigest(t) != personalDigest(approved.Task) {
+			if personalScheduleContentDigest(t) != personalScheduleContentDigest(approved.Task) {
 				return errPersonalConflict
+			}
+			if in.changesTime() {
+				// The rule as approved, its first run from now on.
+				if t.Repeat.Kind != "event" {
+					t.Next = personalTaskNext(t, now, zone)
+					if t.Next.IsZero() {
+						return errPersonalTimePassed
+					}
+				}
 			}
 			*task = t
 		case personalScheduleDelete:
@@ -329,7 +375,7 @@ func (s *Server) personalApplyScheduleMutation(ctx context.Context, u auth.User,
 		return nil
 	})
 	if err != nil {
-		for _, noEffect := range []error{errPersonalDenied, errPersonalMissing, errPersonalConflict, errPersonalInvalid, errPersonalTaskPast, context.Canceled, context.DeadlineExceeded} {
+		for _, noEffect := range []error{errPersonalDenied, errPersonalMissing, errPersonalConflict, errPersonalInvalid, errPersonalTaskPast, errPersonalTimePassed, context.Canceled, context.DeadlineExceeded} {
 			if errors.Is(err, noEffect) {
 				return pa.Result{}, errors.Join(pa.ErrNoEffect, err)
 			}

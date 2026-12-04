@@ -137,7 +137,7 @@ func TestPersonalScheduleRights183(t *testing.T) {
 
 	tomorrow := time.Now().In(s.personalZone()).AddDate(0, 0, 1).Format(time.DateOnly)
 	args := json.RawMessage(`{"tool":"schedule_create","args":{"kind":"agent","title":"Test","prompt":"Fasse Absender zusammen","when":"` + tomorrow + `T20:25"}}`)
-	if _, _, err := personalParseScheduleRequest(normal, pa.Request{Tool: personalScheduleRemind, Args: args},
+	if _, _, _, err := personalParseScheduleRequest(normal, pa.Request{Tool: personalScheduleRemind, Args: args},
 		time.Now(), s.personalZone()); !errors.Is(err, errPersonalDenied) {
 		t.Fatalf("cannot smuggle agent kind under auto reminder: %v", err)
 	}

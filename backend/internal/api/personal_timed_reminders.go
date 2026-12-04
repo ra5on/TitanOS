@@ -20,6 +20,12 @@ const (
 	personalReminderFallback  = "Weise nur auf die geplante lokale Erinnerung hin. Verwende keine Werkzeuge."
 	personalReminderCatchup   = 12 * time.Hour
 	personalReminderLateAfter = 30 * time.Second
+	// personalReminderOpen: a reminder's run record still open after this
+	// was interrupted (titand stopped between claim and dispatch).
+	personalReminderOpen = 10 * time.Minute
+	// personalReminderKeep: a one-time reminder that went off stays in the
+	// list as done this long, then it is removed at the next write.
+	personalReminderKeep = 30 * 24 * time.Hour
 )
 
 func personalReminderTextOK(text string) bool {
@@ -32,6 +38,41 @@ type personalReminder struct {
 	ID, Original, Text, Link, Tag string
 	Due                           time.Time
 	Claimed                       time.Time
+	// Run is the record of this occurrence (1.83, B.2); English the
+	// language of the push for the person.
+	Run     string
+	English bool
+}
+
+func personalReminderTitle(r personalReminder) string {
+	return pick(r.English, "Erinnerung", "Reminder")
+}
+
+// personalReminderEnglish: the language the person chose for the Agent,
+// else the language of the reminder's own text.
+func personalReminderEnglish(a *personalAccount, t *pa.Task) bool {
+	if p := a.Settings.Profile; p != nil && p.Language != "" {
+		return p.Language == "en"
+	}
+	return personalEnglishOf(t.Title + "\n" + t.Text)
+}
+
+// pruneDoneReminders removes one-time reminders done more than 30 days
+// ago. It runs inside writes that happen anyway, never on its own.
+func (a *personalAccount) pruneDoneReminders(now time.Time) {
+	for i := 0; i < len(a.Tasks); {
+		if personalReminderExpired(a.Tasks[i], now) {
+			delete(a.TaskOrigins, a.Tasks[i].ID)
+			a.Tasks = slices.Delete(a.Tasks, i, i+1)
+			continue
+		}
+		i++
+	}
+}
+
+func personalReminderExpired(t pa.Task, now time.Time) bool {
+	return t.Action == personalRemindAction && !t.Done.IsZero() && now.Sub(t.Done) > personalReminderKeep &&
+		t.Next.IsZero() && (t.SnoozedUntil.IsZero() || !t.SnoozedUntil.After(now)) && t.ImmediateAt.IsZero()
 }
 
 // personalScheduledDue also advertises snoozes to the broker's wake-up
@@ -51,7 +92,7 @@ func personalScheduledDue(t pa.Task) time.Time {
 	return due
 }
 
-func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (personalReminder, bool) {
+func personalClaimReminder(a *personalAccount, t *pa.Task, now time.Time, zone *time.Location) (personalReminder, bool) {
 	due := personalScheduledDue(*t)
 	if due.IsZero() || due.After(now) {
 		return personalReminder{}, false
@@ -67,29 +108,44 @@ func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (pers
 		t.Last, t.Runs = due, t.Runs+1
 		t.Next = personalTaskNext(*t, now, zone)
 	}
+	if t.Repeat.Kind == "once" && t.Next.IsZero() && t.Done.IsZero() {
+		t.Done = now.UTC() // 1.83 (B.2): shown as done, gone 30 days later
+	}
 	if t.LastReminder != nil && t.LastReminder.Due.Equal(due) {
 		return personalReminder{}, false
 	}
 	receipt := &pa.ReminderRun{Due: due, Claimed: now.UTC(), Status: "uncertain"}
 	t.LastReminder = receipt
+	trigger := "time"
+	if immediate {
+		trigger = "manual"
+	}
+	run := pa.RunRecord{ID: personalRunID(t.ID, fmt.Sprintf("remind:%d", due.UnixNano())), TaskID: t.ID, Trigger: trigger,
+		Attempt: 1, Queued: now.UTC(), Started: now.UTC(), Status: "running"}
 	if now.Sub(due) > personalReminderCatchup {
 		receipt.Status = "missed"
+		run.Status, run.Error, run.Ended = "skipped", "missed", now.UTC()
+		a.recordTaskRun(run)
 		return personalReminder{}, false
 	}
 	if !personalReminderTextOK(t.Text) {
 		receipt.Status = "cancelled"
+		run.Status, run.Error, run.Ended = "cancelled", "invalid_text", now.UTC()
+		a.recordTaskRun(run)
 		return personalReminder{}, false
 	}
+	a.recordTaskRun(run)
+	english := personalReminderEnglish(a, t)
 	text := t.Text
 	if now.Sub(due) > personalReminderLateAfter {
-		text += " (verpasst um " + due.In(zone).Format("15:04") + ")"
+		text += pick(english, " (verpasst um ", " (missed at ") + due.In(zone).Format("15:04") + ")"
 	}
 	tag := fmt.Sprintf("personal-agent-remind-%s-%d", t.ID, due.Unix())
 	if immediate {
 		tag = fmt.Sprintf("personal-agent-remind-%s-manual-%d", t.ID, due.UnixNano())
 	}
 	return personalReminder{ID: t.ID, Original: t.Text, Text: text, Due: due, Claimed: receipt.Claimed,
-		Link: "/agent?task=" + url.QueryEscape(t.ID), Tag: tag}, true
+		Link: "/agent?task=" + url.QueryEscape(t.ID), Tag: tag, Run: run.ID, English: english}, true
 }
 
 func personalCurrentReminder(a *personalAccount, remind personalReminder) *pa.Task {
@@ -127,6 +183,23 @@ func (s *Server) personalReminderDispatch(u auth.User, remind personalReminder, 
 				t.LastReminder.Submitted = now.UTC()
 			}
 		}
+		// 1.83 (B.2): the run of this occurrence, done when handed to a
+		// channel (not proof of receipt on a device).
+		for i := range a.RunRecords {
+			r := &a.RunRecords[i]
+			if r.ID != remind.Run || !r.Ended.IsZero() {
+				continue
+			}
+			r.Ended = now.UTC()
+			switch status {
+			case "submitted":
+				r.Status = "done"
+			case "unavailable":
+				r.Status, r.Error = "failed", "no_channel"
+			default:
+				r.Status, r.Error = "cancelled", "reminder_changed"
+			}
+		}
 		return nil
 	})
 }
@@ -146,7 +219,7 @@ func (s *Server) personalSendReminder(u auth.User, reminder personalReminder) bo
 	}
 	if s.opts.WebPush != nil {
 		s.opts.WebPush.SendTo(current.Name, webpush.Message{
-			Title: "Erinnerung", Body: reminder.Text, URL: reminder.Link, Tag: reminder.Tag,
+			Title: personalReminderTitle(reminder), Body: reminder.Text, URL: reminder.Link, Tag: reminder.Tag,
 		})
 		submitted = true
 	}

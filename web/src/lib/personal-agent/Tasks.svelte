@@ -116,20 +116,35 @@
 			task.snoozedUntil &&
 			(!task.next || Date.parse(task.snoozedUntil) <= Date.parse(task.next))
 		) {
-			return t('pa.task.snoozed' as MessageKey, { time: readableTime(task.snoozedUntil) });
+			return t('pa.task.snoozed' as MessageKey, {
+				time: readableTime(task.snoozedUntil, task.zone),
+			});
+		}
+		if (!task.next && task.done) {
+			const done = t('pa.task.doneAt' as MessageKey, { time: readableTime(task.done, task.zone) });
+			const status = receiptStatus(task);
+			return status ? done + ' · ' + status : done;
 		}
 		if (!task.next) return task.lastReminder ? receiptStatus(task) : msg('task.over');
-		return t('pa.task.next' as MessageKey, { time: readableTime(task.next) });
+		return t('pa.task.next' as MessageKey, { time: readableTime(task.next, task.zone) });
 	}
-	function readableTime(value: string) {
-		return new Date(value).toLocaleString(undefined, {
+	// 1.83: times in the zone of the NAS (the zone the schedule runs in),
+	// when the browser knows it; else in the browser's.
+	function readableTime(value: string, zone?: string) {
+		const options: Intl.DateTimeFormatOptions = {
 			weekday: 'short',
 			day: 'numeric',
 			month: 'numeric',
 			year: 'numeric',
 			hour: '2-digit',
 			minute: '2-digit',
-		});
+		};
+		try {
+			if (zone) return new Date(value).toLocaleString(undefined, { ...options, timeZone: zone });
+		} catch {
+			// an unknown zone: the browser's
+		}
+		return new Date(value).toLocaleString(undefined, options);
 	}
 	function receiptStatus(task: Task) {
 		const receipt = task.lastReminder;
@@ -280,7 +295,7 @@
 				<button
 					class="pa-task-main"
 					onclick={() => (task.action === 'remind' ? openReminder(task) : edit(task))}
-					><Icon name={task.paused ? 'pause' : task.action === 'remind' ? 'bell' : 'clock'} /><span
+					><Icon name={task.action === 'remind' ? 'bell' : task.paused ? 'pause' : 'clock'} /><span
 						><b>{task.title}</b>{#if task.createdBy === 'agent'}<small
 								>{msg('task.createdByAgent')}</small
 							>{/if}<small>{rule(task.repeat, task.on)}</small><small>{when(task)}</small></span
@@ -319,7 +334,7 @@
 		<p class="pa-reminder-text">{reminder.text}</p>
 		<p>{when(reminder)}</p>
 		{#if reminder.lastReminder}
-			<p>{readableTime(reminder.lastReminder.due)} · {receiptStatus(reminder)}</p>
+			<p>{readableTime(reminder.lastReminder.due, reminder.zone)} · {receiptStatus(reminder)}</p>
 		{/if}
 		{#if reminderError}<p class="pa-warning" role="alert">{reminderError}</p>{/if}
 		<div class="dialog-actions pa-reminder-actions">

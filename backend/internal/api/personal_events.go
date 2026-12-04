@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/notify"
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 )
 
 // 1.76 (PLAN §150, "eigenständig arbeiten"): a scheduled task can start
@@ -80,8 +81,17 @@ func (s *Server) personalOnEvent(m notify.Message) {
 				if t.Paused || t.Repeat.Kind != "event" || !containsString(t.On, group) || now.Sub(t.LastEvent) < personalEventPause {
 					continue
 				}
-				_, err := s.personalTaskEnqueue(u, a, t, "event:"+strconv.FormatInt(now.UnixNano(), 36), time.Time{}, reason)
-				if err != nil && !errors.Is(err, errPersonalConflict) {
+				mark := "event:" + strconv.FormatInt(now.UnixNano(), 36)
+				_, err := s.personalTaskEnqueue(u, a, t, mark, time.Time{}, reason)
+				switch {
+				case errors.Is(err, errPersonalConflict), errors.Is(err, errPersonalFull):
+					// 1.83 (Fehler 2, 3): skipped and logged, no run.
+					if errors.Is(err, errPersonalFull) {
+						a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "event", Attempt: 1,
+							Queued: now.UTC(), Ended: now.UTC(), Status: "skipped", Error: "limit_reached"})
+					}
+					continue
+				case err != nil:
 					t.Paused = true // the Agent may not answer any more
 					continue
 				}
