@@ -276,6 +276,9 @@ func TestPersonalPush183JQuietHours(t *testing.T) {
 		if a.Settings.Unattended == nil || len(a.Settings.Unattended.Classes) != 0 || a.Settings.Unattended.QuietHours == nil {
 			t.Fatalf("quiet hours alone changed the rules of the account: %+v", a.Settings.Unattended)
 		}
+		if personalUnattendedOf(a.Settings).Saved {
+			t.Fatal("quiet hours alone count as a saved section")
+		}
 		s.personal.clock = func() time.Time { return time.Date(2027, 1, 5, 12, 0, 0, 0, s.personalZone()) }
 		defer func() { s.personal.clock = nil }()
 		if !s.personalQuietNow(a) {

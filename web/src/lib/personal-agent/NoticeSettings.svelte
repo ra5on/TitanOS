@@ -34,7 +34,10 @@
 		error = $state(''),
 		from = $state(''),
 		to = $state(''),
-		daily = $state(DAILY);
+		daily = $state(DAILY),
+		// The fields follow the account (every poll) until the person types.
+		quietDirty = $state(false),
+		dailyDirty = $state(false);
 	const prefs = $derived<Required<NoticePrefs>>({
 		result: settings.notifications?.result ?? true,
 		blocker: settings.notifications?.blocker ?? true,
@@ -45,9 +48,13 @@
 		daily: settings.notifications?.daily || DAILY,
 	});
 	$effect.pre(() => {
-		from = settings.unattended?.quietHours?.from ?? '';
-		to = settings.unattended?.quietHours?.to ?? '';
-		daily = prefs.daily;
+		const q = settings.unattended?.quietHours;
+		const d = prefs.daily;
+		if (!quietDirty) {
+			from = q?.from ?? '';
+			to = q?.to ?? '';
+		}
+		if (!dailyDirty) daily = d;
 	});
 	const switches = ['reminder', 'alarm', 'approval', 'blocker', 'result'] as const;
 	onMount(() => {
@@ -73,6 +80,7 @@
 			await onsave({
 				unattended: { quietHours: clear ? { from: '', to: '' } : { from, to } },
 			});
+			quietDirty = false;
 		} catch (e) {
 			error = apiErrorText(e);
 		}
@@ -134,10 +142,22 @@
 	}}
 >
 	<label class="pa-field"
-		>{msg('notice.quietFrom')}<input class="field" type="time" required bind:value={from} /></label
+		>{msg('notice.quietFrom')}<input
+			class="field"
+			type="time"
+			required
+			bind:value={from}
+			oninput={() => (quietDirty = true)}
+		/></label
 	>
 	<label class="pa-field"
-		>{msg('notice.quietTo')}<input class="field" type="time" required bind:value={to} /></label
+		>{msg('notice.quietTo')}<input
+			class="field"
+			type="time"
+			required
+			bind:value={to}
+			oninput={() => (quietDirty = true)}
+		/></label
 	>
 	<button class="pa-link" type="submit" disabled={pending || !from || !to || from === to}
 		>{msg('notice.quietSave')}</button
@@ -158,9 +178,11 @@
 		max="100"
 		bind:value={daily}
 		disabled={pending}
-		onchange={() => {
+		oninput={() => (dailyDirty = true)}
+		onchange={async () => {
 			const n = Math.round(Number(daily));
-			if (n >= 1 && n <= 100 && n !== prefs.daily) void save({ daily: n });
+			if (n >= 1 && n <= 100 && n !== prefs.daily) await save({ daily: n });
+			dailyDirty = false;
 		}}
 	/></label
 >

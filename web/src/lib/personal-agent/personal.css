@@ -2285,3 +2285,8 @@ main.in-window .pa-ui .pa-user :is(a, code) {
 	display: block;
 	color: var(--pa-muted);
 }
+/* On a phone the banners never push the chat out of reach. */
+.pa-notices {
+	max-height: 40vh;
+	overflow-y: auto;
+}

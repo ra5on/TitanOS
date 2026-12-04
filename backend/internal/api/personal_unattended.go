@@ -141,7 +141,8 @@ func personalUnattendedOf(s pa.Settings) personalUnattendedView {
 	if u == nil {
 		return v
 	}
-	v.Saved = true
+	// 1.83 (AP J): quiet hours alone are no saved section (rules of before).
+	v.Saved = !personalUnattendedOnlyQuiet(u)
 	if u.Enabled != nil {
 		v.Enabled = *u.Enabled
 	}

@@ -428,7 +428,11 @@ func personalRunJournalNote(root *os.Root, key string, run pa.RunRecord, note pe
 	if err != nil {
 		return err
 	}
-	return volumedata.Write(root, personalRunFile(key, run.ID), data)
+	if err := volumedata.Write(root, personalRunFile(key, run.ID), data); err != nil {
+		return err
+	}
+	personalRunRotate(root, key, time.Now(), run.ID) // 30 days, 20 MiB per account
+	return nil
 }
 
 // personalRunJournalBound shortens the oldest results first, then drops

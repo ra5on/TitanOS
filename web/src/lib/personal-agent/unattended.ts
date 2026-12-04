@@ -54,7 +54,9 @@ export function resolveUnattended(u?: Unattended | null): UnattendedView {
 		maxPending: within(u?.maxPending, MAX_PENDING_RUN),
 		maxPendingAccount: within(u?.maxPendingAccount, MAX_PENDING_ACCOUNT),
 		resumeAuto: u?.resumeAuto ?? true,
-		saved: !!u,
+		// 1.83 (AP J): quiet hours alone (Einstellungen › Mitteilungen) are no
+		// saved section; the rules of before still apply.
+		saved: !!u && Object.keys(u).some((k) => k !== 'quietHours'),
 	};
 }
 

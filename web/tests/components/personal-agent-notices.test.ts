@@ -133,3 +133,27 @@ test('Einstellungen › Mitteilungen: new switches, hint for the open tab, last 
 	expect(view.getByText('Heute gesendet: 3 von 20')).toBeTruthy();
 	expect(view.getByText(/Bündel|gebündelte Freigabe/)).toBeTruthy();
 });
+
+test('a quiet time being typed survives the next poll of the state', async () => {
+	const saved: Partial<Settings>[] = [];
+	const props = {
+		settings: { ...settings },
+		pending: false,
+		deliveryState: { deliveries: [], devices: 0, notifyMe: { used: 0, limit: 20 } },
+		onsave: async (s: Partial<Settings>) => {
+			saved.push(s);
+		},
+	};
+	const view = render(NoticeSettings, props);
+	const from = view.getByLabelText('Von') as HTMLInputElement;
+	await fireEvent.input(from, { target: { value: '22:00' } });
+	// The window polls the state again: a fresh object with the same values.
+	await view.rerender({ ...props, settings: { ...settings } });
+	expect((view.getByLabelText('Von') as HTMLInputElement).value).toBe('22:00');
+	const to = view.getByLabelText('Bis') as HTMLInputElement;
+	await fireEvent.input(to, { target: { value: '07:00' } });
+	await fireEvent.click(view.getByRole('button', { name: 'Ruhezeit speichern' }));
+	await waitFor(() => expect(saved).toHaveLength(1));
+	expect(saved[0]).toEqual({ unattended: { quietHours: { from: '22:00', to: '07:00' } } });
+	expect(view.getByText(/Kein Gerät für Mitteilungen|kein Gerät eingerichtet/)).toBeTruthy();
+});
