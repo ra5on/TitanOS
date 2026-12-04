@@ -537,6 +537,7 @@
 			job = current.get('job'),
 			task = current.get('task'),
 			approvals = current.get('approvals'),
+			monitor = current.get('monitor'),
 			chat = current.get('chat');
 		if (!snapshot) return;
 		untrack(() => {
@@ -573,6 +574,10 @@
 			} else if (approvals && lastContext !== 'approvals:' + approvals) {
 				// 1.83 (AP E.3): the push of a run waiting for approvals.
 				lastContext = 'approvals:' + approvals;
+				show('jobs');
+			} else if (monitor && lastContext !== 'monitor:' + monitor) {
+				// 1.83 (AP G): an alarm of the monitoring opens Aufträge › Überwachung.
+				lastContext = 'monitor:' + monitor;
 				show('jobs');
 			} else if (job && lastContext !== job) {
 				const j = snapshot!.jobs.find((v) => v.id === job);

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -342,6 +343,7 @@ func TestPersonalMonitor183GAnalysisProposesOnly(t *testing.T) {
 	r := f.rule(t, map[string]any{"metric": "cpu", "op": ">", "threshold": 90, "title": "CPU hoch", "action": "agent_run"})
 	f.model.add(personalRunReply{body: personalCallReply("metrics_now", `{}`)},
 		personalRunReply{body: personalCallReply("monitor_rule_update", `{"id":"`+r.ID+`","threshold":99}`)},
+		personalRunReply{body: personalCallReply("tasks_create", `{"title":"Lüfter prüfen","due":"2026-12-10"}`)},
 		personalRunReply{body: personalCallReply("notify_me", `{"text":"Analyse: ein Container rechnet seit 10 Minuten; Vorschlag wartet auf Freigabe."}`)},
 		personalRunReply{body: personalTextReply("Analyse geschickt.")})
 	f.cpu(96)
@@ -358,8 +360,13 @@ func TestPersonalMonitor183GAnalysisProposesOnly(t *testing.T) {
 		t.Fatalf("the change was not queued: %s", res)
 	}
 	aps := personalHTTP[[]personalApprovalView](t, f.ts, f.ts.client, "GET", "/approvals?state=pending", nil)
-	if len(aps) != 1 || aps[0].Class != pa.ClassOwnChange {
+	// Also a harmless own action (own_low, at "Selbstständig") waits.
+	if len(aps) != 2 || !slices.ContainsFunc(aps, func(a personalApprovalView) bool { return a.Class == pa.ClassOwnChange }) ||
+		!slices.ContainsFunc(aps, func(a personalApprovalView) bool { return a.Class == pa.ClassOwnLow }) {
 		t.Fatalf("approvals: %+v", aps)
+	}
+	if res := f.model.last().toolResult("tasks_create"); !strings.Contains(res, "queued") {
+		t.Fatalf("tasks_create was not queued: %s", res)
 	}
 	rules := personalHTTP[[]pa.MonitorRule](t, f.ts, f.ts.client, "GET", "/monitor/rules", nil)
 	if len(rules) != 1 || rules[0].Threshold != 90 {
