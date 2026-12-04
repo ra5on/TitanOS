@@ -84,9 +84,9 @@ func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (pers
 	if now.Sub(due) > personalReminderLateAfter {
 		text += " (verpasst um " + due.In(zone).Format("15:04") + ")"
 	}
-	tag := fmt.Sprintf("personal-remind-%s-%d", t.ID, due.Unix())
+	tag := fmt.Sprintf("personal-agent-remind-%s-%d", t.ID, due.Unix())
 	if immediate {
-		tag = fmt.Sprintf("personal-remind-%s-manual-%d", t.ID, due.UnixNano())
+		tag = fmt.Sprintf("personal-agent-remind-%s-manual-%d", t.ID, due.UnixNano())
 	}
 	return personalReminder{ID: t.ID, Original: t.Text, Text: text, Due: due, Claimed: receipt.Claimed,
 		Link: "/agent?task=" + url.QueryEscape(t.ID), Tag: tag}, true

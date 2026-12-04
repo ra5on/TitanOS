@@ -516,3 +516,40 @@ func TestDeviceGroups(t *testing.T) {
 		}
 	}
 }
+
+func TestTimedReminderAppAndOfflineTTL183(t *testing.T) {
+	b := newBrowser(t)
+	m, server, _ := fixture(t, b)
+	subscribe := func(user, app, path string) {
+		t.Helper()
+		if _, err := m.SubscribeApp(user, app, app, b.subscription(server.URL+path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subscribe("member", AppTitanOS, "/member-titanos")
+	subscribe("other", AppAgent, "/other-agent")
+	msg := Message{Title: "Erinnerung", Body: "Backups einrichten", URL: "/agent?task=scheduled",
+		Tag: "personal-agent-remind-scheduled-1800559500"}
+	check := func(want string) {
+		t.Helper()
+		b.mu.Lock()
+		b.paths, b.got = nil, nil
+		b.mu.Unlock()
+		m.SendTo("member", msg)
+		time.Sleep(300 * time.Millisecond)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if !slices.Equal(b.paths, []string{want}) || len(b.got) != 1 {
+			t.Fatalf("want one reminder at %s only, got %v", want, b.paths)
+		}
+		if got := b.got[0]; got.Title != msg.Title || got.Body != msg.Body || got.URL != msg.URL || got.Tag != msg.Tag {
+			t.Fatalf("wrong decrypted reminder payload: %+v", got)
+		}
+		if got := b.header.Get("TTL"); got != "86400" {
+			t.Fatalf("unexpected push provider retention %q", got)
+		}
+	}
+	check("/member-titanos") // fallback for an account with no Agent app
+	subscribe("member", AppAgent, "/member-agent")
+	check("/member-agent")
+}

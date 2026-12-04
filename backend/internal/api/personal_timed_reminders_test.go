@@ -11,6 +11,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+	"github.com/ra5on/TitanOS/backend/internal/webpush"
 )
 
 func TestPersonalTimedReminderNoChatOrModel183(t *testing.T) {
@@ -49,7 +50,7 @@ func TestPersonalTimedReminderNoChatOrModel183(t *testing.T) {
 	send := func(target auth.User, item personalReminder) bool {
 		count++
 		if target.Name != u.Name || item.Text != task.Text || item.Link != "/agent?task="+task.ID ||
-			item.Tag != fmt.Sprintf("personal-remind-%s-%d", task.ID, task.Next.Unix()) {
+			item.Tag != fmt.Sprintf("personal-agent-remind-%s-%d", task.ID, task.Next.Unix()) {
 			t.Fatalf("wrong submission: %s %+v", target.Name, item)
 		}
 		// Taking the same store lock here also checks that submission
@@ -249,5 +250,46 @@ func TestPersonalTimedReminderCoincidentSnooze183(t *testing.T) {
 	rows := personalHTTP[[]pa.Task](t, ts, ts.client, "GET", "/tasks", nil)
 	if count != 1 || len(rows) != 1 || rows[0].Runs != 2 || !rows[0].SnoozedUntil.IsZero() || !rows[0].Next.After(next) {
 		t.Fatalf("coincident deadlines were not coalesced: %d %+v", count, rows)
+	}
+}
+
+func TestPersonalTimedReminderPushApp183(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	s := ts.server
+	u, err := ts.users.Create("bea", testPassword, auth.RoleUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	due := time.Date(2027, 1, 21, 19, 25, 0, 0, time.UTC)
+	if err := s.personalTxn(u, true, func(a *personalAccount) error {
+		a.Tasks = []pa.Task{{ID: "scheduled", Action: personalRemindAction, Text: "Backups einrichten",
+			Next: due, Repeat: pa.Repeat{Kind: "once", Start: "2027-01-21", Times: []string{"20:25"}}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Capture the real scheduler-to-WebPush call before routing. This
+	// account has no real subscriptions; the transport test covers them.
+	manager := webpush.New(s.opts.Store)
+	s.opts.WebPush = manager
+	count := 0
+	manager.SetMirror(func(user, kind string, msg webpush.Message) {
+		count++
+		if user != u.Name || kind != webpush.KindAgent || webpush.AppOf(msg) != webpush.AppAgent {
+			t.Fatalf("wrong user, kind or app: %s %s %s (%s)", user, kind, webpush.AppOf(msg), msg.Tag)
+		}
+		if msg.Body != "Backups einrichten" || msg.URL != "/agent?task=scheduled" ||
+			msg.Tag != fmt.Sprintf("personal-agent-remind-scheduled-%d", due.Unix()) {
+			t.Fatalf("wrong occurrence payload: %+v", msg)
+		}
+	})
+	s.personalLook(personalKey(u), "test-window", true, time.Now())
+	for i := 0; i < 2; i++ {
+		if err := s.personalTaskTick(u, due); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count != 1 {
+		t.Fatalf("send count %d", count)
 	}
 }
