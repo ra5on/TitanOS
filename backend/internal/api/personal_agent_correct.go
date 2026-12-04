@@ -85,13 +85,23 @@ var (
 	// or a noun alone ("Was steht um 8 an?", "Wie viel Speicher ist frei?").
 	// Together with an answer that claims a change they make the hint;
 	// alone they only count (I.6).
-	personalChangeWords = regexp.MustCompile(`(?i)\b(?:erinner(?:e|n|st|t)?\b|trag\w*\b.{0,60}\bein\b|eintragen|leg\w*\b.{0,60}\ban\b|anlegen|plane\s+(?:mir|mich|uns|einen|eine|ein|jeden|täglich)\b|einplanen|notier\w*|merk\s+dir|remind\s+me|schedule\s+(?:a|an|my|me|it|the|daily|every)\b|add\s+(?:a|an|the|my)\b|create\s+(?:a|an|the|my)\b|set\s+up\s+(?:a|an|my)\b|(?:jeden\s+(?:tag|morgen|abend|mittag|werktag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|täglich|wöchentlich|every\s+(?:day|morning|evening|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily)\s+(?:um|ab|at)\s+\d)`)
+	personalChangeWords = regexp.MustCompile(`(?i)(?:` + personalMonitorIntent + `)|\b(?:erinner(?:e|n|st|t)?\b|trag\w*\b.{0,60}\bein\b|eintragen|leg\w*\b.{0,60}\ban\b|anlegen|plane\s+(?:mir|mich|uns|einen|eine|ein|jeden|täglich)\b|einplanen|notier\w*|merk\s+dir|remind\s+me|schedule\s+(?:a|an|my|me|it|the|daily|every)\b|add\s+(?:a|an|the|my)\b|create\s+(?:a|an|the|my)\b|set\s+up\s+(?:a|an|my)\b|(?:jeden\s+(?:tag|morgen|abend|mittag|werktag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|täglich|wöchentlich|every\s+(?:day|morning|evening|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily)\s+(?:um|ab|at)\s+\d)`)
 	// personalClockWords are requests for something at a time or again
 	// and again: schedule_create, never a task without an alarm.
 	personalClockWords    = regexp.MustCompile(`(?i)(?:\bum\s+\d{1,2}(?:[:.]\d{2})?\b|\b\d{1,2}:\d{2}\b|\bjeden\s+\w+|\btäglich|\bwöchentlich|\bmonatlich|\bstündlich|\bevery\s+\w+|\bdaily\b|\bweekly\b|\bschedule|\beinplan|\bin\s+\d+\s*(?:min|std|stunde|hour)|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b)`)
 	personalCalendarWords = regexp.MustCompile(`(?i)\b(?:termin|kalender|meeting|besprechung|appointment|event|calendar)`)
 	personalTaskWords     = regexp.MustCompile(`(?i)\b(?:erinner|aufgabe|todo|to-do|remind|task|trag|leg)`)
+	// 1.83 (AP L, found by the fake regression of case 3): "warne mich,
+	// wenn …" wants a monitoring rule (AP G). It was no change intent, so
+	// a promise without a call ("Wird gleich eingerichtet.") got no
+	// correction round, only the note "Nicht ausgeführt".
+	personalMonitorWords = regexp.MustCompile(`(?i)` + personalMonitorIntent)
 )
+
+// personalMonitorIntent: an imperative to watch something and report –
+// never a question ("Wird die CPU überwacht?"). \b of Go is ASCII:
+// "überwache" starts after a non-letter instead.
+const personalMonitorIntent = `\b(?:warn(?:e)?\s+mich|benachrichtig\w*\s+mich\b.{0,80}\b(?:wenn|sobald|falls)|alarmier\w*\s+mich|warn\s+me|alert\s+me|notify\s+me\s+(?:when|if)|monitor\s+(?:the|my))\b|(?:^|[^\pL])überwache\b`
 
 func personalChangeIntent(prompt string) bool {
 	return personalChangeWords.MatchString(prompt)
@@ -102,6 +112,8 @@ func personalChangeIntent(prompt string) bool {
 func personalIntentTool(prompt string, allowed map[string]bool) string {
 	var order []string
 	switch {
+	case personalMonitorWords.MatchString(prompt):
+		order = []string{"monitor_rule_create"}
 	case personalClockWords.MatchString(prompt) && !personalCalendarWords.MatchString(prompt):
 		order = []string{"schedule_create", "tasks_create"}
 	case personalCalendarWords.MatchString(prompt):

@@ -2048,8 +2048,11 @@ var (
 )
 
 var (
-	personalClaimAdded      = regexp.MustCompile(`(?i)\b(hinzugefügt|ergänzt|angehängt|eingefügt|geändert|aktualisiert|abgehakt|eingetragen|angelegt|gesetzt|notiert|geplant|eingeplant|erinnere|erinnert|added|appended|updated|changed)\b`)
-	personalClaimImminent   = regexp.MustCompile(`(?i)\b(?:wird|werden)\s+(?:gleich|jetzt|sofort|sogleich)\s+(?:eingetragen|angelegt|gesetzt|erinnert|notiert|eingeplant)\b`)
+	personalClaimAdded = regexp.MustCompile(`(?i)\b(hinzugefügt|ergänzt|angehängt|eingefügt|geändert|aktualisiert|abgehakt|eingetragen|angelegt|gesetzt|notiert|geplant|eingeplant|erinnere|erinnert|added|appended|updated|changed)\b`)
+	// 1.83 (AP L): "eingerichtet" and "erstellt" as well ("Wird gleich
+	// eingerichtet." of a monitoring rule); only the announcement, a
+	// description ("Dein NAS ist mit RAID 1 eingerichtet.") is no claim.
+	personalClaimImminent   = regexp.MustCompile(`(?i)\b(?:wird|werden)\s+(?:gleich|jetzt|sofort|sogleich)\s+(?:eingetragen|angelegt|gesetzt|erinnert|notiert|eingeplant|eingerichtet|erstellt)\b`)
 	personalClaimDenied     = regexp.MustCompile(`(?i)\b(?:nicht|kein|keine|not)\b`)
 	personalReminderRequest = regexp.MustCompile(`(?i)^(?:bitte[ ,]+)?(?:erinnere\s+mich|remind\s+me)\b`)
 )

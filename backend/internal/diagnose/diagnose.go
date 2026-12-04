@@ -93,7 +93,13 @@ type Manager struct {
 
 // NewManager returns a manager working on the real system.
 func NewManager(store *config.Store, version string) *Manager {
-	return &Manager{store: store, runner: run.Exec{}, version: version, now: time.Now, sysRoot: "/sys", hostname: func() string {
+	return NewManagerWith(store, version, run.Exec{})
+}
+
+// NewManagerWith is NewManager with the commands run by runner (1.83:
+// tests and the Agent's evals give it a fake journal, never the host's).
+func NewManagerWith(store *config.Store, version string, runner run.Runner) *Manager {
+	return &Manager{store: store, runner: runner, version: version, now: time.Now, sysRoot: "/sys", hostname: func() string {
 		name, _ := os.Hostname()
 		return name
 	}}
