@@ -253,10 +253,33 @@ type personalTaskInput struct {
 	Repeat pa.Repeat `json:"repeat"`
 	Paused *bool     `json:"paused"`
 	On     []string  `json:"on"`
+	Action *string   `json:"action"`
+	Text   *string   `json:"text"`
 }
 
 func (in *personalTaskInput) check() error {
 	in.Title, in.Prompt = strings.TrimSpace(in.Title), strings.TrimSpace(in.Prompt)
+	action := in.taskAction()
+	switch action {
+	case personalRemindAction:
+		if in.Text == nil || in.Repeat.Kind == "event" {
+			return errPersonalInvalid
+		}
+		text := strings.TrimSpace(*in.Text)
+		if !personalReminderTextOK(text) {
+			return errPersonalInvalid
+		}
+		in.Text = &text
+		// If rolled back, an older worker sees a benign instruction
+		// without private reminder text. It cannot deliver the reminder.
+		in.Prompt = personalReminderFallback
+	case "", "agent":
+		if in.Text != nil && *in.Text != "" {
+			return errPersonalInvalid
+		}
+	default:
+		return errPersonalInvalid
+	}
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > personalTaskTitle || in.Prompt == "" || len(in.Prompt) > personalTaskPrompt ||
 		!utf8.ValidString(in.Title+in.Prompt) || strings.ContainsAny(in.Title, "\r\n\x00") || strings.ContainsRune(in.Prompt, 0) {
 		return errPersonalInvalid
@@ -278,6 +301,20 @@ func (in *personalTaskInput) check() error {
 	return personalTaskCheck(&in.Repeat)
 }
 
+func (in personalTaskInput) taskAction() string {
+	if in.Action == nil {
+		return ""
+	}
+	return *in.Action
+}
+
+func (in personalTaskInput) taskText() string {
+	if in.Text == nil {
+		return ""
+	}
+	return *in.Text
+}
+
 func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	var out any
@@ -295,14 +332,15 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			if len(a.Tasks) >= personalTasksMax {
 				return errPersonalFull
 			}
-			if personalCap(s.personal.tools["chat.ask"], a, s.personalFresh(u)).Effective == pa.Never {
+			if in.taskAction() != personalRemindAction && personalCap(s.personal.tools["chat.ask"], a, s.personalFresh(u)).Effective == pa.Never {
 				return errPersonalDenied
 			}
 			if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
 				return errPersonalDenied // messages of the NAS are for owners and administrators
 			}
 			now := time.Now()
-			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC()}
+			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC(),
+				Action: in.taskAction(), Text: in.taskText()}
 			if in.Paused != nil {
 				t.Paused = *in.Paused
 			}
@@ -350,10 +388,27 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 			return nil
 		case http.MethodPut:
 			rescheduledOnce := false
-			if in.Title == "" && in.Prompt == "" && in.Paused != nil {
+			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused != nil {
 				// Pause or continue only.
 				t.Paused = *in.Paused
+				if t.Action == personalRemindAction {
+					// Keep the occurrence so the ordinary catch-up
+					// policy applies if it fell during the pause.
+					out = *t
+					return nil
+				}
 			} else {
+				// Old clients omit these fields. Editing must not turn a
+				// reminder into a model job or discard its private text.
+				if in.Action == nil && t.Action == personalRemindAction {
+					in.Action = &t.Action
+				}
+				if in.Text == nil && in.taskAction() == personalRemindAction && t.Action == personalRemindAction {
+					in.Text = &t.Text
+				}
+				if t.Action != in.taskAction() && (t.Action == personalRemindAction || in.taskAction() == personalRemindAction) {
+					return errPersonalInvalid // create a new task to change its kind
+				}
 				if err := in.check(); err != nil {
 					return err
 				}
@@ -367,6 +422,7 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 					t.Runs = 0 // a new repetition counts anew
 				}
 				t.Title, t.Prompt, t.Repeat = in.Title, in.Prompt, in.Repeat
+				t.Action, t.Text = in.taskAction(), in.taskText()
 				if in.Paused != nil {
 					t.Paused = *in.Paused
 				}
@@ -402,6 +458,9 @@ func (s *Server) personalRunTask(w http.ResponseWriter, r *http.Request) {
 
 // personalTaskEnqueue puts one run of a task into the queue, in its chat.
 func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task, mark string, at time.Time, reason string) (pa.Job, error) {
+	if t.Action == personalRemindAction {
+		return pa.Job{}, errPersonalInvalid // never use a model to deliver a reminder
+	}
 	if t.ChatID != "" && !slices.ContainsFunc(a.Chats, func(c pa.Chat) bool { return c.ID == t.ChatID }) {
 		t.ChatID = "" // the person deleted the chat: a new one
 	}
@@ -425,6 +484,10 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 // personalTaskTick queues the runs that are due and moves each task to
 // its next time. It writes only when something is due.
 func (s *Server) personalTaskTick(u auth.User, now time.Time) error {
+	return s.personalTaskTickWithReminder(u, now, s.personalSendReminder)
+}
+
+func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send func(auth.User, personalReminder) bool) error {
 	due := false
 	if err := s.personalTxn(u, false, func(a *personalAccount) error {
 		for _, t := range a.Tasks {
@@ -437,13 +500,20 @@ func (s *Server) personalTaskTick(u auth.User, now time.Time) error {
 		return err
 	}
 	zone := s.personalZone()
-	return s.personalTxn(u, true, func(a *personalAccount) error {
+	var reminders []personalReminder
+	err := s.personalTxn(u, true, func(a *personalAccount) error {
 		if a.Settings.Paused {
 			return nil // "Alle pausieren": the runs wait like every job
 		}
 		for i := range a.Tasks {
 			t := &a.Tasks[i]
 			if t.Paused || t.Next.IsZero() || t.Next.After(now) {
+				continue
+			}
+			if t.Action == personalRemindAction {
+				if item, ok := personalClaimReminder(t, now, zone); ok {
+					reminders = append(reminders, item)
+				}
 				continue
 			}
 			_, err := s.personalTaskEnqueue(u, a, t, strconv.FormatInt(t.Next.Unix(), 10), time.Time{}, "")
@@ -459,4 +529,12 @@ func (s *Server) personalTaskTick(u auth.User, now time.Time) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err // no side effects until the claim is persisted
+	}
+	var dispatchErr error
+	for _, reminder := range reminders {
+		dispatchErr = errors.Join(dispatchErr, s.personalReminderDispatch(u, reminder, send, now))
+	}
+	return dispatchErr
 }

@@ -269,6 +269,10 @@ Entscheidungen des Inhabers vom 29.11.2026 (PLAN §139); am 30.11.2026 ohne Entw
 - **API:** `GET/POST /api/v1/personal-agent/tasks`, `PUT/DELETE /api/v1/personal-agent/tasks/{id}`, `POST /api/v1/personal-agent/tasks/{id}/run`.
 - **Speicher:** in der Kontodatei des Agenten (`tasks`, optional). Eine ältere Version liest die Datei weiter, lässt die Aufgaben aber beim nächsten Speichern fallen.
 
+**Terminerinnerungen (1.83):** Ein geplanter Eintrag mit `action: "remind"` und `text` (3 bis 300 Zeichen, keine Zugangsdaten) legt zur Fälligkeit keinen Modell-Auftrag an. Der Zeitplaner übergibt den Hinweis an Web Push für das eigene Konto und, für Besitzer und Administratoren, an die eigene Glocke. Ein offener Agent-Tab unterdrückt die Erinnerung nicht. Push kann in den Geräteeinstellungen ausgeschaltet sein. Fehlte das NAS zur Uhrzeit, holt es eine höchstens 12 Stunden alte Erinnerung einmal nach; ältere erscheinen nur als verpasst. Beim Wechsel auf Sommerzeit wird eine nicht vorhandene Uhrzeit um die Länge des Sprungs verschoben (02:30 → 03:30). Beim Wechsel zurück gilt das erste Auftreten einer doppelten Uhrzeit. Eine neue Einzelzeit in der Vergangenheit lehnt der Server ab.
+
+Der Zeitplaner speichert Fälligkeit und Vormerkung vor der Übergabe. „Übergeben“ bestätigt nicht die Zustellung an ein Gerät. Nach einem Absturz während einer bereits begonnenen Übergabe bleibt deren Ausgang ungewiss; die Nachricht wird nicht blind erneut gesendet. Beim Rückweg auf eine alte Version kann diese neue Felder beim Speichern verlieren. Ihr bleibt nur eine allgemeine, unschädliche Anweisung ohne privaten Erinnerungstext; dort gibt es für diese Einträge keinen zeitgesteuerten Push. Vor einem Downgrade betroffene Erinnerungen sichern oder auf der alten Version separat organisieren.
+
 ## Fragen, Fehler und Chats (seit 1.38)
 
 Eine Frage an das lokale Modell (`chat.ask`) läuft ohne Freigabe: Obergrenze und persönliche Voreinstellung sind ab Werk `auto` (Entscheidung des Inhabers vom 28.11.2026). Ein Konto kann sie selbst auf `ask` oder `never` stellen. Werkzeuge mit Wirkung nach außen behalten ihre Freigaben.

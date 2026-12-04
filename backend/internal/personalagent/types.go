@@ -205,6 +205,20 @@ type Task struct {
 	On []string `json:"on,omitempty"`
 	// LastEvent is when a message last started it (at most every 15 min).
 	LastEvent time.Time `json:"lastEvent,omitzero"`
+	// Reminders use the scheduler, not a model job. Missing Action is a
+	// legacy Agent task. LastReminder is the most recent occurrence.
+	Action       string       `json:"action,omitempty"`
+	Text         string       `json:"text,omitempty"`
+	LastReminder *ReminderRun `json:"lastReminder,omitempty"`
+}
+
+// ReminderRun records submission to the configured notification channels,
+// not receipt on a device. An interrupted attempt is never silently repeated.
+type ReminderRun struct {
+	Due       time.Time `json:"due"`
+	Claimed   time.Time `json:"claimed"`
+	Status    string    `json:"status"`
+	Submitted time.Time `json:"submitted,omitzero"`
 }
 
 // Repeat is the repetition of a task, as in the calendar: once, every N

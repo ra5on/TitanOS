@@ -1,0 +1,120 @@
+package api
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
+	"github.com/ra5on/TitanOS/backend/internal/notify"
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+	"github.com/ra5on/TitanOS/backend/internal/webpush"
+)
+
+const (
+	personalRemindAction      = "remind"
+	personalReminderFallback  = "Weise nur auf die geplante lokale Erinnerung hin. Verwende keine Werkzeuge."
+	personalReminderCatchup   = 12 * time.Hour
+	personalReminderLateAfter = 30 * time.Second
+)
+
+func personalReminderTextOK(text string) bool {
+	n := utf8.RuneCountInString(text)
+	return n >= 3 && n <= 300 && utf8.ValidString(text) &&
+		!strings.ContainsAny(text, "\r\n\x00") && !personalMemorySecret.MatchString(text)
+}
+
+type personalReminder struct {
+	ID, Original, Text, Link, Tag string
+	Due                           time.Time
+	Claimed                       time.Time
+}
+
+func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (personalReminder, bool) {
+	due := t.Next
+	t.Last, t.Runs = due, t.Runs+1
+	t.Next = personalTaskNext(*t, now, zone)
+	if t.LastReminder != nil && t.LastReminder.Due.Equal(due) {
+		return personalReminder{}, false
+	}
+	receipt := &pa.ReminderRun{Due: due, Claimed: now.UTC(), Status: "uncertain"}
+	t.LastReminder = receipt
+	if now.Sub(due) > personalReminderCatchup {
+		receipt.Status = "missed"
+		return personalReminder{}, false
+	}
+	if !personalReminderTextOK(t.Text) {
+		receipt.Status = "cancelled"
+		return personalReminder{}, false
+	}
+	text := t.Text
+	if now.Sub(due) > personalReminderLateAfter {
+		text += " (verpasst um " + due.In(zone).Format("15:04") + ")"
+	}
+	return personalReminder{ID: t.ID, Original: t.Text, Text: text, Due: due, Claimed: receipt.Claimed,
+		Link: "/agent?task=" + url.QueryEscape(t.ID),
+		Tag:  fmt.Sprintf("personal-remind-%s-%d", t.ID, due.Unix())}, true
+}
+
+func personalCurrentReminder(a *personalAccount, remind personalReminder) *pa.Task {
+	for i := range a.Tasks {
+		t := &a.Tasks[i]
+		r := t.LastReminder
+		if t.ID == remind.ID && t.Action == personalRemindAction && r != nil &&
+			r.Status == "uncertain" && r.Due.Equal(remind.Due) && r.Claimed.Equal(remind.Claimed) {
+			return t
+		}
+	}
+	return nil
+}
+
+func (s *Server) personalReminderDispatch(u auth.User, remind personalReminder, send func(auth.User, personalReminder) bool, now time.Time) error {
+	active := false
+	if err := s.personalTxn(u, false, func(a *personalAccount) error {
+		t := personalCurrentReminder(a, remind)
+		active = t != nil && !a.Settings.Paused && !t.Paused && t.Text == remind.Original
+		return nil
+	}); err != nil {
+		return err
+	}
+	status := "cancelled"
+	if active {
+		status = "unavailable"
+		if send(u, remind) {
+			status = "submitted"
+		}
+	}
+	return s.personalTxn(u, true, func(a *personalAccount) error {
+		if t := personalCurrentReminder(a, remind); t != nil {
+			t.LastReminder.Status = status
+			if status == "submitted" {
+				t.LastReminder.Submitted = now.UTC()
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Server) personalSendReminder(u auth.User, reminder personalReminder) bool {
+	current, ok := s.opts.Users.Get(u.Name)
+	if !ok || current.Disabled || personalKey(current) != personalKey(u) {
+		return false
+	}
+	submitted := false
+	// Do not suppress a timed reminder when the Agent is in view.
+	if s.opts.Notify != nil && current.Role.CanAdminister() {
+		s.opts.Notify.NotifyTo(notify.Info, "personal_agent_reminder", reminder.Text,
+			[]notify.Target{{User: current.Name, Bell: true}}, false,
+			notify.About{Ref: "agent", Link: reminder.Link})
+		submitted = true
+	}
+	if s.opts.WebPush != nil {
+		s.opts.WebPush.SendTo(current.Name, webpush.Message{
+			Title: "Erinnerung", Body: reminder.Text, URL: reminder.Link, Tag: reminder.Tag,
+		})
+		submitted = true
+	}
+	return submitted
+}
