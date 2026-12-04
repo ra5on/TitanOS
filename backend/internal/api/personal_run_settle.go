@@ -275,13 +275,13 @@ func (s *Server) personalRunEscalate(a *personalAccount, t *pa.Task, r *pa.RunRe
 	tell := a.Settings.Notifications.Blocker || personalTaskMonitor(t, r)
 	link := "/agent?task=" + t.ID
 	if t.Failures >= personalTaskPauseAfter(t) && !t.Paused {
+		// The pause is always told (D.4: no silent pause any more); the
+		// switch for blockers covers single failures and the reminders.
 		t.Paused = true
 		t.Escalation = &pa.TaskEscalation{Since: now.UTC(), Run: r.ID, Error: code, Paused: true, Next: now.Add(personalRunRemind).UTC()}
-		if tell {
-			a.outbox = append(a.outbox, personalPush{Kind: "blocker", Title: "Agent", Link: link, Tag: "personal-task-" + t.ID,
-				Body: pick(english, "Auftrag „"+t.Title+"“ wurde nach "+strconv.Itoa(t.Failures)+" Fehlschlägen pausiert: "+reason,
-					"Task “"+t.Title+"” was paused after "+strconv.Itoa(t.Failures)+" failures: "+reason)})
-		}
+		a.outbox = append(a.outbox, personalPush{Kind: "blocker", Title: "Agent", Link: link, Tag: "personal-task-" + t.ID,
+			Body: pick(english, "Auftrag „"+t.Title+"“ wurde nach "+strconv.Itoa(t.Failures)+" Fehlschlägen pausiert: "+reason,
+				"Task “"+t.Title+"” was paused after "+strconv.Itoa(t.Failures)+" failures: "+reason)})
 		return
 	}
 	if t.Escalation == nil || !t.Escalation.Paused {

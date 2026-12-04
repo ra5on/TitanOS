@@ -92,7 +92,15 @@ func (s *Server) personalOnEvent(m notify.Message) {
 					}
 					continue
 				case err != nil:
-					t.Paused = true // the Agent may not answer any more
+					// 1.83 (AP D.4): no silent pause; a failed run with its
+					// reason, reported, counting towards the pause.
+					why := "task_failed"
+					if errors.Is(err, errPersonalDenied) {
+						why = "permission_never" // the Agent may not answer any more
+					}
+					a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "event", Attempt: 1, Mark: mark,
+						Queued: now.UTC(), Ended: now.UTC(), Status: "failed", Error: why})
+					t.LastEvent = now.UTC()
 					continue
 				}
 				t.LastEvent, t.Last, t.Runs = now.UTC(), now.UTC(), t.Runs+1

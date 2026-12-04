@@ -134,19 +134,29 @@ func newPersonalRunFixture(t *testing.T) *personalRunFixture {
 	return f
 }
 
+// pushCount counts the messages about failures: escalations and the
+// general "needs your attention" notice (not results or approvals).
 func (f *personalRunFixture) pushCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.pushes)
+	n := 0
+	for _, p := range f.pushes {
+		if p.Kind == "blocker" || p.Kind == "failed" {
+			n++
+		}
+	}
+	return n
 }
 
 func (f *personalRunFixture) lastPush() personalPush {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.pushes) == 0 {
-		return personalPush{}
+	for i := len(f.pushes) - 1; i >= 0; i-- {
+		if f.pushes[i].Kind == "blocker" {
+			return f.pushes[i]
+		}
 	}
-	return f.pushes[len(f.pushes)-1]
+	return personalPush{}
 }
 
 func (f *personalRunFixture) task(t *testing.T, extra map[string]any) pa.Task {
@@ -363,6 +373,30 @@ func TestPersonalRun183DRestart(t *testing.T) {
 	f.noClaim(t)
 	if f.pushCount() != 1 {
 		t.Fatal("reported twice")
+	}
+	// A change of the run that was executing at the stop ends uncertain:
+	// the run reports it once (no general notice beside the escalation).
+	personalHTTP[pa.Job](t, f.ts, f.ts.client, "POST", "/tasks/"+task.ID+"/run", nil)
+	if err := f.ts.server.personalTxn(f.user, true, func(a *personalAccount) error {
+		run := a.RunRecords[len(a.RunRecords)-1]
+		root, err := a.find(run.JobID)
+		if err != nil {
+			return err
+		}
+		root.Status, root.Phase = "done", "complete"
+		now := time.Now().UTC()
+		child := pa.Job{ID: personalID(), Parent: root.ID, Request: pa.Request{Tool: "calendar.create", ChatID: root.Request.ChatID, RequestID: "agent-x"},
+			Status: "running", Phase: "executing", Created: now, Updated: now, TotalSteps: 1}
+		a.Jobs = append(a.Jobs, child)
+		a.Plans[child.ID] = &personalPlan{Steps: []string{"calendar.create"}, Claim: "gone"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.noClaim(t)
+	runs = f.runs(t, task.ID)
+	if runs[0].Status != "failed" || runs[0].Error != "step_failed" || f.pushCount() != 2 {
+		t.Fatalf("uncertain change after a restart: %+v pushes=%d", runs[0], f.pushCount())
 	}
 }
 

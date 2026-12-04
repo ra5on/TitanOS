@@ -144,7 +144,9 @@ func (s *Server) personalClaim() (string, error) {
 				j.Phase = "uncertain"
 				j.Result = nil
 				j.Error = "effect_unconfirmed"
-				notifyRecovery = a.Settings.Notifications.Blocker
+				// 1.83 (AP D.4): a job of a task's run is reported once, by the
+				// escalation of the run it ends.
+				notifyRecovery = a.Settings.Notifications.Blocker && !a.isTaskJob(j)
 				personalAudit(j, a.Plans[j.ID], "uncertain")
 				j.Updated = time.Now().UTC()
 				a.Plans[j.ID].Claim = ""
@@ -175,6 +177,9 @@ func (s *Server) personalNotice(u auth.User, id, status string) {
 		body = "Ein Auftrag benötigt deine Aufmerksamkeit."
 	}
 	link := "/agent?job=" + id
+	if s.personal.onPush != nil {
+		s.personal.onPush(personalPush{user: u, Kind: status, Link: link}) // tests
+	}
 	// 1.39: no push while an Agent window of the account is in view, on
 	// this or any other device; that window shows the job itself. 1.42
 	// (owner 28.11.2026: "Ich hatte die ganze Zeit den Agent offen, aber
