@@ -3,7 +3,7 @@
 	// erstellen … Titel, die Anweisung und wann er das ausführen soll"): the
 	// scheduled tasks on the page Aufträge – a list with the next run, pause,
 	// run now, edit and delete, and an editor whose repetition works as in
-	// the calendar. Each run is an answer of the Agent in the task's chat.
+	// the calendar. A reminder instead opens its own notification card.
 	import { onMount } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
@@ -12,6 +12,8 @@
 		listTasks,
 		addTask,
 		changeTask,
+		decideReminder,
+		type ReminderDecision,
 		deleteTask,
 		runTask,
 		EVENT_GROUPS,
@@ -21,14 +23,28 @@
 	} from './api.ts';
 	import { msg } from './labels.ts';
 	import { session } from '#lib/session.svelte.ts';
-	let { onopen }: { onopen?: (chatId: string) => void } = $props();
+	let { onopen, taskId }: { onopen?: (chatId: string) => void; taskId?: string } = $props();
 	let tasks = $state<Task[]>([]),
 		error = $state(''),
 		busy = $state(''),
 		editing = $state<(TaskInput & { id?: string }) | null>(null),
 		removing = $state<Task | null>(null),
 		saving = $state(false),
-		formError = $state('');
+		formError = $state(''),
+		reminderId = $state(''),
+		reminderError = $state(''),
+		filter = $state<'all' | 'remind' | 'agent'>('all');
+	const reminder = $derived(
+		tasks.find((task) => task.id === reminderId && task.action === 'remind'),
+	);
+	const filtered = $derived(
+		tasks.filter((task) => filter === 'all' || (task.action ?? 'agent') === filter),
+	);
+	const modes = ['all', 'remind', 'agent'] as const;
+	const decisions: ReminderDecision[] = ['done', '10min', '1h', 'tomorrow'];
+	$effect(() => {
+		if (taskId) reminderId = taskId;
+	});
 	// 1.76: "Bei Meldungen des NAS" only for owners and administrators.
 	const admin = $derived(!!session.data?.user && session.data.user.role !== 'user');
 	const kinds = $derived<Repeat['kind'][]>([
@@ -66,6 +82,8 @@
 		editing = {
 			title: '',
 			prompt: '',
+			action: 'agent',
+			text: '',
 			repeat: { kind: 'days', every: 1, times: ['08:00'], start: today(), end: 'never' },
 		};
 	}
@@ -74,7 +92,9 @@
 		editing = {
 			id: task.id,
 			title: task.title,
-			prompt: task.prompt,
+			prompt: task.action === 'remind' ? '' : task.prompt,
+			action: task.action ?? 'agent',
+			text: task.text,
 			paused: task.paused,
 			on: [...(task.on ?? [])],
 			repeat: {
@@ -92,17 +112,54 @@
 	function when(task: Task): string {
 		if (task.paused) return msg('task.paused');
 		if (task.repeat.kind === 'event') return msg('task.onEvent');
-		if (!task.next) return msg('task.over');
-		return t('pa.task.next' as MessageKey, {
-			time: new Date(task.next).toLocaleString(undefined, {
-				weekday: 'short',
-				day: 'numeric',
-				month: 'numeric',
-				year: 'numeric',
-				hour: '2-digit',
-				minute: '2-digit',
-			}),
+		if (
+			task.snoozedUntil &&
+			(!task.next || Date.parse(task.snoozedUntil) <= Date.parse(task.next))
+		) {
+			return t('pa.task.snoozed' as MessageKey, { time: readableTime(task.snoozedUntil) });
+		}
+		if (!task.next) return task.lastReminder ? receiptStatus(task) : msg('task.over');
+		return t('pa.task.next' as MessageKey, { time: readableTime(task.next) });
+	}
+	function readableTime(value: string) {
+		return new Date(value).toLocaleString(undefined, {
+			weekday: 'short',
+			day: 'numeric',
+			month: 'numeric',
+			year: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
 		});
+	}
+	function receiptStatus(task: Task) {
+		const receipt = task.lastReminder;
+		if (!receipt) return '';
+		return msg('task.reminderStatus.' + (receipt.decision === 'done' ? 'done' : receipt.status));
+	}
+	function kindChanged() {
+		if (!editing || editing.action !== 'remind') return;
+		editing.repeat = { ...editing.repeat, kind: 'once', times: editing.repeat.times.slice(0, 1) };
+		if (!editing.repeat.times.length) editing.repeat.times = ['08:00'];
+		editing.on = [];
+	}
+	function openReminder(task: Task) {
+		reminderError = '';
+		reminderId = task.id;
+	}
+	async function decide(task: Task, action: ReminderDecision) {
+		if (busy || !task.lastReminder) return;
+		busy = task.id;
+		reminderError = '';
+		try {
+			const result = await decideReminder(task.id, task.lastReminder.due, action);
+			tasks = tasks.map((row) => (row.id === task.id ? result : row));
+			reminderId = '';
+		} catch (e) {
+			reminderError = apiErrorText(e);
+			await load();
+		} finally {
+			busy = '';
+		}
 	}
 	function toggleGroup(g: string) {
 		if (!editing) return;
@@ -155,6 +212,7 @@
 		saving = true;
 		formError = '';
 		const { id, ...input } = editing;
+		if (input.action !== 'remind') delete input.text;
 		try {
 			if (id) await changeTask(id, input);
 			else await addTask(input);
@@ -209,24 +267,33 @@
 	</div>
 	<p class="pa-muted">{msg('task.note')}</p>
 	{#if error}<p class="pa-warning" role="alert">{error}</p>{/if}
-	{#if !tasks.length}<p class="pa-muted">{msg('task.none')}</p>{/if}
+	<div class="pa-filterbar" aria-label={msg('task.filter')}>
+		{#each modes as mode (mode)}
+			<button aria-pressed={mode === filter} onclick={() => (filter = mode)}
+				>{msg('task.filter.' + mode)}</button
+			>
+		{/each}
+	</div>
+	{#if !filtered.length}<p class="pa-muted">{msg('task.none')}</p>{/if}
 	<ul class="pa-task-list">
-		{#each tasks as task (task.id)}<li class="pa-task" class:paused={task.paused}>
-				<button class="pa-task-main" onclick={() => edit(task)}
-					><Icon name={task.paused ? 'pause' : 'clock'} /><span
+		{#each filtered as task (task.id)}<li class="pa-task" class:paused={task.paused}>
+				<button
+					class="pa-task-main"
+					onclick={() => (task.action === 'remind' ? openReminder(task) : edit(task))}
+					><Icon name={task.paused ? 'pause' : task.action === 'remind' ? 'bell' : 'clock'} /><span
 						><b>{task.title}</b><small>{rule(task.repeat, task.on)}</small><small
 							>{when(task)}</small
 						></span
 					></button
 				>
 				<div class="pa-task-actions">
-					<button
-						class="pa-icon"
-						disabled={busy === task.id}
-						aria-label={msg('task.runNow')}
-						title={msg('task.runNow')}
-						onclick={() => act(task, 'run')}><Icon name="play" /></button
-					>
+					{#if task.action !== 'remind'}<button
+							class="pa-icon"
+							disabled={busy === task.id}
+							aria-label={msg('task.runNow')}
+							title={msg('task.runNow')}
+							onclick={() => act(task, 'run')}><Icon name="play" /></button
+						>{/if}
 					<button
 						class="pa-icon"
 						disabled={busy === task.id}
@@ -246,6 +313,40 @@
 			</li>{/each}
 	</ul>
 </section>
+
+{#if reminder}
+	<Dialog title={reminder.title} locked={busy === reminder.id} onclose={() => (reminderId = '')}>
+		<p class="pa-reminder-text">{reminder.text}</p>
+		<p>{when(reminder)}</p>
+		{#if reminder.lastReminder}
+			<p>{readableTime(reminder.lastReminder.due)} · {receiptStatus(reminder)}</p>
+		{/if}
+		{#if reminderError}<p class="pa-warning" role="alert">{reminderError}</p>{/if}
+		<div class="dialog-actions pa-reminder-actions">
+			<button
+				class="btn"
+				disabled={busy === reminder.id}
+				onclick={() => {
+					const task = reminder;
+					reminderId = '';
+					if (task) edit(task);
+				}}>{msg('task.edit')}</button
+			>
+			{#if reminder.lastReminder && !reminder.lastReminder.decision && reminder.lastReminder.status !== 'cancelled'}
+				{#each decisions as action (action)}
+					<button
+						class="btn"
+						class:btn-primary={action === 'done'}
+						disabled={busy === reminder.id}
+						onclick={() => {
+							if (reminder) void decide(reminder, action);
+						}}>{msg('task.reminderAction.' + action)}</button
+					>
+				{/each}
+			{/if}
+		</div>
+	</Dialog>
+{/if}
 
 {#if editing}
 	<Dialog
@@ -269,18 +370,35 @@
 					bind:value={editing.title}
 				/></label
 			>
-			<label class="pa-task-field"
-				>{msg('task.prompt')}<textarea
-					class="field"
-					rows="4"
-					required
-					maxlength="8000"
-					placeholder={msg('task.promptHint')}
-					bind:value={editing.prompt}></textarea></label
-			>
+			{#if !editing.id}
+				<label class="pa-task-field"
+					>{msg('task.type')}
+					<select class="field" bind:value={editing.action} onchange={kindChanged}>
+						<option value="agent">{msg('task.type.agent')}</option>
+						<option value="remind">{msg('task.type.remind')}</option>
+					</select>
+				</label>
+			{/if}
+			{#if editing.action === 'remind'}
+				<label class="pa-task-field"
+					>{msg('task.reminderText')}
+					<input class="field" required minlength="3" maxlength="300" bind:value={editing.text} />
+				</label>
+			{:else}
+				<label class="pa-task-field"
+					>{msg('task.prompt')}<textarea
+						class="field"
+						rows="4"
+						required
+						maxlength="8000"
+						placeholder={msg('task.promptHint')}
+						bind:value={editing.prompt}></textarea></label
+				>{/if}
 			<label class="pa-task-field"
 				>{msg('task.repeat')}<select class="field" bind:value={editing.repeat.kind}
-					>{#each kinds as k (k)}<option value={k}>{msg('task.kind.' + k)}</option>{/each}</select
+					>{#each kinds.filter((k) => editing?.action !== 'remind' || k !== 'event') as k (k)}<option
+							value={k}>{msg('task.kind.' + k)}</option
+						>{/each}</select
 				></label
 			>
 			{#if editing.repeat.kind === 'days' || editing.repeat.kind === 'hours'}<label class="pa-field"
@@ -471,6 +589,12 @@
 		display: flex;
 		gap: 4px;
 		margin-inline-start: auto;
+	}
+	.pa-reminder-actions {
+		flex-wrap: wrap;
+	}
+	.pa-reminder-text {
+		overflow-wrap: anywhere;
 	}
 	.pa-task-form {
 		display: grid;

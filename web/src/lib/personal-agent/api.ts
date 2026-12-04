@@ -226,6 +226,14 @@ export type Repeat = {
 	endDate?: string;
 	endCount?: number;
 };
+export type ReminderDecision = 'done' | '10min' | '1h' | 'tomorrow';
+export type TaskAction = 'agent' | 'remind';
+export type ReminderRun = {
+	due: string;
+	status: 'uncertain' | 'missed' | 'cancelled' | 'unavailable' | 'submitted';
+	submitted?: string;
+	decision?: ReminderDecision;
+};
 export type Task = {
 	id: string;
 	title: string;
@@ -241,6 +249,10 @@ export type Task = {
 	/** 1.76: groups of NAS messages that start a task of kind "event". */
 	on?: string[];
 	lastEvent?: string;
+	action?: TaskAction;
+	text?: string;
+	lastReminder?: ReminderRun;
+	snoozedUntil?: string;
 };
 /** 1.76: the groups of NAS messages a task can start on (owners and administrators). */
 export const EVENT_GROUPS = [
@@ -258,6 +270,8 @@ export type TaskInput = {
 	repeat: Repeat;
 	paused?: boolean;
 	on?: string[];
+	action?: TaskAction;
+	text?: string;
 };
 export function listTasks() {
 	return api.get<Task[]>(base + '/tasks');
@@ -273,4 +287,8 @@ export function deleteTask(id: string) {
 }
 export function runTask(id: string) {
 	return api.post<Job>(base + '/tasks/' + encodeURIComponent(id) + '/run', {});
+}
+
+export function decideReminder(id: string, due: string, action: ReminderDecision) {
+	return api.post<Task>(base + '/tasks/' + encodeURIComponent(id) + '/reminder', { due, action });
 }

@@ -12,6 +12,7 @@
 		toggle,
 		pending,
 		onopen,
+		taskId,
 	}: {
 		jobs: Job[];
 		caps: Capability[];
@@ -21,6 +22,7 @@
 		toggle: () => void;
 		/** Opens the chat of a task run (1.55). */
 		onopen?: (chatId: string) => void;
+		taskId?: string;
 	} = $props();
 	const filters: ('all' | JobStatus)[] = [
 		'all',
@@ -47,7 +49,7 @@
 			onclick={toggle}><Icon name={paused ? 'play' : 'pause'} /></button
 		>
 	</div>
-	<Tasks {onopen} />
+	<Tasks {onopen} {taskId} />
 	<h2 class="pa-jobs-title">{msg('task.jobs')}</h2>
 	{#if paused}<p class="pa-status"><Icon name="pause" />{msg('allPaused')}</p>{/if}
 	<div class="pa-filterbar" aria-label={msg('status')}>

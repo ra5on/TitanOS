@@ -533,6 +533,7 @@
 		const current = page.url.searchParams,
 			context = current.get('context'),
 			job = current.get('job'),
+			task = current.get('task'),
 			chat = current.get('chat');
 		if (!snapshot) return;
 		untrack(() => {
@@ -563,7 +564,10 @@
 					});
 				return;
 			}
-			if (job && lastContext !== job) {
+			if (task && lastContext !== 'task:' + task) {
+				lastContext = 'task:' + task;
+				show('jobs');
+			} else if (job && lastContext !== job) {
 				const j = snapshot!.jobs.find((v) => v.id === job);
 				if (j) {
 					lastContext = job;
@@ -1156,6 +1160,7 @@
 				{select}
 				{pending}
 				onopen={openChat}
+				taskId={page.url.searchParams.get('task') ?? undefined}
 				toggle={() => void save({ paused: !snapshot?.settings.paused }).catch(() => {})}
 			/>
 		{:else}
