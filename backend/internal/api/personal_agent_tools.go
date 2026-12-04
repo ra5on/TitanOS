@@ -88,32 +88,34 @@ type personalAgentCap struct {
 	ID, Title, App     string
 	Change, Sensitive  bool
 	Ceiling, Preferred pa.Level
+	// Class (1.83, AP E.2) is the risk class for runs without the person.
+	Class string
 }
 
 func readCap(id, title, app string) personalAgentCap {
-	return personalAgentCap{ID: id, Title: title, App: app, Ceiling: pa.Auto, Preferred: pa.Auto}
+	return personalAgentCap{ID: id, Title: title, App: app, Ceiling: pa.Auto, Preferred: pa.Auto, Class: pa.ClassRead}
 }
-func changeCap(id, title, app string, sensitive bool) personalAgentCap {
-	return personalAgentCap{ID: id, Title: title, App: app, Change: true, Sensitive: sensitive, Ceiling: pa.Ask, Preferred: pa.Ask}
+func changeCap(id, title, app string, sensitive bool, class string) personalAgentCap {
+	return personalAgentCap{ID: id, Title: title, App: app, Change: true, Sensitive: sensitive, Ceiling: pa.Ask, Preferred: pa.Ask, Class: class}
 }
 
 var personalAgentCaps = []personalAgentCap{
 	readCap("calendar.search", "Termine suchen und freie Zeiten finden", "calendar"),
-	changeCap("calendar.update", "Termin ändern", "calendar", false),
-	changeCap("calendar.delete", "Termin löschen", "calendar", true),
+	changeCap("calendar.update", "Termin ändern", "calendar", false, pa.ClassOwnChange),
+	changeCap("calendar.delete", "Termin löschen", "calendar", true, pa.ClassCritical),
 	readCap("contacts.search", "Kontakte suchen", "contacts"),
-	changeCap("contacts.update", "Kontakt ändern", "contacts", false),
-	changeCap("contacts.delete", "Kontakt löschen", "contacts", true),
+	changeCap("contacts.update", "Kontakt ändern", "contacts", false, pa.ClassOwnChange),
+	changeCap("contacts.delete", "Kontakt löschen", "contacts", true, pa.ClassCritical),
 	readCap("reminders.search", "Erinnerungen ansehen", "reminders"),
-	changeCap("reminders.update", "Erinnerung ändern oder abhaken", "reminders", false),
-	changeCap("reminders.delete", "Erinnerung löschen", "reminders", true),
+	changeCap("reminders.update", "Erinnerung ändern oder abhaken", "reminders", false, pa.ClassOwnChange),
+	changeCap("reminders.delete", "Erinnerung löschen", "reminders", true, pa.ClassCritical),
 	// 1.56 (PLAN §140): Notizen, reading at auto, changes ask.
 	readCap(personalNotesRead, "Notizen lesen", "notes"),
-	changeCap(personalNotesChange, "Notizen anlegen und ändern", "notes", false),
+	changeCap(personalNotesChange, "Notizen anlegen und ändern", "notes", false, pa.ClassOwnChange),
 	readCap("mail.search", "E-Mails suchen und lesen", "mail"),
-	changeCap("mail.draft", "E-Mail-Entwurf speichern", "mail", false),
-	changeCap("mail.new", "Neue E-Mail senden", "mail", true),
-	changeCap("mail.organize", "E-Mails verschieben oder löschen", "mail", true),
+	changeCap("mail.draft", "E-Mail-Entwurf speichern", "mail", false, pa.ClassOwnChange),
+	changeCap("mail.new", "Neue E-Mail senden", "mail", true, pa.ClassCritical),
+	changeCap("mail.organize", "E-Mails verschieben oder löschen", "mail", true, pa.ClassCritical),
 	readCap("web.search", "Im Internet suchen", "web"),
 	readCap("web.read", "Internetseite lesen", "web"),
 	// 1.54 (PLAN §143): facts that change, from services built for them.
@@ -122,28 +124,28 @@ var personalAgentCaps = []personalAgentCap{
 	// Not a tool: whether search and pages still run without the card once
 	// the chat read data of the account (the switch WebFree of the archived
 	// agent). Ask is the rule of docs/AGENT.md "Internet".
-	{ID: "web.free", Title: "Internet auch nach gelesenen Daten", App: "web", Ceiling: pa.Auto, Preferred: pa.Ask},
+	{ID: "web.free", Title: "Internet auch nach gelesenen Daten", App: "web", Ceiling: pa.Auto, Preferred: pa.Ask, Class: personalClassRule},
 	// Not a tool either (1.51, PLAN 138-3): whether a change still follows
 	// its own level after the chat read foreign content (mail, web, files,
 	// Home Assistant, logs, collections of others). Ask is the rule of
 	// 1.45; own calendars, contacts and reminders never count.
-	{ID: "change.free", Title: "Ändern auch nach fremden Inhalten", App: "agent", Ceiling: pa.Auto, Preferred: pa.Ask},
+	{ID: "change.free", Title: "Ändern auch nach fremden Inhalten", App: "agent", Ceiling: pa.Auto, Preferred: pa.Ask, Class: personalClassRule},
 	readCap("docs.read", "Handbuch von TitanOS lesen", "help"),
 	readCap("nas.system.read", "Zustand des NAS ansehen", "nas"),
 	readCap("nas.updates.read", "Updates ansehen", "nas"),
-	changeCap("nas.updates.change", "Updates installieren, neu starten, ausschalten", "nas", true),
+	changeCap("nas.updates.change", "Updates installieren, neu starten, ausschalten", "nas", true, pa.ClassCritical),
 	readCap("nas.storage.read", "Speicher und Platten ansehen", "nas"),
-	changeCap("nas.storage.change", "Volumes prüfen und Plattentests starten", "nas", true),
+	changeCap("nas.storage.change", "Volumes prüfen und Plattentests starten", "nas", true, pa.ClassCritical),
 	readCap("nas.shares.read", "Freigaben ansehen", "nas"),
-	changeCap("nas.shares.change", "Freigabe anlegen", "nas", true),
+	changeCap("nas.shares.change", "Freigabe anlegen", "nas", true, pa.ClassCritical),
 	readCap("nas.files.read", "Dateien ansehen", "nas"),
-	changeCap("nas.files.change", "Dateien anlegen, ändern, verschieben und löschen", "nas", true),
+	changeCap("nas.files.change", "Dateien anlegen, ändern, verschieben und löschen", "nas", true, pa.ClassCritical),
 	readCap("nas.docker.read", "Apps und Container ansehen", "nas"),
-	changeCap("nas.docker.change", "Apps und Container steuern", "nas", true),
+	changeCap("nas.docker.change", "Apps und Container steuern", "nas", true, pa.ClassCritical),
 	readCap("nas.vms.read", "VMs und Systemcontainer ansehen", "nas"),
-	changeCap("nas.vms.change", "VMs und Systemcontainer steuern", "nas", true),
+	changeCap("nas.vms.change", "VMs und Systemcontainer steuern", "nas", true, pa.ClassCritical),
 	readCap("nas.backups.read", "Sicherungen ansehen", "nas"),
-	changeCap("nas.backups.change", "Sicherungen starten und wiederherstellen", "nas", true),
+	changeCap("nas.backups.change", "Sicherungen starten und wiederherstellen", "nas", true, pa.ClassCritical),
 	readCap("nas.network.read", "Netzwerk und Firewall ansehen", "nas"),
 	// 1.50 (PLAN §137 "Beides ohne Nachfrage"): measuring starts at auto.
 	readCap(personalPingCap, "Ping senden", "nas"),
@@ -153,7 +155,7 @@ var personalAgentCaps = []personalAgentCap{
 	readCap("nas.home.read", "Home Assistant ansehen", "home"),
 	// Switching a light is no data loss: no forced approval, the ceiling
 	// stays ask and an administrator may raise it.
-	changeCap("nas.home.change", "Home Assistant schalten", "home", false),
+	changeCap("nas.home.change", "Home Assistant schalten", "home", false, pa.ClassCritical),
 }
 
 // personalToolCaps says for every tool the model may get which capability
@@ -700,7 +702,7 @@ func (s *Server) personalCapTool(c personalAgentCap) personalTool {
 		}
 		return mt, call, nil
 	}
-	t := personalTool{ID: c.ID, Title: c.Title, App: c.App, Sensitive: c.Sensitive, Default: c.Ceiling, Preferred: c.Preferred,
+	t := personalTool{ID: c.ID, Title: c.Title, App: c.App, Sensitive: c.Sensitive, Default: c.Ceiling, Preferred: c.Preferred, Class: c.Class,
 		Available: s.personalCapAvailable(c),
 		// Check stays cheap: it runs for every job of a listing.
 		Check: func(_ context.Context, u auth.User, r pa.Request) error {
@@ -876,7 +878,7 @@ func init() {
 		for _, c := range personalAgentCaps {
 			if c.ID == "web.free" || c.ID == "change.free" {
 				// A right only, no job: without Prepare nothing can run it.
-				tools = append(tools, personalTool{ID: c.ID, Title: c.Title, App: c.App, Default: c.Ceiling, Preferred: c.Preferred})
+				tools = append(tools, personalTool{ID: c.ID, Title: c.Title, App: c.App, Default: c.Ceiling, Preferred: c.Preferred, Class: c.Class})
 				continue
 			}
 			tools = append(tools, s.personalCapTool(c))

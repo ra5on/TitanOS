@@ -227,7 +227,12 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 	name := key + ".json"
 	a := newPersonalAccount()
 	err := volumedata.ReadJSON(root, name, &a, personalAccountMax)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		// 1.83 (AP E-a): a new account starts with the whole table of
+		// "Selbstständige Läufe". Not in newPersonalAccount: a file of an
+		// older version is read into it and must keep its rule of before.
+		a.Settings.Unattended = personalUnattendedNew()
+	} else if err != nil {
 		return err
 	}
 	if err := fn(&a); err != nil {

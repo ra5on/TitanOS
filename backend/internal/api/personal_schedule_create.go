@@ -26,10 +26,10 @@ type personalScheduleQuota struct {
 func init() {
 	registerPersonalTools(func(s *Server) []personalTool {
 		return []personalTool{
-			{ID: personalScheduleRemind, Title: "Erinnerung mit Uhrzeit anlegen", App: "agent",
+			{ID: personalScheduleRemind, Title: "Erinnerung mit Uhrzeit anlegen", App: "agent", Class: pa.ClassOwnLow,
 				Default: pa.Auto, Preferred: pa.Auto, Prepare: s.personalPrepareSchedule,
 				Apply: s.personalApplySchedule, Check: s.personalCheckSchedule},
-			{ID: personalScheduleAgent, Title: "Geplanten Agent-Auftrag anlegen", App: "agent",
+			{ID: personalScheduleAgent, Title: "Geplanten Agent-Auftrag anlegen", App: "agent", Class: pa.ClassOwnChange,
 				Default: pa.Ask, Preferred: pa.Ask, Prepare: s.personalPrepareSchedule,
 				Apply: s.personalApplySchedule, Check: s.personalCheckSchedule,
 				MustApprove: func(pa.Preview) bool { return true }},

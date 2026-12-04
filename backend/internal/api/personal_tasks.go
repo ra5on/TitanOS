@@ -250,6 +250,8 @@ func personalTaskOnDay(r pa.Repeat, start, d time.Time) bool {
 type personalTaskView struct {
 	pa.Task
 	Zone string `json:"zone,omitempty"`
+	// Autonomy (1.83, AP E-a) is what the task's runs may do now.
+	Autonomy *personalAutonomy `json:"autonomy,omitempty"`
 }
 
 // personalTaskInput is a task as the page sends it.
@@ -263,6 +265,8 @@ type personalTaskInput struct {
 	Text   *string   `json:"text"`
 	// Limits (1.83, AP D): time, rounds, calls, retries; nil keeps them.
 	Limits *pa.TaskLimits `json:"limits"`
+	// Allow (1.83, AP E.6): the task's Allow list; nil keeps it.
+	Allow *[]string `json:"allow"`
 }
 
 func (in *personalTaskInput) check() error {
@@ -294,6 +298,16 @@ func (in *personalTaskInput) check() error {
 	}
 	if err := personalTaskLimitsCheck(in.Limits); err != nil {
 		return err
+	}
+	if in.Allow != nil {
+		if action == personalRemindAction && len(*in.Allow) > 0 {
+			return errPersonalInvalid // a reminder runs no model
+		}
+		allow, err := personalTaskAllowCheck(*in.Allow)
+		if err != nil {
+			return err
+		}
+		in.Allow = &allow
 	}
 	if in.Repeat.Kind == "event" {
 		slices.Sort(in.On)
@@ -352,6 +366,9 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			now := time.Now()
 			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC(),
 				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person", Limits: in.Limits}
+			if in.Allow != nil {
+				t.Allow = *in.Allow
+			}
 			if in.Paused != nil {
 				t.Paused = *in.Paused
 			}
@@ -373,10 +390,11 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 		zone := s.personalZone().String()
 		list := []personalTaskView{}
 		now := time.Now()
+		changeFree := personalCap(s.personal.tools["change.free"], a, s.personalFresh(u)).Effective
 		for _, t := range a.Tasks {
 			if !personalReminderExpired(t, now) {
 				t.State = a.personalTaskStateOf(&t)
-				list = append(list, personalTaskView{Task: t, Zone: zone})
+				list = append(list, personalTaskView{Task: t, Zone: zone, Autonomy: s.personalAutonomyOf(a, changeFree, t)})
 			}
 		}
 		out = list
@@ -411,15 +429,24 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 			return nil
 		case http.MethodPut:
 			rescheduledOnce := false
-			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && in.Limits != nil {
-				// 1.83 (AP D): the limits of runs only.
+			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && (in.Limits != nil || in.Allow != nil) {
+				// 1.83 (AP D, AP E-a): the limits of runs or the Allow list only.
 				if t.Action == personalRemindAction {
 					return errPersonalInvalid
 				}
 				if err := personalTaskLimitsCheck(in.Limits); err != nil {
 					return err
 				}
-				t.Limits = personalTaskLimitsOrNil(in.Limits)
+				if in.Limits != nil {
+					t.Limits = personalTaskLimitsOrNil(in.Limits)
+				}
+				if in.Allow != nil {
+					allow, err := personalTaskAllowCheck(*in.Allow)
+					if err != nil {
+						return err
+					}
+					t.Allow = allow
+				}
 				out = *t
 				return nil
 			}
@@ -464,6 +491,12 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 				t.Action, t.Text = in.taskAction(), in.taskText()
 				if in.Limits != nil {
 					t.Limits = personalTaskLimitsOrNil(in.Limits)
+				}
+				if in.Allow != nil {
+					t.Allow = *in.Allow
+				}
+				if t.Action == personalRemindAction {
+					t.Allow = nil
 				}
 				if in.Paused != nil {
 					t.Paused = *in.Paused

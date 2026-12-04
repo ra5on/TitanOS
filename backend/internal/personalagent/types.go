@@ -102,6 +102,9 @@ type Capability struct {
 	// Preferred is the personal level while the account chose none (1.45).
 	Preferred Level  `json:"preferred,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	// Class (1.83, AP E.2) is the risk class: read, own_low, own_change or
+	// critical. Older clients ignore it.
+	Class string `json:"class,omitempty"`
 	// Change says the capability writes or acts outside the answer (a
 	// file, an event, a mail, a setting …): only a job that ran such a
 	// step ends with the tick (1.50, PLAN §136 "Nur bei erledigten
@@ -180,6 +183,52 @@ type Settings struct {
 	Sources     int             `json:"sources,omitempty"`
 	Profile     *Profile        `json:"profile,omitempty"`
 	RoutinesOff map[string]bool `json:"routinesOff,omitempty"`
+	// Unattended (1.83, AP E) are the rights of runs without the person
+	// (task, event, monitor, resume). Missing: the default table for runs
+	// and, after foreign content, the right change.free as before; the
+	// defaults "after foreign content" apply once the person saves the
+	// section or for an account made from 1.83 on. Older versions ignore it.
+	Unattended *Unattended `json:"unattended,omitempty"`
+}
+
+// Risk classes of capabilities (1.83, AP E.2). Every capability has
+// exactly one; a tool of a capability that bundles two actions has the
+// stricter one unless the tool itself is named (personalToolClass).
+const (
+	ClassRead      = "read"       // reads: calendar, mail, NAS state, logs, web
+	ClassOwnLow    = "own_low"    // harmless own actions: reminder, notify_me, task, event
+	ClassOwnChange = "own_change" // changes of own data: edit an event, move mail, a draft, a scheduled task
+	ClassCritical  = "critical"   // delete, send, NAS/containers/VMs/backups/updates/power/shares, Home Assistant, settings
+)
+
+// Classes are the risk classes from the lowest to the highest risk.
+var Classes = []string{ClassRead, ClassOwnLow, ClassOwnChange, ClassCritical}
+
+// Unattended is the section "Selbstständige Läufe" of the settings.
+// All fields optional; the getter (api personalUnattendedOf) fills in the
+// defaults: enabled, classes read/own_low auto and own_change/critical
+// ask, approvals expire after 3 days, at most 20 open approvals per run
+// and 50 per account, the Agent continues by itself after approvals.
+type Unattended struct {
+	Enabled *bool `json:"enabled,omitempty"`
+	// Classes is the level per risk class in a run without the person.
+	Classes map[string]Level `json:"classes,omitempty"`
+	// Foreign is the level per risk class after foreign content was read;
+	// a missing class follows change.free (reads: no extra rule).
+	Foreign      map[string]Level `json:"foreign,omitempty"`
+	ApprovalDays int              `json:"approvalDays,omitempty"` // 1–14
+	MaxPending   int              `json:"maxPending,omitempty"`   // per run, 1–50
+	// MaxPendingAccount bounds the open approvals of all runs, 1–200.
+	MaxPendingAccount int   `json:"maxPendingAccount,omitempty"`
+	ResumeAuto        *bool `json:"resumeAuto,omitempty"`
+	// QuietHours are kept only; push respects them from AP J on.
+	QuietHours *QuietHours `json:"quietHours,omitempty"`
+}
+
+// QuietHours is a daily span "HH:MM"–"HH:MM" in the zone of the NAS.
+type QuietHours struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // Task is a scheduled task the person made by hand (1.55, PLAN §139):
@@ -224,6 +273,11 @@ type Task struct {
 	Limits     *TaskLimits     `json:"limits,omitempty"`
 	Failures   int             `json:"failures,omitempty"`
 	Escalation *TaskEscalation `json:"escalation,omitempty"`
+	// Allow (1.83, AP E.6) are addresses, links, names, paths and IDs the
+	// person allows the task's runs to use after foreign content: entries
+	// match as a whole, "…/" or "…*" as a prefix, "@example.org" every
+	// address of the domain. Set by the person only, never by the model.
+	Allow []string `json:"allow,omitempty"`
 }
 
 // TaskLimits (1.83, AP D) bound one run of a task. Zero (or missing) is the

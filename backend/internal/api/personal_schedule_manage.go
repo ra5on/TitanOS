@@ -32,19 +32,19 @@ var personalScheduleManageNames = map[string]string{
 func init() {
 	registerPersonalTools(func(s *Server) []personalTool {
 		return []personalTool{
-			{ID: personalScheduleList, Title: "Eigene Zeitpläne ansehen", App: "agent",
+			{ID: personalScheduleList, Title: "Eigene Zeitpläne ansehen", App: "agent", Class: pa.ClassRead,
 				Default: pa.Auto, Preferred: pa.Auto, Prepare: s.personalPrepareScheduleList},
-			{ID: personalScheduleUpdate, Title: "Eigenen Zeitplan ändern", App: "agent",
+			{ID: personalScheduleUpdate, Title: "Eigenen Zeitplan ändern", App: "agent", Class: pa.ClassOwnChange,
 				Default: pa.Auto, Preferred: pa.Auto, Check: personalCheckScheduleMutation,
 				Prepare: s.personalPrepareScheduleMutation, Apply: s.personalApplyScheduleMutation,
 				MustApprove: func(p pa.Preview) bool {
 					var plan personalScheduleMutation
 					return json.Unmarshal(p.Data, &plan) != nil || plan.Kind == "agent"
 				}},
-			{ID: personalScheduleDelete, Title: "Eigenen Zeitplan löschen", App: "agent",
+			{ID: personalScheduleDelete, Title: "Eigenen Zeitplan löschen", App: "agent", Class: pa.ClassCritical,
 				Default: pa.Ask, Preferred: pa.Ask, Sensitive: true, Check: personalCheckScheduleMutation,
 				Prepare: s.personalPrepareScheduleMutation, Apply: s.personalApplyScheduleMutation},
-			{ID: personalScheduleRun, Title: "Eigenen Zeitplan jetzt ausführen", App: "agent",
+			{ID: personalScheduleRun, Title: "Eigenen Zeitplan jetzt ausführen", App: "agent", Class: pa.ClassOwnChange,
 				Default: pa.Ask, Preferred: pa.Ask, Check: personalCheckScheduleMutation,
 				Prepare: s.personalPrepareScheduleMutation, Apply: s.personalApplyScheduleMutation,
 				MustApprove: func(pa.Preview) bool { return true }},

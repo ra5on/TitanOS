@@ -115,6 +115,8 @@ export function failure(job: Job): string {
 			return msg('failedModelTools');
 		case 'model_unattended_unconfirmed':
 			return msg('failedModelUnconfirmed');
+		case 'unattended_off':
+			return msg('run.error.unattended_off');
 		case 'task_time_passed':
 			return msg('failedTimePassed');
 		case 'model_timeout':

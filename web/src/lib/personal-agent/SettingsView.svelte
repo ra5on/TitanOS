@@ -20,6 +20,7 @@
 	import Skills from './Skills.svelte';
 	import MemoryList from './MemoryList.svelte';
 	import ReadingRights from './ReadingRights.svelte';
+	import UnattendedSettings from './UnattendedSettings.svelte';
 	import { isRead } from './reading.ts';
 	import ModelSettings from './ModelSettings.svelte';
 	import AnswerSettings from './AnswerSettings.svelte';
@@ -124,6 +125,13 @@
 						>
 					</div>{/each}
 			</div>{/each}
+		<!-- 1.83 (AP E-a): runs without the person, per risk class. -->
+		<UnattendedSettings
+			settings={snapshot.settings}
+			caps={snapshot.capabilities}
+			{pending}
+			{onsave}
+		/>
 	</details>
 	<details class="pa-settings-card" data-section="model" bind:open={opened.model}>
 		<summary><Icon name="chip" />{msg('model')}</summary><ModelSettings

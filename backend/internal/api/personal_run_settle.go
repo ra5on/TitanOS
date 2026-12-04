@@ -312,6 +312,7 @@ func personalRunReason(code string, english bool) string {
 		string(errModelTools):         {"Das Modell kann keine Werkzeuge nutzen; der Lauf wurde nicht gestartet.", "The model cannot use tools; the run did not start."},
 		string(errModelUnconfirmed):   {"Das Modell hat den Selbsttest nicht bestanden und ist für selbstständige Läufe nicht bestätigt.", "The model failed its self-test and is not confirmed for runs on its own."},
 		string(errPersonalTimePassed): {"Die Zeit liegt inzwischen in der Vergangenheit.", "The time has passed in the meantime."},
+		string(errUnattendedOff):      {"Selbstständige Läufe sind ausgeschaltet (Einstellungen › Persönliche Rechte).", "Runs on their own are switched off (Settings › Personal rights)."},
 		"permission_never":            {"Der Agent darf nicht antworten (Recht „Nie“).", "The Agent may not answer (right “Never”)."},
 		"permission_revoked":          {"Ein Recht wurde entzogen.", "A right was withdrawn."},
 		"step_failed":                 {"Ein Schritt ist fehlgeschlagen.", "A step failed."},
@@ -454,14 +455,16 @@ func (a *personalAccount) personalRunCtxFor(j *pa.Job) *personalRunCtx {
 		if r.JobID != root.ID {
 			continue
 		}
-		rc := &personalRunCtx{RunID: r.ID, TaskID: r.TaskID, JobID: j.ID, Attempt: r.Attempt, Keys: map[string]bool{}}
+		rc := &personalRunCtx{RunID: r.ID, TaskID: r.TaskID, JobID: j.ID, Attempt: r.Attempt, Keys: map[string]bool{}, Trigger: r.Trigger}
 		for _, k := range r.ProposalKeys {
 			rc.Keys[k] = true
 		}
-		if ti := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == r.TaskID }); ti >= 0 && a.Tasks[ti].Limits != nil {
-			l := a.Tasks[ti].Limits
-			rc.Rounds, rc.Calls = l.Rounds, l.Calls
-			rc.Time = time.Duration(l.Minutes) * time.Minute
+		if ti := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == r.TaskID }); ti >= 0 {
+			if l := a.Tasks[ti].Limits; l != nil {
+				rc.Rounds, rc.Calls = l.Rounds, l.Calls
+				rc.Time = time.Duration(l.Minutes) * time.Minute
+			}
+			rc.Allow = slices.Clone(a.Tasks[ti].Allow)
 		}
 		return rc
 	}

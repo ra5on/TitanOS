@@ -131,6 +131,20 @@ type personalTurnState struct {
 	timedOut  bool
 	maxCalls  int
 	planDirty bool
+	// 1.83 (AP E-a): unattended is the origin of a run without the person
+	// (task, event, monitor, resume; "" interactive), set from the worker's
+	// context only (personalUnattendedOrigin); auto its section of the
+	// settings with defaults. foreignKinds are the kinds of foreign content
+	// read (mail, web, file, ha, log, shared): set exactly when foreign is.
+	// ownSeen is what the person's own data answered in this answer,
+	// answers the chat's earlier answers and allow the task's Allow list:
+	// the evidence of the origin check (E.6) besides words.
+	unattended   string
+	auto         personalUnattendedView
+	foreignKinds map[string]bool
+	ownSeen      strings.Builder
+	answers      string
+	allow        []string
 }
 
 // ranTool: a tool of the catalog ran (or was asked for) in this answer;
@@ -144,11 +158,14 @@ func (st *personalTurnState) ranTool() bool {
 	return false
 }
 
-func (st *personalTurnState) note(read string) {
+func (st *personalTurnState) note(read, kind string) {
 	for _, p := range []*string{&st.read, &st.own, &st.foreign, &st.ownForeign} {
 		if *p != "private" && read != "" {
 			*p = read
 		}
+	}
+	if read != "" {
+		st.markForeign(kind)
 	}
 }
 
@@ -174,12 +191,18 @@ func personalOwnStep(tool string) bool {
 
 // personalChatRead is what the other jobs of a chat read, and the words of
 // the person in it (addresses there may be read).
-func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, string, string) {
+func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, string, string, []string) {
 	read, foreign := "", ""
+	var kinds []string
+	kind := func(k string) {
+		if !slices.Contains(kinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
 	var words strings.Builder
 	words.WriteString(r.Prompt)
 	if r.ChatID == "" {
-		return read, foreign, words.String()
+		return read, foreign, words.String(), kinds
 	}
 	for _, j := range a.Jobs {
 		if j.Request.ChatID != r.ChatID || j.Request.RequestID == r.RequestID {
@@ -200,6 +223,13 @@ func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, str
 		other := ""
 		if p.Read != "" && !p.ReadOwn {
 			other = p.Read
+			// What a chat.ask answer read is not kept by kind (older plans
+			// neither): it counts as the strictest, web for the web.
+			if p.Read == "web" {
+				kind(personalForeignWeb)
+			} else {
+				kind(personalForeignLog)
+			}
 		}
 		if j.Parent == "" && j.CompletedSteps > 0 {
 			for _, step := range p.Steps[:min(len(p.Steps), j.CompletedSteps)] {
@@ -207,6 +237,7 @@ func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, str
 					mark = "private"
 					if !personalOwnStep(step) {
 						other = "private"
+						kind(personalForeignKindOfCap(step))
 					}
 				}
 			}
@@ -218,7 +249,10 @@ func (s *Server) personalChatRead(a *personalAccount, r pa.Request) (string, str
 			foreign = other
 		}
 	}
-	return read, foreign, words.String()
+	if foreign != "" && len(kinds) == 0 {
+		kinds = append(kinds, personalForeignLog)
+	}
+	return read, foreign, words.String(), kinds
 }
 
 // personalAgentAnswer answers a question of chat.ask, with tools.
@@ -269,13 +303,33 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		for _, c := range s.personalCaps(u, a) {
 			caps[c.ID] = c
 		}
-		st.read, st.foreign, words = s.personalChatRead(a, r)
+		var kinds []string
+		st.read, st.foreign, words, kinds = s.personalChatRead(a, r)
+		for _, k := range kinds {
+			st.markForeign(k)
+		}
 		st.changeFree = caps["change.free"].Effective
+		st.auto = personalUnattendedOf(a.Settings)
 		return nil
 	})
 	if err != nil {
 		return pa.Preview{}, err
 	}
+	// 1.83 (AP E-a): a run without the person follows "Selbstständige
+	// Läufe"; switched off, it does not start (the reason is reported).
+	if st.unattended = personalUnattendedOrigin(ctx); st.unattended != "" {
+		if !st.auto.Enabled {
+			return pa.Preview{}, errUnattendedOff
+		}
+		if rc != nil {
+			st.allow = rc.Allow
+		}
+	}
+	var answers strings.Builder
+	for _, turn := range history {
+		answers.WriteString(turn.Answer + "\n")
+	}
+	st.answers = answers.String()
 	st.seen.WriteString(words)
 	st.words = words
 	if r.PreviousTool == personalPingCap || r.PreviousTool == personalSpeedCap {
@@ -286,23 +340,30 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			}
 			if r.PreviousTool == personalPingCap && personalPingPrivate(data) {
 				st.read, st.foreign = "private", "private"
+				st.markForeign(personalForeignLog)
 			}
 		}
 	}
 	switch {
 	case r.MailTriggered:
 		st.read, st.foreign = "private", "private"
+		st.markForeign(personalForeignMail)
 	case r.PreviousText != "" && strings.HasPrefix(r.PreviousTool, "web."):
-		st.note("web")
+		st.note("web", personalForeignWeb)
 		st.own, st.ownForeign = "", ""
 		st.seen.WriteString("\n" + jsonPlain.Replace(r.PreviousText))
 	case r.PreviousText != "" && !personalNeutral(r.PreviousTool):
 		st.read = "private"
 		if !personalOwnStep(r.PreviousTool) || !r.PreviousOwn {
 			st.foreign = "private"
+			st.markForeign(personalForeignKindOfCap(r.PreviousTool))
 		}
 	}
 	offered := s.personalOffered(u, caps)
+	if st.unattended != "" {
+		// E.2: tools of a class at "Never" are not offered at all.
+		s.personalUnattendedFilter(u, offered, caps, st.auto)
+	}
 	// A small model with a window of 16 384 tokens cannot take all tools at
 	// once (about 9 000 tokens): the core goes into every answer, an area
 	// the request names comes with it, the rest is one tools_load away.
@@ -477,7 +538,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				st.limited = "budget"
 			}
 		}
-		if req.Tools != nil {
+		if req.Tools != nil && (st.unattended == "" || personalUnattendedOffered(st.auto, pa.ClassOwnLow)) {
 			req.Tools = append(req.Tools, personalMemorySpec(), personalNotifySpec())
 		}
 		window := req.Context
@@ -633,6 +694,10 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 				text = personalAgentLoad(offered, active, call.Function.Arguments)
 			case name == "plan":
 				text = st.notePlan(call.Function.Arguments)
+			case st.unattended != "" && (name == "memory_save" || name == "notify_me") &&
+				st.unattendedLevel(personalToolClasses[name], pa.Auto) != pa.Auto:
+				// 1.83 (AP E-a): harmless own actions, but nothing to approve.
+				text = personalToolError(errors.New(personalUnattendedRefusal(st, personalToolClasses[name])))
 			case name == "memory_save":
 				text = s.personalRemember(u, st, call.Function.Arguments)
 			case name == "notify_me":
@@ -971,6 +1036,9 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 			capID = scheduled
 		}
 		if c, known := caps[capID]; known {
+			if st.unattended != "" && c.Effective != pa.Never {
+				return personalToolError(fmt.Errorf("not offered in runs on its own: %s (Agent › Einstellungen › Persönliche Rechte › Selbstständige Läufe)", c.Title)), ""
+			}
 			return personalToolError(fmt.Errorf("not allowed for the Agent: %s (Agent › Einstellungen › Persönliche Rechte)", c.Title)), ""
 		}
 		return personalToolInvalid(errors.New("there is no such tool; offered: "+personalOfferedNames(offered)), ""), ""
@@ -1039,7 +1107,15 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		return personalToolError(fmt.Errorf("not allowed for the Agent: %s", c.Title)), ""
 	}
 	if mt.Change {
-		return s.personalAgentPropose(ctx, u, r, mt, check, level, st), ""
+		return s.personalAgentPropose(ctx, u, r, mt, args, check, level, st), ""
+	}
+	if st.unattended != "" {
+		// 1.83 (AP E-a): a read in a run without the person follows its
+		// class too; at "ask" it asks as before (E.3 queues it instead).
+		level = st.unattendedLevel(s.personalCallClass(name, capID), level)
+		if level == pa.Never {
+			return personalToolError(errors.New(personalUnattendedRefusal(st, s.personalCallClass(name, capID)))), ""
+		}
 	}
 	free := level == pa.Auto
 	if mt.Web && !personalWebFree(st, name, args) || name == "ping" && !personalPingFree(st, args) {
@@ -1077,26 +1153,31 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 	if name == "ping" && (err != nil || personalPingPrivate(text)) {
 		// Second review L4: the home network answered (or the name did
 		// not resolve): data of the NAS for the internet rule.
-		st.note("private")
+		st.note("private", personalForeignLog)
 	}
 	if err != nil {
 		return personalToolError(err), ""
 	}
 	switch {
 	case mt.Web:
-		st.note("web")
+		st.note("web", personalForeignWeb)
 		st.seen.WriteString("\n" + jsonPlain.Replace(text))
 	case strings.HasPrefix(mt.Cap, "nas.") && !mt.Net:
 		st.nasSeen.WriteString("\n" + text)
-		st.note("private")
+		st.note("private", personalForeignKindOfCap(mt.Cap))
 	case mt.Net:
 		if m := personalMeasurementOf(text); m != nil && len(st.measures) < personalAgentCalls {
 			st.measures = append(st.measures, m)
 		}
 	case !mt.Public && s.personalOwnRead(u, name):
 		st.noteOwn()
+		// E.6: the person's own calendars, contacts, lists and schedules
+		// are evidence for the destinations of a later change.
+		if st.ownSeen.Len() < 256<<10 {
+			st.ownSeen.WriteString("\n" + jsonPlain.Replace(text))
+		}
 	case !mt.Public:
-		st.note("private")
+		st.note("private", personalForeignKindOfCap(mt.Cap))
 	}
 	text = personalClip(text, personalAgentResult)
 	st.results[key] = text
@@ -1146,7 +1227,7 @@ func personalWebFree(st *personalTurnState, name string, args json.RawMessage) b
 // personalAgentPropose turns a change of the model into a proposal: the
 // capability's own preview is built now, read-only, so that the model
 // learns at once when an id or a field is wrong.
-func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Request, mt *personalModelTool, check pa.Request, level pa.Level, st *personalTurnState) string {
+func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Request, mt *personalModelTool, args json.RawMessage, check pa.Request, level pa.Level, st *personalTurnState) string {
 	key := personalDigest([]any{check.Tool, check.Args})
 	if st.keys[key] {
 		return `{"status":"already proposed"}`
@@ -1166,7 +1247,22 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 	// (1.51, PLAN 138-3: the Agent read the calendar list before every
 	// event and so always asked).
 	ask := false
-	if st.foreign != "" {
+	if st.unattended != "" {
+		// 1.83 (AP E-a): in a run without the person the class decides,
+		// after foreign content "Nach fremden Inhalten" (else change.free),
+		// and at auto the origin check of E.6.
+		class := s.personalCallClass(mt.Name, check.Tool)
+		switch l := st.unattendedLevel(class, level); {
+		case l == pa.Never:
+			return personalToolError(errors.New(personalUnattendedRefusal(st, class)))
+		case l == pa.Ask:
+			ask = true
+		case st.foreign != "" && class != pa.ClassRead:
+			if missing := st.argsBacked(args); len(missing) > 0 {
+				ask = true
+			}
+		}
+	} else if st.foreign != "" {
 		switch st.changeFree {
 		case pa.Never:
 			return personalToolError(errors.New("after reading foreign content (mail, web, files …) the Agent makes no changes in this chat (Agent › Einstellungen › Persönliche Rechte › Ändern auch nach fremden Inhalten)"))

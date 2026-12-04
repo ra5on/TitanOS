@@ -35,7 +35,7 @@ func personalCap(t personalTool, a *personalAccount, u auth.User) pa.Capability 
 	if !ok {
 		pref = preferred
 	}
-	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Sensitive: t.Sensitive, Ceiling: ceiling, Preferred: preferred, Effective: lowerLevel(ceiling, pref), Change: t.Apply != nil && !t.Answer}
+	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Class: personalClassOf(t), Sensitive: t.Sensitive, Ceiling: ceiling, Preferred: preferred, Effective: lowerLevel(ceiling, pref), Change: t.Apply != nil && !t.Answer}
 	switch {
 	case ceiling == pa.Never:
 		c.Reason = "admin"
@@ -287,6 +287,9 @@ type personalPatch struct {
 	Sources       *int                `json:"sources"`
 	Profile       *pa.Profile         `json:"profile"`
 	RoutinesOff   map[string]bool     `json:"routinesOff"`
+	// Unattended (1.83, AP E-a) replaces the section "Selbstständige
+	// Läufe"; classes it leaves out keep their level.
+	Unattended *pa.Unattended `json:"unattended"`
 }
 
 func (p personalPatch) apply(v *pa.Settings) error {
@@ -321,6 +324,13 @@ func (p personalPatch) apply(v *pa.Settings) error {
 		if pr == (pa.Profile{}) {
 			v.Profile = nil
 		}
+	}
+	if p.Unattended != nil {
+		u, err := personalUnattendedPatch(p.Unattended, v.Unattended)
+		if err != nil {
+			return err
+		}
+		v.Unattended = u
 	}
 	if p.RoutinesOff != nil {
 		off := map[string]bool{}
@@ -372,7 +382,7 @@ func (s *Server) initPersonalTools() {
 	p.watchDue = map[string]time.Time{}
 	p.known = map[string]time.Time{}
 	p.leases = map[string]personalLease{}
-	p.tools = map[string]personalTool{"agent.example": {ID: "agent.example", Title: "2 + 3", App: "agent", Default: pa.Auto, Prepare: personalExample}}
+	p.tools = map[string]personalTool{"agent.example": {ID: "agent.example", Title: "2 + 3", App: "agent", Class: pa.ClassRead, Default: pa.Auto, Prepare: personalExample}}
 	for _, factory := range personalToolFactories {
 		for _, t := range factory(s) {
 			if !personalIDPattern.MatchString(t.ID) || strings.TrimSpace(t.Title) == "" {
@@ -380,6 +390,9 @@ func (s *Server) initPersonalTools() {
 			}
 			if _, exists := p.tools[t.ID]; exists {
 				panic("duplicate personal Agent tool: " + t.ID)
+			}
+			if t.Class == "" {
+				t.Class = personalCapClasses[t.ID]
 			}
 			p.tools[t.ID] = t
 		}

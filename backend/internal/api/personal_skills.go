@@ -274,6 +274,11 @@ func (s *Server) personalRunSkill(w http.ResponseWriter, r *http.Request) {
 		personalRespond(w, nil, err)
 		return
 	}
+	if personalReservedRequestID(req.RequestID) {
+		// 1.83 (AP E-a): runs of tasks are the server's (isTaskJob).
+		personalRespond(w, nil, errPersonalInvalid)
+		return
+	}
 	var j pa.Job
 	err = s.personalTxn(u, true, func(a *personalAccount) error {
 		if !skill.BuiltIn && !slices.ContainsFunc(a.Skills, func(v pa.Skill) bool { return personalDigest(v) == personalDigest(skill) }) {

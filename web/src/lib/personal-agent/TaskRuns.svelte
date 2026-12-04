@@ -15,6 +15,7 @@
 		ackTask,
 		changeTask,
 		runTask,
+		RISK_CLASSES,
 		type RunDetail,
 		type RunRecord,
 		type Task,
@@ -39,11 +40,14 @@
 	// The limits as the form edits them; empty is the default.
 	let minutes = $state(15),
 		retries = $state(3),
-		pauseAfter = $state(3);
+		pauseAfter = $state(3),
+		// 1.83 (AP E.6): the Allow list, one entry per line.
+		allow = $state('');
 	$effect.pre(() => {
 		minutes = task.limits?.minutes || 15;
 		retries = task.limits?.retries ?? 3;
 		pauseAfter = task.limits?.pauseAfter || 3;
+		allow = (task.allow ?? []).join('\n');
 	});
 	async function load() {
 		try {
@@ -90,7 +94,7 @@
 			error = apiErrorText(e);
 		}
 	}
-	async function act(what: 'run' | 'ack' | 'save' | 'cancel', run?: RunRecord) {
+	async function act(what: 'run' | 'ack' | 'save' | 'cancel' | 'allow', run?: RunRecord) {
 		if (busy) return;
 		busy = true;
 		error = '';
@@ -102,6 +106,13 @@
 			} else if (what === 'cancel' && run) {
 				await cancelTaskRun(task.id, run.id);
 				if (detail?.id === run.id) detail = await getTaskRun(task.id, run.id);
+			} else if (what === 'allow') {
+				await changeTask(task.id, {
+					allow: allow
+						.split('\n')
+						.map((line) => line.trim())
+						.filter(Boolean),
+				});
 			} else if (what === 'save') {
 				await changeTask(task.id, {
 					limits: {
@@ -197,6 +208,44 @@
 				<button class="pa-button" type="submit" disabled={busy}>{msg('save')}</button>
 			</form>
 		</details>
+		{#if task.autonomy}<details class="pa-runs-settings pa-autonomy">
+				<summary>{msg('autonomy.title')}</summary>
+				<p class="pa-status" role="status">
+					<Icon name={task.autonomy.enabled ? 'check' : 'pause'} size={14} />{msg(
+						task.autonomy.enabled ? 'autonomy.on' : 'autonomy.off',
+					)}
+				</p>
+				<ul class="pa-autonomy-classes">
+					{#each RISK_CLASSES as c (c)}<li>
+							<b>{msg('unattended.class.' + c)}</b>
+							<small
+								>{msg('unattended.inRun')}: {msg(task.autonomy.classes[c])} · {msg(
+									'unattended.afterForeign',
+								)}: {msg(task.autonomy.foreign[c])}{#if task.autonomy.fallback?.includes(c)}
+									({msg('autonomy.fallback')}){/if}</small
+							>
+						</li>{/each}
+				</ul>
+				<p class="hint">{msg('autonomy.where')}</p>
+				<form
+					onsubmit={(e) => {
+						e.preventDefault();
+						void act('allow');
+					}}
+				>
+					<label
+						>{msg('autonomy.allow')}<textarea
+							class="field"
+							rows="4"
+							spellcheck="false"
+							autocomplete="off"
+							placeholder={'anna@example.org\n@firma.example\nhttps://docs.example/'}
+							bind:value={allow}></textarea></label
+					>
+					<p class="hint">{msg('autonomy.allowHint')}</p>
+					<button class="pa-button" type="submit" disabled={busy}>{msg('save')}</button>
+				</form>
+			</details>{/if}
 		<h3>{msg('run.history')}</h3>
 		{#if loaded && !runs.length}<p class="pa-muted">{msg('run.none')}</p>{/if}
 		<ul class="pa-run-list">
@@ -427,5 +476,25 @@
 	}
 	.pa-run-detail {
 		margin: 0;
+	}
+	.pa-autonomy-classes {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 6px;
+	}
+	.pa-autonomy-classes li {
+		display: grid;
+		gap: 2px;
+		overflow-wrap: anywhere;
+	}
+	.pa-autonomy-classes small {
+		color: var(--pa-muted, inherit);
+	}
+	.pa-autonomy textarea {
+		width: 100%;
+		resize: vertical;
+		font-family: inherit;
 	}
 </style>

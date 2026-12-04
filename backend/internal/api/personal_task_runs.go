@@ -168,7 +168,7 @@ func (a *personalAccount) refreshTaskRuns() {
 				r.Status = "cancelled"
 			case j.Error == string(errModelTimeout):
 				r.Status, r.Error = "timeout", j.Error
-			case j.Error == string(errModelTools) || j.Error == string(errModelUnconfirmed):
+			case j.Error == string(errModelTools) || j.Error == string(errModelUnconfirmed) || j.Error == string(errUnattendedOff):
 				// 1.83 (I.1, AP D.4): no run without a model that can use
 				// tools (or one the person confirmed), never a guessed answer:
 				// a lasting failure with its reason, not retried, reported.

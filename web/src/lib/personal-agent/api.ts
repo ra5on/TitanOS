@@ -54,6 +54,8 @@ export type Capability = {
 	reason?: string;
 	/** It writes or acts outside the answer: only then the tick (1.50). */
 	change?: boolean;
+	/** 1.83 (AP E.2): the risk class; none for the rules web.free and change.free. */
+	class?: RiskClass;
 };
 export type Settings = {
 	rights: Record<string, Level>;
@@ -69,6 +71,21 @@ export type Settings = {
 	profile?: Profile;
 	/** 1.54: Abläufe the person switched off. */
 	routinesOff?: Record<string, boolean>;
+	/** 1.83 (AP E): "Selbstständige Läufe"; missing on accounts of older versions. */
+	unattended?: Unattended;
+};
+/** 1.83 (AP E.2): the risk classes of capabilities, lowest risk first. */
+export const RISK_CLASSES = ['read', 'own_low', 'own_change', 'critical'] as const;
+export type RiskClass = (typeof RISK_CLASSES)[number];
+export type Unattended = {
+	enabled?: boolean;
+	classes?: Partial<Record<RiskClass, Level>>;
+	foreign?: Partial<Record<RiskClass, Level>>;
+	approvalDays?: number;
+	maxPending?: number;
+	maxPendingAccount?: number;
+	resumeAuto?: boolean;
+	quietHours?: { from: string; to: string };
 };
 export type Profile = { place?: string; team?: string; language?: '' | 'de' | 'en' };
 /** One Ablauf (1.54) in both languages. */
@@ -263,6 +280,18 @@ export type Task = {
 	limits?: TaskLimits;
 	failures?: number;
 	escalation?: TaskEscalation;
+	/** 1.83 (AP E.6): what the task's runs may use after foreign content. */
+	allow?: string[];
+	/** 1.83 (AP E): the levels of its runs as they apply now (list only). */
+	autonomy?: TaskAutonomy;
+};
+export type TaskAutonomy = {
+	enabled: boolean;
+	classes: Record<RiskClass, Level>;
+	foreign: Record<RiskClass, Level>;
+	/** Classes that follow "Ändern auch nach fremden Inhalten" after foreign content. */
+	fallback?: RiskClass[];
+	allow?: string[];
 };
 export type TaskState = 'idle' | 'running' | 'waiting_approval' | 'failed' | 'paused' | 'done';
 export type TaskLimits = {
@@ -356,6 +385,7 @@ export type TaskInput = {
 	action?: TaskAction;
 	text?: string;
 	limits?: TaskLimits;
+	allow?: string[];
 };
 export function listTasks() {
 	return api.get<Task[]>(base + '/tasks');

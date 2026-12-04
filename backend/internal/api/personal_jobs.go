@@ -140,6 +140,11 @@ func (s *Server) personalCreate(w http.ResponseWriter, r *http.Request) {
 		personalRespond(w, nil, err)
 		return
 	}
+	if personalReservedRequestID(req.RequestID) {
+		// 1.83 (AP E-a): runs of tasks are the server's (isTaskJob).
+		personalRespond(w, nil, errPersonalInvalid)
+		return
+	}
 	if _, err := s.personalCheck(r.Context(), u, req); err != nil {
 		personalRespond(w, nil, err)
 		return

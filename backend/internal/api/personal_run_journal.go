@@ -75,6 +75,11 @@ type personalRunCtx struct {
 	Time                 time.Duration
 	// Keys are the ProposalKeys of the run when the answer began.
 	Keys map[string]bool
+	// Trigger (1.83, AP E) is the trigger of the run record: the origin of
+	// the run without the person (personalUnattendedOrigin). Allow is the
+	// task's Allow list for the origin check of E.6.
+	Trigger string
+	Allow   []string
 }
 
 type personalRunKey struct{}
