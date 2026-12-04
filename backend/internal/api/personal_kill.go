@@ -101,18 +101,20 @@ func (s *Server) personalKill(u auth.User, by string) (personalKillView, error) 
 			}
 		}
 		out.Kill, out.Paused, out.Tasks, out.Rules = k, true, len(k.Tasks), len(k.Rules)
-		s.personalAuditAdd(u, personalAuditLine{Trigger: by, Event: personalAuditEventKill, Decision: personalAuditBlocked,
+		a.auditOut = append(a.auditOut, personalAuditLine{Trigger: by, Event: personalAuditEventKill, Decision: personalAuditBlocked,
 			Summary: "Not-Aus: " + strconv.Itoa(out.Cancelled) + " Aufträge abgebrochen, " + strconv.Itoa(len(k.Tasks)) + " Aufgaben und " +
 				strconv.Itoa(len(k.Rules)) + " Regeln pausiert / emergency stop"})
 		return nil
 	})
+	// The answers being prepared now stop at once (their job is cancelled
+	// already, their finish finds it so); the reply voice too – also when
+	// the stop could not be saved (storage full or missing): an emergency
+	// stop never leaves a run going.
+	s.cancelPersonalRuns(u.Name, nil)
+	s.stopPersonalReplyRuns(u.Name)
 	if err != nil {
 		return out, err
 	}
-	// The answers being prepared now stop at once (their job is cancelled
-	// already, their finish finds it so); the reply voice too.
-	s.cancelPersonalRuns(u.Name, nil)
-	s.stopPersonalReplyRuns(u.Name)
 	_ = s.personalAuditFlush(true)
 	return out, nil
 }
@@ -156,7 +158,7 @@ func (s *Server) personalKillResume(w http.ResponseWriter, r *http.Request) {
 		if body.All {
 			summary = "Not-Aus aufgehoben, alles fortgesetzt: " + strconv.Itoa(out.Tasks) + " Aufgaben, " + strconv.Itoa(out.Rules) + " Regeln / lifted, all continued"
 		}
-		s.personalAuditAdd(u, personalAuditLine{Trigger: "browser", Event: personalAuditEventResume, Summary: summary})
+		a.auditOut = append(a.auditOut, personalAuditLine{Trigger: "browser", Event: personalAuditEventResume, Summary: summary})
 		return nil
 	})
 	personalRespond(w, out, err)

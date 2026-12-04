@@ -472,6 +472,14 @@ func (s *Server) personalFence(ctx context.Context, u auth.User, id, token strin
 		}
 		j.Phase = "executing"
 		personalAudit(j, p, "executing")
+		if j.Parent == "" && p.Approval == "" {
+			// 1.83 (AP K.1): a change no answer of the model proposed (a step
+			// of a skill, a mail watch) runs by the rights, without a card:
+			// noted here, once this write is saved. Changes of answers are
+			// noted when they become jobs, approvals when they are given.
+			a.auditOut = append(a.auditOut, personalAuditLine{Trigger: "worker", Tool: req.Tool, Class: s.personalCallClass("", req.Tool),
+				Decision: personalAuditAuto, ArgsHash: personalAuditArgsHash(j.Request.Args), Summary: req.Tool})
+		}
 		return nil
 	})
 }
@@ -633,7 +641,7 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 				if ap := a.approvalForJob(j.ID); ap != nil {
 					l.Run, l.Task = ap.RunID, ap.TaskID
 				}
-				s.personalAuditAdd(u, l)
+				a.auditOut = append(a.auditOut, l)
 			}
 		}
 		if j.Status == "done" || j.Status == "waiting" || j.Status == "failed" {

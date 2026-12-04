@@ -94,6 +94,10 @@ type Proposal struct {
 	// action for approval; it becomes an Approval together with its job.
 	// Set by the broker's loop only.
 	Approval *Approval `json:"-"`
+	// Audit (1.83, AP K.1) is the audit line of the decision about this
+	// proposal; it is written when the proposal becomes a job (never for
+	// one that is dropped). In memory only, set by the broker's loop.
+	Audit any `json:"-"`
 }
 
 type Capability struct {

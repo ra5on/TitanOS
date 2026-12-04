@@ -277,7 +277,7 @@ func (s *Server) personalApprovalTick(u auth.User, a *personalAccount, now time.
 				continue
 			}
 			ap.State, ap.Decided = pa.ApprovalExpired, now.UTC()
-			s.personalAuditApproval(u, ap, personalAuditExpired, "")
+			s.personalAuditApproval(a, ap, personalAuditExpired, "")
 			continue
 		}
 		if ap.Reminded.IsZero() && ap.Expires.Sub(ap.Created) > personalApprovalRemind && !now.Before(ap.Expires.Add(-personalApprovalRemind)) {
@@ -924,7 +924,7 @@ func (s *Server) personalApprovalReject(u auth.User, id, reason string) error {
 		}
 		now := s.personalNow().UTC()
 		ap.State, ap.Reason, ap.Decided = pa.ApprovalRejected, reason, now
-		s.personalAuditApproval(u, ap, personalAuditRejected, reason)
+		s.personalAuditApproval(a, ap, personalAuditRejected, reason)
 		if a.ApprovalRejected == nil {
 			a.ApprovalRejected = map[string]time.Time{}
 		}
@@ -1023,11 +1023,16 @@ func personalStripAfter(args json.RawMessage) (json.RawMessage, []string, bool) 
 
 // personalAuditApproval notes a decision about an approval of a run
 // (1.83, AP K.1): approved, rejected (with the scrubbed reason), expired.
-func (s *Server) personalAuditApproval(u auth.User, ap *pa.Approval, decision, reason string) {
+func (s *Server) personalAuditApproval(a *personalAccount, ap *pa.Approval, decision, reason string) {
 	summary := ap.Ref + " " + ap.Title
 	if reason != "" {
 		summary += " – " + reason
 	}
-	s.personalAuditAdd(u, personalAuditLine{Run: ap.RunID, Task: ap.TaskID, Trigger: "person", Tool: ap.Tool, Class: ap.Class,
+	trigger := "person"
+	if decision == personalAuditExpired {
+		trigger = "worker"
+	}
+	// Logged once the write is saved (personalAccountTx).
+	a.auditOut = append(a.auditOut, personalAuditLine{Run: ap.RunID, Task: ap.TaskID, Trigger: trigger, Tool: ap.Tool, Class: ap.Class,
 		Decision: decision, Summary: summary})
 }

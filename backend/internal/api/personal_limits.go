@@ -147,6 +147,7 @@ func (s *Server) personalUsageOf(u auth.User) (personalUsage, error) {
 	day := now.In(zone).Format(time.DateOnly)
 	key := personalKey(u)
 	runs, calls := s.personalDayUsed(key)
+	notified := s.personalNotifyUsed(key, now) // its own lock, never inside the account's
 	var out personalUsage
 	err := s.personalTxn(u, false, func(a *personalAccount) error {
 		v := a.Settings
@@ -167,7 +168,7 @@ func (s *Server) personalUsageOf(u auth.User) (personalUsage, error) {
 		out = personalUsage{Day: day, Items: []personalUsageItem{
 			{ID: "runs", Used: runs, Limit: personalDayRunsOf(v), Default: personalDayRuns, Min: 1, Max: personalDayRunsMax, Per: "day", RAM: true},
 			{ID: "toolCalls", Used: calls, Limit: personalDayCallsOf(v), Default: personalDayCalls, Min: 1, Max: personalDayCallsMax, Per: "day", RAM: true},
-			{ID: "notify", Used: s.personalNotifyUsed(key, now), Limit: personalNotifyDailyOf(v.Notifications), Default: personalNotifyDaily, Min: 1, Max: personalNotifyDailyMax, Per: "day", RAM: true},
+			{ID: "notify", Used: notified, Limit: personalNotifyDailyOf(v.Notifications), Default: personalNotifyDaily, Min: 1, Max: personalNotifyDailyMax, Per: "day", RAM: true},
 			{ID: "schedules", Used: schedules, Limit: personalScheduleLimitOf(v), Default: personalScheduleDailyMax, Min: 1, Max: personalScheduleDayMax, Per: "day"},
 			{ID: "mailSends", Used: personalMailSendsToday(a, now, zone), Limit: personalMailSendsLimit(v), Default: personalMailSendsDay, Min: 1, Max: personalMailSendsDayMax, Per: "day"},
 			{ID: "pendingRun", Used: openRun, Limit: auto.MaxPending, Default: personalMaxPendingRun, Min: 1, Max: personalMaxPendingRunMax, Per: "run"},

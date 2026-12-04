@@ -104,6 +104,9 @@ type personalAccount struct {
 	// outbox are the messages a write decided (1.83, AP D: a failed or
 	// paused task); sent once the file is saved, never kept.
 	outbox []personalPush
+	// auditOut (1.83, AP K.1) are the audit lines of decisions of this
+	// write; they go to the audit buffer only once the file is saved.
+	auditOut []personalAuditLine
 }
 
 func newPersonalAccount() personalAccount {
@@ -293,6 +296,10 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 		for _, p := range a.outbox {
 			p.user = u
 			s.personal.outbox = append(s.personal.outbox, p)
+		}
+		// 1.83 (AP K.1): what this write decided is logged once it is saved.
+		for _, l := range a.auditOut {
+			s.personalAuditAddKey(key, l)
 		}
 	}
 	s.personal.known[key] = a.nextDue()

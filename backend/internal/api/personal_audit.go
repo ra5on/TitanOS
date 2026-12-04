@@ -670,6 +670,8 @@ func (s *Server) personalAuditOwn(u auth.User) error {
 // personalAuditCall notes one call of the model: its decision (or an
 // event), the tool, its class, what foreign content the answer had read,
 // the hash of the arguments and a short summary without their values.
+// For reads, refusals, errors and events at once; a change is noted when
+// its proposal becomes a job (personalAuditProposal).
 func (s *Server) personalAuditCall(u auth.User, st *personalTurnState, offered map[string]*personalModelTool, name string, args []byte, decision, event, summary string) {
 	if decision == "" && event == "" {
 		return
@@ -678,6 +680,11 @@ func (s *Server) personalAuditCall(u auth.User, st *personalTurnState, offered m
 	if mt := offered[name]; mt != nil {
 		capID = mt.Cap
 	}
+	s.personalAuditAdd(u, s.personalAuditLineOf(st, name, capID, args, decision, event, summary))
+}
+
+// personalAuditLineOf is the audit line of a call of an answer.
+func (s *Server) personalAuditLineOf(st *personalTurnState, name, capID string, args []byte, decision, event, summary string) personalAuditLine {
 	l := personalAuditLine{Tool: name, Class: s.personalCallClass(name, capID), Decision: decision, Event: event,
 		Foreign: st.foreignList(), ArgsHash: personalAuditArgsHash(args), Trigger: "chat"}
 	if st.run != nil {
@@ -693,7 +700,15 @@ func (s *Server) personalAuditCall(u auth.User, st *personalTurnState, offered m
 		}
 	}
 	l.Summary = summary
-	s.personalAuditAdd(u, l)
+	return l
+}
+
+// personalAuditProposal is the audit line a proposal carries until it
+// becomes a job in the write at the end of the answer (pa.Proposal.Audit):
+// a change dropped because the answer failed is never logged as done.
+func (s *Server) personalAuditProposal(st *personalTurnState, name, capID string, args []byte, decision string) any {
+	l := s.personalAuditLineOf(st, name, capID, args, decision, "", "")
+	return &l
 }
 
 // personalAuditDecisionOf is the decision about a call from what the call
@@ -704,19 +719,13 @@ func personalAuditDecisionOf(st *personalTurnState, text, stop string) string {
 	}
 	t := strings.TrimSpace(text)
 	switch {
-	case stop != "":
-		return personalAuditQueued // a read waits for the person's card
-	case strings.Contains(t, `"status":"queued"`):
-		return personalAuditQueued
-	case strings.Contains(t, `"status":"already proposed"`):
-		return "" // noted with the first call
+	case stop != "", strings.Contains(t, `"status":"queued"`), strings.Contains(t, `"status":"proposed"`),
+		strings.Contains(t, `"status":"already proposed"`):
+		// A proposal (a card, an approval or a change run by the rights) is
+		// noted when it becomes a job (personalEnqueueProposals).
+		return ""
 	case strings.Contains(t, `"status":"waiting"`):
 		return personalAuditBlocked // depends on an open approval
-	case strings.Contains(t, `"status":"proposed"`):
-		if strings.Contains(t, "A card asks") {
-			return personalAuditQueued
-		}
-		return personalAuditAuto
 	case !personalRunOK(text):
 		return personalAuditError
 	}

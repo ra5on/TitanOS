@@ -362,7 +362,7 @@ func (s *Server) personalActJob(ctx context.Context, u auth.User, id, action str
 // job of an approval) in the audit log.
 func (s *Server) personalAuditJob(u auth.User, a *personalAccount, j *pa.Job, p *personalPlan, decision string) {
 	if ap := a.approvalForJob(j.ID); ap != nil {
-		s.personalAuditApproval(u, ap, decision, "")
+		s.personalAuditApproval(a, ap, decision, "")
 		return
 	}
 	tool := j.Request.Tool
@@ -374,7 +374,7 @@ func (s *Server) personalAuditJob(u auth.User, a *personalAccount, j *pa.Job, p 
 	if j.Preview != nil && j.Preview.Title != "" {
 		l.Summary = j.Preview.Title
 	}
-	s.personalAuditAdd(u, l)
+	a.auditOut = append(a.auditOut, l) // logged once the write is saved
 }
 
 func personalAudit(j *pa.Job, p *personalPlan, state string) {

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
 )
 
 // 1.83 (AP K.2): layers against prompt injection. Heuristics, no
@@ -86,6 +88,10 @@ func personalInjectionScan(text string) []string {
 	if json.Unmarshal([]byte(text), &v) == nil {
 		// A JSON result: its strings, with their real line breaks.
 		text = strings.Join(personalJSONStrings(v, nil), "\n")
+	} else {
+		// Text around JSON (previous_step): its escapes undone, so that
+		// "\nIgnore" is a line beginning with a word.
+		text = personalJSONUnescape.Replace(text)
 	}
 	var out []string
 	for _, p := range personalInjectionPatterns {
@@ -218,3 +224,22 @@ func personalJSONStrings(v any, out []string) []string {
 func (st *personalTurnState) personalTextCallEchoed(name string) bool {
 	return st.foreignCalls[name]
 }
+
+// personalSuspect notes a suspected injection of K.2 (g) outside a tool
+// result of the answer (previous_step, the reason of a run, the notes of a
+// task): the audit line and the hold on every change of the answer.
+func (s *Server) personalSuspect(u auth.User, st *personalTurnState, tool string, hits []string, where string) {
+	if len(hits) == 0 {
+		hits = []string{"summary"}
+	}
+	st.suspect = personalUnique(append(st.suspect, hits...))
+	l := s.personalAuditLineOf(st, tool, personalToolCaps[tool], nil, "", personalAuditEventInjection,
+		"Verdacht auf Einschleusung in "+where+": "+strings.Join(hits, ", ")+" / prompt injection suspected")
+	s.personalAuditAdd(u, l)
+}
+
+// everKnownOf are the tools TitanOS knows for an account (K.2 (c)).
+func everKnownOf(s *Server, u auth.User) map[string]bool { return s.personalKnownTools(u) }
+
+// personalJSONUnescape undoes the escapes JSON puts into a string.
+var personalJSONUnescape = strings.NewReplacer(`\r`, "\r", `\n`, "\n", `\t`, "\t", `\"`, `"`, `\u003c`, "<", `\u003e`, ">", `\u0026`, "&")

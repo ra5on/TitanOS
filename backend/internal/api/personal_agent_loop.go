@@ -421,21 +421,27 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			}
 		}
 	}
+	// 1.83 (AP K.2): previous_step from foreign content (a read the person
+	// approved, the data of a continuation) gets markers and the checks.
+	prevForeign := false
 	switch {
 	case r.MailTriggered:
 		st.read, st.foreign = "private", "private"
 		st.textForeign = true
 		st.markForeign(personalForeignMail)
+		prevForeign = r.PreviousText != ""
 	case r.PreviousText != "" && strings.HasPrefix(r.PreviousTool, "web."):
 		st.note("web", personalForeignWeb)
 		st.own, st.ownForeign = "", ""
 		st.seen.WriteString("\n" + jsonPlain.Replace(r.PreviousText))
+		prevForeign = true
 	case r.PreviousText != "" && !personalNeutral(r.PreviousTool):
 		st.read = "private"
 		if !personalOwnStep(r.PreviousTool) || !r.PreviousOwn {
 			st.foreign = "private"
 			st.textForeign = true
 			st.markForeign(personalForeignKindOfCap(r.PreviousTool))
+			prevForeign = true
 		}
 	}
 	offered := s.personalOffered(u, caps)
@@ -555,9 +561,34 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			s.personalModelRecord(status.Model, st, time.Now())
 		}()
 	}
-	selected := map[string]any{"history": history, "memory": memory, "previous_step": limitPersonalText(r.PreviousText, 12000)}
+	previous := limitPersonalText(r.PreviousText, 12000)
+	if prevForeign {
+		// 1.83 (AP K.2 (a), (c), (g)): like a foreign result in the answer.
+		st.noteForeignCalls(previous, everKnownOf(s, u))
+		if hits := personalInjectionScan(previous); len(hits) > 0 || strings.Contains(previous, personalInjectionNote) {
+			s.personalSuspect(u, st, r.PreviousTool, hits, "previous_step")
+			previous = personalDataFrame(st.dataMark, previous) + "\n" + personalInjectionNote
+		} else {
+			previous = personalDataFrame(st.dataMark, previous)
+		}
+	}
+	if st.unattended != "" {
+		// The reason of the run (a message of the NAS, an alarm) is
+		// foreign text too.
+		if reason := strings.TrimPrefix(r.Prompt, st.personWords); reason != "" {
+			if hits := personalInjectionScan(reason); len(hits) > 0 {
+				s.personalSuspect(u, st, "", hits, "Anlass")
+			}
+		}
+	}
+	selected := map[string]any{"history": history, "memory": memory, "previous_step": previous}
 	if notes != nil {
 		selected["task_notes"] = notes
+		if notesForeign {
+			if hits := personalInjectionScan(fmt.Sprint(notes)); len(hits) > 0 {
+				s.personalSuspect(u, st, "task_note_set", hits, "Notizen der Aufgabe")
+			}
+		}
 	}
 	input, err := json.Marshal(map[string]any{"request": r.Prompt, "selected_data": selected})
 	if err != nil || len(input) > 256<<10 {
@@ -1326,12 +1357,14 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		// 1.83 (AP E.3.2 (2)): a read at "ask" in a run without the person
 		// does not stop it: queued as an approval, the result comes with
 		// the continuation after the decision.
-		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap}, Ask: true, Prompt: r.Prompt}
+		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap}, Ask: true, Prompt: r.Prompt,
+			Audit: s.personalAuditProposal(st, name, capID, args, personalAuditQueued)}
 		what := personalDescribe(personalCall{Tool: name, Args: args})
 		return s.personalQueueApproval(u, st, prop, personalDigest([]any{mt.Cap, capArgs}), "read", s.personalCallClass(name, capID), c.Title, what, false), ""
 	}
 	if !free {
-		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap, "chat.ask"}, Ask: true, Prompt: r.Prompt}
+		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap, "chat.ask"}, Ask: true, Prompt: r.Prompt,
+			Audit: s.personalAuditProposal(st, name, capID, args, personalAuditQueued)}
 		// 1.53: the same call asks once per answer ("3-mal pingen" gave a
 		// card for every round).
 		asked := false
@@ -1530,6 +1563,11 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 	waits := ask || hard || level == pa.Ask || t.Sensitive || t.MustApprove != nil && t.MustApprove(preview)
 	// A hard approval (K.2 (f), (g), K.6) asks also in a chat at "Auto".
 	prop := pa.Proposal{Tool: check.Tool, Args: check.Args, Steps: []string{check.Tool}, Ask: ask || hard, Change: true, Prompt: r.Prompt}
+	decision := personalAuditAuto
+	if waits || st.approvalQueue() && len(st.callAfter) > 0 {
+		decision = personalAuditQueued
+	}
+	prop.Audit = s.personalAuditProposal(st, mt.Name, check.Tool, args, decision)
 	if st.approvalQueue() && (waits || len(st.callAfter) > 0) {
 		// 1.83 (AP E.3.2 (1)): queued for approval, the run goes on. An
 		// action after another approval always waits for the person too.
@@ -1611,6 +1649,11 @@ func (s *Server) personalEnqueueProposals(u auth.User, a *personalAccount, paren
 		}
 		if run != nil && prop.Approval != nil {
 			s.personalApprovalMake(a, run, prop, j)
+		}
+		if l, ok := prop.Audit.(*personalAuditLine); ok && l != nil {
+			// 1.83 (AP K.1): the decision about the change, now that it is a
+			// job (logged once this write is saved).
+			a.auditOut = append(a.auditOut, *l)
 		}
 		ids = append(ids, j.ID)
 	}
