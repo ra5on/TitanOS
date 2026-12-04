@@ -120,7 +120,10 @@ func (s *Server) personalState(w http.ResponseWriter, r *http.Request) {
 		personalRespond(w, nil, err)
 		return
 	}
-	state := pa.State{Chats: a.Chats, Jobs: a.Jobs, Settings: a.Settings, Capabilities: s.personalCaps(u, a)}
+	state := pa.State{Chats: make([]pa.Chat, len(a.Chats)), Jobs: a.Jobs, Settings: a.Settings, Capabilities: s.personalCaps(u, a)}
+	for i, c := range a.Chats {
+		state.Chats[i] = personalChatView(c) // 1.83 (AP H.3): never the summary
+	}
 	titleVisible := map[string]bool{}
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
@@ -475,7 +478,7 @@ func (s *Server) personalSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, c := range a.Chats {
 		if len(cs) < 50 && allowedChat[c.ID] && strings.Contains(strings.ToLower(c.Title), q) {
-			cs = append(cs, c)
+			cs = append(cs, personalChatView(c))
 		}
 	}
 	personalRespond(w, map[string]any{"jobs": hs, "chats": cs}, nil)

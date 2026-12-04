@@ -29,8 +29,8 @@ func (s *Server) personalChatContext(u auth.User, r pa.Request) ([]personalTurn,
 		// 1.83 (AP H.3): with a summary of the chat, the summary and the
 		// last two runs.
 		var chat *pa.Chat
-		if ci := slices.IndexFunc(a.Chats, func(c pa.Chat) bool { return c.ID == r.ChatID }); ci >= 0 && r.ChatID != "" {
-			chat = &a.Chats[ci]
+		if ci := slices.IndexFunc(a.Chats, func(c pa.Chat) bool { return c.ID == r.ChatID }); ci >= 0 && r.ChatID != "" && a.Chats[ci].SummaryScope == scope {
+			chat = &a.Chats[ci] // a summary of other sources is never shown
 		}
 		taskRun := false
 		if rest, ok := strings.CutPrefix(r.RequestID, "task:"); ok && r.ChatID != "" {

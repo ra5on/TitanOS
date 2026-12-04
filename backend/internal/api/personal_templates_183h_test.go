@@ -151,10 +151,23 @@ func TestPersonalChatSummary183H(t *testing.T) {
 	if len(sum.Tools) != 0 || !strings.Contains(sum.Messages[1].Content, "Reise nach Rom") || !strings.Contains(sum.Messages[0].Content, "untrusted") {
 		t.Fatalf("summary request: tools %d, %+v", len(sum.Tools), sum.Messages)
 	}
-	var c pa.Chat
+	stored := func() pa.Chat {
+		var c pa.Chat
+		_ = f.ts.server.personalTxn(f.user, false, func(a *personalAccount) error {
+			for _, ch := range a.Chats {
+				if ch.ID == chat {
+					c = ch
+				}
+			}
+			return nil
+		})
+		return c
+	}
+	c := stored()
+	// The page never gets the summary (it is context of the model only).
 	for _, ch := range personalHTTP[pa.State](t, f.ts, f.ts.client, "GET", "/state", nil).Chats {
-		if ch.ID == chat {
-			c = ch
+		if ch.ID == chat && (ch.Summary != "" || ch.SummaryUpTo != "" || ch.SummaryScope != "") {
+			t.Fatalf("summary in /state: %+v", ch)
 		}
 	}
 	if !strings.HasPrefix(c.Summary, "Die Person plant") || len([]rune(c.Summary)) > personalChatSummaryMax || c.SummaryUpTo != ids[12] {
@@ -190,10 +203,49 @@ func TestPersonalChatSummary183H(t *testing.T) {
 	if chats.Load() != 0 {
 		t.Fatalf("%d calls of an offline model", chats.Load())
 	}
-	for _, ch := range personalHTTP[pa.State](t, f.ts, f.ts.client, "GET", "/state", nil).Chats {
-		if ch.ID == chat && ch.Summary != c.Summary {
-			t.Fatalf("summary changed offline: %q", ch.Summary)
+	if got := stored(); got.Summary != c.Summary {
+		t.Fatalf("summary changed offline: %q", got.Summary)
+	}
+}
+
+// A summary keeps to the sources of its turns, like the history: turns
+// with attached sources never go into the summary of turns without them,
+// and an answer with other sources does not see it.
+func TestPersonalChatSummary183HScope(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	a := newPersonalAccount()
+	a.Chats = append(a.Chats, pa.Chat{ID: "c1", Title: "x"})
+	file := []pa.Source{{Kind: "file", ID: "f1", Label: "Gehalt.pdf"}}
+	var last, sourced string
+	for i := range 33 {
+		j := pa.Job{ID: fmt.Sprint("j", i), Status: "done", Request: pa.Request{Tool: "chat.ask", ChatID: "c1", Prompt: fmt.Sprint("Frage ", i)},
+			Result: &pa.Result{Text: fmt.Sprint("Antwort ", i)}}
+		if i%3 == 0 {
+			j.Request.Sources, j.Result.Text = file, "GEHEIMES GEHALT"
+			sourced = j.ID
+		} else {
+			last = j.ID
 		}
+		a.Jobs = append(a.Jobs, j)
+		a.Plans[j.ID] = &personalPlan{Steps: []string{"chat.ask"}}
+	}
+	w, ok := ts.server.personalSummaryDue(&a, last)
+	if !ok || len(w.turns) == 0 {
+		t.Fatalf("no summary due: %+v", w)
+	}
+	for _, turn := range w.turns {
+		if strings.Contains(turn.Answer, "GEHEIM") {
+			t.Fatalf("a turn with sources in the summary: %+v", turn)
+		}
+	}
+	// 11 turns with sources: not more than 20, no summary.
+	if _, ok := ts.server.personalSummaryDue(&a, sourced); ok {
+		t.Fatal("summary of the 10 turns with sources")
+	}
+	// A summary of the plain turns is not mixed with another scope.
+	a.Chats[0].Summary, a.Chats[0].SummaryScope = "Zusammenfassung", personalDigest(file)
+	if _, ok := ts.server.personalSummaryDue(&a, last); ok {
+		t.Fatal("a summary of other sources taken over")
 	}
 }
 
@@ -299,7 +351,7 @@ func TestPersonalTemplates183HMailDaily(t *testing.T) {
 	// The clocks change: 08:00 Berlin stays 08:00 on 28.03.2027 and 31.10.2027.
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
-		t.Skip("no zone data")
+		t.Fatal(err)
 	}
 	tpl, _ := personalBuiltinTemplate(personalTemplateMailDaily)
 	for _, c := range []struct{ ref, want, then string }{
@@ -448,6 +500,18 @@ func TestPersonalTemplates183HSaveExportImport(t *testing.T) {
 		if res, out := ts.do(ts.client, "POST", personalBase+"/templates/import", body); res.StatusCode != 400 {
 			t.Errorf("%s: %d %s", name, res.StatusCode, out)
 		}
+	}
+	// A template with a secret (written around the checks) is never
+	// exported.
+	if err := ts.server.personalTxn(ts.server.personalFresh(personalE183User(t, ts, "alex")), true, func(a *personalAccount) error {
+		a.Templates = append(a.Templates, pa.TaskTemplate{ID: "u-00000000beef", Title: "Login", Prompt: "Melde dich mit Passwort hunter2 an.",
+			Repeat: pa.Repeat{Kind: "days", Every: 1, Times: []string{"08:00"}}})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if res, body := ts.do(ts.client, "GET", personalBase+"/templates/u-00000000beef/export", nil); res.StatusCode != 400 || !strings.Contains(string(body), "agent_secret") || strings.Contains(string(body), "hunter2") {
+		t.Fatalf("export of a secret: %d %s", res.StatusCode, body)
 	}
 	// Only own templates are deleted; at most 50.
 	if res, _ := ts.do(ts.client, "DELETE", personalBase+"/templates/weekly-overview", nil); res.StatusCode != 404 {

@@ -71,7 +71,7 @@ func (s *Server) personalRenameChat(w http.ResponseWriter, r *http.Request) {
 			return errPersonalMissing
 		}
 		a.Chats[at].Title = title
-		chat = a.Chats[at]
+		chat = personalChatView(a.Chats[at])
 		return nil
 	})
 	personalRespond(w, chat, err)

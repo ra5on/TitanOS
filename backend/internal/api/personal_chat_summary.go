@@ -54,9 +54,16 @@ func personalChatTurnJob(a *personalAccount, j pa.Job) bool {
 }
 
 type personalSummaryWork struct {
-	chatID, upTo, previous string
-	turns                  []personalTurn
-	english                bool
+	chatID, upTo, previous, scope string
+	turns                         []personalTurn
+	english                       bool
+}
+
+// personalChatView is a chat for the page: the summary is the model's
+// context only (like history, scoped to its sources) and never leaves.
+func personalChatView(c pa.Chat) pa.Chat {
+	c.Summary, c.SummaryUpTo, c.SummaryAt, c.SummaryScope = "", "", time.Time{}, ""
+	return c
 }
 
 // personalSummaryDue is what a summary after the job would cover; ok false
@@ -80,7 +87,12 @@ func (s *Server) personalSummaryDue(a *personalAccount, jobID string) (personalS
 		return w, false
 	}
 	chat := a.Chats[ci]
-	w.chatID, w.previous, w.english = chat.ID, chat.Summary, personalEnglishOf(j.Request.Prompt)
+	// Only turns of the same sources as the answer go into a summary, as
+	// history keeps them apart; a summary of other sources is not mixed.
+	w.chatID, w.previous, w.english, w.scope = chat.ID, chat.Summary, personalEnglishOf(j.Request.Prompt), personalDigest(j.Request.Sources)
+	if chat.Summary != "" && chat.SummaryScope != w.scope {
+		return w, false
+	}
 	if ti := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ChatID == chat.ID }); ti >= 0 {
 		// The chat of a task: the runs before the last two that ended.
 		var runs []pa.RunRecord
@@ -108,7 +120,7 @@ func (s *Server) personalSummaryDue(a *personalAccount, jobID string) (personalS
 	}
 	var turns []pa.Job
 	for _, other := range a.Jobs {
-		if other.Request.ChatID == chat.ID && personalChatTurnJob(a, other) {
+		if other.Request.ChatID == chat.ID && personalDigest(other.Request.Sources) == w.scope && personalChatTurnJob(a, other) {
 			turns = append(turns, other)
 		}
 	}
@@ -170,7 +182,7 @@ func (s *Server) personalChatSummaryAfter(ctx context.Context, u auth.User, jobI
 		if ci < 0 || a.Chats[ci].Summary != w.previous {
 			return nil // removed or summarized meanwhile
 		}
-		a.Chats[ci].Summary, a.Chats[ci].SummaryUpTo, a.Chats[ci].SummaryAt = text, w.upTo, time.Now().UTC()
+		a.Chats[ci].Summary, a.Chats[ci].SummaryUpTo, a.Chats[ci].SummaryAt, a.Chats[ci].SummaryScope = text, w.upTo, time.Now().UTC(), w.scope
 		return nil
 	})
 }

@@ -174,6 +174,9 @@ type Chat struct {
 	Summary     string    `json:"summary,omitempty"`
 	SummaryUpTo string    `json:"summaryUpTo,omitempty"`
 	SummaryAt   time.Time `json:"summaryAt,omitzero"`
+	// SummaryScope is the source set of the turns it covers (as history
+	// keeps them apart): only an answer with the same sources sees it.
+	SummaryScope string `json:"summaryScope,omitempty"`
 }
 type NoticePrefs struct {
 	Result   bool `json:"result"`

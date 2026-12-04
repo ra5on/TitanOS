@@ -304,8 +304,9 @@ func (in personalMonitorInput) apply(r *pa.MonitorRule, now time.Time) error {
 // ---------- templates (G.4) ----------
 
 // personalMonitorTemplate is a ready rule. The numbers are suggestions
-// (not measured); the person changes them. AP H takes the table over
-// into its template system, like personalTaskTemplates.
+// (not measured); the person changes them. The task templates of AP H
+// (personal_templates.go) name them in Rules: an administrator creates
+// them along with a watcher task.
 type personalMonitorTemplate struct {
 	ID         string         `json:"id"`
 	Title      string         `json:"title"`
