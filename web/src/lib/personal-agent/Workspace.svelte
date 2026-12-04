@@ -45,6 +45,7 @@
 	import MotionGuide from './MotionGuide.svelte';
 	import JobDetail from './JobDetail.svelte';
 	import Jobs from './Jobs.svelte';
+	import KillSwitch from './KillSwitch.svelte';
 	import Sheet from './Sheet.svelte';
 	import Drawer from './Drawer.svelte';
 	import VoiceInput from './VoiceInput.svelte';
@@ -1101,7 +1102,17 @@
 				ondblclick={() => navKeep(0)}
 				onkeydown={navKey_}
 			></div>
-			<div class="pa-brand">{@render brand()}</div>
+			<div class="pa-brand">
+				{@render brand()}
+				<!-- 1.83 (AP K.5): the emergency stop in the head of the Agent. -->
+				{#if snapshot}<span class="pa-brand-kill"
+						><KillSwitch
+							compact
+							kill={snapshot.settings.kill}
+							onchange={() => void polling?.now()}
+						/></span
+					>{/if}
+			</div>
 			<button class="pa-button pa-new" onclick={newChat}
 				><Icon name="edit" />{msg('newChat')}</button
 			>
@@ -1136,6 +1147,11 @@
 						: msg('modelDown')}</small
 				>
 			</div>
+			{#if snapshot}<KillSwitch
+					compact
+					kill={snapshot.settings.kill}
+					onchange={() => void polling?.now()}
+				/>{/if}
 			<button class="pa-round" aria-label={msg('newChat')} onclick={newChat}
 				><Icon name="edit" /></button
 			>
@@ -1171,6 +1187,8 @@
 				jobs={snapshot.jobs}
 				caps={snapshot.capabilities}
 				paused={snapshot.settings.paused}
+				kill={snapshot.settings.kill}
+				onrefresh={() => void polling?.now()}
 				{select}
 				{pending}
 				onopen={openChat}

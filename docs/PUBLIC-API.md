@@ -29,6 +29,7 @@ neu; API-Aufrufe schreiben nicht regelmäßig auf den USB-Stick.
 | `docker:write` | Start/Stop/Neustart; LAN-Zuweisung eines verwalteten App-Dienstes |
 | `vms:read` | VM-Status |
 | `vms:write` | Start, sauberes Herunterfahren, Neustart |
+| `system:write` | Not-Aus des eigenen persönlichen Agenten (`POST /personal-agent/kill`, seit 1.83): bricht laufende Aufträge ab, pausiert Aufgaben und Überwachungsregeln, hält offene Freigaben an; aufheben nur in der Websitzung (`docs/AGENT-PERSOENLICH.md`, „Sicherheit“) |
 | `mcp` | MCP-Server unter `/mcp` (siehe unten); öffnet allein keine `/api/v1`-Route |
 
 Docker und VM benötigen weiterhin Besitzer-/Administratorrechte. Netzwerk-,

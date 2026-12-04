@@ -73,11 +73,28 @@ export type Settings = {
 	routinesOff?: Record<string, boolean>;
 	/** 1.83 (AP E): "Selbstständige Läufe"; missing on accounts of older versions. */
 	unattended?: Unattended;
-	/** 1.83 (AP F.5; AP K adds more): limits per day; missing values are the defaults. */
+	/** 1.83 (AP F.5, AP K.3): limits per day; missing values are the defaults. */
 	limits?: DayLimits;
+	/** 1.83 (AP K.5): the emergency stop; set, everything is stopped and paused. */
+	kill?: KillState;
 };
-/** Limits per account and day; mailSends: mails the Agent may propose to send (1–100, default 20). */
-export type DayLimits = { mailSends?: number };
+/** Limits per account and day; mailSends: mails the Agent may propose to send (1–100, default 20).
+ * 1.83 (AP K.3): runs without the person (1–1000, 200), tool calls (1–10000, 2000),
+ * schedules the Agent creates (1–50, 10). */
+export type DayLimits = {
+	mailSends?: number;
+	runs?: number;
+	toolCalls?: number;
+	schedules?: number;
+};
+/** 1.83 (AP K.5): what the emergency stop did. */
+export type KillState = {
+	at: string;
+	by?: 'browser' | 'api';
+	wasPaused?: boolean;
+	tasks?: string[];
+	rules?: string[];
+};
 export const MAIL_SENDS_DEFAULT = 20;
 /** The switches of Einstellungen › Mitteilungen; 1.83 (AP J) adds reminder
  * and alarm (on while missing), showContent (off while missing) and the
@@ -716,4 +733,115 @@ export function testMonitorRule(id: string) {
 		base + '/monitor/rules/' + encodeURIComponent(id) + '/test',
 		{},
 	);
+}
+
+// ---------- 1.83 (AP K): limits, emergency stop, audit log ----------
+
+/** One limit with today's use (GET …/usage). */
+export type UsageItem = {
+	id: 'runs' | 'toolCalls' | 'notify' | 'schedules' | 'mailSends' | 'pendingRun' | 'pendingAccount';
+	used: number;
+	limit: number;
+	default: number;
+	min: number;
+	max: number;
+	per: 'day' | 'run' | 'account';
+	/** The counter lives in RAM: a restart of the NAS begins it anew. */
+	ram?: boolean;
+};
+export type Usage = { day: string; items: UsageItem[] };
+export function agentUsage() {
+	return api.get<Usage>(base + '/usage');
+}
+export type KillView = {
+	kill?: KillState;
+	paused: boolean;
+	cancelled: number;
+	tasks: number;
+	rules: number;
+};
+/** Not-Aus: cancels every run, pauses tasks and rules, halts approvals. */
+export function killAgent() {
+	return api.post<KillView>(base + '/kill', {});
+}
+/** Lifts the stop; with all also continues what the stop paused. */
+export function resumeAgent(all: boolean) {
+	return api.post<KillView>(base + '/kill/resume', { all });
+}
+export const AUDIT_DECISIONS = [
+	'auto',
+	'queued',
+	'approved',
+	'rejected',
+	'expired',
+	'blocked',
+	'error',
+] as const;
+export const AUDIT_EVENTS = ['injection_suspected', 'kill', 'resume', 'limit', 'lost'] as const;
+export type AuditDecision = (typeof AUDIT_DECISIONS)[number];
+export type AuditEvent = (typeof AUDIT_EVENTS)[number];
+/** One line of the audit log. */
+export type AuditEntry = {
+	t: string;
+	run?: string;
+	task?: string;
+	trigger?: string;
+	tool?: string;
+	class?: string;
+	decision?: AuditDecision;
+	event?: AuditEvent;
+	foreign?: string[];
+	argsHash?: string;
+	summary?: string;
+	prevHash: string;
+	hash: string;
+};
+export type AuditPage = {
+	entries: AuditEntry[];
+	total: number;
+	truncated?: boolean;
+	tools?: string[];
+};
+export type AuditFilter = {
+	task?: string;
+	tool?: string;
+	decision?: string;
+	from?: string;
+	to?: string;
+};
+export type AuditVerify = {
+	status: 'ok' | 'empty' | 'warning' | 'broken';
+	problem?:
+		| 'changed'
+		| 'unreadable'
+		| 'missing_or_inserted'
+		| 'tail_missing'
+		| 'unconfirmed_tail'
+		| 'archive_missing';
+	file?: 'current' | 'archive';
+	line?: number;
+	lines: number;
+	archived: number;
+	residue?: boolean;
+	first?: string;
+	last?: string;
+	checked: string;
+};
+export function auditQuery(f: AuditFilter, extra: Record<string, string> = {}) {
+	const q = new URLSearchParams();
+	for (const [k, v] of Object.entries({ ...f, ...extra })) if (v) q.set(k, v);
+	const s = q.toString();
+	return s ? '?' + s : '';
+}
+export function auditLog(f: AuditFilter, limit = 200) {
+	return api.get<AuditPage>(base + '/audit' + auditQuery(f, { limit: String(limit) }));
+}
+export function auditVerify() {
+	return api.get<AuditVerify>(base + '/audit/verify');
+}
+/** Saves the export: a JSON file with every filtered entry and the check. */
+export function auditExport(f: AuditFilter) {
+	return api.download(base + '/audit' + auditQuery(f, { export: '1' }), 'agent-audit.json', {
+		serverName: true,
+	});
 }

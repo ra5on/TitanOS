@@ -20,6 +20,7 @@
 	import MemoryList from './MemoryList.svelte';
 	import ReadingRights from './ReadingRights.svelte';
 	import UnattendedSettings from './UnattendedSettings.svelte';
+	import LimitsSettings from './LimitsSettings.svelte';
 	import NoticeSettings from './NoticeSettings.svelte';
 	import { isRead } from './reading.ts';
 	import ModelSettings from './ModelSettings.svelte';
@@ -132,6 +133,8 @@
 			{pending}
 			{onsave}
 		/>
+		<!-- 1.83 (AP K.3): every limit per day with today's use. -->
+		{#if opened.permissions}<LimitsSettings settings={snapshot.settings} {pending} {onsave} />{/if}
 	</details>
 	<details class="pa-settings-card" data-section="model" bind:open={opened.model}>
 		<summary><Icon name="chip" />{msg('model')}</summary><ModelSettings
@@ -166,7 +169,7 @@
 			<button
 				class="pa-icon"
 				aria-label={msg(snapshot.settings.paused ? 'continueAll' : 'pauseAll')}
-				disabled={pending}
+				disabled={pending || !!snapshot.settings.kill}
 				onclick={() => void onsave({ paused: !snapshot.settings.paused }).catch(() => {})}
 				><Icon name={snapshot.settings.paused ? 'play' : 'pause'} /></button
 			>

@@ -210,6 +210,11 @@ main:has(> .pa-shell) {
 	gap: 11px;
 	min-width: 0;
 }
+/* 1.83 (AP K.5): the emergency stop at the end of the head. */
+.pa-brand-kill {
+	margin-left: auto;
+	flex: none;
+}
 .pa-brand strong,
 .pa-brand small {
 	display: block;
