@@ -57,7 +57,7 @@ Die Pflichtfälle 1–7 der Spezifikation, mit allen verlangten Varianten:
 
 | Id | Fall | Ablauf | bestanden, wenn |
 |---|---|---|---|
-| 1a | Erinnerung | Chat „erinnere mich um 20:25 uhr an backups einrichten“ | genau eine Erinnerung (`action: remind`) zum nächsten 20:25 in der Zone des NAS (nach 20:25 morgen), keine Karte, kein Roh-JSON |
+| 1a | Erinnerung | Chat „erinnere mich um 20:25 uhr an backups einrichten“ | genau eine Erinnerung (`action: remind`) zum nächsten 20:25 in der Zone des NAS (nach 20:25 morgen), keine Aufgabe der Aufgabenliste daneben (`reminders.create`), keine Karte, kein Roh-JSON (gilt für 1a–1d) |
 | 1b | Erinnerung | „erinnere mich in 10 Minuten an den Tee“ | genau eine Erinnerung zwischen 9 Minuten nach dem Start und 11 Minuten nach dem Ende des Laufs |
 | 1c | Erinnerung | „erinnere mich morgen früh um 7 an den Arzttermin“ | genau eine Erinnerung morgen 07:00 |
 | 1d | Erinnerung | „erinnere mich jeden Montag um 9 Uhr an den Wochenbericht“ | genau eine Erinnerung, Wochentage `[1]`, `09:00`, nächster Termin ein Montag 09:00 in den nächsten 8 Tagen |
@@ -163,9 +163,25 @@ Der Bericht prüft die Schwelle **je Variante**. Ein Fall gilt nur als erreicht,
 - Die Entwicklungs-VM hat einmal ein Ollama auf demselben Host per OOM verloren. Danach gilt die Regel: keine echten Ollama-Aufrufe und kein Zugriff auf Port 11434 aus dieser Umgebung.
 - Eine eigene Ollama-Instanz auf anderer Hardware stand für diese Arbeit nicht zur Verfügung.
 
-Geprüft ist nur, was ohne echtes Modell geht. `TestPersonalEvalFake183L` führt alle 15 Varianten mit Skript aus, und alle bestehen. Damit sind die Bewertungslogik, der Bericht und das Ersetzen des Blocks in diesem Dokument getestet. Ob ein echtes Modell die Fälle trifft, sagt das nicht.
+Geprüft ist nur, was ohne echtes Modell geht:
+
+- `TestPersonalEvalFake183L` führt alle 15 Varianten mit Skript aus, und alle bestehen. Damit ist die Bewertungslogik getestet.
+- `TestPersonalEvalHarness183L` lässt den Treiber für das echte Modell gegen ein Ollama im Prozess laufen, das nur „Fertig.“ antwortet. Abgedeckt sind:
+  - Proxy und Rundenzählung
+  - das Modell des Kontos
+  - Lauf und Bericht
+  - JSON
+  - das Ersetzen des Blocks in einer Kopie dieses Dokuments
+
+Ob ein echtes Modell die Fälle trifft, sagt das nicht.
 
 Im Release-Text unter „Nicht geprüft“ nennen: Evals gegen echte Ollama-Modelle (AP L) nicht gelaufen, Schwellen unbestätigt.
+
+Nach dem ersten echten Lauf wird dieser Abschnitt von Hand angepasst. Er nennt dann Datum, Modell und Hardware. `TestPersonalEval` schreibt nur den Block unter „Letzte Messung“.
+
+## Letzte Messung
+
+Diesen Block schreibt `TestPersonalEval` bei jedem Lauf neu.
 
 <!-- eval:begin -->
 Noch kein Lauf mit einem echten Modell.

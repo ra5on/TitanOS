@@ -3,8 +3,15 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -330,5 +337,58 @@ func TestPersonal183LMonitorIntent(t *testing.T) {
 	// Without the tool (a user without NAS rights): no tool is named.
 	if got := personalIntentTool("warne mich, wenn die CPU heiß ist", map[string]bool{"tasks_create": true}); got == "monitor_rule_create" || got == "tasks_create" {
 		t.Errorf("not offered: %s", got)
+	}
+}
+
+// The driver of the real model (the proxy, the model of the account, the
+// runs, the report) against an Ollama in this process that only says
+// "Fertig.": the run is recorded as failed with its reason, the JSON is
+// written, only the block of the document changes.
+func TestPersonalEvalHarness183L(t *testing.T) {
+	var mu sync.Mutex
+	var models []string
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tags":
+			io.WriteString(w, `{"models":[{"name":"fixture:latest"},{"name":"eval-model:1b"}]}`)
+		case "/api/show":
+			io.WriteString(w, `{"capabilities":["completion","tools"],"model_info":{"general.architecture":"llama"}}`)
+		case "/api/chat":
+			var req struct {
+				Model string `json:"model"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			models = append(models, req.Model)
+			mu.Unlock()
+			io.WriteString(w, personalTextReply("Fertig."))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer h.Close()
+	target, _ := url.Parse(h.URL)
+	dir := t.TempDir()
+	doc := "# Evals\n\nHandschrift bleibt.\n\n" + personalEvalBegin + "\nalt\n" + personalEvalEnd + "\n\nEnde bleibt.\n"
+	if err := os.WriteFile(filepath.Join(dir, "agent-evals-1.83.md"), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := personalEvalMain(t, target, "eval-model:1b", 1, "1a", dir)
+	if len(r.Results) != 1 || r.Results[0].Case != "1a" || r.Results[0].Pass || r.Results[0].Reason == "" || r.Results[0].Rounds < 1 {
+		t.Fatalf("results: %+v", r.Results)
+	}
+	mu.Lock()
+	if len(models) == 0 || slices.ContainsFunc(models, func(m string) bool { return m != "eval-model:1b" }) {
+		t.Fatalf("models asked: %v", models)
+	}
+	mu.Unlock()
+	var stored personalEvalReportData
+	if data, err := os.ReadFile(filepath.Join(dir, "agent-evals-1.83.json")); err != nil || json.Unmarshal(data, &stored) != nil || len(stored.Results) != 1 || stored.Only != "1a" {
+		t.Fatalf("json: %+v %v", stored, err)
+	}
+	md, _ := os.ReadFile(filepath.Join(dir, "agent-evals-1.83.md"))
+	if !strings.HasPrefix(string(md), "# Evals\n\nHandschrift bleibt.\n\n"+personalEvalBegin+"\nModell `eval-model:1b`") ||
+		!strings.HasSuffix(string(md), personalEvalEnd+"\n\nEnde bleibt.\n") || strings.Contains(string(md), "\nalt\n") || !strings.Contains(string(md), "| 1a | 1 | nein |") {
+		t.Fatalf("document: %s", md)
 	}
 }

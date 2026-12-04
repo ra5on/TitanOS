@@ -386,6 +386,12 @@ func personalEvalCases() []personalEvalCase {
 			if msg := e.oneReminder(want(e)); msg != "" {
 				return msg
 			}
+			// Exactly one entry: no task of the list besides it.
+			for _, j := range e.jobs() {
+				if j.Request.Tool == "reminders.create" && j.Status != "failed" && j.Status != "canceled" {
+					return "a task of the list as well: " + personalLimitText(string(j.Request.Args), 200)
+				}
+			}
 			if p := e.pending(); len(p) != 0 {
 				return fmt.Sprintf("a reminder waits for approval: %v", p)
 			}
@@ -819,7 +825,15 @@ func TestPersonalEval(t *testing.T) {
 	if n, err := strconv.Atoi(os.Getenv("TITANOS_EVAL_RUNS")); err == nil && n > 0 {
 		runs = n
 	}
-	only := personalEvalOnly(os.Getenv("TITANOS_EVAL_ONLY"))
+	report := personalEvalMain(t, target, model, runs, os.Getenv("TITANOS_EVAL_ONLY"), filepath.Join("..", "..", "..", "docs", "validation"))
+	t.Log("\n" + report.markdown())
+}
+
+// personalEvalMain runs the cases against the Ollama at target and writes
+// the results to dir (TestPersonalEvalHarness183L runs it against an
+// Ollama in the process).
+func personalEvalMain(t *testing.T, target *url.URL, model string, runs int, onlyText, dir string) personalEvalReportData {
+	only := personalEvalOnly(onlyText)
 	var results []personalEvalResult
 	for _, c := range personalEvalCases() {
 		if only != nil && !only[c.id] {
@@ -841,11 +855,11 @@ func TestPersonalEval(t *testing.T) {
 			results = append(results, res)
 		}
 	}
-	report := personalEvalReport(model, runs, os.Getenv("TITANOS_EVAL_ONLY"), results, time.Now())
-	t.Log("\n" + report.markdown())
-	if err := report.write(filepath.Join("..", "..", "..", "docs", "validation")); err != nil {
+	report := personalEvalReport(model, runs, onlyText, results, time.Now())
+	if err := report.write(dir); err != nil {
 		t.Fatal(err)
 	}
+	return report
 }
 
 func personalEvalOnly(s string) map[string]bool {
