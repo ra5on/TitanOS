@@ -13,6 +13,11 @@ func TestClaimsDone(t *testing.T) {
 		"Ich habe einen Entwurf für Ben geschrieben.":                                   false,
 		"Hier ist die Liste deiner Mails.":                                              false,
 		"Once you confirm, it will be moved.":                                           false,
+		// 1.83: a promise of right now passes for done; a condition does not.
+		"Wird gleich eingetragen – bitte freigeben.":     true,
+		"Der Termin wird sofort angelegt.":               true,
+		"Sobald du bestätigst, wird er gleich angelegt.": false,
+		"Er wird gleich nicht eingetragen.":              false,
 	} {
 		if got := ClaimsDone(text); got != want {
 			t.Errorf("%q: %v, want %v", text, got, want)

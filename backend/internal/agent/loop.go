@@ -814,12 +814,24 @@ var (
 	claimNot  = regexp.MustCompile(`(?i)\b(nicht|noch nicht|kein|keine|erst|sobald|wenn|wird|werden|würde|kannst|vorschlag|entwurf|karte|not|yet|once|when|will|would|draft|suggestion|card)\b`)
 )
 
+// claimSoon is a promise that a change happens right now ("wird gleich
+// eingetragen"). 1.83: "wird"/"werden" no longer excuse it – only a real
+// negation or condition does (claimSoonNot), as an answer without a tool
+// call that says so passed for done before.
+var (
+	claimSoon    = regexp.MustCompile(`(?i)\b(?:wird|werden)\s+(?:gleich|jetzt|sofort|sogleich)\s+(?:eingetragen|angelegt|gesetzt|erinnert)\b`)
+	claimSoonNot = regexp.MustCompile(`(?i)\b(nicht|noch nicht|kein|keine|erst|sobald|wenn|würde|kannst|not|yet|once|when|would)\b`)
+)
+
 // ClaimsDone reports whether an answer says a change happened in a
 // sentence that does not also say it has not (yet): "Die Mail wurde
 // gelöscht." counts, "Sobald du bestätigst, wird sie gelöscht." does not.
 func ClaimsDone(text string) bool {
 	for _, sentence := range regexp.MustCompile(`[.!?\n]+`).Split(text, -1) {
 		if claimDone.MatchString(sentence) && !claimNot.MatchString(sentence) {
+			return true
+		}
+		if claimSoon.MatchString(sentence) && !claimSoonNot.MatchString(sentence) {
 			return true
 		}
 	}

@@ -78,6 +78,10 @@ type personalAccount struct {
 	// its runs); kept apart so that the task list never shows it.
 	TaskOrigins   map[string]string     `json:"taskOrigins,omitempty"`
 	ScheduleQuota personalScheduleQuota `json:"scheduleQuota,omitzero"`
+	// WeakModelConfirmed (1.83, I.1) are the local models the person lets
+	// run scheduled tasks although their self-test passed fewer than two
+	// of three tasks, with when that was confirmed.
+	WeakModelConfirmed map[string]time.Time `json:"weakModelConfirmed,omitempty"`
 }
 
 func newPersonalAccount() personalAccount {
@@ -91,6 +95,15 @@ type personalRuntime struct {
 	modelHealth       map[personalModelHealthCacheKey]personalModelHealthCache
 	modelProbeAt      time.Time
 	modelProbeRunning bool
+	// modelTests are the stored self-tests per model (nil: not read yet),
+	// guarded by modelHealthMu; metrics the counts not written yet (1.83).
+	// clock is the time of the schedules' proposals, previews and
+	// approvals; nil is the real clock (tests move it past midnight).
+	clock       func() time.Time
+	modelTests  map[string]*personalModelFixtureResult
+	metricsMu   sync.Mutex
+	metrics     map[string]*personalModelLive
+	metricsDone []personalModelFinished
 
 	replyVoices map[*personalReplyRun]struct{} // guarded by mu; live HTTP playback requests
 
@@ -126,6 +139,13 @@ type personalLease struct {
 	Created time.Time
 	Job     string
 	Until   time.Time
+}
+
+func (s *Server) personalNow() time.Time {
+	if s.personal.clock != nil {
+		return s.personal.clock()
+	}
+	return time.Now()
 }
 
 func personalID() string { var id [16]byte; _, _ = rand.Read(id[:]); return hex.EncodeToString(id[:]) }

@@ -75,6 +75,9 @@ type personalPlanned struct {
 type personalCall struct {
 	Tool string          `json:"tool"`
 	Args json.RawMessage `json:"args"`
+	// Ref (1.83) is when the Agent proposed a schedule: the date "today"
+	// meant then. Set by the server only, never taken from the model.
+	Ref string `json:"ref,omitempty"`
 }
 
 // personalAgentCap is a capability of the personal Agent made of model

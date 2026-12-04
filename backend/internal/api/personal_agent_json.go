@@ -83,6 +83,29 @@ func personalRepairJSON(raw []byte) (json.RawMessage, bool) {
 			}
 			out = append(out, c)
 		default:
+			// JavaScript leftovers as values (1.83, I.4): NaN, undefined
+			// and Infinity are no JSON; they become null, never a number.
+			if p := prev(); p == ':' || p == '[' || p == ',' && n > 0 && stack[n-1] == ']' {
+				word := raw[i:]
+				if c == '-' || c == '+' {
+					word = raw[i+1:]
+				}
+				done := false
+				for _, w := range []string{"NaN", "undefined", "Infinity"} {
+					if bytes.HasPrefix(word, []byte(w)) && (len(word) == len(w) || !personalWordByte(word[len(w)])) {
+						out = append(out, "null"...)
+						i += len(w) - 1
+						if c == '-' || c == '+' {
+							i++
+						}
+						done = true
+						break
+					}
+				}
+				if done {
+					continue
+				}
+			}
 			if !isSpace(c) && n > 0 && stack[n-1] == '}' && (prev() == '{' || prev() == ',') &&
 				(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_') {
 				e := i + 1
@@ -114,10 +137,26 @@ func personalRepairJSON(raw []byte) (json.RawMessage, bool) {
 	return out, true
 }
 
+func personalWordByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+}
+
 // Unrepaired input containing multiple non-JSON values is not recoverable.
+// Arguments sent as one JSON string ("{\"a\":1}", gpt-oss now and then)
+// are unpacked once and repaired like text (1.83, I.4).
 func personalRepairArguments(raw json.RawMessage) (json.RawMessage, bool) {
 	if len(bytes.TrimSpace(raw)) == 0 || strings.TrimSpace(string(raw)) == "null" {
 		return json.RawMessage(`{}`), true
+	}
+	if trimmed := bytes.TrimSpace(raw); trimmed[0] == '"' {
+		var inner string
+		if json.Unmarshal(trimmed, &inner) != nil {
+			return nil, false
+		}
+		raw = json.RawMessage(inner)
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return json.RawMessage(`{}`), true
+		}
 	}
 	args, ok := personalRepairJSON(raw)
 	return args, ok && len(args) > 0 && args[0] == '{'

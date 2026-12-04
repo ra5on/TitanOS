@@ -140,6 +140,10 @@ func (a *personalAccount) refreshTaskRuns() {
 				r.Status = "cancelled"
 			case j.Error == string(errModelTimeout):
 				r.Status, r.Error = "timeout", j.Error
+			case j.Error == string(errModelTools) || j.Error == string(errModelUnconfirmed):
+				// 1.83 (I.1): no run without a model that can use tools (or
+				// one the person confirmed): paused, never a guessed answer.
+				r.Status, r.Error = "paused", j.Error
 			case j.Status == "done" && !childFailed:
 				r.Status = "done"
 			default:

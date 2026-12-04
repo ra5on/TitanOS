@@ -65,7 +65,7 @@ func TestPersonal183ReminderRecoversThroughBroker(t *testing.T) {
 		t.Fatalf("no correction turn, got %d", len(model.requests))
 	}
 	for _, m := range model.requests[1].Messages {
-		if m.Role == "user" && strings.Contains(m.Content, "Rufe schedule_create") {
+		if m.Role == "user" && strings.Contains(m.Content, "Rufe jetzt schedule_create") {
 			return
 		}
 	}

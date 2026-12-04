@@ -15,6 +15,8 @@ import (
 var errPersonalDuplicate = errors.New("another job already attempted this native action")
 
 func (s *Server) personalClaim() (string, error) {
+	// 1.83 (I.6): the model counts of a finished day go to the volume once.
+	_ = s.personalModelMetricsFlush(time.Now(), false)
 	rt := &s.personal
 	rt.tick.Lock()
 	defer rt.tick.Unlock()

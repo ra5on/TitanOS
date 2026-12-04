@@ -144,9 +144,9 @@
 				<pre>{after}</pre>{/if}
 		</section>
 	{/if}
-	{#if !mail && !proposal && job.status !== 'done' && job.preview && Object.keys(fields).some((k) => !['region', 'before', 'after', 'measurements', 'steps', 'plan', 'unproven', 'rounds', 'think', 'remembered'].includes(k))}
+	{#if !mail && !proposal && job.status !== 'done' && job.preview && Object.keys(fields).some((k) => !['region', 'before', 'after', 'measurements', 'steps', 'plan', 'unproven', 'rounds', 'think', 'remembered', 'corrections'].includes(k))}
 		<dl class="pa-fields">
-			{#each Object.entries(fields).filter(([key]) => !['region', 'before', 'after', 'measurements', 'steps', 'plan', 'unproven', 'rounds', 'think', 'remembered'].includes(key)) as [key, value] (key)}
+			{#each Object.entries(fields).filter(([key]) => !['region', 'before', 'after', 'measurements', 'steps', 'plan', 'unproven', 'rounds', 'think', 'remembered', 'corrections'].includes(key)) as [key, value] (key)}
 				<div>
 					<dt>{key}</dt>
 					<dd>{fieldValue(value)}</dd>

@@ -84,6 +84,11 @@ func personalSampling(model string, think any) map[string]any {
 		return map[string]any{"temperature": 0.7, "top_p": 0.8, "top_k": 20}
 	case strings.HasPrefix(name, "gemma4") || strings.HasPrefix(name, "gemma-4"):
 		return map[string]any{"temperature": 1.0, "top_p": 0.95, "top_k": 64}
+	case strings.HasPrefix(name, "gpt-oss"):
+		// 1.83 (I.7): OpenAI, github.com/openai/gpt-oss README, "Recommended
+		// Sampling Parameters": "We recommend sampling with temperature=1.0
+		// and top_p=1.0" (checked 04.12.2026); the same for every level.
+		return map[string]any{"temperature": 1.0, "top_p": 1.0}
 	}
 	return nil
 }

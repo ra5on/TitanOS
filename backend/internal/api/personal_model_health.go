@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
@@ -20,9 +19,17 @@ type personalModelFixtureResult struct {
 
 type personalModelHealthStatus struct {
 	personalLocalStatus
-	ContextLength int                         `json:"contextLength,omitempty"`
-	ToolCapable   bool                        `json:"toolCapable"`
-	SelfTest      *personalModelFixtureResult `json:"selfTest,omitempty"`
+	ContextLength int  `json:"contextLength,omitempty"`
+	ToolCapable   bool `json:"toolCapable"`
+	// ToolsUnknown (1.83): Ollama listed no capabilities (older versions);
+	// the self-test decides.
+	ToolsUnknown bool                        `json:"toolsUnknown,omitempty"`
+	SelfTest     *personalModelFixtureResult `json:"selfTest,omitempty"`
+	// Weak: the self-test passed fewer than two of three; scheduled runs
+	// wait for UnattendedConfirmed (the person's switch, per model).
+	Weak                bool                 `json:"weak,omitempty"`
+	UnattendedConfirmed bool                 `json:"unattendedConfirmed,omitempty"`
+	Reliability         *personalModelCounts `json:"reliability,omitempty"`
 }
 
 type personalModelHealthCacheKey struct {
@@ -30,10 +37,9 @@ type personalModelHealthCacheKey struct {
 	model  string
 }
 type personalModelHealthCache struct {
-	checked  time.Time
-	info     agent.ModelInfo
-	selfTest *personalModelFixtureResult
-	busy     bool
+	checked time.Time
+	info    agent.ModelInfo
+	busy    bool
 }
 
 const personalModelHealthTTL = 10 * time.Minute
@@ -102,41 +108,50 @@ func (s *Server) personalModelHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status.ContextLength = info.ContextLength
-	status.ToolCapable = slices.Contains(info.Capabilities, "tools")
-	s.personal.modelHealthMu.Lock()
-	prior, stored := s.personal.modelHealth[key]
-	status.SelfTest = prior.selfTest
-	if r.Method != http.MethodPost {
-		s.personal.modelHealthMu.Unlock()
-	} else {
+	known, capable := personalToolSupport(info)
+	status.ToolCapable, status.ToolsUnknown = capable || !known, !known
+	status.SelfTest = s.personalModelSelfTest(key.model)
+	if r.Method == http.MethodPost {
 		if !status.ToolCapable {
-			s.personal.modelHealthMu.Unlock()
 			writeError(w, http.StatusConflict, "personal_model_tools_unavailable", "this local model does not advertise tool support")
 			return
 		}
-		if !stored || s.personal.modelProbeRunning || time.Since(s.personal.modelProbeAt) < time.Minute {
+		s.personal.modelHealthMu.Lock()
+		if s.personal.modelProbeRunning || time.Since(s.personal.modelProbeAt) < time.Minute {
 			s.personal.modelHealthMu.Unlock()
 			writeError(w, http.StatusTooManyRequests, "personal_model_test_busy", "retry the model self-test in a minute")
 			return
 		}
 		s.personal.modelProbeRunning, s.personal.modelProbeAt = true, time.Now()
-		prior.busy = true
-		s.personal.modelHealth[key] = prior
 		s.personal.modelHealthMu.Unlock()
 		testCtx, stop := context.WithTimeout(r.Context(), 2*time.Minute)
-		result := personalRunModelFixture(testCtx, client, key.model)
+		// The chat's own window, thinking and keep-alive: a different
+		// num_ctx would make Ollama load the model again (1.83).
+		chat := agent.ChatRequest{Model: key.model, KeepAlive: personalKeepAlive}
+		chat.Context, chat.Think = s.personalTuning(testCtx, client, key.model)
+		chat.Options = personalSampling(key.model, chat.Think)
+		result := personalRunModelFixture(testCtx, client, chat)
 		stop()
 		s.personal.modelHealthMu.Lock()
-		prior = s.personal.modelHealth[key]
-		prior.busy = false
 		s.personal.modelProbeRunning = false
-		if r.Context().Err() == nil {
-			prior.selfTest = &result
-		}
-		s.personal.modelHealth[key] = prior
-		status.SelfTest = prior.selfTest
 		s.personal.modelHealthMu.Unlock()
+		if r.Context().Err() == nil {
+			if err := s.personalSaveSelfTest(key.model, result); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "agent_storage_unavailable", "agent_storage_unavailable")
+				return
+			}
+			status.SelfTest = &result
+		}
 	}
+	status.Weak = personalSelfTestWeak(status.SelfTest)
+	if err := s.personalTxn(u, false, func(a *personalAccount) error {
+		_, status.UnattendedConfirmed = a.WeakModelConfirmed[key.model]
+		return nil
+	}); err != nil {
+		personalRespond(w, nil, err)
+		return
+	}
+	status.Reliability = s.personalModelReliability(key.model, time.Now())
 	if !s.canUsePersonalLocal(u) {
 		personalRespond(w, nil, errPersonalDenied)
 		return
@@ -144,9 +159,53 @@ func (s *Server) personalModelHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
+// personalModelUnattended is the person's switch under Einstellungen ›
+// Modell: scheduled runs may use the current model although its self-test
+// was weak (1.83, I.1). Stored per account and model.
+func (s *Server) personalModelUnattended(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	var in struct {
+		Confirmed bool `json:"confirmed"`
+	}
+	if !s.canUsePersonalLocal(u) {
+		personalRespond(w, nil, errPersonalDenied)
+		return
+	}
+	if !readPersonalJSON(w, r, &in) {
+		return
+	}
+	p, err := s.personalModel(u)
+	if err != nil {
+		personalRespond(w, nil, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	available := resolvePersonalLocal(ctx, s.personal.localModel, p.Local)
+	if available.State != "ready" {
+		writeError(w, http.StatusConflict, "personal_model_not_ready", "a local model is required")
+		return
+	}
+	err = s.personalTxn(u, true, func(a *personalAccount) error {
+		if !in.Confirmed {
+			delete(a.WeakModelConfirmed, available.Model)
+			return nil
+		}
+		if a.WeakModelConfirmed == nil {
+			a.WeakModelConfirmed = map[string]time.Time{}
+		}
+		if len(a.WeakModelConfirmed) >= 32 {
+			return errPersonalFull
+		}
+		a.WeakModelConfirmed[available.Model] = time.Now().UTC()
+		return nil
+	})
+	personalRespond(w, map[string]bool{"unattendedConfirmed": in.Confirmed}, err)
+}
+
 // This probe never connects a real tool or uses account content. It checks
 // what the model returned for three synthetic prompts, without applying it.
-func personalRunModelFixture(ctx context.Context, client *agent.Ollama, model string) personalModelFixtureResult {
+func personalRunModelFixture(ctx context.Context, client *agent.Ollama, chat agent.ChatRequest) personalModelFixtureResult {
 	started := time.Now()
 	tests := []struct{ name, description, arg, value, prompt string }{
 		{"fixture_reminder", "Test-Erinnerung zu einer Uhrzeit.", "time", "20:25", "Erinnere mich im Test um 20:25 Uhr."},
@@ -160,8 +219,10 @@ func personalRunModelFixture(ctx context.Context, client *agent.Ollama, model st
 		tool.Function.Name = tc.name
 		tool.Function.Description = tc.description
 		tool.Function.Parameters = schema(map[string]any{tc.arg: map[string]any{"type": "string", "maxLength": 40}}, tc.arg)
-		msg, _, err := client.Chat(ctx, agent.ChatRequest{Model: model, Tools: []agent.ToolSpec{tool}, Context: 4096,
-			Messages: []agent.Message{{Role: "system", Content: "Dies ist ein isolierter Test. Antworte nur mit einem Aufruf des angebotenen Test-Werkzeugs."}, {Role: "user", Content: tc.prompt}}}, nil)
+		req := chat
+		req.Tools = []agent.ToolSpec{tool}
+		req.Messages = []agent.Message{{Role: "system", Content: "Dies ist ein isolierter Test. Antworte nur mit einem Aufruf des angebotenen Test-Werkzeugs."}, {Role: "user", Content: tc.prompt}}
+		msg, _, err := client.Chat(ctx, req, nil)
 		if err != nil {
 			continue
 		}

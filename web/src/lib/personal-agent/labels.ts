@@ -113,6 +113,10 @@ export function failure(job: Job): string {
 			return msg('failedModelMissing');
 		case 'model_tools_unavailable':
 			return msg('failedModelTools');
+		case 'model_unattended_unconfirmed':
+			return msg('failedModelUnconfirmed');
+		case 'task_time_passed':
+			return msg('failedTimePassed');
 		case 'model_timeout':
 			return msg('failedModelTimeout');
 		case 'model_empty':
