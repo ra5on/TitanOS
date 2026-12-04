@@ -75,6 +75,8 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	s.registerPersonalAttachments(mux)
 	s.registerPersonalPIMRoutes(mux)
 	s.registerPersonalContextRoutes(mux)
+	// 1.83 (AP G): monitoring rules, owners and administrators only.
+	s.registerPersonalMonitor(mux)
 }
 func personalRespond(w http.ResponseWriter, v any, err error) {
 	if err == nil {

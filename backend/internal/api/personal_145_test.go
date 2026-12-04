@@ -692,7 +692,8 @@ func TestPersonalAgentEveryCapability(t *testing.T) {
 			if c.Change && (c.Ceiling != pa.Ask || tool.Apply == nil || tool.MustApprove == nil || tool.EffectKey == nil) {
 				t.Fatal("a change without the approval path")
 			}
-			sensitive := strings.HasSuffix(c.ID, ".delete") || c.ID == "mail.new" || c.ID == "mail.organize" || strings.HasPrefix(c.ID, "nas.") && c.Change && c.ID != "nas.home.change"
+			sensitive := strings.HasSuffix(c.ID, ".delete") || c.ID == "mail.new" || c.ID == "mail.organize" || strings.HasPrefix(c.ID, "nas.") && c.Change && c.ID != "nas.home.change" &&
+				c.ID != personalMonitorChange // 1.83 (AP G): own_change, asks ab Werk, no data loss
 			if c.Change && sensitive != c.Sensitive {
 				t.Fatalf("sensitive %v, want %v", c.Sensitive, sensitive)
 			}

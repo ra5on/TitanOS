@@ -284,7 +284,7 @@ export function requestId() {
 
 /** A scheduled task made by hand (1.55): an instruction at its times. */
 export type Repeat = {
-	kind: 'once' | 'days' | 'weekdays' | 'monthly' | 'yearly' | 'hours' | 'event';
+	kind: 'once' | 'days' | 'weekdays' | 'monthly' | 'yearly' | 'hours' | 'event' | 'monitor';
 	every?: number;
 	days?: number[];
 	times: string[];
@@ -573,4 +573,88 @@ export function decideApproval(
 /** "Jetzt fortsetzen": the continuation of a run with approvals. */
 export function resumeRun(id: string) {
 	return api.post<RunRecord>(base + '/runs/' + encodeURIComponent(id) + '/resume', {});
+}
+
+/** 1.83 (AP G): a monitoring rule of an owner or administrator. */
+export type MonitorRule = {
+	id: string;
+	title: string;
+	metric: string;
+	target?: string;
+	attr?: string;
+	op: string;
+	threshold: number;
+	states?: string[];
+	days?: number;
+	forMinutes?: number;
+	severity: 'info' | 'warn' | 'crit';
+	cooldown?: number;
+	hysteresis?: number;
+	quietAllowed?: boolean;
+	action?: '' | 'notify' | 'agent_run';
+	paused?: boolean;
+	pausedUntil?: string;
+	maintenance?: { from: string; to: string };
+	template?: string;
+	created: string;
+	updated?: string;
+};
+export type MonitorRuleInput = Partial<Omit<MonitorRule, 'id' | 'created' | 'updated'>> & {
+	template?: string;
+	pauseHours?: number;
+};
+export type MonitorSample = { at: string; value: number };
+export type MonitorTarget = {
+	target?: string;
+	phase: 'ok' | 'pending' | 'firing';
+	since?: string;
+	known: boolean;
+	value: number;
+	state?: string;
+	text: string;
+	held?: string;
+	covered?: string;
+	flapping?: boolean;
+	spark?: MonitorSample[];
+};
+export type MonitorStatus = 'ok' | 'pending' | 'firing' | 'paused' | 'settle' | 'off' | 'unknown';
+export type MonitorRuleView = {
+	rule: MonitorRule;
+	status: MonitorStatus;
+	targets: MonitorTarget[];
+};
+export type MonitorView = {
+	started?: string;
+	last?: string;
+	settled: boolean;
+	series: number;
+	rules: MonitorRuleView[];
+};
+export type MonitorTemplate = {
+	id: string;
+	title: string;
+	titleEn: string;
+	suggestion: boolean;
+	rule: MonitorRule;
+};
+export function monitorState(minutes = 60) {
+	return api.get<MonitorView>(base + '/monitor/state?minutes=' + minutes);
+}
+export function monitorTemplates() {
+	return api.get<MonitorTemplate[]>(base + '/monitor/templates');
+}
+export function addMonitorRule(input: MonitorRuleInput) {
+	return api.post<MonitorRule>(base + '/monitor/rules', input);
+}
+export function changeMonitorRule(id: string, input: MonitorRuleInput) {
+	return api.put<MonitorRule>(base + '/monitor/rules/' + encodeURIComponent(id), input);
+}
+export function deleteMonitorRule(id: string) {
+	return api.delete<MonitorRule>(base + '/monitor/rules/' + encodeURIComponent(id));
+}
+export function testMonitorRule(id: string) {
+	return api.post<{ sent: boolean; off?: boolean }>(
+		base + '/monitor/rules/' + encodeURIComponent(id) + '/test',
+		{},
+	);
 }

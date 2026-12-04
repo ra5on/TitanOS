@@ -3,6 +3,8 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import Tasks from './Tasks.svelte';
 	import Approvals from './Approvals.svelte';
+	import Monitor from './Monitor.svelte';
+	import { session } from '#lib/session.svelte.ts';
 	import { msg, iconFor, jobTitle } from './labels.ts';
 	import type { Capability, Job, JobStatus } from './api.ts';
 	let {
@@ -29,6 +31,8 @@
 		approvalsRun?: string;
 	} = $props();
 	let approvalsOpen = $state('');
+	// 1.83 (AP G): Überwachung only for owners and administrators.
+	const admin = $derived(!!session.data?.user && session.data.user.role !== 'user');
 	let lastRun = '';
 	$effect(() => {
 		if (approvalsRun && approvalsRun !== lastRun) {
@@ -62,6 +66,7 @@
 		>
 	</div>
 	<Approvals {jobs} {caps} bind:open={approvalsOpen} onselect={select} />
+	{#if admin}<Monitor {jobs} />{/if}
 	<Tasks {onopen} {taskId} onapprovals={(run) => (approvalsOpen = run)} {jobs} />
 	<h2 class="pa-jobs-title">{msg('task.jobs')}</h2>
 	{#if paused}<p class="pa-status"><Icon name="pause" />{msg('allPaused')}</p>{/if}

@@ -83,6 +83,10 @@ type personalRunCtx struct {
 	// task's Allow list for the origin check of E.6.
 	Trigger string
 	Allow   []string
+	// Monitor (1.83, AP G.5): the run belongs to the analysis of alarms
+	// (its task is of kind monitor, also in a continuation): every change
+	// it proposes waits for approval, whatever a level says.
+	Monitor bool
 	// Approvals (1.83, AP E.3) are the approvals of the run's chain when
 	// the answer began; ApprovalResume counts the continuations after
 	// approvals in the chain (personalQueueApproval).

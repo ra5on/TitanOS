@@ -148,6 +148,10 @@ var personalAgentCaps = []personalAgentCap{
 	readCap("nas.vms.read", "VMs und Systemcontainer ansehen", "nas"),
 	changeCap("nas.vms.change", "VMs und Systemcontainer steuern", "nas", true, pa.ClassCritical),
 	readCap("nas.backups.read", "Sicherungen ansehen", "nas"),
+	// 1.83 (AP G): rules of the monitoring; no data loss, but they change
+	// how the NAS alarms: Nachfragen ab Werk.
+	readCap(personalMonitorRead, "Überwachungsregeln ansehen", "nas"),
+	changeCap(personalMonitorChange, "Überwachungsregeln anlegen, ändern und löschen", "nas", false, pa.ClassOwnChange),
 	changeCap("nas.backups.change", "Sicherungen starten und wiederherstellen", "nas", true, pa.ClassCritical),
 	readCap("nas.network.read", "Netzwerk und Firewall ansehen", "nas"),
 	// 1.50 (PLAN §137 "Beides ohne Nachfrage"): measuring starts at auto.
@@ -196,6 +200,10 @@ var personalToolCaps = map[string]string{
 	"backup_schedule": "nas.backups.change", "stick_backup": "nas.backups.change",
 	"network_diagnostics": "nas.network.read", "firewall_status": "nas.network.read",
 	"ping": personalPingCap, "speedtest": personalSpeedCap,
+	// 1.83 (AP G): monitoring (personal_monitor.go).
+	"metrics_now": "nas.system.read", "metrics_history": "nas.system.read", "smart_history": "nas.storage.read",
+	"raid_status": "nas.storage.read", "container_health": "nas.docker.read", "monitor_rule_list": personalMonitorRead,
+	"monitor_rule_create": personalMonitorChange, "monitor_rule_update": personalMonitorChange, "monitor_rule_delete": personalMonitorChange,
 	"accounts_list": "nas.accounts.read", "plugins_list": "nas.plugins.read",
 	"ha_diagnostics": "nas.home.read", "ha_capabilities": "nas.home.read", "ha_entities": "nas.home.read",
 	"ha_state": "nas.home.read", "ha_history": "nas.home.read", "ha_call": "nas.home.change", "ha_undo": "nas.home.change",
@@ -392,6 +400,7 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	out = append(out, s.personalInsightModelTools(u)...)
 	out = append(out, personalScheduleCreateModel(u, []string{personalRemindAction, "agent"}))
 	out = append(out, s.personalScheduleManageModel(u)...)
+	out = append(out, s.personalMonitorModelTools(u)...)
 	return out
 }
 

@@ -79,6 +79,8 @@
 		'yearly',
 		'hours',
 		...(admin ? (['event'] as const) : []),
+		// 1.83 (AP G): the task of alarm analyses keeps its kind (made by titand).
+		...(editing?.repeat.kind === 'monitor' ? (['monitor'] as const) : []),
 	]);
 	// Monday first, as in the calendar.
 	const week = [1, 2, 3, 4, 5, 6, 0];
@@ -169,6 +171,7 @@
 	function when(task: Task): string {
 		if (task.paused) return msg('task.paused');
 		if (task.repeat.kind === 'event') return msg('task.onEvent');
+		if (task.repeat.kind === 'monitor') return msg('task.onMonitor');
 		if (
 			task.snoozedUntil &&
 			(!task.next || Date.parse(task.snoozedUntil) <= Date.parse(task.next))
@@ -239,6 +242,7 @@
 		editing.on = on.includes(g) ? on.filter((x) => x !== g) : [...on, g];
 	}
 	function rule(r: Repeat, on?: string[]): string {
+		if (r.kind === 'monitor') return msg('task.rule.monitor');
 		if (r.kind === 'event')
 			return t('pa.task.rule.event' as MessageKey, {
 				groups: (on ?? []).map((g) => msg('task.event.' + g)).join(', '),
@@ -559,6 +563,8 @@
 						>{/each}
 				</fieldset>
 				<p class="hint">{msg('task.eventHint')}</p>
+			{:else if editing.repeat.kind === 'monitor'}
+				<p class="hint">{msg('task.monitorHint')}</p>
 			{:else}
 				<label class="pa-task-field"
 					>{msg(

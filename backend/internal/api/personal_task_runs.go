@@ -229,6 +229,9 @@ func personalTaskRunTrigger(mark string) string {
 	switch {
 	case strings.HasPrefix(mark, "event:"):
 		return "event"
+	case strings.HasPrefix(mark, "monitor:"):
+		// 1.83 (AP G.5): the analysis of an alarm of a monitoring rule.
+		return "monitor"
 	case strings.HasPrefix(mark, "manual:"), strings.HasPrefix(mark, "now:"):
 		return "manual"
 	default:

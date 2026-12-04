@@ -80,7 +80,11 @@ type Container struct {
 	State string `json:"state"`
 	// Since is when the container started, or stopped if it is not running.
 	Since time.Time `json:"since"`
-	Ports []Port    `json:"ports"`
+	// StatusText is Docker's own status text with health and exit code
+	// ("Up 2 hours (unhealthy)", "Exited (1) 3 minutes ago"); 1.83, from
+	// the same list, no further call.
+	StatusText string `json:"statusText,omitempty"`
+	Ports      []Port `json:"ports"`
 	// HostNetwork containers use the NAS's network directly and publish no
 	// ports; the firewall cannot tell which of the NAS's ports are theirs.
 	HostNetwork bool `json:"hostNetwork,omitempty"`
@@ -665,7 +669,7 @@ func (m *Manager) Status(ctx context.Context) Status {
 	status.UpdatesChecked = m.updatesChecked
 	for _, c := range containers {
 		container := Container{
-			ID: c.ID, Image: c.Image, State: c.State, Ports: []Port{}, CPUHistory: []float64{},
+			ID: c.ID, Image: c.Image, State: c.State, StatusText: c.Status, Ports: []Port{}, CPUHistory: []float64{},
 			App: c.Labels["com.docker.compose.project"], Service: c.Labels["com.docker.compose.service"],
 		}
 		if len(c.Names) > 0 {

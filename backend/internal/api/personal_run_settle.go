@@ -91,10 +91,16 @@ func personalTaskPauseAfter(t *pa.Task) int {
 }
 
 // personalTaskMonitor: a task that watches the NAS always reports a final
-// failure, whatever the switch for blockers says. Until monitoring rules
-// exist (AP G) these are the tasks started by messages of the NAS.
+// failure, whatever the switch for blockers says. Since AP G these are the
+// runs of monitoring rules (the task "Alarmanalyse", kind monitor, and
+// every run with the trigger monitor). The tasks started by messages of
+// the NAS keep reporting too, as AP J documents it (the safer choice: a
+// failure there must not stay silent when "Fehler" is off).
 func personalTaskMonitor(t *pa.Task, r *pa.RunRecord) bool {
-	return t.Repeat.Kind == "event" || r != nil && (r.Trigger == "monitor" || r.Trigger == "event")
+	if t.Repeat.Kind == "monitor" || r != nil && r.Trigger == "monitor" {
+		return true
+	}
+	return t.Repeat.Kind == "event" || r != nil && r.Trigger == "event"
 }
 
 // personalEscalationDue is when a paused task reminds the person again.
@@ -480,7 +486,7 @@ func (a *personalAccount) personalRunCtxFor(j *pa.Job) *personalRunCtx {
 		if r.JobID != root.ID {
 			continue
 		}
-		rc := &personalRunCtx{RunID: r.ID, TaskID: r.TaskID, JobID: j.ID, Attempt: r.Attempt, Keys: map[string]bool{}, Trigger: r.Trigger}
+		rc := &personalRunCtx{RunID: r.ID, TaskID: r.TaskID, JobID: j.ID, Attempt: r.Attempt, Keys: map[string]bool{}, Trigger: r.Trigger, Monitor: r.Trigger == "monitor"}
 		for _, k := range r.ProposalKeys {
 			rc.Keys[k] = true
 		}
@@ -494,6 +500,7 @@ func (a *personalAccount) personalRunCtxFor(j *pa.Job) *personalRunCtx {
 				rc.Time = personalMailTaskMinutes * time.Minute
 			}
 			rc.Allow = slices.Clone(a.Tasks[ti].Allow)
+			rc.Monitor = a.Tasks[ti].Repeat.Kind == "monitor"
 			rc.MailSeen = slices.Clone(a.Tasks[ti].MailSeen)
 		}
 		// 1.83 (AP E.3): the approvals of the chain and how far it went.

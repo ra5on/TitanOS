@@ -192,6 +192,9 @@ type apiContainer struct {
 	Names []string `json:"Names"`
 	Image string   `json:"Image"`
 	State string   `json:"State"`
+	// Status is Docker's text: "Up 2 hours (unhealthy)", "Exited (137) 5
+	// minutes ago" (1.83: health and exit code for the Agent).
+	Status string `json:"Status"`
 	// ImageID is the image the container was created from.
 	ImageID string            `json:"ImageID"`
 	Labels  map[string]string `json:"Labels"`

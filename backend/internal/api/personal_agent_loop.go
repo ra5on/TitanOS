@@ -952,7 +952,9 @@ var personalAgentWords = map[string]*regexp.Regexp{
 	"accounts": regexp.MustCompile(`(?i)konto|konten|benutzer|account`),
 	"plugins":  regexp.MustCompile(`(?i)plugin`),
 	"system":   regexp.MustCompile(`(?i)zustand|status|cpu|meldung|protokoll|\blogs?\b|usv|ups|hardware|aktivit|wer hat|langsam|auslastung|verlauf|fehler|kamera|haustür`),
-	"help":     regexp.MustCompile(`(?i)handbuch|anleitung|einricht|wie geht|how to|manual`),
+	// 1.83 (AP G): rules of the monitoring.
+	"monitor": regexp.MustCompile(`(?i)überwach|alarm|schwell|warn(e|t)? mich|benachrichtig.{0,30}wenn|melde? (dich|mir).{0,30}wenn|monitor|alert|threshold`),
+	"help":    regexp.MustCompile(`(?i)handbuch|anleitung|einricht|wie geht|how to|manual`),
 	// 1.54: the services of weather and football come with the question.
 	// Whole words at their start: "Beispiel", "Monitor", "Windows" or
 	// "Upgrade" bring nothing.
@@ -966,7 +968,8 @@ var personalAgentAreaWords = map[string]string{
 	"calendar":  "Kalender", "reminders": "Erinnerungen", "notes": "Notizen", "contacts": "Kontakte", "mail": "E-Mail", "files": "Dateien", "docker": "Apps und Container",
 	"vms": "VMs und Systemcontainer", "storage": "Speicher und Platten", "shares": "Freigaben", "backups": "Sicherungen",
 	"updates": "Updates, Neustart, Ausschalten", "network": "Netzwerk, Firewall, Ping, Speedtest", "home": "Home Assistant", "accounts": "Konten",
-	"plugins": "Plugins", "system": "Zustand, Meldungen, Protokolle, USV", "help": "Handbuch", "web": "Internet",
+	"plugins": "Plugins", "system": "Zustand, Meldungen, Protokolle, USV, Messwerte", "help": "Handbuch", "web": "Internet",
+	"monitor": "Überwachungsregeln und Alarme",
 	"weather": "Wetter", "sport": "Fußball",
 }
 
@@ -1339,6 +1342,11 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 	// 1.83 (AP F.5): sending, moving and deleting mail never run on their
 	// own in a run without the person, whatever a level says.
 	hard := st.unattended != "" && personalAlwaysApprove[mt.Name]
+	// 1.83 (AP G.5): the analysis of an alarm proposes changes only, it
+	// never acts itself – not even with every class on "Selbstständig".
+	if st.unattended != "" && (st.unattended == "monitor" || st.run != nil && st.run.Monitor) {
+		hard = true
+	}
 	waits := ask || hard || level == pa.Ask || t.Sensitive || t.MustApprove != nil && t.MustApprove(preview)
 	prop := pa.Proposal{Tool: check.Tool, Args: check.Args, Steps: []string{check.Tool}, Ask: ask, Change: true, Prompt: r.Prompt}
 	if st.approvalQueue() && (waits || len(st.callAfter) > 0) {

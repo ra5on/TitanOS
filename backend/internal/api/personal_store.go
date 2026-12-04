@@ -93,6 +93,10 @@ type personalAccount struct {
 	// the actions the person rejected, per task, for 24 hours.
 	Approvals        []pa.Approval        `json:"approvals,omitempty"`
 	ApprovalRejected map[string]time.Time `json:"approvalRejected,omitempty"`
+	// MonitorRules (1.83, AP G) are the monitoring rules of an owner or
+	// administrator, written only when one is saved; their state is in
+	// RAM (personal_monitor_eval.go). An older titand ignores them.
+	MonitorRules []pa.MonitorRule `json:"monitorRules,omitempty"`
 
 	// outbox are the messages a write decided (1.83, AP D: a failed or
 	// paused task); sent once the file is saved, never kept.
@@ -160,6 +164,9 @@ type personalRuntime struct {
 	// What running answers do now (1.50, named steps), only in RAM.
 	acts     sync.Mutex
 	activity map[string]pa.Activity
+	// 1.83 (AP G): the evaluator of the monitoring rules (RAM only).
+	monitorOnce sync.Once
+	monitor     *personalMonitor
 }
 type personalLease struct {
 	Owner   string
@@ -278,6 +285,9 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 	}
 	s.personal.known[key] = a.nextDue()
 	s.personal.watchDue[key] = a.nextWatch()
+	// 1.83 (AP G): the monitor keeps rules and settings in RAM from every
+	// read or write anyway done, never by reading the file each minute.
+	s.personalMonitorSync(now, &a)
 	return nil
 }
 func (a *personalAccount) nextDue() time.Time {

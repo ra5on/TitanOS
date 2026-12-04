@@ -51,6 +51,8 @@ const personalEventPause = 15 * time.Minute
 
 // personalOnEvent is the observer of the NAS's messages.
 func (s *Server) personalOnEvent(m notify.Message) {
+	// 1.83 (AP G.3): a rule about the same thing does not alarm twice (RAM).
+	s.personalMonitorNoteNAS(m)
 	group := personalEventGroupOf(m.Kind)
 	if group == "" || s.opts.Users == nil {
 		return

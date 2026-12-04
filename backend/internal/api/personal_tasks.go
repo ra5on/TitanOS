@@ -43,9 +43,10 @@ var personalTaskClock = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 // personalTaskCheck checks a repetition and puts it in order.
 func personalTaskCheck(r *pa.Repeat) error {
-	if r.Kind == "event" {
-		// 1.76: started by messages of the NAS, not by the clock.
-		*r = pa.Repeat{Kind: "event", Start: time.Now().Format(time.DateOnly)}
+	if r.Kind == "event" || r.Kind == "monitor" {
+		// 1.76: started by messages of the NAS, not by the clock; 1.83
+		// (AP G): "monitor", the analysis of alarms, made by titand only.
+		*r = pa.Repeat{Kind: r.Kind, Start: time.Now().Format(time.DateOnly)}
 		return nil
 	}
 	if len(r.Times) == 0 || len(r.Times) > personalTaskTimes {
@@ -153,7 +154,7 @@ func personalTaskWall(day time.Time, clock string, zone *time.Location) time.Tim
 // zone of the NAS; zero when none is left (once done, end reached).
 func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time {
 	r := t.Repeat
-	if r.Kind == "event" {
+	if r.Kind == "event" || r.Kind == "monitor" {
 		return time.Time{}
 	}
 	if r.End == "count" && t.Runs >= r.EndCount {
@@ -398,6 +399,9 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
 				return errPersonalDenied // messages of the NAS are for owners and administrators
 			}
+			if in.Repeat.Kind == "monitor" {
+				return errPersonalInvalid // only titand makes the task of alarm analyses
+			}
 			now := time.Now()
 			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC(),
 				Action: in.taskAction(), Text: in.taskText(), CreatedBy: "person", Limits: in.Limits, Template: in.Template}
@@ -529,6 +533,14 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 					return err
 				}
 				if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
+					return errPersonalDenied
+				}
+				// 1.83 (AP G): the analysis task keeps its kind, and no other
+				// task becomes one.
+				if (in.Repeat.Kind == "monitor") != (t.Repeat.Kind == "monitor") {
+					return errPersonalInvalid
+				}
+				if in.Repeat.Kind == "monitor" && !u.Role.CanAdminister() {
 					return errPersonalDenied
 				}
 				t.On = in.On

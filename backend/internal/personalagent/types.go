@@ -506,7 +506,7 @@ type ReminderRun struct {
 // days, on chosen weekdays, monthly, yearly or every N hours, at free
 // times, from a start day, ending never, on a day or after N runs.
 type Repeat struct {
-	Kind     string   `json:"kind"` // once, days, weekdays, monthly, yearly, hours, event (1.76)
+	Kind     string   `json:"kind"` // once, days, weekdays, monthly, yearly, hours, event (1.76), monitor (1.83, AP G)
 	Every    int      `json:"every,omitempty"`
 	Days     []int    `json:"days,omitempty"` // weekdays 0 (Sunday) … 6
 	Times    []string `json:"times"`          // "07:30"
@@ -563,4 +563,56 @@ type Skill struct {
 	Sources  []Source  `json:"sources,omitempty"`
 	Approval string    `json:"approval"`
 	BuiltIn  bool      `json:"builtIn"`
+}
+
+// MonitorRule (1.83, AP G) is a rule of the monitoring of the NAS: when a
+// metric of a target crosses a threshold (or reaches a state) for
+// ForMinutes, the Agent alarms by push and, with Action agent_run, starts
+// an analysis run. Kept in the account file (monitorRules, written only
+// when a rule is saved); the state of each rule lives in RAM only. All
+// fields beyond the specification are additive and optional; an older
+// titand ignores the list and drops it when it saves the file.
+type MonitorRule struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Metric: cpu, ram, swap, load, disk_used, disk_temp, smart_attr,
+	// raid_state, container_state, log_pattern, ups.
+	Metric string `json:"metric"`
+	// Target is a volume, a disk (name or serial), a container or the
+	// pattern of log_pattern; empty is every volume, disk or container.
+	Target string `json:"target,omitempty"`
+	// Attr picks the value of a metric with several: smart_attr
+	// (reallocated, pending, defects, uncorrectable, crc, media_errors,
+	// wear), container_state (state, restarts), ups (battery, charge).
+	Attr string `json:"attr,omitempty"`
+	// Op: >, >=, <, <=; in and not_in compare a state with States; rise
+	// (smart_attr) is the increase within Days.
+	Op        string   `json:"op"`
+	Threshold float64  `json:"threshold"`
+	States    []string `json:"states,omitempty"`
+	Days      int      `json:"days,omitempty"`
+	// ForMinutes is how long the condition must hold (0: at once).
+	ForMinutes int `json:"forMinutes,omitempty"`
+	// Severity: info, warn, crit.
+	Severity string `json:"severity"`
+	// Cooldown in minutes between two alarms of the rule and target; 0
+	// is 60, for crit 15.
+	Cooldown int `json:"cooldown,omitempty"`
+	// Hysteresis: a firing rule resolves only below Threshold −
+	// Hysteresis (above Threshold + Hysteresis for < and <=).
+	Hysteresis float64 `json:"hysteresis,omitempty"`
+	// QuietAllowed lets the quiet hours hold back the push of this rule
+	// unless it is crit.
+	QuietAllowed bool `json:"quietAllowed,omitempty"`
+	// Action: notify (empty) or agent_run.
+	Action string `json:"action,omitempty"`
+	Paused bool   `json:"paused,omitempty"`
+	// PausedUntil pauses the rule until then; Maintenance is a daily
+	// window (zone of the NAS) without alarms.
+	PausedUntil time.Time   `json:"pausedUntil,omitzero"`
+	Maintenance *QuietHours `json:"maintenance,omitempty"`
+	// Template is the template the rule was made from.
+	Template string    `json:"template,omitempty"`
+	Created  time.Time `json:"created"`
+	Updated  time.Time `json:"updated,omitzero"`
 }

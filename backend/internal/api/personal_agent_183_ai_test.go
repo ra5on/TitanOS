@@ -490,7 +490,10 @@ func TestPersonal183CoreSchemaSize(t *testing.T) {
 		t.Fatalf("schedule_create description %d characters: %s", n, desc)
 	}
 	// I.3: the block of examples, only with tools that are offered.
-	if !strings.Contains(prompt, "So rufst du Werkzeuge auf") || !strings.Contains(prompt, `schedule_create {"kind":"remind"`) || strings.Contains(prompt, "monitor_rule_create") {
+	// 1.83 (AP G): monitor_rule_create exists now and is offered to the
+	// owner, so its example is there as well.
+	if !strings.Contains(prompt, "So rufst du Werkzeuge auf") || !strings.Contains(prompt, `schedule_create {"kind":"remind"`) ||
+		!strings.Contains(prompt, `monitor_rule_create {"title":"Volume voll","metric":"disk_used"`) {
 		t.Fatalf("examples: %s", prompt)
 	}
 	if !strings.Contains(prompt, "Ohne Werkzeug-Aufruf kündigst du nie eine Änderung an") {

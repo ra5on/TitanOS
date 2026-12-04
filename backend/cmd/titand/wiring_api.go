@@ -134,6 +134,11 @@ func (w *titand) wireAPI() error {
 	})
 
 	w.startPersonalBroker(ctx)
+	// 1.83 (AP G): the monitoring rules of the personal Agent, once a
+	// minute in RAM; not in development mode (titand -dev asks no disks).
+	if !w.opts.dev {
+		w.background(func() { w.handler.RunPersonalMonitor(ctx) })
+	}
 
 	// Old Craft apps give way to the T-apps by themselves (PLAN 75-20).
 	w.background(func() { w.handler.RunCraftReplacement(ctx) })
