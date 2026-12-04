@@ -287,16 +287,16 @@ func (s *Server) personalApprovalTick(a *personalAccount, now time.Time) {
 	}
 	for _, run := range order {
 		list := remind[run]
-		english := false
+		english, title := false, ""
 		if ti := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == list[0].TaskID }); ti >= 0 {
-			english = personalTaskEnglish(a, &a.Tasks[ti])
+			english, title = personalTaskEnglish(a, &a.Tasks[ti]), a.Tasks[ti].Title
 		}
 		items := make([]string, 0, len(list))
 		for _, ap := range list {
 			items = append(items, personalApprovalItem(ap))
 		}
-		a.outbox = append(a.outbox, personalPush{Kind: "approval", Title: "Agent", Link: "/agent?approvals=" + run, Tag: "personal-approvals-" + run,
-			Body: pick(english, "Noch 24 Stunden: ", "24 hours left: ") + personalApprovalCount(len(list), english) + personalApprovalList(items, english)})
+		a.outbox = append(a.outbox, personalPush{Kind: personalPushApproval, Title: "Agent", Link: "/agent?approvals=" + run, Tag: "personal-approvals-" + run, RunID: run, High: true,
+			Body: pick(english, "Noch 24 Stunden – ", "24 hours left – ") + personalApprovalHead(title, english) + personalApprovalCount(len(list), english) + a.personalApprovalItems(items, english)})
 	}
 	a.refreshApprovals(now)
 }
@@ -378,13 +378,66 @@ func (s *Server) personalApprovalBundle(a *personalAccount, r *pa.RunRecord) {
 	if len(items) == 0 {
 		return
 	}
-	english := false
+	english, title := false, ""
 	if ti := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == r.TaskID }); ti >= 0 {
-		english = personalTaskEnglish(a, &a.Tasks[ti])
+		english, title = personalTaskEnglish(a, &a.Tasks[ti]), a.Tasks[ti].Title
 	}
 	r.Notified = s.personalNow().UTC()
-	a.outbox = append(a.outbox, personalPush{Kind: "approval", Title: "Agent", Link: "/agent?approvals=" + r.ID, Tag: "personal-approvals-" + r.ID,
-		Body: personalApprovalCount(len(items), english) + personalApprovalList(items, english)})
+	a.outbox = append(a.outbox, personalPush{Kind: personalPushApproval, Title: "Agent", Link: "/agent?approvals=" + r.ID, Tag: "personal-approvals-" + r.ID, RunID: r.ID, High: true,
+		Body: personalApprovalHead(title, english) + personalApprovalCount(len(items), english) + a.personalApprovalItems(items, english)})
+}
+
+// personalApprovalItems names the actions of a message about approvals
+// only with "Inhalt im Push zeigen" (1.83, AP J): what an action is about
+// (a recipient, a subject) stays out of the push otherwise.
+func (a *personalAccount) personalApprovalItems(items []string, english bool) string {
+	if !personalShowContent(a.Settings.Notifications) {
+		return "."
+	}
+	return personalApprovalList(items, english)
+}
+
+// personalApprovalOutcome counts what came of the approvals of a run's
+// chain for its final report: "1 Aktion ausgeführt, 1 abgelehnt."
+func (a *personalAccount) personalApprovalOutcome(r *pa.RunRecord, english bool) string {
+	chain := a.runChain(r.ID)
+	count := map[string]int{}
+	total := 0
+	for _, ap := range a.Approvals {
+		if slices.Contains(chain, ap.RunID) {
+			count[ap.State]++
+			total++
+		}
+	}
+	if total == 0 {
+		return ""
+	}
+	words := []struct{ state, de, en string }{
+		{pa.ApprovalExecuted, "ausgeführt", "carried out"},
+		{pa.ApprovalRejected, "abgelehnt", "rejected"},
+		{pa.ApprovalExpired, "verfallen", "expired"},
+		{pa.ApprovalFailed, "fehlgeschlagen", "failed"},
+		{pa.ApprovalSkipped, "übersprungen", "skipped"},
+		{pa.ApprovalSuperseded, "ersetzt", "superseded"},
+	}
+	var parts []string
+	for _, w := range words {
+		n := count[w.state]
+		if n == 0 {
+			continue
+		}
+		word := pick(english, w.de, w.en)
+		if len(parts) == 0 {
+			noun := pick(english, "Aktionen", "actions")
+			if n == 1 {
+				noun = pick(english, "Aktion", "action")
+			}
+			word = noun + " " + word
+		}
+		part := strconv.Itoa(n) + " " + word
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // runChain is the run and the runs it continues (ResumeOf), newest first.

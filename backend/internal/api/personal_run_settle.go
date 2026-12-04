@@ -9,9 +9,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/notify"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
-	"github.com/ra5on/TitanOS/backend/internal/webpush"
 )
 
 // 1.83 (AP D.3–D.5): what happens when a run of a task ends. Decided in
@@ -24,7 +22,7 @@ import (
 //   - a run that hit its time or a limit with its plan still open gets a
 //     continuation (Trigger "resume", at most two);
 //   - any other end in failure is final: a message "Auftrag … ist
-//     fehlgeschlagen: …" (kind blocker), and after three failed runs in a
+//     fehlgeschlagen: …" (kind failure, switch "Fehler und Blocker"), and after three failed runs in a
 //     row the task pauses, with a message and a reminder every 6 hours
 //     until the person acknowledges it (POST …/tasks/{id}/ack).
 //
@@ -49,14 +47,6 @@ var personalRunBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time
 // personalRunTransient are the failures worth trying again.
 var personalRunTransient = map[string]bool{
 	string(errModelOffline): true, string(errModelFailed): true, string(errModelEmpty): true, string(errModelTimeout): true,
-}
-
-// personalPush is a message a write decided; sent after it was saved.
-type personalPush struct {
-	user        auth.User
-	Kind        string // blocker
-	Title, Body string
-	Link, Tag   string
 }
 
 // personalTaskLimitsCheck puts the limits of a task in order (nil: defaults).
@@ -193,13 +183,22 @@ func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccou
 				t.Escalation = nil // a run went well again
 			}
 			if r.ApprovalResume > 0 && a.Settings.Notifications.Result {
-				// The final report of a task finished after approvals.
+				// The final report of a task finished after approvals. 1.83
+				// (AP J): what came of the approvals is counted, the
+				// summary (written from mails, perhaps) only with
+				// "Inhalt im Push zeigen".
 				english := personalTaskEnglish(a, t)
 				body := pick(english, "Auftrag „"+t.Title+"“ abgeschlossen", "Task “"+t.Title+"” finished")
-				if r.Summary != "" {
-					body += ": " + personalLimitText(r.Summary, 200)
+				if outcome := a.personalApprovalOutcome(r, english); outcome != "" {
+					body += ". " + outcome
 				}
-				a.outbox = append(a.outbox, personalPush{Kind: "result", Title: "Agent", Link: "/agent?task=" + t.ID, Tag: "personal-task-" + t.ID, Body: body})
+				if r.Summary != "" && personalShowContent(a.Settings.Notifications) {
+					body += ": " + personalLimitText(r.Summary, 200)
+				} else {
+					body += "."
+				}
+				a.outbox = append(a.outbox, personalPush{Kind: personalPushResult, Title: "Agent", Link: "/agent?task=" + t.ID, Tag: "personal-task-" + t.ID, Body: body,
+					RunID: r.ID, Quiet: s.personalQuietNow(a)})
 			}
 			continue
 		}
@@ -327,7 +326,7 @@ func (s *Server) personalRunEscalate(a *personalAccount, t *pa.Task, r *pa.RunRe
 		// switch for blockers covers single failures and the reminders.
 		t.Paused = true
 		t.Escalation = &pa.TaskEscalation{Since: now.UTC(), Run: r.ID, Error: code, Paused: true, Next: now.Add(personalRunRemind).UTC()}
-		a.outbox = append(a.outbox, personalPush{Kind: "blocker", Title: "Agent", Link: link, Tag: "personal-task-" + t.ID,
+		a.outbox = append(a.outbox, personalPush{Kind: personalPushFailure, Title: "Agent", Link: link, Tag: "personal-task-" + t.ID, RunID: r.ID, High: true,
 			Body: pick(english, "Auftrag „"+t.Title+"“ wurde nach "+strconv.Itoa(t.Failures)+" Fehlschlägen pausiert: "+reason,
 				"Task “"+t.Title+"” was paused after "+strconv.Itoa(t.Failures)+" failures: "+reason)})
 		return
@@ -336,7 +335,7 @@ func (s *Server) personalRunEscalate(a *personalAccount, t *pa.Task, r *pa.RunRe
 		t.Escalation = &pa.TaskEscalation{Since: now.UTC(), Run: r.ID, Error: code}
 	}
 	if tell {
-		a.outbox = append(a.outbox, personalPush{Kind: "blocker", Title: "Agent", Link: link, Tag: "personal-task-" + t.ID,
+		a.outbox = append(a.outbox, personalPush{Kind: personalPushFailure, Title: "Agent", Link: link, Tag: "personal-task-" + t.ID, RunID: r.ID, High: true,
 			Body: pick(english, "Auftrag „"+t.Title+"“ ist fehlgeschlagen: "+reason, "Task “"+t.Title+"” failed: "+reason)})
 	}
 }
@@ -433,41 +432,15 @@ func (a *personalAccount) refreshTaskStates() {
 	}
 }
 
-// personalFlushPushes sends the messages of saved writes. The suppression
-// while an Agent window is in view (1.39/1.42) stays as for every notice
-// until AP J (Push) changes it for failures.
+// personalFlushPushes sends the messages of saved writes through
+// personalPush (1.83, AP J: also while an Agent window is in view).
 func (s *Server) personalFlushPushes() {
 	s.personal.mu.Lock()
 	out := s.personal.outbox
 	s.personal.outbox = nil
 	s.personal.mu.Unlock()
 	for _, p := range out {
-		s.personalSendPush(p)
-	}
-}
-
-func (s *Server) personalSendPush(p personalPush) {
-	current, ok := s.opts.Users.Get(p.user.Name)
-	if !ok || current.Disabled || personalKey(current) != personalKey(p.user) {
-		return
-	}
-	if s.personal.onPush != nil {
-		s.personal.onPush(p)
-	}
-	// TODO(AP J): failures and pauses are to be pushed also while the
-	// Agent is open; until then the rule of personalNotice applies.
-	if s.personalLooking(personalKey(current), time.Now()) {
-		return
-	}
-	if s.opts.Notify != nil && current.Role.CanAdminister() {
-		kind := "personal_agent_failed"
-		if p.Kind == "approval" || p.Kind == "result" {
-			kind = "personal_agent_message" // 1.83 (AP E.3): the text itself
-		}
-		s.opts.Notify.NotifyTo(notify.Info, kind, p.Body, []notify.Target{{User: current.Name, Bell: true}}, false, notify.About{Ref: "agent", Link: p.Link})
-	}
-	if s.opts.WebPush != nil {
-		s.opts.WebPush.SendTo(current.Name, webpush.Message{Title: p.Title, Body: p.Body, URL: p.Link, Tag: p.Tag})
+		s.personalPush(p.user, p)
 	}
 }
 
@@ -486,7 +459,7 @@ func personalEscalationTick(a *personalAccount, now time.Time) {
 		}
 		english := personalTaskEnglish(a, t)
 		reason := personalRunReason(t.Escalation.Error, english)
-		a.outbox = append(a.outbox, personalPush{Kind: "blocker", Title: "Agent", Link: "/agent?task=" + t.ID, Tag: "personal-task-" + t.ID,
+		a.outbox = append(a.outbox, personalPush{Kind: personalPushFailure, Title: "Agent", Link: "/agent?task=" + t.ID, Tag: "personal-task-" + t.ID, RunID: t.Escalation.Run, High: true,
 			Body: pick(english, "Auftrag „"+t.Title+"“ ist weiter pausiert: "+reason+" Bitte ansehen.",
 				"Task “"+t.Title+"” is still paused: "+reason+" Please have a look.")})
 	}

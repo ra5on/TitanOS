@@ -69,6 +69,8 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/personal-agent/chats/{id}", p(s.personalRenameChat))
 	mux.HandleFunc("DELETE /api/v1/personal-agent/chats/{id}", p(s.personalDeleteChat))
 	mux.HandleFunc("POST /api/v1/personal-agent/presence", p(s.personalPresence))
+	// 1.83 (AP J): the last deliveries of messages (RAM).
+	mux.HandleFunc("GET /api/v1/personal-agent/notify-state", p(s.personalNotifyState))
 	s.registerPersonalAttachments(mux)
 	s.registerPersonalPIMRoutes(mux)
 	s.registerPersonalContextRoutes(mux)
@@ -120,7 +122,12 @@ func (s *Server) personalState(w http.ResponseWriter, r *http.Request) {
 			state.Chats[i].Title = "Agent"
 		}
 	}
-	personalRespond(w, state, nil)
+	// 1.83 (AP J): reminders, alarms, approvals and failures the open
+	// window shows as a banner until the person acknowledges them.
+	personalRespond(w, struct {
+		pa.State
+		Notices []personalDelivery `json:"notices"`
+	}{state, s.personalBanners(personalKey(u), time.Now())}, nil)
 }
 func (s *Server) personalRedact(ctx context.Context, u auth.User, a *personalAccount, j *pa.Job) bool {
 	t, ok := s.personal.tools[j.Request.Tool]

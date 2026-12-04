@@ -141,7 +141,7 @@ func (f *personalRunFixture) pushCount() int {
 	defer f.mu.Unlock()
 	n := 0
 	for _, p := range f.pushes {
-		if p.Kind == "blocker" || p.Kind == "failed" {
+		if p.Kind == personalPushFailure { // 1.83 (AP J): was "blocker"/"failed"
 			n++
 		}
 	}
@@ -152,7 +152,7 @@ func (f *personalRunFixture) lastPush() personalPush {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := len(f.pushes) - 1; i >= 0; i-- {
-		if f.pushes[i].Kind == "blocker" {
+		if f.pushes[i].Kind == personalPushFailure {
 			return f.pushes[i]
 		}
 	}
@@ -270,7 +270,7 @@ func TestPersonalRun183DPermanentFailuresPause(t *testing.T) {
 	if !now.Paused || now.State != "paused" || now.Escalation == nil || !now.Escalation.Paused || now.Failures != 3 {
 		t.Fatalf("task not paused: %+v", now)
 	}
-	if p := f.lastPush(); !strings.Contains(p.Body, "pausiert") || !strings.Contains(p.Body, "Werkzeuge") || p.Kind != "blocker" || p.Link != "/agent?task="+task.ID {
+	if p := f.lastPush(); !strings.Contains(p.Body, "pausiert") || !strings.Contains(p.Body, "Werkzeuge") || p.Kind != personalPushFailure || p.Link != "/agent?task="+task.ID {
 		t.Fatalf("pause message: %+v", p)
 	}
 	// Reminder after 6 hours (fake clock, the existing tick), then quiet.

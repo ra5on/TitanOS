@@ -484,8 +484,13 @@ func pick(devices []stored, user, app, kind string, msg Message) []stored {
 // TitanOS. Before 1.39 the personal Agent's messages counted as TitanOS:
 // with any TitanOS browser subscribed, the Agent app on the home screen of
 // the iPhone never got them.
+//
+// 1.83 (AP J): every tag of the personal Agent ("personal-…": also
+// "personal-task-<id>" of a run that failed and "personal-approvals-<run>"
+// of a bundle of approvals) belongs to the agent app; before, those two
+// went to TitanOS whenever the account had a TitanOS browser.
 func AppOf(msg Message) string {
-	if strings.HasPrefix(msg.Tag, "agent-") || strings.HasPrefix(msg.Tag, "personal-agent-") {
+	if strings.HasPrefix(msg.Tag, "agent-") || strings.HasPrefix(msg.Tag, "personal-") {
 		return AppAgent
 	}
 	return AppTitanOS
@@ -607,7 +612,7 @@ func (m *Manager) Broadcast(msg Message) {
 // locked or deleted account gets nothing here either (Personal). The
 // agent's switch does not count.
 func (m *Manager) SendCamera(user string, msg Message) {
-	m.send(user, KindCamera, msg)
+	m.send(user, KindCamera, msg, nil)
 }
 
 // SendMail sends a message about new mail to every device of one account
@@ -615,34 +620,83 @@ func (m *Manager) SendCamera(user string, msg Message) {
 // account may use it; a locked or deleted account gets nothing here
 // either (Personal).
 func (m *Manager) SendMail(user string, msg Message) {
-	m.send(user, KindMail, msg)
+	m.send(user, KindMail, msg, nil)
 }
 
 // SendTo sends a message to every device of one account, in the
 // background, like Broadcast. The KI-Agent uses it for "fertig" and
 // "wartet auf dich"; the message only opens the page, it never approves.
 func (m *Manager) SendTo(user string, msg Message) {
-	m.send(user, KindAgent, msg)
+	m.send(user, KindAgent, msg, nil)
+}
+
+// Delivery is what became of one message to the devices of one account
+// (1.83, AP J): how many devices it went to, how many push services took
+// it, how many no longer knew the subscription (404/410: the device was
+// removed) and how many failed otherwise, with the first error.
+type Delivery struct {
+	Devices   int    `json:"devices"`
+	Delivered int    `json:"delivered"`
+	Gone      int    `json:"gone,omitempty"`
+	Failed    int    `json:"failed,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// SendToReport is SendTo that says what became of the message: it returns
+// the number of devices the message goes to at once; done (may be nil)
+// gets the result in the background once every one of them answered. With
+// no device done is never called.
+func (m *Manager) SendToReport(user string, msg Message, done func(Delivery)) int {
+	return m.send(user, KindAgent, msg, done)
 }
 
 // send sends to the devices of one account that want kind.
-func (m *Manager) send(user, kind string, msg Message) {
+func (m *Manager) send(user, kind string, msg Message, done func(Delivery)) int {
 	if !m.personal(user) {
-		return
+		return 0
 	}
 	m.mirrorTo(user, kind, msg)
 	m.mu.Lock()
 	devices := pick(slices.Clone(m.st.Devices), user, AppOf(msg), kind, msg)
 	m.mu.Unlock()
+	var (
+		mu     sync.Mutex
+		result = Delivery{Devices: len(devices)}
+		left   = len(devices)
+	)
 	for _, d := range devices {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			if err := m.sendTo(ctx, d, msg); err != nil && !errors.Is(err, ErrGone) {
+			err := m.sendTo(ctx, d, msg)
+			switch {
+			case errors.Is(err, ErrGone):
+				// 1.83 (AP J): no longer silent; sendTo removed the device.
+				slog.Info("web push subscription gone, device removed", "device", d.ID, "service", d.Service)
+			case err != nil:
 				slog.Warn("web push not delivered", "device", d.ID, "service", d.Service, "err", err)
+			}
+			mu.Lock()
+			switch {
+			case err == nil:
+				result.Delivered++
+			case errors.Is(err, ErrGone):
+				result.Gone++
+			default:
+				result.Failed++
+				if result.Error == "" {
+					result.Error = err.Error()
+				}
+			}
+			left--
+			last, out := left == 0, result
+			mu.Unlock()
+			if last && done != nil {
+				done(out)
 			}
 		}()
 	}
+	return len(devices)
 }
 
 // sendTo encrypts and posts one message; a subscription the push service

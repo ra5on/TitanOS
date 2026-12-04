@@ -42,7 +42,7 @@ func newPersonalApprovalFixture(t *testing.T) *personalApprovalFixture {
 	return &personalApprovalFixture{personalRunFixture: f, mail: provider, box: box}
 }
 
-// pushesOf are the messages of one kind (approval, result, blocker …).
+// pushesOf are the messages of one kind (approval, result, failure …).
 func (f *personalApprovalFixture) pushesOf(kind string) []personalPush {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -154,7 +154,9 @@ func TestPersonalApproval183ENonBlocking(t *testing.T) {
 		!strings.Contains(bundle[0].Body, "1 Aktion wartet auf deine Freigabe") {
 		t.Fatalf("bundle: %+v", bundle)
 	}
-	if n := len(f.pushes); n != 1 {
+	// 1.83 (AP J): notify_me goes through personalPush too (kind message,
+	// the model's own text); no message per card besides the bundle.
+	if n := len(f.pushes) - len(f.pushesOf(personalPushMessage)); n != 1 {
 		t.Fatalf("the run sent %d messages, want the bundle only: %+v", n, f.pushes)
 	}
 	list := f.approvals(t, "?state=pending")
@@ -255,7 +257,9 @@ func TestPersonalApproval183EReject(t *testing.T) {
 	if len(runs) != 2 || runs[0].Status != "done" || runs[0].ResumeOf != run.ID || len(runs[0].Approvals) != 0 || !strings.Contains(runs[0].Summary, "nicht gesendet") {
 		t.Fatalf("runs: %+v", runs)
 	}
-	if done := f.pushesOf("result"); len(done) != 1 || !strings.Contains(done[0].Body, "nicht gesendet") {
+	// 1.83 (AP J): the report names the rejection by counting what came of
+	// the approvals; the summary of the model only with "Inhalt zeigen".
+	if done := f.pushesOf("result"); len(done) != 1 || !strings.Contains(done[0].Body, "1 Aktion abgelehnt") || strings.Contains(done[0].Body, "Anna") {
 		t.Fatalf("final report: %+v", done)
 	}
 	// The next run of the task proposes the same mail: not queued (24 h).
@@ -454,8 +458,8 @@ func TestPersonalApproval183ERestart(t *testing.T) {
 			t.Fatalf("continuation without 'unbestätigt': %s", in)
 		}
 		runs := f.runs(t, task.ID)
-		if len(runs) != 2 || runs[1].ID != run.ID || runs[1].Status != "done" || runs[0].Status != "done" || len(f.pushesOf("blocker")) != 0 {
-			t.Fatalf("runs: %+v blockers=%d", runs, len(f.pushesOf("blocker")))
+		if len(runs) != 2 || runs[1].ID != run.ID || runs[1].Status != "done" || runs[0].Status != "done" || len(f.pushesOf(personalPushFailure)) != 0 {
+			t.Fatalf("runs: %+v blockers=%d", runs, len(f.pushesOf(personalPushFailure)))
 		}
 		restart(f)
 		f.work(t)

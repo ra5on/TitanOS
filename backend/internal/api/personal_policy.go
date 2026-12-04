@@ -294,7 +294,38 @@ type personalPatch struct {
 
 func (p personalPatch) apply(v *pa.Settings) error {
 	if p.Notifications != nil {
-		v.Notifications = *p.Notifications
+		// 1.83 (AP J): the switches of before are always sent; a new one
+		// left out (an older page) keeps its value.
+		n, old := *p.Notifications, v.Notifications
+		if n.Daily < 0 || n.Daily > personalNotifyDailyMax {
+			return errPersonalInvalid
+		}
+		if n.Reminder == nil {
+			n.Reminder = old.Reminder
+		}
+		if n.Alarm == nil {
+			n.Alarm = old.Alarm
+		}
+		if n.ShowContent == nil {
+			n.ShowContent = old.ShowContent
+		}
+		if n.Daily == 0 {
+			n.Daily = old.Daily
+		}
+		// Defaults are not stored (an older version reads the same).
+		if n.Reminder != nil && *n.Reminder {
+			n.Reminder = nil
+		}
+		if n.Alarm != nil && *n.Alarm {
+			n.Alarm = nil
+		}
+		if n.ShowContent != nil && !*n.ShowContent {
+			n.ShowContent = nil
+		}
+		if n.Daily == personalNotifyDaily {
+			n.Daily = 0
+		}
+		v.Notifications = n
 	}
 	if p.Theme != nil {
 		if !slices.Contains([]string{"system", "light", "dark"}, *p.Theme) {

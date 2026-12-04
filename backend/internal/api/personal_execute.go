@@ -8,9 +8,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/notify"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
-	"github.com/ra5on/TitanOS/backend/internal/webpush"
 )
 
 var errPersonalDuplicate = errors.New("another job already attempted this native action")
@@ -41,6 +39,7 @@ func (s *Server) personalClaim() (string, error) {
 		leaseID := ""
 		var recovered, restarted string
 		var notifyRecovery bool
+		var recoveryPush personalPush
 		// 1.83 (AP D): due times follow the Agent's clock (retries after a
 		// pause, reminders of paused tasks); real time outside tests.
 		now := s.personalNow()
@@ -147,14 +146,15 @@ func (s *Server) personalClaim() (string, error) {
 				j.Error = "effect_unconfirmed"
 				// 1.83 (AP D.4): a job of a task's run is reported once, by the
 				// escalation of the run it ends.
-				notifyRecovery = a.Settings.Notifications.Blocker && !a.isTaskJob(j)
+				recoveryPush, notifyRecovery = s.personalJobPush(a, j, "failed")
+				notifyRecovery = notifyRecovery && !a.isTaskJob(j)
 				personalAudit(j, a.Plans[j.ID], "uncertain")
 				j.Updated = time.Now().UTC()
 				a.Plans[j.ID].Claim = ""
 				return nil
 			})
 			if err == nil && notifyRecovery {
-				s.personalNotice(u, recovered, "failed")
+				s.personalPush(u, recoveryPush)
 			}
 			continue
 		}
@@ -166,36 +166,6 @@ func (s *Server) personalClaim() (string, error) {
 	return "", nil
 }
 
-func (s *Server) personalNotice(u auth.User, id, status string) {
-	current, ok := s.opts.Users.Get(u.Name)
-	if !ok || current.Disabled || personalKey(current) != personalKey(u) {
-		return
-	}
-	body := "Ein Auftrag hat ein Ergebnis."
-	if status == "waiting" {
-		body = "Ein Auftrag benötigt deine Freigabe."
-	} else if status == "failed" {
-		body = "Ein Auftrag benötigt deine Aufmerksamkeit."
-	}
-	link := "/agent?job=" + id
-	if s.personal.onPush != nil {
-		s.personal.onPush(personalPush{user: u, Kind: status, Link: link}) // tests
-	}
-	// 1.39: no push while an Agent window of the account is in view, on
-	// this or any other device; that window shows the job itself. 1.42
-	// (owner 28.11.2026: "Ich hatte die ganze Zeit den Agent offen, aber
-	// trotzdem legt er mir … Benachrichtigungen an"): no entry in the bell
-	// either – the open window already shows the result.
-	if s.personalLooking(personalKey(current), time.Now()) {
-		return
-	}
-	if s.opts.Notify != nil && u.Role.CanAdminister() {
-		s.opts.Notify.NotifyTo(notify.Info, "personal_agent_"+status, "", []notify.Target{{User: u.Name, Bell: true}}, false, notify.About{Ref: "agent", Link: link})
-	}
-	if s.opts.WebPush != nil {
-		s.opts.WebPush.SendTo(u.Name, webpush.Message{Title: "Agent", Body: body, URL: link, Tag: "personal-agent-" + id})
-	}
-}
 func (s *Server) personalLeaseOwner(token string) (personalLease, auth.User, error) {
 	rt := &s.personal
 	rt.mu.Lock()
@@ -496,6 +466,7 @@ func (s *Server) personalFence(ctx context.Context, u auth.User, id, token strin
 func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa.Preview, result pa.Result) (bool, error) {
 	again := false
 	notice := ""
+	var push personalPush
 	var proposed []string
 	err := s.personalTxn(u, true, func(a *personalAccount) error {
 		// Proposals of the model become jobs of the same chat once the
@@ -666,8 +637,14 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 				notice = "" // the final report of the task (personalSettleRuns)
 			}
 		}
-		if notice == "done" && !a.Settings.Notifications.Result || notice == "failed" && !a.Settings.Notifications.Blocker || notice == "waiting" && !a.Settings.Notifications.Approval {
-			notice = ""
+		if notice != "" {
+			// 1.83 (AP J): the class and text of the message (chat answer,
+			// approval, failure or the result of a run without the person)
+			// and its switch.
+			var on bool
+			if push, on = s.personalJobPush(a, j, notice); !on {
+				notice = ""
+			}
 		}
 		if !again {
 			p.Claim = ""
@@ -675,7 +652,7 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 		return nil
 	})
 	if err == nil && notice != "" {
-		s.personalNotice(u, id, notice)
+		s.personalPush(u, push)
 	}
 	_ = proposed
 	return again, err

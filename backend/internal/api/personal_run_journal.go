@@ -64,6 +64,9 @@ type personalRunJournal struct {
 	Answer  string             `json:"answer,omitempty"`
 	// Resume is the data a continuation gets (plan, steps, short results).
 	Resume string `json:"resume,omitempty"`
+	// Notices (1.83, AP J) note pushes of the run that reached no device
+	// (none registered, failed, quiet hours); the bell kept them.
+	Notices []personalRunNote `json:"notices,omitempty"`
 }
 
 // personalRunCtx is the run an answer of a scheduled job belongs to: set
@@ -401,6 +404,31 @@ func personalRunJournalWrite(root *os.Root, key string, run pa.RunRecord, entrie
 	}
 	personalRunRotate(root, key, time.Now(), run.ID)
 	return nil
+}
+
+// personalRunJournalNote adds a note about a push to the journal of a run
+// (made for a run without one, e.g. a reminder's).
+func personalRunJournalNote(root *os.Root, key string, run pa.RunRecord, note personalRunNote) error {
+	if !personalRunFileOK(run.ID) {
+		return errPersonalInvalid
+	}
+	if err := root.MkdirAll(personalRunDir(key), 0700); err != nil {
+		return err
+	}
+	j, err := personalRunJournalRead(root, key, run.ID)
+	if err != nil || j.Run.ID != run.ID {
+		run.ToolCalls, run.ProposalKeys = nil, nil
+		j = personalRunJournal{Run: run}
+	}
+	j.Notices = append(j.Notices, note)
+	if len(j.Notices) > personalRunNotesMax {
+		j.Notices = j.Notices[len(j.Notices)-personalRunNotesMax:]
+	}
+	data, err := personalRunJournalBound(&j)
+	if err != nil {
+		return err
+	}
+	return volumedata.Write(root, personalRunFile(key, run.ID), data)
 }
 
 // personalRunJournalBound shortens the oldest results first, then drops

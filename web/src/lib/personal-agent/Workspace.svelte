@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { personalMenu } from './menu.ts';
 
 	import Icon, { type IconName } from '#lib/components/Icon.svelte';
@@ -51,6 +52,7 @@
 	import Start from './Start.svelte';
 	import Trail, { type TrailMode } from './Trail.svelte';
 	import { startPresence } from './presence.ts';
+	import NoticeBanner from './NoticeBanner.svelte';
 	import SettingsView from './SettingsView.svelte';
 	import OfficeTools from './OfficeTools.svelte';
 	import './personal.css';
@@ -1145,6 +1147,8 @@
 					}}><Icon name="refresh" /></button
 				>
 			</div>{/if}
+		<!-- 1.83 (AP J): reminders, alarms, approvals and failures also here. -->
+		<NoticeBanner notices={snapshot?.notices} onopen={(link) => void goto(link)} />
 		{#if !snapshot}<p class="pa-muted pa-pane">{msg('loading')}</p>
 		{:else if tab === 'settings'}<SettingsView
 				{snapshot}

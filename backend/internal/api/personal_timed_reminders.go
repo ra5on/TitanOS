@@ -10,9 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/notify"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
-	"github.com/ra5on/TitanOS/backend/internal/webpush"
 )
 
 const (
@@ -39,9 +37,11 @@ type personalReminder struct {
 	Due                           time.Time
 	Claimed                       time.Time
 	// Run is the record of this occurrence (1.83, B.2); English the
-	// language of the push for the person.
+	// language of the push for the person. Muted (1.83, AP J): the switch
+	// "Erinnerungen" is off – no push, no bell, the receipt says so.
 	Run     string
 	English bool
+	Muted   bool
 }
 
 func personalReminderTitle(r personalReminder) string {
@@ -145,7 +145,8 @@ func personalClaimReminder(a *personalAccount, t *pa.Task, now time.Time, zone *
 		tag = fmt.Sprintf("personal-agent-remind-%s-manual-%d", t.ID, due.UnixNano())
 	}
 	return personalReminder{ID: t.ID, Original: t.Text, Text: text, Due: due, Claimed: receipt.Claimed,
-		Link: "/agent?task=" + url.QueryEscape(t.ID), Tag: tag, Run: run.ID, English: english}, true
+		Link: "/agent?task=" + url.QueryEscape(t.ID), Tag: tag, Run: run.ID, English: english,
+		Muted: !personalPushOn(a.Settings.Notifications, personalPushReminder)}, true
 }
 
 func personalCurrentReminder(a *personalAccount, remind personalReminder) *pa.Task {
@@ -170,7 +171,10 @@ func (s *Server) personalReminderDispatch(u auth.User, remind personalReminder, 
 		return err
 	}
 	status := "cancelled"
-	if active {
+	switch {
+	case active && remind.Muted:
+		status = "muted"
+	case active:
 		status = "unavailable"
 		if send(u, remind) {
 			status = "submitted"
@@ -196,6 +200,8 @@ func (s *Server) personalReminderDispatch(u auth.User, remind personalReminder, 
 				r.Status = "done"
 			case "unavailable":
 				r.Status, r.Error = "failed", "no_channel"
+			case "muted":
+				r.Status, r.Error = "skipped", "notice_off"
 			default:
 				r.Status, r.Error = "cancelled", "reminder_changed"
 			}
@@ -204,26 +210,11 @@ func (s *Server) personalReminderDispatch(u auth.User, remind personalReminder, 
 	})
 }
 
+// personalSendReminder hands a reminder to personalPush: push and bell,
+// also while the Agent is in view (1.83, AP J; before: B.1).
 func (s *Server) personalSendReminder(u auth.User, reminder personalReminder) bool {
-	current, ok := s.opts.Users.Get(u.Name)
-	if !ok || current.Disabled || personalKey(current) != personalKey(u) {
-		return false
-	}
-	submitted := false
-	// Do not suppress a timed reminder when the Agent is in view.
-	if s.opts.Notify != nil && current.Role.CanAdminister() {
-		s.opts.Notify.NotifyTo(notify.Info, "personal_agent_reminder", reminder.Text,
-			[]notify.Target{{User: current.Name, Bell: true}}, false,
-			notify.About{Ref: "agent", Link: reminder.Link})
-		submitted = true
-	}
-	if s.opts.WebPush != nil {
-		s.opts.WebPush.SendTo(current.Name, webpush.Message{
-			Title: personalReminderTitle(reminder), Body: reminder.Text, URL: reminder.Link, Tag: reminder.Tag,
-		})
-		submitted = true
-	}
-	return submitted
+	return s.personalPush(u, personalPush{Kind: personalPushReminder, Title: personalReminderTitle(reminder), Body: reminder.Text,
+		Link: reminder.Link, Tag: reminder.Tag, RunID: reminder.Run, High: true})
 }
 
 // personalReminderAction accepts only a browser session belonging to the

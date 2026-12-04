@@ -10,7 +10,6 @@
 </script>
 
 <script lang="ts">
-	import PushDevices from '#lib/components/PushDevices.svelte';
 	import { onMount, tick } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import { apiErrorText } from '#lib/i18n/index.svelte.ts';
@@ -21,6 +20,7 @@
 	import MemoryList from './MemoryList.svelte';
 	import ReadingRights from './ReadingRights.svelte';
 	import UnattendedSettings from './UnattendedSettings.svelte';
+	import NoticeSettings from './NoticeSettings.svelte';
 	import { isRead } from './reading.ts';
 	import ModelSettings from './ModelSettings.svelte';
 	import AnswerSettings from './AnswerSettings.svelte';
@@ -147,30 +147,8 @@
 	</details>
 	<details class="pa-settings-card" bind:open={opened.notices}>
 		<summary><Icon name="bell" />{msg('notices')}</summary>
-		{#each ['result', 'blocker', 'approval'] as v}<label class="pa-toggle"
-				><input
-					type="checkbox"
-					checked={(snapshot.settings.notifications ?? {
-						result: true,
-						blocker: true,
-						approval: true,
-					})[v as 'result' | 'blocker' | 'approval']}
-					disabled={pending}
-					onchange={(e) =>
-						void onsave({
-							notifications: {
-								result: true,
-								blocker: true,
-								approval: true,
-								...snapshot.settings.notifications,
-								[v]: e.currentTarget.checked,
-							},
-						}).catch(() => {})}
-				/>{msg('notice.' + v)}</label
-			>{/each}
-		<!-- 1.39: notifications on this device from inside the Agent – iOS asks
-		     only from a tap in the app on the home screen. -->
-		<div class="pa-push"><PushDevices personal bare /></div>
+		<!-- 1.83 (AP J): switches, quiet hours, delivery state, devices. -->
+		{#if opened.notices}<NoticeSettings settings={snapshot.settings} {pending} {onsave} />{/if}
 	</details>
 	<details class="pa-settings-card" data-section="memory" bind:open={opened.memory}>
 		<summary><Icon name="book" />{msg('memory')}</summary>{#if opened.memory}<MemoryList />{/if}

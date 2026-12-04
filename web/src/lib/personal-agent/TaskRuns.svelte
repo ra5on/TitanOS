@@ -402,7 +402,20 @@
 								</details>
 							</li>{/each}
 					</ol>
-				{:else if !detail.log && detail.ended}<p class="pa-muted">{msg('run.noLog')}</p>{/if}
+				{:else if !detail.log && detail.ended && !detail.notices?.length}<p class="pa-muted">
+						{msg('run.noLog')}
+					</p>{/if}
+				<!-- 1.83 (AP J): pushes of the run that reached no device. -->
+				{#if detail.notices?.length}<h3>{msg('run.notices')}</h3>
+					<ul class="pa-notice-log">
+						{#each detail.notices as note, i (i)}<li>
+								<Icon name={note.status === 'quiet' ? 'moon' : 'warning'} size={14} /><span
+									><b>{msg('notice.kind.' + note.kind)}</b> · {msg(
+										'notice.status.' + note.status,
+									)}{note.error ? ' · ' + note.error : ''}<small>{when(note.at)}</small></span
+								>
+							</li>{/each}
+					</ul>{/if}
 				{#if detail.chatId}<button
 						class="pa-link"
 						onclick={() => detail?.chatId && onopen?.(detail.chatId)}>{msg('run.openChat')}</button

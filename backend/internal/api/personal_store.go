@@ -19,6 +19,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/nettest"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 	"github.com/ra5on/TitanOS/backend/internal/volumedata"
+	"github.com/ra5on/TitanOS/backend/internal/webpush"
 )
 
 // A plan and consent belong to exactly one job. The submitted request stays immutable for
@@ -124,7 +125,14 @@ type personalRuntime struct {
 	// roundTime bounds one model round (zero: 4 minutes; tests shorten it).
 	outbox    []personalPush
 	roundTime time.Duration
-	onPush    func(personalPush) // tests: every task message decided
+	onPush    func(personalPush) // tests: every message decided
+	// 1.83 (AP J): the last deliveries and today's notify_me per account
+	// (RAM only, guarded by notifyMu); sendPush replaces the push services
+	// in tests.
+	notifyMu  sync.Mutex
+	notifyLog map[string][]personalDelivery
+	notifyDay map[string]personalNotifyDay
+	sendPush  func(user string, msg webpush.Message, done func(webpush.Delivery)) int
 
 	watch      sync.Mutex
 	watchDue   map[string]time.Time

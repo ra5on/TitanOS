@@ -265,6 +265,7 @@ func (s *Server) personalTaskRuns(w http.ResponseWriter, r *http.Request) {
 			detail.ToolCalls = personalRunToolCalls(j.Entries)
 			detail.Entries = j.Entries
 			detail.Answer = j.Answer
+			detail.Notices = j.Notices
 		} else {
 			detail.Log = false
 		}
@@ -282,4 +283,5 @@ type personalRunDetail struct {
 	pa.RunRecord
 	Entries []personalRunEntry `json:"entries,omitempty"`
 	Answer  string             `json:"answer,omitempty"`
+	Notices []personalRunNote  `json:"notices,omitempty"`
 }

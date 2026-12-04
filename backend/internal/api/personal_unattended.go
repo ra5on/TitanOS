@@ -452,12 +452,32 @@ func (st *personalTurnState) argsBacked(args json.RawMessage) []string {
 
 // ---------- settings ----------
 
+// personalUnattendedOnlyQuiet: a save of the quiet hours alone.
+func personalUnattendedOnlyQuiet(in *pa.Unattended) bool {
+	return in.Enabled == nil && in.ResumeAuto == nil && in.ApprovalDays == 0 && in.MaxPending == 0 &&
+		in.MaxPendingAccount == 0 && len(in.Classes) == 0 && len(in.Foreign) == 0
+}
+
 // personalUnattendedPatch checks a saved section and keeps it in bounds.
 // The first save of an account fills in the defaults of the table, also
 // for "after foreign content" (E.2: from then on the new rules apply).
 // What a save leaves out keeps its value (never looser by omission); an
 // empty quietHours ("" to "") removes them.
 func personalUnattendedPatch(in *pa.Unattended, before *pa.Unattended) (*pa.Unattended, error) {
+	if in.QuietHours != nil && personalUnattendedOnlyQuiet(in) && (before == nil || personalUnattendedOnlyQuiet(before)) {
+		// 1.83 (AP J): the quiet hours of Einstellungen › Mitteilungen on
+		// an account without the section keep its rules of before (no
+		// table filled in, "after foreign content" still follows
+		// change.free).
+		q := *in.QuietHours
+		switch {
+		case q.From == "" && q.To == "":
+			return nil, nil
+		case !personalClockOK(q.From) || !personalClockOK(q.To) || q.From == q.To:
+			return nil, errPersonalInvalid
+		}
+		return &pa.Unattended{QuietHours: &q}, nil
+	}
 	out := pa.Unattended{Enabled: in.Enabled, ResumeAuto: in.ResumeAuto, ApprovalDays: in.ApprovalDays,
 		MaxPending: in.MaxPending, MaxPendingAccount: in.MaxPendingAccount}
 	if before != nil {

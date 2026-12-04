@@ -171,6 +171,14 @@ type NoticePrefs struct {
 	Result   bool `json:"result"`
 	Blocker  bool `json:"blocker"`
 	Approval bool `json:"approval"`
+	// 1.83 (AP J), all additive: Reminder and Alarm are on while nil (older
+	// files); ShowContent lets a push carry the content (a summary, what
+	// an approval is about), off while nil; Daily bounds the messages of
+	// notify_me per day (0: 20, 1–100).
+	Reminder    *bool `json:"reminder,omitempty"`
+	Alarm       *bool `json:"alarm,omitempty"`
+	ShowContent *bool `json:"showContent,omitempty"`
+	Daily       int   `json:"daily,omitempty"`
 }
 type Settings struct {
 	Notifications NoticePrefs       `json:"notifications"`
@@ -225,7 +233,9 @@ type Unattended struct {
 	// MaxPendingAccount bounds the open approvals of all runs, 1–200.
 	MaxPendingAccount int   `json:"maxPendingAccount,omitempty"`
 	ResumeAuto        *bool `json:"resumeAuto,omitempty"`
-	// QuietHours are kept only; push respects them from AP J on.
+	// QuietHours hold back the push of results (and of notify_me) from
+	// AP J on; reminders, alarms, approvals and failures still go out, the
+	// bell keeps everything.
 	QuietHours *QuietHours `json:"quietHours,omitempty"`
 }
 

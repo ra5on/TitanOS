@@ -59,7 +59,7 @@ export type Capability = {
 };
 export type Settings = {
 	rights: Record<string, Level>;
-	notifications?: { result: boolean; blocker: boolean; approval: boolean };
+	notifications?: NoticePrefs;
 	paused: boolean;
 	theme: 'system' | 'light' | 'dark';
 	motion: 'full' | 'subtle' | 'off';
@@ -74,6 +74,40 @@ export type Settings = {
 	/** 1.83 (AP E): "Selbstständige Läufe"; missing on accounts of older versions. */
 	unattended?: Unattended;
 };
+/** The switches of Einstellungen › Mitteilungen; 1.83 (AP J) adds reminder
+ * and alarm (on while missing), showContent (off while missing) and the
+ * daily limit of notify_me (0 or missing: 20). */
+export type NoticePrefs = {
+	result: boolean;
+	blocker: boolean;
+	approval: boolean;
+	reminder?: boolean;
+	alarm?: boolean;
+	showContent?: boolean;
+	daily?: number;
+};
+/** 1.83 (AP J): what became of one message of the Agent (RAM of titand). */
+export type Delivery = {
+	id: string;
+	at: string;
+	kind: 'reminder' | 'alarm' | 'approval' | 'failure' | 'result' | 'message' | 'chat';
+	title: string;
+	body: string;
+	link?: string;
+	status: 'pending' | 'sent' | 'partial' | 'failed' | 'gone' | 'no_devices' | 'quiet' | 'bell';
+	bell?: boolean;
+	devices?: number;
+	delivered?: number;
+	error?: string;
+};
+export type NotifyState = {
+	deliveries: Delivery[];
+	devices: number;
+	notifyMe: { used: number; limit: number };
+};
+export function notifyState() {
+	return api.get<NotifyState>(base + '/notify-state');
+}
 /** 1.83 (AP E.2): the risk classes of capabilities, lowest risk first. */
 export const RISK_CLASSES = ['read', 'own_low', 'own_change', 'critical'] as const;
 export type RiskClass = (typeof RISK_CLASSES)[number];
@@ -125,7 +159,15 @@ export function getTuning() {
 export function saveTuning(model: string, think: string, context: number) {
 	return api.put<Tuning>(base + '/tuning', { model, think, context });
 }
-export type State = { chats: Chat[]; jobs: Job[]; capabilities: Capability[]; settings: Settings };
+export type State = {
+	chats: Chat[];
+	jobs: Job[];
+	capabilities: Capability[];
+	settings: Settings;
+	/** 1.83 (AP J): reminders, alarms, approvals and failures of the last day
+	 * the open window shows as a banner until acknowledged. */
+	notices?: Delivery[];
+};
 export type Action = 'approve' | 'pause' | 'resume' | 'seen' | 'cancel';
 export type Skill = {
 	id: string;
@@ -247,7 +289,7 @@ export type ReminderDecision = 'done' | '10min' | '1h' | 'tomorrow';
 export type TaskAction = 'agent' | 'remind';
 export type ReminderRun = {
 	due: string;
-	status: 'uncertain' | 'missed' | 'cancelled' | 'unavailable' | 'submitted';
+	status: 'uncertain' | 'missed' | 'cancelled' | 'unavailable' | 'submitted' | 'muted';
 	submitted?: string;
 	decision?: ReminderDecision;
 };
@@ -380,6 +422,8 @@ export type RunRecord = {
 export type RunDetail = RunRecord & {
 	entries?: { attempt: number; tool: string; ok: boolean; ms: number; foreign?: boolean }[];
 	answer?: string;
+	/** 1.83 (AP J): pushes of the run that reached no device. */
+	notices?: { at: string; kind: string; status: string; error?: string }[];
 };
 /** 1.76: the groups of NAS messages a task can start on (owners and administrators). */
 export const EVENT_GROUPS = [
