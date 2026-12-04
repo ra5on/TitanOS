@@ -2,10 +2,11 @@ package api
 
 import (
 	"encoding/json"
-	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
-	pimstore "github.com/ra5on/TitanOS/backend/internal/pim/store"
 	"strings"
 	"testing"
+	"time"
+
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 )
 
 func TestPersonal183ActionParamsRepro(t *testing.T) {
@@ -45,20 +46,17 @@ func TestPersonal183FalseWritePromiseRepro(t *testing.T) {
 }
 
 func TestPersonal183ReminderRecoversThroughBroker(t *testing.T) {
-	ts, pim, model, _ := personalNetFixture(t)
-	if _, err := pim.CreateCollection(pimstore.Tasks, "alex", "backup", pimstore.Meta{Name: "Backup"}); err != nil {
-		t.Fatal(err)
-	}
+	ts, _, model, _ := personalNetFixture(t)
 	promise := "Wird gleich eingetragen – bitte freigeben."
-	model.add(personalTextReply(promise), personalTextReply(`{"action":"tasks_create","params":{"title":"Backups einrichten"}}`), personalTextReply("Die Aufgabe wartet auf deine Freigabe."))
-	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "r183", Tool: "chat.ask", Prompt: "Erinnere mich um 20:25 Uhr an Backups einrichten."})
+	model.add(personalTextReply(promise), personalTextReply(`{"action":"schedule_create","params":{"kind":"remind","title":"Backups","text":"Backups einrichten","when":"`+time.Now().In(ts.server.personalZone()).AddDate(0, 0, 1).Format(time.DateOnly)+`T20:25"}}`), personalTextReply("Die Erinnerung wird vorbereitet."))
+	j := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs", pa.Request{RequestID: "r183", Tool: "chat.ask", Prompt: "Erinnere mich morgen um 20:25 Uhr an Backups einrichten."})
 	workOne(t, ts.server)
 	child := personalChild(t, ts, j.ID)
-	if child.Request.Tool != "reminders.create" {
+	if child.Request.Tool != personalScheduleRemind {
 		t.Fatalf("unexpected child tool %q", child.Request.Tool)
 	}
 	got := personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+j.ID, nil)
-	if got.Result == nil || strings.Contains(got.Result.Text, "tasks_create") {
+	if got.Result == nil || strings.Contains(got.Result.Text, "schedule_create") {
 		t.Fatalf("answer: %+v", got.Result)
 	}
 	model.mu.Lock()
@@ -67,7 +65,7 @@ func TestPersonal183ReminderRecoversThroughBroker(t *testing.T) {
 		t.Fatalf("no correction turn, got %d", len(model.requests))
 	}
 	for _, m := range model.requests[1].Messages {
-		if m.Role == "user" && strings.Contains(m.Content, "Rufe tasks_create") {
+		if m.Role == "user" && strings.Contains(m.Content, "Rufe schedule_create") {
 			return
 		}
 	}

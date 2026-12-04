@@ -211,6 +211,7 @@ type Task struct {
 	Text         string       `json:"text,omitempty"`
 	LastReminder *ReminderRun `json:"lastReminder,omitempty"`
 	SnoozedUntil time.Time    `json:"snoozedUntil,omitzero"`
+	CreatedBy    string       `json:"createdBy,omitempty"`
 }
 
 // ReminderRun records submission to the configured notification channels,

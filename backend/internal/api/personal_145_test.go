@@ -659,7 +659,8 @@ func TestPersonalAgentEveryCapability(t *testing.T) {
 	for _, mt := range all {
 		byCap[mt.Cap] = append(byCap[mt.Cap], mt)
 	}
-	never := map[string]pa.Level{"calendar.create": pa.Never, "contacts.create": pa.Never, "reminders.create": pa.Never}
+	never := map[string]pa.Level{"calendar.create": pa.Never, "contacts.create": pa.Never, "reminders.create": pa.Never,
+		personalScheduleRemind: pa.Never, personalScheduleAgent: pa.Never}
 	for _, c := range personalAgentCaps {
 		never[c.ID] = pa.Never
 	}

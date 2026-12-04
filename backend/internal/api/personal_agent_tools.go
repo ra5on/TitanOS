@@ -228,7 +228,7 @@ var personalToolDE = map[string]string{
 	"contacts_update":      "Einen Kontakt ändern; id aus contacts_search. Beispiel: {\"id\":\"card:kontakte/abc.vcf\",\"org\":\"Firma GmbH\"}",
 	"contacts_delete":      "Einen Kontakt löschen, nur wenn die Person es will. Beispiel: {\"id\":\"card:kontakte/abc.vcf\"}",
 	"tasks_list":           "Die Erinnerungen (Aufgaben) der Person mit ihren Listen. Beispiel: {\"status\":\"open\"}",
-	"tasks_create":         "Eine Erinnerung (Aufgabe ohne feste Uhrzeit im Kalender) anlegen. Beispiel: {\"title\":\"Müll rausbringen\",\"due\":\"2026-12-02T19:00\"}",
+	"tasks_create":         `Aufgabe ohne Alarm in der Aufgabenliste. Für eine Erinnerung zu einer Uhrzeit schedule_create nutzen. Beispiel: {"title":"Müll rausbringen","due":"2026-12-02"}`,
 	"tasks_update":         "Eine Erinnerung ändern; id aus tasks_list. Beispiel: {\"id\":\"task:liste/abc.ics\",\"due\":\"2026-12-03\"}",
 	"tasks_complete":       "Eine Erinnerung abhaken. Beispiel: {\"id\":\"task:liste/abc.ics\"}",
 	"tasks_delete":         "Eine Erinnerung löschen, nur wenn die Person es will. Beispiel: {\"id\":\"task:liste/abc.ics\"}",
@@ -377,6 +377,7 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	out = append(out, s.personalNetModelTools(u)...)
 	out = append(out, s.personalNotesModelTools(u)...)
 	out = append(out, s.personalInsightModelTools(u)...)
+	out = append(out, personalScheduleCreateModel(u, []string{personalRemindAction, "agent"}))
 	return out
 }
 

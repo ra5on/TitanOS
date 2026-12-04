@@ -75,7 +75,8 @@ type personalAccount struct {
 	Tasks []pa.Task `json:"tasks,omitempty"`
 	// TaskOrigins is the address each task was made from (for links in
 	// its runs); kept apart so that the task list never shows it.
-	TaskOrigins map[string]string `json:"taskOrigins,omitempty"`
+	TaskOrigins   map[string]string     `json:"taskOrigins,omitempty"`
+	ScheduleQuota personalScheduleQuota `json:"scheduleQuota,omitzero"`
 }
 
 func newPersonalAccount() personalAccount {

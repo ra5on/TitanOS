@@ -1,0 +1,247 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
+)
+
+const personalScheduleDailyMax = 10
+
+var errPersonalScheduleQuota = errors.New("höchstens 10 neue Zeitpläne pro Konto und Tag durch den Agenten")
+
+type personalScheduleQuota struct {
+	Day   string `json:"day"`
+	Count int    `json:"count"`
+}
+
+func init() {
+	registerPersonalTools(func(s *Server) []personalTool {
+		return []personalTool{
+			{ID: personalScheduleRemind, Title: "Erinnerung mit Uhrzeit anlegen", App: "agent",
+				Default: pa.Auto, Preferred: pa.Auto, Prepare: s.personalPrepareSchedule,
+				Apply: s.personalApplySchedule, Check: s.personalCheckSchedule},
+			{ID: personalScheduleAgent, Title: "Geplanten Agent-Auftrag anlegen", App: "agent",
+				Default: pa.Ask, Preferred: pa.Ask, Prepare: s.personalPrepareSchedule,
+				Apply: s.personalApplySchedule, Check: s.personalCheckSchedule,
+				MustApprove: func(pa.Preview) bool { return true }},
+		}
+	})
+}
+
+func personalScheduleShape(u auth.User, kinds []string) map[string]any {
+	short := func(n int) map[string]any { return map[string]any{"type": "string", "maxLength": n} }
+	arr := func(items map[string]any, max int) map[string]any {
+		return map[string]any{"type": "array", "items": items, "minItems": 1, "maxItems": max}
+	}
+	props := map[string]any{
+		"kind":   map[string]any{"type": "string", "enum": kinds},
+		"title":  short(personalTaskTitle),
+		"text":   short(300),
+		"prompt": short(personalTaskPrompt),
+		"when":   short(16),
+		"cron":   short(100),
+		"repeat": schema(map[string]any{
+			"every":    map[string]any{"type": "string", "enum": []string{"day", "weekday", "week", "month", "year", "hours"}},
+			"times":    arr(short(5), personalTaskTimes),
+			"days":     arr(map[string]any{"type": "integer", "minimum": 0, "maximum": 6}, 7),
+			"interval": map[string]any{"type": "integer", "minimum": 1, "maximum": 365},
+			"start":    short(10), "until": short(10),
+		}, "every", "times"),
+	}
+	if u.Role.CanAdminister() {
+		props["on_event"] = arr(short(30), len(personalEventGroups))
+	}
+	return schema(props, "kind", "title")
+}
+
+func personalScheduleCreateModel(u auth.User, kinds []string) *personalModelTool {
+	desc := `Erinnerung oder Auftrag planen. Ortszeit; genau eines aus when/repeat/cron. Beispiel: {"kind":"remind","title":"Backups","text":"Backups einrichten","when":"2026-12-03T20:25"}`
+	cap := personalScheduleRemind
+	if len(kinds) == 1 && kinds[0] == "agent" {
+		cap = personalScheduleAgent
+		desc = `Auftrag mit Freigabe planen. Beispiel: {"kind":"agent","title":"Postfach","prompt":"Fasse Absender zusammen","repeat":{"every":"day","times":["08:00"]}}`
+	}
+	if u.Role.CanAdminister() {
+		desc = strings.Replace(desc, " Beispiel:", " Auch on_event. Beispiel:", 1)
+	}
+	return &personalModelTool{Name: "schedule_create", Cap: cap, Area: "schedules", Change: true,
+		Description: desc, Params: personalScheduleShape(u, kinds)}
+}
+
+func personalParseScheduleRequest(u auth.User, r pa.Request, now time.Time, zone *time.Location) (personalTaskInput, time.Time, error) {
+	var wrapper personalCall
+	if err := toolcatalog.DecodeArgs(r.Args, &wrapper); err != nil {
+		return personalTaskInput{}, time.Time{}, err
+	}
+	if wrapper.Tool != "schedule_create" {
+		return personalTaskInput{}, time.Time{}, errPersonalInvalid
+	}
+	var in personalScheduleInput
+	if err := toolcatalog.DecodeArgs(wrapper.Args, &in); err != nil {
+		return personalTaskInput{}, time.Time{}, err
+	}
+	if r.Tool != personalScheduleCap(in.Kind) {
+		return personalTaskInput{}, time.Time{}, errPersonalDenied
+	}
+	return in.task(u, now, zone)
+}
+
+func (s *Server) personalCheckSchedule(_ context.Context, u auth.User, r pa.Request) error {
+	_, _, err := personalParseScheduleRequest(s.personalFresh(u), r, time.Now(), s.personalZone())
+	return err
+}
+
+type personalSchedulePreview struct {
+	Kind  string            `json:"kind"`
+	Input personalTaskInput `json:"input"`
+	Next  time.Time         `json:"next,omitzero"`
+}
+
+func personalScheduleNextText(next time.Time, zone *time.Location) string {
+	if next.IsZero() {
+		return "bei gewählten NAS-Meldungen"
+	}
+	return fmt.Sprintf("nächster Lauf: %s (%s)", next.In(zone).Format("02.01.2006 15:04"), zone.String())
+}
+
+func (s *Server) personalPrepareSchedule(_ context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
+	zone := s.personalZone()
+	in, next, err := personalParseScheduleRequest(s.personalFresh(u), r, time.Now(), zone)
+	if err != nil {
+		return pa.Preview{}, err
+	}
+	data, err := json.Marshal(personalSchedulePreview{Kind: in.taskAction(), Input: in, Next: next.UTC()})
+	if err != nil {
+		return pa.Preview{}, err
+	}
+	desc := in.Prompt
+	if in.taskAction() == personalRemindAction {
+		desc = in.taskText()
+	}
+	details := in.Title + " · " + personalScheduleNextText(next, zone) + "\n" + desc
+	if len(in.On) > 0 {
+		details += "\nNAS-Meldungen: " + strings.Join(in.On, ", ")
+	} else {
+		details += "\nZeitplan: " + personalScheduleRuleText(in.Repeat)
+	}
+	return pa.Preview{Title: s.personal.tools[r.Tool].Title, Text: details, Data: data}, nil
+}
+
+func personalScheduleRuleText(r pa.Repeat) string {
+	var rule string
+	switch r.Kind {
+	case "once":
+		rule = "einmalig"
+	case "days":
+		if r.Every == 1 {
+			rule = "täglich"
+		} else {
+			rule = fmt.Sprintf("alle %d Tage", r.Every)
+		}
+	case "weekdays":
+		names := []string{"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"}
+		var ds []string
+		for _, d := range r.Days {
+			ds = append(ds, names[d])
+		}
+		rule = strings.Join(ds, ", ")
+	case "monthly":
+		rule = fmt.Sprintf("alle %d Monate", r.Every)
+	case "yearly":
+		rule = "jährlich"
+	case "hours":
+		rule = fmt.Sprintf("alle %d Stunden", r.Every)
+	}
+	rule += " · " + strings.Join(r.Times, ", ") + " · Start " + r.Start
+	if r.EndDate != "" {
+		rule += " · bis " + r.EndDate
+	}
+	return rule
+}
+
+func personalScheduleIdentity(in personalTaskInput) string {
+	return personalDigest([]any{in.taskAction(), in.Title, in.Prompt, in.taskText(), in.Repeat, in.On})
+}
+
+func (s *Server) personalApplySchedule(ctx context.Context, u auth.User, r pa.Request, preview pa.Preview) (pa.Result, error) {
+	if err := ctx.Err(); err != nil {
+		return pa.Result{}, err
+	}
+	now, zone := time.Now(), s.personalZone()
+	fresh := s.personalFresh(u)
+	in, next, err := personalParseScheduleRequest(fresh, r, now, zone)
+	if err != nil {
+		return pa.Result{}, err
+	}
+	var approved personalSchedulePreview
+	if json.Unmarshal(preview.Data, &approved) != nil || approved.Kind != in.taskAction() ||
+		personalScheduleIdentity(approved.Input) != personalScheduleIdentity(in) || !approved.Next.Equal(next) {
+		// In particular: do not change from today's to tomorrow's schedule
+		// between preview and execution, even if both would be valid.
+		return pa.Result{}, errPersonalConflict
+	}
+	var task pa.Task
+	status := "angelegt"
+	err = s.personalTxn(u, true, func(a *personalAccount) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if a.Settings.Paused || personalCap(s.personal.tools[r.Tool], a, fresh).Effective == pa.Never {
+			return errPersonalDenied
+		}
+		if in.Repeat.Kind == "event" && !s.personalFresh(fresh).Role.CanAdminister() {
+			return errPersonalDenied
+		}
+		key := personalScheduleIdentity(in)
+		for _, t := range a.Tasks {
+			action := t.Action
+			if action == "" {
+				action = "agent"
+			}
+			old := personalTaskInput{Action: &action, Title: t.Title, Prompt: t.Prompt, Text: &t.Text, Repeat: t.Repeat, On: t.On}
+			if personalScheduleIdentity(old) == key {
+				task, status = t, "schon angelegt"
+				return nil
+			}
+		}
+		if len(a.Tasks) >= personalTasksMax {
+			return errPersonalFull
+		}
+		day := now.In(zone).Format(time.DateOnly)
+		if a.ScheduleQuota.Day != day {
+			a.ScheduleQuota = personalScheduleQuota{Day: day}
+		}
+		if a.ScheduleQuota.Count >= personalScheduleDailyMax {
+			return errPersonalScheduleQuota
+		}
+		task = pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On,
+			Action: in.taskAction(), Text: in.taskText(), Created: now.UTC(), Next: next.UTC(), CreatedBy: "agent"}
+		a.Tasks = append(a.Tasks, task)
+		a.ScheduleQuota.Count++
+		if a.TaskOrigins == nil {
+			a.TaskOrigins = map[string]string{}
+		}
+		a.TaskOrigins[task.ID] = r.Origin
+		return nil
+	})
+	if err != nil {
+		for _, noEffect := range []error{errPersonalDenied, errPersonalFull, errPersonalScheduleQuota, context.Canceled, context.DeadlineExceeded} {
+			if errors.Is(err, noEffect) {
+				return pa.Result{}, errors.Join(pa.ErrNoEffect, err)
+			}
+		}
+		return pa.Result{}, err // a storage error may be after the durable write
+	}
+	data, err := json.Marshal(task)
+	return pa.Result{Title: task.Title, Text: status + " · " + personalScheduleNextText(task.Next, zone),
+		Link: "/agent?task=" + url.QueryEscape(task.ID), Data: data}, err
+}
