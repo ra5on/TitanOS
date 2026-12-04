@@ -37,6 +37,12 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/personal-agent/tasks/{id}/runs/{runId}", p(s.personalTaskRuns))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/runs/{runId}/cancel", p(s.personalCancelTaskRun))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/ack", p(s.personalAckTask))
+	// 1.83 (AP E.3): the approval queue of runs without the person; only
+	// in the person's browser session (personalBrowser), never by a push
+	// button or a mail link.
+	mux.HandleFunc("GET /api/v1/personal-agent/approvals", p(s.personalApprovals))
+	mux.HandleFunc("POST /api/v1/personal-agent/approvals/{id}/{action}", p(s.personalApprovalAct))
+	mux.HandleFunc("POST /api/v1/personal-agent/runs/{id}/resume", p(s.personalRunResumeNow))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/reminder", p(s.personalReminderAction))
 	mux.HandleFunc("PUT /api/v1/personal-agent/memory", p(s.personalMemory))
 	mux.HandleFunc("POST /api/v1/personal-agent/memory/entries", p(s.personalMemoryEntry))

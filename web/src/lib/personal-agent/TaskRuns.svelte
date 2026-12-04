@@ -15,6 +15,7 @@
 		ackTask,
 		changeTask,
 		runTask,
+		resumeRun,
 		RISK_CLASSES,
 		type RunDetail,
 		type RunRecord,
@@ -41,6 +42,8 @@
 	let minutes = $state(15),
 		retries = $state(3),
 		pauseAfter = $state(3),
+		// 1.83 (AP E.12): no new run while approvals are open.
+		waitForApprovals = $state(false),
 		// 1.83 (AP E.6): the Allow list, one entry per line.
 		allow = $state('');
 	$effect.pre(() => {
@@ -48,6 +51,7 @@
 		retries = task.limits?.retries ?? 3;
 		pauseAfter = task.limits?.pauseAfter || 3;
 		allow = (task.allow ?? []).join('\n');
+		waitForApprovals = !!task.waitForApprovals;
 	});
 	async function load() {
 		try {
@@ -94,13 +98,18 @@
 			error = apiErrorText(e);
 		}
 	}
-	async function act(what: 'run' | 'ack' | 'save' | 'cancel' | 'allow', run?: RunRecord) {
+	async function act(
+		what: 'run' | 'ack' | 'save' | 'cancel' | 'allow' | 'resume',
+		run?: RunRecord,
+	) {
 		if (busy) return;
 		busy = true;
 		error = '';
 		try {
 			if (what === 'run') {
 				await runTask(task.id);
+			} else if (what === 'resume' && task.resumeRun) {
+				await resumeRun(task.resumeRun);
 			} else if (what === 'ack') {
 				await ackTask(task.id);
 			} else if (what === 'cancel' && run) {
@@ -114,6 +123,8 @@
 						.filter(Boolean),
 				});
 			} else if (what === 'save') {
+				if (waitForApprovals !== !!task.waitForApprovals)
+					await changeTask(task.id, { waitForApprovals });
 				await changeTask(task.id, {
 					limits: {
 						minutes: minutes === 15 ? undefined : minutes,
@@ -140,7 +151,9 @@
 		<p class="pa-status">
 			<Icon name={runIcon(task.state === 'idle' ? 'done' : (task.state ?? 'done'))} />{msg(
 				'run.state',
-			)}: {taskState(task.state) || taskState('idle')}
+			)}: {task.state === 'waiting_approval' && task.approvals
+				? t('pa.task.state.waitingN' as MessageKey, { n: task.approvals })
+				: taskState(task.state) || taskState('idle')}
 		</p>
 		{#if task.escalation}
 			<div class="pa-warning pa-runs-escalation" role="status">
@@ -161,6 +174,9 @@
 			<button class="pa-button" disabled={busy} onclick={() => act('run')}
 				><Icon name="repeat" />{msg('run.again')}</button
 			>
+			{#if task.resumeRun}<button class="pa-button" disabled={busy} onclick={() => act('resume')}
+					><Icon name="forward" />{msg('approvals.resumeNow')}</button
+				>{/if}
 			{#if task.chatId}<button
 					class="pa-button"
 					onclick={() => task.chatId && onopen?.(task.chatId)}
@@ -204,6 +220,12 @@
 						bind:value={pauseAfter}
 					/></label
 				>
+				<label class="check"
+					><input type="checkbox" bind:checked={waitForApprovals} />{msg(
+						'approvals.waitFor',
+					)}</label
+				>
+				<p class="hint">{msg('approvals.waitForHint')}</p>
 				<p class="hint">{msg('run.settingsHint')}</p>
 				<button class="pa-button" type="submit" disabled={busy}>{msg('save')}</button>
 			</form>
@@ -263,11 +285,21 @@
 										n: run.attempt,
 									})}</small
 								>{/if}
-							{#if run.trigger === 'resume'}<small class="pa-run-tag"
+							{#if run.trigger === 'resume' && run.approvalResume}<small class="pa-run-tag"
+									><Icon name="lock" size={12} />{t('pa.run.resumedApprovals' as MessageKey, {
+										n: run.approvalResume,
+									})}</small
+								>{:else if run.trigger === 'resume'}<small class="pa-run-tag"
 									><Icon name="repeat" size={12} />{t('pa.run.resumed' as MessageKey, {
 										n: run.resumeCount ?? 1,
 									})}</small
 								>{/if}
+							{#if run.approvals?.length}<small class="pa-run-tag"
+									><Icon name="lock" size={12} />{t('pa.run.approvals' as MessageKey, {
+										n: run.approvals.length,
+									})}</small
+								>{/if}
+							{#if run.resumeDue}<small>{msg('approvals.resumeDue')}</small>{/if}
 							{#if run.recovered}<small class="pa-run-tag"
 									><Icon name="restart" size={12} />{msg('run.recovered')}</small
 								>{/if}

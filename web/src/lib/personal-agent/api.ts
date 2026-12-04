@@ -284,6 +284,12 @@ export type Task = {
 	allow?: string[];
 	/** 1.83 (AP E): the levels of its runs as they apply now (list only). */
 	autonomy?: TaskAutonomy;
+	/** 1.83 (AP E.12): no new run while approvals of the task are open. */
+	waitForApprovals?: boolean;
+	/** 1.83 (AP E.3, list only): open approvals, the run they wait in, a run to continue now. */
+	approvals?: number;
+	approvalsRun?: string;
+	resumeRun?: string;
 };
 export type TaskAutonomy = {
 	enabled: boolean;
@@ -332,6 +338,9 @@ export type RunToolCall = {
 export type PlanStep = {
 	text: string;
 	status: 'todo' | 'doing' | 'done' | 'blocked_approval' | 'skipped';
+	dependsOn?: number[];
+	/** The approval (a1 …) a step blocked_approval waits for. */
+	approval?: string;
 };
 export type RunRecord = {
 	id: string;
@@ -361,6 +370,12 @@ export type RunRecord = {
 	resumeCount?: number;
 	recovered?: number;
 	log?: boolean;
+	/** 1.83 (AP E.3): the approvals the run queued and its continuation after them. */
+	approvals?: string[];
+	approvalResume?: number;
+	notified?: string;
+	resumeDue?: boolean;
+	resumedBy?: string;
 };
 export type RunDetail = RunRecord & {
 	entries?: { attempt: number; tool: string; ok: boolean; ms: number; foreign?: boolean }[];
@@ -386,6 +401,7 @@ export type TaskInput = {
 	text?: string;
 	limits?: TaskLimits;
 	allow?: string[];
+	waitForApprovals?: boolean;
 };
 export function listTasks() {
 	return api.get<Task[]>(base + '/tasks');
@@ -425,4 +441,65 @@ export function cancelTaskRun(id: string, run: string) {
 /** "Gesehen": acknowledges a failure or automatic pause of the task. */
 export function ackTask(id: string) {
 	return api.post<Task>(base + '/tasks/' + encodeURIComponent(id) + '/ack', {});
+}
+
+/** 1.83 (AP E.3): an action a run without the person queued for approval –
+ * a view on its job (the card's preview and token). */
+export type ApprovalState =
+	| 'pending'
+	| 'approved'
+	| 'executing'
+	| 'executed'
+	| 'failed'
+	| 'rejected'
+	| 'expired'
+	| 'skipped'
+	| 'superseded';
+export type Approval = {
+	id: string;
+	ref: string;
+	runId: string;
+	taskId: string;
+	chatId?: string;
+	jobId: string;
+	tool: string;
+	class?: RiskClass;
+	title: string;
+	summary?: string;
+	kind?: 'change' | 'read';
+	sensitive?: boolean;
+	step?: number;
+	after?: string[];
+	state: ApprovalState;
+	created: string;
+	expires: string;
+	decided?: string;
+	reason?: string;
+	result?: string;
+	/** The job of the approval, its open predecessors (refs), approvals halted. */
+	job?: Job;
+	taskTitle?: string;
+	waits?: string[];
+	halted?: boolean;
+};
+export function listApprovals(query: { state?: string; run?: string } = {}) {
+	const q = new URLSearchParams();
+	if (query.state) q.set('state', query.state);
+	if (query.run) q.set('run', query.run);
+	const s = q.toString();
+	return api.get<Approval[]>(base + '/approvals' + (s ? '?' + s : ''));
+}
+export function decideApproval(
+	id: string,
+	action: 'approve' | 'reject' | 'requeue',
+	body: { token?: string; reason?: string } = {},
+) {
+	return api.post<Approval | Job>(
+		base + '/approvals/' + encodeURIComponent(id) + '/' + action,
+		body,
+	);
+}
+/** "Jetzt fortsetzen": the continuation of a run with approvals. */
+export function resumeRun(id: string) {
+	return api.post<RunRecord>(base + '/runs/' + encodeURIComponent(id) + '/resume', {});
 }

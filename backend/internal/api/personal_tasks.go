@@ -252,6 +252,31 @@ type personalTaskView struct {
 	Zone string `json:"zone,omitempty"`
 	// Autonomy (1.83, AP E-a) is what the task's runs may do now.
 	Autonomy *personalAutonomy `json:"autonomy,omitempty"`
+	// 1.83 (AP E.3): the open approvals of the task's runs, the run they
+	// wait in (the link of the card) and a run the person may continue now
+	// ("Jetzt fortsetzen"). List only.
+	Approvals    int    `json:"approvals,omitempty"`
+	ApprovalsRun string `json:"approvalsRun,omitempty"`
+	ResumeRun    string `json:"resumeRun,omitempty"`
+}
+
+// personalTaskApprovals fills in the approvals of a task for the list.
+func (a *personalAccount) personalTaskApprovals(v *personalTaskView) {
+	for _, ap := range a.Approvals {
+		if ap.TaskID == v.ID && personalApprovalOpen(ap.State) {
+			v.Approvals++
+			if v.ApprovalsRun == "" {
+				v.ApprovalsRun = ap.RunID
+			}
+		}
+	}
+	for i := len(a.RunRecords) - 1; i >= 0; i-- {
+		r := a.RunRecords[i]
+		if r.TaskID == v.ID && len(r.Approvals) > 0 && r.ResumedBy == "" && (r.ResumeDue || r.Ended.IsZero() && r.Status == "waiting_approval") {
+			v.ResumeRun = r.ID
+			break
+		}
+	}
 }
 
 // personalTaskInput is a task as the page sends it.
@@ -267,6 +292,8 @@ type personalTaskInput struct {
 	Limits *pa.TaskLimits `json:"limits"`
 	// Allow (1.83, AP E.6): the task's Allow list; nil keeps it.
 	Allow *[]string `json:"allow"`
+	// WaitForApprovals (1.83, AP E.12): nil keeps it.
+	WaitForApprovals *bool `json:"waitForApprovals"`
 }
 
 func (in *personalTaskInput) check() error {
@@ -372,6 +399,9 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			if in.Paused != nil {
 				t.Paused = *in.Paused
 			}
+			if in.WaitForApprovals != nil && t.Action != personalRemindAction {
+				t.WaitForApprovals = *in.WaitForApprovals
+			}
 			t.Next = personalTaskNext(t, now, s.personalZone())
 			if t.Repeat.Kind == "once" && t.Next.IsZero() {
 				return errPersonalTaskPast
@@ -394,7 +424,9 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 		for _, t := range a.Tasks {
 			if !personalReminderExpired(t, now) {
 				t.State = a.personalTaskStateOf(&t)
-				list = append(list, personalTaskView{Task: t, Zone: zone, Autonomy: s.personalAutonomyOf(a, changeFree, t)})
+				view := personalTaskView{Task: t, Zone: zone, Autonomy: s.personalAutonomyOf(a, changeFree, t)}
+				a.personalTaskApprovals(&view)
+				list = append(list, view)
 			}
 		}
 		out = list
@@ -429,10 +461,14 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 			return nil
 		case http.MethodPut:
 			rescheduledOnce := false
-			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && (in.Limits != nil || in.Allow != nil) {
-				// 1.83 (AP D, AP E-a): the limits of runs or the Allow list only.
+			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && (in.Limits != nil || in.Allow != nil || in.WaitForApprovals != nil) {
+				// 1.83 (AP D, AP E): the limits of runs, the Allow list or
+				// "wait for approvals" only.
 				if t.Action == personalRemindAction {
 					return errPersonalInvalid
+				}
+				if in.WaitForApprovals != nil {
+					t.WaitForApprovals = *in.WaitForApprovals
 				}
 				if err := personalTaskLimitsCheck(in.Limits); err != nil {
 					return err
@@ -495,8 +531,11 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 				if in.Allow != nil {
 					t.Allow = *in.Allow
 				}
+				if in.WaitForApprovals != nil {
+					t.WaitForApprovals = *in.WaitForApprovals
+				}
 				if t.Action == personalRemindAction {
-					t.Allow = nil
+					t.Allow, t.WaitForApprovals = nil, false
 				}
 				if in.Paused != nil {
 					t.Paused = *in.Paused
@@ -617,6 +656,9 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 				due = true // 1.83 (AP D): a paused task reminds every 6 hours
 			}
 		}
+		if at := a.approvalDue(); !at.IsZero() && !at.After(now) {
+			due = true // 1.83 (AP E.3): an approval expires or reminds
+		}
 		return nil
 	}); err != nil || !due {
 		return err
@@ -624,6 +666,9 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 	zone := s.personalZone()
 	var reminders []personalReminder
 	err := s.personalTxn(u, true, func(a *personalAccount) error {
+		// 1.83 (AP E.3.2 (8)): expiry in the worker's tick, not only when
+		// the page opens; also while paused (an expired one never runs).
+		s.personalApprovalTick(a, now)
 		if a.Settings.Paused {
 			return nil // "Alle pausieren": the runs wait like every job
 		}

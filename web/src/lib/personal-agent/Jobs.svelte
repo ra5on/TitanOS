@@ -2,6 +2,7 @@
 	import { stepTool } from './sources.ts';
 	import Icon from '#lib/components/Icon.svelte';
 	import Tasks from './Tasks.svelte';
+	import Approvals from './Approvals.svelte';
 	import { msg, iconFor, jobTitle } from './labels.ts';
 	import type { Capability, Job, JobStatus } from './api.ts';
 	let {
@@ -13,6 +14,7 @@
 		pending,
 		onopen,
 		taskId,
+		approvalsRun,
 	}: {
 		jobs: Job[];
 		caps: Capability[];
@@ -23,7 +25,17 @@
 		/** Opens the chat of a task run (1.55). */
 		onopen?: (chatId: string) => void;
 		taskId?: string;
+		/** 1.83 (AP E.3): the run whose approvals to show (/agent?approvals=<run>). */
+		approvalsRun?: string;
 	} = $props();
+	let approvalsOpen = $state('');
+	let lastRun = '';
+	$effect(() => {
+		if (approvalsRun && approvalsRun !== lastRun) {
+			lastRun = approvalsRun;
+			approvalsOpen = approvalsRun;
+		}
+	});
 	const filters: ('all' | JobStatus)[] = [
 		'all',
 		'running',
@@ -49,7 +61,8 @@
 			onclick={toggle}><Icon name={paused ? 'play' : 'pause'} /></button
 		>
 	</div>
-	<Tasks {onopen} {taskId} />
+	<Approvals {jobs} {caps} bind:open={approvalsOpen} onselect={select} />
+	<Tasks {onopen} {taskId} onapprovals={(run) => (approvalsOpen = run)} {jobs} />
 	<h2 class="pa-jobs-title">{msg('task.jobs')}</h2>
 	{#if paused}<p class="pa-status"><Icon name="pause" />{msg('allPaused')}</p>{/if}
 	<div class="pa-filterbar" aria-label={msg('status')}>

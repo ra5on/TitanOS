@@ -90,6 +90,10 @@ type Proposal struct {
 	// Change marks a proposed change: its preview is the approval.
 	Change bool   `json:"change,omitempty"`
 	Prompt string `json:"prompt,omitempty"`
+	// Approval (1.83, AP E.3): a run without the person queued this
+	// action for approval; it becomes an Approval together with its job.
+	// Set by the broker's loop only.
+	Approval *Approval `json:"-"`
 }
 
 type Capability struct {
@@ -278,6 +282,10 @@ type Task struct {
 	// match as a whole, "…/" or "…*" as a prefix, "@example.org" every
 	// address of the domain. Set by the person only, never by the model.
 	Allow []string `json:"allow,omitempty"`
+	// WaitForApprovals (1.83, AP E.12): no new run while a run of the task
+	// waits for approvals. Off: a new run starts, and an open approval with
+	// the same content is superseded by the new one.
+	WaitForApprovals bool `json:"waitForApprovals,omitempty"`
 }
 
 // TaskLimits (1.83, AP D) bound one run of a task. Zero (or missing) is the
@@ -352,6 +360,70 @@ type RunRecord struct {
 	Settled bool `json:"settled,omitempty"`
 	// Log: a journal file with the full protocol exists.
 	Log bool `json:"log,omitempty"`
+	// 1.83 (AP E.3), all optional. Approvals are the approvals this run
+	// queued (ids); PendingApprovals then lists the open ones of them.
+	// ApprovalResume counts the continuations after decided approvals in
+	// this chain (at most 3), apart from ResumeCount (time limits, at most
+	// 2). Notified is when the bundled message of the open approvals went
+	// out (once); ResumeDue: all decided, the person continues by hand
+	// (ResumeAuto off); ResumedBy is the continuation that took them up.
+	Approvals      []string  `json:"approvals,omitempty"`
+	ApprovalResume int       `json:"approvalResume,omitempty"`
+	Notified       time.Time `json:"notified,omitzero"`
+	ResumeDue      bool      `json:"resumeDue,omitempty"`
+	ResumedBy      string    `json:"resumedBy,omitempty"`
+}
+
+// Approval states (1.83, AP E.3.1).
+const (
+	ApprovalPending    = "pending"
+	ApprovalApproved   = "approved"
+	ApprovalExecuting  = "executing"
+	ApprovalExecuted   = "executed"
+	ApprovalFailed     = "failed"
+	ApprovalRejected   = "rejected"
+	ApprovalExpired    = "expired"
+	ApprovalSkipped    = "skipped"
+	ApprovalSuperseded = "superseded"
+)
+
+// Approval is an action a run without the person queued for approval
+// (1.83, AP E.3): a view on the existing child job (JobID, a proposal job
+// that waits like every card), never a second way to run it. An older
+// titand ignores the record and shows the job as a card.
+type Approval struct {
+	ID     string `json:"id"`
+	Ref    string `json:"ref"` // a1, a2 … within the run's chain (what the model sees)
+	RunID  string `json:"runId"`
+	TaskID string `json:"taskId"`
+	ChatID string `json:"chatId,omitempty"`
+	JobID  string `json:"jobId"`
+	// Tool is the capability of the job, Class its risk class; Title and
+	// Summary the plain preview made when it was queued (never a mail body).
+	Tool    string `json:"tool"`
+	Class   string `json:"class,omitempty"`
+	Title   string `json:"title"`
+	Summary string `json:"summary,omitempty"`
+	// Kind is "change" (the preview is the approval) or "read" (a read
+	// at "ask"); Sensitive: approve one by one, never in a bundle.
+	Kind      string `json:"kind,omitempty"`
+	Sensitive bool   `json:"sensitive,omitempty"`
+	// Step is the plan step (1-based) it belongs to; After the approvals
+	// (ids) that must have been executed before this one may run.
+	Step    int       `json:"step,omitempty"`
+	After   []string  `json:"after,omitempty"`
+	State   string    `json:"state"`
+	Created time.Time `json:"created"`
+	Expires time.Time `json:"expires"`
+	Decided time.Time `json:"decided,omitzero"`
+	// Reason is the person's reason of a rejection or why it failed,
+	// was skipped or superseded; Result a short summary of the outcome.
+	Reason string `json:"reason,omitempty"`
+	Result string `json:"result,omitempty"`
+	// Key is the digest of tool and arguments (internal); Reminded when
+	// the reminder 24 hours before the expiry went out.
+	Key      string    `json:"key,omitempty"`
+	Reminded time.Time `json:"reminded,omitzero"`
 }
 
 // RunToolCall is one tool call of a run (journal and detail only).
@@ -370,6 +442,10 @@ type RunToolCall struct {
 type PlanStep struct {
 	Text   string `json:"text"`
 	Status string `json:"status"`
+	// 1.83 (AP E.3): the steps (1-based) this one depends on, and the
+	// approval (a1 …) a step blocked_approval waits for.
+	DependsOn []int  `json:"dependsOn,omitempty"`
+	Approval  string `json:"approval,omitempty"`
 }
 
 // RunAttempt is an earlier try of a run that failed in passing.

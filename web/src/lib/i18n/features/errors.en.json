@@ -181,5 +181,8 @@
 	"error.voice_failed": "The recording could not be turned into text. Check that Whisper can be reached.",
 	"error.voice_off": "Voice input is switched off.",
 	"error.volume_not_mounted": "The volume is not mounted.",
-	"error.whatif_unavailable": "Playing this through is not possible right now."
+	"error.whatif_unavailable": "Playing this through is not possible right now.",
+	"error.agent_approval_expired": "The approval has expired and is no longer carried out. Queue the task again.",
+	"error.agent_approval_waits": "This approval still waits for an earlier one.",
+	"error.agent_approval_paused": "The Agent is paused; approvals are carried out afterwards."
 }

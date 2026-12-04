@@ -20,11 +20,25 @@
 		type Repeat,
 		type Task,
 		type TaskInput,
+		type Job,
+		resumeRun,
 	} from './api.ts';
 	import { msg, runFailure, taskState } from './labels.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import TaskRuns from './TaskRuns.svelte';
-	let { onopen, taskId }: { onopen?: (chatId: string) => void; taskId?: string } = $props();
+	let {
+		onopen,
+		taskId,
+		onapprovals,
+		jobs = [],
+	}: {
+		onopen?: (chatId: string) => void;
+		taskId?: string;
+		/** 1.83 (AP E.3): opens the approvals of a run. */
+		onapprovals?: (runId: string) => void;
+		/** The jobs of the account: a change reloads the state of the tasks. */
+		jobs?: Job[];
+	} = $props();
 	let tasks = $state<Task[]>([]),
 		error = $state(''),
 		busy = $state(''),
@@ -84,6 +98,14 @@
 		}
 	}
 	onMount(() => void load());
+	// 1.83 (AP E.3): the state of a task follows its jobs (waiting for
+	// approvals, continued after them).
+	let jobsSeen = '';
+	$effect(() => {
+		const seen = jobs.map((j) => j.id + j.status).join();
+		if (jobsSeen && seen !== jobsSeen) void load();
+		jobsSeen = seen;
+	});
 	function fresh() {
 		formError = '';
 		editing = {
@@ -246,11 +268,12 @@
 			saving = false;
 		}
 	}
-	async function act(task: Task, what: 'pause' | 'run') {
+	async function act(task: Task, what: 'pause' | 'run' | 'resume') {
 		busy = task.id;
 		error = '';
 		try {
 			if (what === 'pause') await changeTask(task.id, { paused: !task.paused });
+			else if (what === 'resume' && task.resumeRun) await resumeRun(task.resumeRun);
 			else {
 				const job = await runTask(task.id);
 				if (job?.request?.chatId) onopen?.(job.request.chatId);
@@ -317,13 +340,29 @@
 												? 'check'
 												: 'clock'}
 									size={14}
-								/>{taskState(task.state)}</small
+								/>{task.state === 'waiting_approval' && task.approvals
+									? t('pa.task.state.waitingN' as MessageKey, { n: task.approvals })
+									: taskState(task.state)}</small
 							>{/if}{#if task.escalation}<small class="pa-task-state pa-task-alert"
 								><Icon name="warning" size={14} />{runFailure(task.escalation.error)}</small
 							>{/if}</span
 					></button
 				>
 				<div class="pa-task-actions">
+					{#if task.approvals && task.approvalsRun}<button
+							class="pa-icon"
+							aria-label={msg('approvals.open')}
+							title={msg('approvals.open')}
+							onclick={() => task.approvalsRun && onapprovals?.(task.approvalsRun)}
+							><Icon name="lock" /></button
+						>{/if}
+					{#if task.resumeRun}<button
+							class="pa-icon"
+							disabled={busy === task.id}
+							aria-label={msg('approvals.resumeNow')}
+							title={msg('approvals.resumeNow')}
+							onclick={() => act(task, 'resume')}><Icon name="forward" /></button
+						>{/if}
 					{#if task.action !== 'remind'}<button
 							class="pa-icon"
 							aria-label={msg('run.history')}

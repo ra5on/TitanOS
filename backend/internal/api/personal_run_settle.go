@@ -138,9 +138,15 @@ func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccou
 		count int
 	}
 	var resumes []resume
+	var approvalResumes []string
 	for i := range a.RunRecords {
 		r := &a.RunRecords[i]
-		if r.Ended.IsZero() || r.Settled {
+		if r.Ended.IsZero() {
+			// 1.83 (AP E.3.2 (4)): one message for all open approvals.
+			s.personalApprovalBundle(a, r)
+			continue
+		}
+		if r.Settled {
 			continue
 		}
 		r.Settled = true
@@ -155,6 +161,25 @@ func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccou
 		}
 		t := &a.Tasks[ti]
 		continuation := r.ResumeCount < personalRunResumes && personalPlanOpen(r.Plan)
+		if len(r.Approvals) > 0 && r.Status == "done" {
+			// 1.83 (AP E.3.2 (6), Vorgabe 4): a run that queued approvals
+			// has exactly one follow-up, the continuation after the
+			// decisions; it carries the plan, also of a run that hit its
+			// time limit (no second continuation of AP D). Not when every
+			// approval was superseded by a newer run (E.12).
+			t.Failures = 0
+			if t.Escalation != nil && !t.Escalation.Paused {
+				t.Escalation = nil
+			}
+			switch {
+			case r.ResumedBy != "" || a.personalApprovalOnlySuperseded(r):
+			case personalUnattendedOf(a.Settings).ResumeAuto:
+				approvalResumes = append(approvalResumes, r.ID)
+			default:
+				r.ResumeDue = true // "Jetzt fortsetzen" (ResumeAuto off)
+			}
+			continue
+		}
 		switch r.Status {
 		case "skipped", "cancelled":
 			continue
@@ -166,6 +191,15 @@ func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccou
 			t.Failures = 0
 			if t.Escalation != nil && !t.Escalation.Paused {
 				t.Escalation = nil // a run went well again
+			}
+			if r.ApprovalResume > 0 && a.Settings.Notifications.Result {
+				// The final report of a task finished after approvals.
+				english := personalTaskEnglish(a, t)
+				body := pick(english, "Auftrag „"+t.Title+"“ abgeschlossen", "Task “"+t.Title+"” finished")
+				if r.Summary != "" {
+					body += ": " + personalLimitText(r.Summary, 200)
+				}
+				a.outbox = append(a.outbox, personalPush{Kind: "result", Title: "Agent", Link: "/agent?task=" + t.ID, Tag: "personal-task-" + t.ID, Body: body})
 			}
 			continue
 		}
@@ -211,6 +245,15 @@ func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccou
 					why = "limit_reached"
 				}
 				s.personalRunEscalate(a, &a.Tasks[ti], &a.RunRecords[k], why, now)
+			}
+		}
+	}
+	for _, id := range approvalResumes {
+		if i := slices.IndexFunc(a.RunRecords, func(r pa.RunRecord) bool { return r.ID == id }); i >= 0 {
+			if _, ok := s.personalRunApprovalResume(root, u, a, &a.RunRecords[i], now); !ok {
+				if k := slices.IndexFunc(a.RunRecords, func(r pa.RunRecord) bool { return r.ID == id }); k >= 0 {
+					a.RunRecords[k].ResumeDue = true // the person can still continue it
+				}
 			}
 		}
 	}
@@ -265,7 +308,7 @@ func (s *Server) personalRunContinue(u auth.User, a *personalAccount, t *pa.Task
 		return false
 	}
 	run := pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "resume", Attempt: 1, Queued: now.UTC(), Status: "running",
-		JobID: j.ID, ChatID: j.Request.ChatID, Mark: mark, ResumeOf: from.ID, ResumeCount: count,
+		JobID: j.ID, ChatID: j.Request.ChatID, Mark: mark, ResumeOf: from.ID, ResumeCount: count, ApprovalResume: from.ApprovalResume,
 		Plan: slices.Clone(from.Plan), ProposalKeys: slices.Clone(from.ProposalKeys)}
 	a.recordTaskRun(run)
 	return true
@@ -417,7 +460,11 @@ func (s *Server) personalSendPush(p personalPush) {
 		return
 	}
 	if s.opts.Notify != nil && current.Role.CanAdminister() {
-		s.opts.Notify.NotifyTo(notify.Info, "personal_agent_failed", p.Body, []notify.Target{{User: current.Name, Bell: true}}, false, notify.About{Ref: "agent", Link: p.Link})
+		kind := "personal_agent_failed"
+		if p.Kind == "approval" || p.Kind == "result" {
+			kind = "personal_agent_message" // 1.83 (AP E.3): the text itself
+		}
+		s.opts.Notify.NotifyTo(notify.Info, kind, p.Body, []notify.Target{{User: current.Name, Bell: true}}, false, notify.About{Ref: "agent", Link: p.Link})
 	}
 	if s.opts.WebPush != nil {
 		s.opts.WebPush.SendTo(current.Name, webpush.Message{Title: p.Title, Body: p.Body, URL: p.Link, Tag: p.Tag})
@@ -470,6 +517,14 @@ func (a *personalAccount) personalRunCtxFor(j *pa.Job) *personalRunCtx {
 				rc.Time = time.Duration(l.Minutes) * time.Minute
 			}
 			rc.Allow = slices.Clone(a.Tasks[ti].Allow)
+		}
+		// 1.83 (AP E.3): the approvals of the chain and how far it went.
+		rc.ApprovalResume = r.ApprovalResume
+		chain := a.runChain(r.ID)
+		for _, ap := range a.Approvals {
+			if slices.Contains(chain, ap.RunID) {
+				rc.Approvals = append(rc.Approvals, personalRunApproval{ID: ap.ID, Ref: ap.Ref, Key: ap.Key, State: ap.State, RunID: ap.RunID})
+			}
 		}
 		return rc
 	}
@@ -553,7 +608,13 @@ func (s *Server) personalCancelTaskRun(w http.ResponseWriter, r *http.Request) {
 		if run.JobID == "" {
 			run.Status, run.Ended = "cancelled", time.Now().UTC()
 		}
+		hadApprovals := len(run.Approvals) > 0
+		a.refreshApprovals(s.personalNow())
 		a.refreshTaskRuns()
+		if run = &a.RunRecords[i]; hadApprovals && !run.Ended.IsZero() && run.Status == "done" {
+			// 1.83 (AP E.3): cancelled by the person, no continuation.
+			run.Status = "cancelled"
+		}
 		out = a.RunRecords[i]
 		return nil
 	})

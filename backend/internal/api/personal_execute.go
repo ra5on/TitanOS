@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -295,6 +296,11 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 		if p == nil || p.Index >= len(p.Steps) || a.Settings.Paused || j.Status != "planned" && j.Status != "running" {
 			return errPersonalConflict
 		}
+		if ap := a.approvalForJob(j.ID); ap != nil && ap.State != pa.ApprovalPending && ap.State != pa.ApprovalApproved {
+			// 1.83 (AP E.3): a rejected, expired, skipped or superseded
+			// approval never runs (the next write cancels its job).
+			return errPersonalConflict
+		}
 		if p.GrantStamp != stamp {
 			// A queued or scheduled job must not silently use an authority that
 			// was taken away and granted again while the worker was offline.
@@ -466,6 +472,15 @@ func (s *Server) personalFence(ctx context.Context, u auth.User, id, token strin
 		if c.Effective == pa.Never || (c.Effective == pa.Ask && !p.ReadOK) {
 			return errPersonalDenied
 		}
+		if ap := a.approvalForJob(id); ap != nil {
+			// 1.83 (AP E.3): the last check before the external effect.
+			// Only an approval the person approved before it expired, not
+			// halted, with every predecessor executed, ever runs.
+			if ap.State != pa.ApprovalApproved || personalApprovalsHalted(a) || len(a.approvalWaits(ap)) > 0 {
+				return errPersonalDenied
+			}
+			ap.State = pa.ApprovalExecuting
+		}
 		if effect != "" {
 			if a.Effects[effect] != "" {
 				return errPersonalDuplicate
@@ -636,6 +651,20 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 			// 1.83 (AP D.4): a run of a task is retried or reported once,
 			// with its reason, when it ends (personalSettleRuns).
 			notice = ""
+		}
+		if notice != "" && a.isTaskJob(j) && (a.approvalForJob(j.ID) != nil || notice == "waiting" && j.Parent != "" && a.personalRunForJob(j.ID) != nil) {
+			// 1.83 (AP E.3.2 (4)): no message per card in a run without the
+			// person; one bundle names every open approval (Vorgabe 5), the
+			// continuation reports what came of them.
+			notice = ""
+		}
+		if notice == "done" && slices.ContainsFunc(follow, func(p pa.Proposal) bool { return p.Approval != nil }) {
+			notice = "" // the answer queued approvals: the bundle is its message
+		}
+		if notice == "done" && j.Parent == "" && a.isTaskJob(j) {
+			if run := a.personalRunForJob(j.ID); run != nil && run.ApprovalResume > 0 {
+				notice = "" // the final report of the task (personalSettleRuns)
+			}
 		}
 		if notice == "done" && !a.Settings.Notifications.Result || notice == "failed" && !a.Settings.Notifications.Blocker || notice == "waiting" && !a.Settings.Notifications.Approval {
 			notice = ""

@@ -181,5 +181,8 @@
 	"error.voice_failed": "Die Aufnahme konnte nicht in Text umgewandelt werden. Prüfe, ob Whisper erreichbar ist.",
 	"error.voice_off": "Die Spracheingabe ist ausgeschaltet.",
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
-	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich."
+	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
+	"error.agent_approval_expired": "Die Freigabe ist abgelaufen und wird nicht mehr ausgeführt. Reihe den Auftrag neu ein.",
+	"error.agent_approval_waits": "Diese Freigabe wartet noch auf eine vorige.",
+	"error.agent_approval_paused": "Der Agent ist pausiert; Freigaben werden erst danach ausgeführt."
 }

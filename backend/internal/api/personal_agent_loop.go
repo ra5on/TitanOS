@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -145,6 +146,21 @@ type personalTurnState struct {
 	ownSeen      strings.Builder
 	answers      string
 	allow        []string
+	// 1.83 (AP E.3): the approvals this answer queued (saved with their
+	// jobs when it ends), the approvals named by "after" in the current
+	// call, and per plan step its mark (blocked_approval, skipped), the
+	// approval it waits for and the steps it depends on.
+	queued    []personalQueuedApproval
+	callAfter []string
+	planState []string
+	planWait  []string
+	planDeps  [][]int
+}
+
+// approvalQueue: actions that need the person are queued as approvals
+// instead of stopping the answer (a run of a task without the person).
+func (st *personalTurnState) approvalQueue() bool {
+	return st.unattended != "" && st.run != nil
 }
 
 // ranTool: a tool of the catalog ran (or was asked for) in this answer;
@@ -517,6 +533,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	failures := map[string]int{}
 	for round := 0; ; round++ {
 		req.Tools = personalAgentSpecs(offered, active, core, planOn)
+		if st.approvalQueue() {
+			personalPlanSpecUnattended(req.Tools)
+		}
 		exhausted := round >= maxRounds || st.calls >= maxCalls || st.budget >= personalAgentBudget
 		if exhausted && schemaRetry && corrected < personalAgentCorrections && st.calls < maxCalls && st.budget < personalAgentBudget {
 			// A refused call always gets its correction, also in the last round.
@@ -560,6 +579,15 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			continue
 		}
 		if err != nil {
+			if errors.Is(err, errModelTimeout) && st.approvalQueue() && len(st.queued) > 0 {
+				// 1.83 (AP E.3, Vorgabe 4): a run with open approvals that
+				// runs out of time ends waiting for them; the continuation
+				// after the decisions picks up its plan (no second one).
+				st.limited, st.timedOut = "time", true
+				answer = pick(st.english, "Das Zeitlimit dieses Laufs ist erreicht. Offene Freigaben warten auf dich; danach setze ich den Auftrag fort.",
+					"This run reached its time limit. Open approvals wait for you; then I continue the task.")
+				break
+			}
 			return pa.Preview{}, err
 		}
 		allowed := make(map[string]bool, len(req.Tools))
@@ -1052,6 +1080,15 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		return personalToolInvalid(errors.New("Uhrzeit-Erinnerungen brauchen schedule_create mit kind=remind und when oder repeat; tasks_create löst keinen Alarm aus"),
 			personalDescExample(offered["schedule_create"].Description)), ""
 	}
+	st.callAfter = nil
+	if st.approvalQueue() && mt.Change {
+		// 1.83 (AP E.3.3, optional hardening): "after" names approvals this
+		// action waits for; only in runs without the person, never passed on.
+		var stripped bool
+		if args, st.callAfter, stripped = personalStripAfter(args); stripped && len(st.callAfter) == 0 {
+			return personalToolInvalid(errors.New(`after must name approvals such as "a1"`), ""), ""
+		}
+	}
 	if err := toolcatalog.ValidateArguments(mt.Params, args); err != nil {
 		return personalToolInvalid(err, personalDescExample(mt.Description)), ""
 	}
@@ -1126,6 +1163,14 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		case pa.Ask:
 			free = false
 		}
+	}
+	if !free && st.approvalQueue() {
+		// 1.83 (AP E.3.2 (2)): a read at "ask" in a run without the person
+		// does not stop it: queued as an approval, the result comes with
+		// the continuation after the decision.
+		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap}, Ask: true, Prompt: r.Prompt}
+		what := personalDescribe(personalCall{Tool: name, Args: args})
+		return s.personalQueueApproval(u, st, prop, personalDigest([]any{mt.Cap, capArgs}), "read", s.personalCallClass(name, capID), c.Title, what, false), ""
 	}
 	if !free {
 		prop := pa.Proposal{Tool: mt.Cap, Args: capArgs, Steps: []string{mt.Cap, "chat.ask"}, Ask: true, Prompt: r.Prompt}
@@ -1231,8 +1276,22 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 	if st.keys[key] {
 		return `{"status":"already proposed"}`
 	}
-	if len(st.proposals) >= personalAgentProposals {
+	if !st.approvalQueue() && len(st.proposals) >= personalAgentProposals {
 		return personalToolError(fmt.Errorf("at most %d changes per answer", personalAgentProposals))
+	}
+	if st.approvalQueue() {
+		// 1.83 (AP E.3.3): the server keeps the plan's order. A change of a
+		// step that depends on a step waiting for an approval is neither
+		// run nor queued; the step is marked as waiting too.
+		if ref, blocked := st.planBlockedBy(); blocked && len(st.callAfter) == 0 {
+			st.planBlock(ref)
+			if ref == "" {
+				ref = pick(st.english, "eine Freigabe", "an approval")
+			}
+			out, _ := json.Marshal(map[string]string{"status": "waiting", "waitsFor": ref,
+				"note": "Nicht ausgeführt und nicht eingereiht: Dieser Schritt hängt von " + ref + " ab und ist im Plan als blocked_approval vermerkt. Er wird nach der Entscheidung fortgesetzt. Mache mit unabhängigen Schritten weiter."})
+			return string(out)
+		}
 	}
 	t := s.personal.tools[check.Tool]
 	preview, err := t.Prepare(ctx, u, check)
@@ -1270,9 +1329,20 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 			ask = true
 		}
 	}
-	st.keys[key] = true
-	st.proposals = append(st.proposals, pa.Proposal{Tool: check.Tool, Args: check.Args, Steps: []string{check.Tool}, Ask: ask, Change: true, Prompt: r.Prompt})
 	waits := ask || level == pa.Ask || t.Sensitive || t.MustApprove != nil && t.MustApprove(preview)
+	prop := pa.Proposal{Tool: check.Tool, Args: check.Args, Steps: []string{check.Tool}, Ask: ask, Change: true, Prompt: r.Prompt}
+	if st.approvalQueue() && (waits || len(st.callAfter) > 0) {
+		// 1.83 (AP E.3.2 (1)): queued for approval, the run goes on. An
+		// action after another approval always waits for the person too.
+		prop.Ask = true
+		sensitive := t.Sensitive || t.MustApprove != nil && t.MustApprove(preview)
+		return s.personalQueueApproval(u, st, prop, key, "change", s.personalCallClass(mt.Name, check.Tool), preview.Title, preview.Text, sensitive)
+	}
+	if st.approvalQueue() && len(st.proposals)-len(st.queued) >= personalAgentProposals {
+		return personalToolError(fmt.Errorf("at most %d changes per answer", personalAgentProposals))
+	}
+	st.keys[key] = true
+	st.proposals = append(st.proposals, prop)
 	out := map[string]any{"status": "proposed", "summary": personalLimitText(preview.Title+": "+preview.Text, 1200)}
 	if waits {
 		out["note"] = "Not done yet. A card asks the person to approve it. Never say it is done. / Noch nicht ausgeführt; die Person gibt es auf einer Karte frei."
@@ -1298,13 +1368,25 @@ func (s *Server) personalEnqueueProposals(u auth.User, a *personalAccount, paren
 	if a.isTaskJob(&parent) {
 		run = a.personalRunForJob(parent.ID)
 	}
+	// 1.83 (AP E.3): in a run of a task the approvals are bounded by
+	// MaxPending (personalApprovalMake), the other changes by 5 as before.
+	changes := 0
 	for i, prop := range props {
-		if i >= personalAgentProposals || len(prop.Steps) == 0 || prop.Steps[0] != prop.Tool {
+		if len(prop.Steps) == 0 || prop.Steps[0] != prop.Tool {
 			break
+		}
+		if prop.Approval == nil || run == nil {
+			if changes >= personalAgentProposals {
+				break
+			}
+			changes++
 		}
 		propKey := "prop:" + personalDigest([]any{prop.Tool, prop.Args})[:32]
 		if run != nil && slices.Contains(run.ProposalKeys, propKey) {
 			continue
+		}
+		if prop.Approval != nil && run != nil && (!personalApprovalRoom(a, run) || a.approvalByID(prop.Approval.ID) != nil) {
+			continue // over the limits, or this action of the run is queued already
 		}
 		req := pa.Request{Origin: origin, Tool: prop.Tool, Args: prop.Args, Prompt: prop.Prompt, ChatID: parent.Request.ChatID,
 			RequestID: "agent-" + personalDigest([]any{parent.ID, i})[:32]}
@@ -1327,6 +1409,9 @@ func (s *Server) personalEnqueueProposals(u auth.User, a *personalAccount, paren
 		}
 		if run = a.personalRunForJob(parent.ID); run != nil && len(run.ProposalKeys) < 64 {
 			run.ProposalKeys = append(run.ProposalKeys, propKey)
+		}
+		if run != nil && prop.Approval != nil {
+			s.personalApprovalMake(a, run, prop, j)
 		}
 		ids = append(ids, j.ID)
 	}
@@ -1356,36 +1441,154 @@ func personalSourcesNudge(read, need int, english bool) string {
 
 // notePlan keeps the plan of the model for "Details" (§143 (d)); since
 // 1.75 it also takes steps done, and the plan stays in view (planLine).
+// 1.83 (AP E.3): a step may name the steps it depends on (depends_on, as
+// {"3":[2]} or a step {"text":…,"depends_on":[2]}), and blocked or
+// skipped mark steps blocked_approval or skipped.
 func (st *personalTurnState) notePlan(args json.RawMessage) string {
 	var a struct {
-		Steps []string `json:"steps"`
-		Done  []int    `json:"done"`
+		Steps     []json.RawMessage `json:"steps"`
+		Done      []int             `json:"done"`
+		Blocked   []int             `json:"blocked"`
+		Skipped   []int             `json:"skipped"`
+		DependsOn map[string][]int  `json:"depends_on"`
 	}
-	if json.Unmarshal(args, &a) != nil || len(a.Steps) == 0 && len(a.Done) == 0 {
+	if json.Unmarshal(args, &a) != nil || len(a.Steps) == 0 && len(a.Done) == 0 && len(a.Blocked) == 0 && len(a.Skipped) == 0 && len(a.DependsOn) == 0 {
 		return personalToolError(errors.New("give steps, or done with the numbers of finished steps"))
 	}
 	if len(a.Steps) > 0 {
-		st.plan, st.planDone = nil, nil
-		for _, s := range a.Steps[:min(len(a.Steps), 12)] {
-			if s = strings.TrimSpace(s); s != "" {
-				st.plan = append(st.plan, personalLimitText(s, 200))
+		st.plan, st.planDone, st.planState, st.planDeps, st.planWait = nil, nil, nil, nil, nil
+		var deps [][]int
+		for _, raw := range a.Steps[:min(len(a.Steps), 12)] {
+			var text string
+			var dep []int
+			if json.Unmarshal(raw, &text) != nil {
+				var step struct {
+					Text      string `json:"text"`
+					DependsOn []int  `json:"depends_on"`
+				}
+				if json.Unmarshal(raw, &step) != nil {
+					continue
+				}
+				text, dep = step.Text, step.DependsOn
+			}
+			if text = strings.TrimSpace(text); text != "" {
+				st.plan = append(st.plan, personalLimitText(text, 200))
+				deps = append(deps, dep)
 			}
 		}
 		st.planDone = make([]bool, len(st.plan))
+		st.planState = make([]string, len(st.plan))
+		st.planWait = make([]string, len(st.plan))
+		st.planDeps = make([][]int, len(st.plan))
+		for i, dep := range deps {
+			st.setDeps(i, dep)
+		}
 	}
 	if len(st.plan) == 0 {
 		return personalToolError(errors.New("make a plan with steps first"))
 	}
 	st.planDirty = true
+	for key, dep := range a.DependsOn {
+		if n, err := strconv.Atoi(strings.TrimSpace(key)); err == nil && n >= 1 && n <= len(st.plan) {
+			st.setDeps(n-1, dep)
+		}
+	}
 	for _, n := range a.Done {
 		if n >= 1 && n <= len(st.planDone) {
 			st.planDone[n-1] = true
+		}
+	}
+	for _, n := range a.Skipped {
+		if n >= 1 && n <= len(st.plan) && !st.planDone[n-1] {
+			st.setMark(n-1, "skipped", "")
+		}
+	}
+	for _, n := range a.Blocked {
+		if n >= 1 && n <= len(st.plan) && !st.planDone[n-1] && st.planMark(n-1) == "" {
+			st.setMark(n-1, "blocked_approval", "")
 		}
 	}
 	if len(a.Steps) > 0 && len(a.Done) == 0 {
 		return `{"ok":true,"note":"Arbeite die Schritte jetzt der Reihe nach ab und hake jeden mit done ab."}`
 	}
 	return `{"ok":true}`
+}
+
+// setDeps keeps the earlier steps step i depends on (1-based numbers).
+func (st *personalTurnState) setDeps(i int, dep []int) {
+	if i >= len(st.planDeps) {
+		return
+	}
+	var out []int
+	for _, d := range dep {
+		if d >= 1 && d <= len(st.plan) && d != i+1 && !slices.Contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	st.planDeps[i] = out
+}
+
+// planMark is blocked_approval, skipped or "" for step i.
+func (st *personalTurnState) planMark(i int) string {
+	if i < 0 || i >= len(st.planState) {
+		return ""
+	}
+	return st.planState[i]
+}
+
+func (st *personalTurnState) setMark(i int, mark, ref string) {
+	if i < 0 || i >= len(st.planState) {
+		return
+	}
+	st.planState[i], st.planWait[i] = mark, ref
+	st.planDirty = true
+}
+
+// planCurrent is the step being worked on: the first neither done,
+// skipped nor blocked (-1: no plan or none open).
+func (st *personalTurnState) planCurrent() int {
+	for i := range st.plan {
+		if !st.planDone[i] && st.planMark(i) == "" {
+			return i
+		}
+	}
+	return -1
+}
+
+// planBlock marks the step being worked on blocked_approval, waiting for
+// ref, and returns its number (0: no plan).
+func (st *personalTurnState) planBlock(ref string) int {
+	i := st.planCurrent()
+	if i < 0 {
+		return 0
+	}
+	st.setMark(i, "blocked_approval", ref)
+	return i + 1
+}
+
+// planBlockedBy says whether the step being worked on depends, directly
+// or through other steps, on a step blocked_approval, and on which
+// approval it waits ("" when the model marked the step itself).
+func (st *personalTurnState) planBlockedBy() (string, bool) {
+	cur := st.planCurrent()
+	if cur < 0 {
+		return "", false
+	}
+	seen := map[int]bool{}
+	queue := slices.Clone(st.planDeps[cur])
+	for len(queue) > 0 {
+		d := queue[0] - 1
+		queue = queue[1:]
+		if d < 0 || d >= len(st.plan) || seen[d] {
+			continue
+		}
+		seen[d] = true
+		if st.planMark(d) == "blocked_approval" && !st.planDone[d] {
+			return st.planWait[d], true
+		}
+		queue = append(queue, st.planDeps[d]...)
+	}
+	return "", false
 }
 
 // planLine is the plan with its progress, put under the newest tool answer
@@ -1402,9 +1605,17 @@ func (st *personalTurnState) planLine() string {
 			b.WriteString(" · ")
 		}
 		mark := "☐"
-		if i < len(st.planDone) && st.planDone[i] {
+		switch {
+		case i < len(st.planDone) && st.planDone[i]:
 			mark = "☑"
-		} else {
+		case st.planMark(i) == "skipped":
+			mark = "–"
+		case st.planMark(i) == "blocked_approval":
+			mark = "⏸"
+			if st.planWait[i] != "" {
+				step += pick(st.english, " (wartet auf "+st.planWait[i]+")", " (waits for "+st.planWait[i]+")")
+			}
+		default:
 			open++
 		}
 		fmt.Fprintf(&b, "%d %s %s", i+1, mark, step)
@@ -1415,6 +1626,24 @@ func (st *personalTurnState) planLine() string {
 		b.WriteString("]")
 	}
 	return b.String()
+}
+
+// personalPlanSpecUnattended is the plan tool of a run without the person:
+// the same plan with step dependencies and the marks blocked and skipped
+// (1.83, AP E.3). Interactive chats keep the plain one.
+func personalPlanSpecUnattended(specs []agent.ToolSpec) {
+	for i := range specs {
+		if specs[i].Function.Name != "plan" {
+			continue
+		}
+		specs[i].Function.Description = "Bei einer Aufgabe mit mehreren Schritten: zuerst die Schritte festhalten, danach erledigte Schritte mit done abhaken (Nummern ab 1). depends_on nennt, von welchen Schritten ein Schritt abhängt; blocked markiert Schritte, die auf eine Freigabe warten (blocked_approval), skipped übersprungene. Beispiel: {\"steps\":[\"Mails lesen\",\"Antwort senden\",\"Bericht schicken\"],\"depends_on\":{\"2\":[1]}}, später {\"done\":[1],\"blocked\":[2]}"
+		specs[i].Function.Parameters = schema(map[string]any{"steps": map[string]any{"type": "array", "minItems": 1, "maxItems": 12,
+			"items": map[string]any{"type": "string", "minLength": 1, "maxLength": 200}},
+			"done":       map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1, "maximum": 12}},
+			"blocked":    map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1, "maximum": 12}},
+			"skipped":    map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1, "maximum": 12}},
+			"depends_on": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "array", "items": map[string]any{"type": "integer", "minimum": 1, "maximum": 12}}}})
+	}
 }
 
 // personalFocusKey carries the question to the page reader: of a long

@@ -534,6 +534,7 @@
 			context = current.get('context'),
 			job = current.get('job'),
 			task = current.get('task'),
+			approvals = current.get('approvals'),
 			chat = current.get('chat');
 		if (!snapshot) return;
 		untrack(() => {
@@ -566,6 +567,10 @@
 			}
 			if (task && lastContext !== 'task:' + task) {
 				lastContext = 'task:' + task;
+				show('jobs');
+			} else if (approvals && lastContext !== 'approvals:' + approvals) {
+				// 1.83 (AP E.3): the push of a run waiting for approvals.
+				lastContext = 'approvals:' + approvals;
 				show('jobs');
 			} else if (job && lastContext !== job) {
 				const j = snapshot!.jobs.find((v) => v.id === job);
@@ -1161,6 +1166,7 @@
 				{pending}
 				onopen={openChat}
 				taskId={page.url.searchParams.get('task') ?? undefined}
+				approvalsRun={page.url.searchParams.get('approvals') ?? undefined}
 				toggle={() => void save({ paused: !snapshot?.settings.paused }).catch(() => {})}
 			/>
 		{:else}

@@ -28,10 +28,14 @@ func (a *personalAccount) activeTaskRun(t *pa.Task) bool {
 			continue
 		}
 		if run.Status == "waiting_approval" {
-			// TODO(AP E): E.12 – a run waiting for approvals must not block
-			// the next one (superseded approvals, Task.WaitForApprovals).
-			// Until the approval queue exists the next occurrence is skipped.
-			return true
+			// 1.83 (AP E.12): a run waiting for approvals does not block the
+			// next one; an open approval with the same action is superseded
+			// by the new run's (personalApprovalMake). Task.WaitForApprovals
+			// keeps the old rule: no new run while approvals are open.
+			if t.WaitForApprovals {
+				return true
+			}
+			continue
 		}
 		return true // running, or waiting for its retry (D.7)
 	}
@@ -87,6 +91,13 @@ func (a *personalAccount) refreshTaskRuns() {
 		if t.Action == personalRemindAction {
 			reminders[t.ID] = true
 		}
+	}
+	// 1.83 (AP E.3): a job that is an approval counts by its approval: an
+	// open one keeps the run waiting, a decided one is an outcome for the
+	// continuation, not a failure or a cancel of the run.
+	approvalOf := map[string]*pa.Approval{}
+	for i := range a.Approvals {
+		approvalOf[a.Approvals[i].JobID] = &a.Approvals[i]
 	}
 	jobs := map[string]*pa.Job{}
 	children := map[string][]*pa.Job{}
@@ -145,6 +156,12 @@ func (a *personalAccount) refreshTaskRuns() {
 			if child.Updated.After(ended) {
 				ended = child.Updated
 			}
+			if ap := approvalOf[child.ID]; ap != nil && slices.Contains(r.Approvals, ap.ID) {
+				if personalApprovalOpen(ap.State) {
+					r.PendingApprovals = append(r.PendingApprovals, ap.ID)
+				}
+				continue
+			}
 			active = active || personalRunJobActive(child.Status)
 			childFailed = childFailed || child.Status == "failed"
 			childCancelled = childCancelled || child.Status == "canceled"
@@ -197,8 +214,8 @@ type personalTaskModelKey struct{}
 
 func (a *personalAccount) isTaskJob(j *pa.Job) bool {
 	for depth := 0; j != nil && depth < len(a.Jobs); depth++ {
-		if strings.HasPrefix(j.Request.RequestID, "task:") {
-			return true
+		if strings.HasPrefix(j.Request.RequestID, "task:") || strings.HasPrefix(j.Request.RequestID, "run:") {
+			return true // run: a continuation after approvals (1.83, AP E.3)
 		}
 		if j.Parent == "" {
 			return false

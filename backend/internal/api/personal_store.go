@@ -86,6 +86,12 @@ type personalAccount struct {
 	// run scheduled tasks although their self-test passed fewer than two
 	// of three tasks, with when that was confirmed.
 	WeakModelConfirmed map[string]time.Time `json:"weakModelConfirmed,omitempty"`
+	// Approvals (1.83, AP E.3) are the approvals of runs without the
+	// person: views on their child jobs (personal_approvals.go). An older
+	// titand ignores them and shows the jobs as cards. ApprovalRejected are
+	// the actions the person rejected, per task, for 24 hours.
+	Approvals        []pa.Approval        `json:"approvals,omitempty"`
+	ApprovalRejected map[string]time.Time `json:"approvalRejected,omitempty"`
 
 	// outbox are the messages a write decided (1.83, AP D: a failed or
 	// paused task); sent once the file is saved, never kept.
@@ -240,6 +246,9 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 	}
 	if write {
 		a.pruneDoneReminders(time.Now())
+		// 1.83 (AP E.3): approvals follow their jobs, before the runs.
+		a.refreshApprovals(s.personalNow())
+		a.pruneApprovals(s.personalNow())
 		a.refreshTaskRuns()
 		// 1.83 (AP D): retry, continuation and escalation of runs that
 		// ended in this write, decided in the same atomic write.
@@ -264,10 +273,11 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 	return nil
 }
 func (a *personalAccount) nextDue() time.Time {
+	// 1.83 (AP E.3): approvals expire and remind also while paused.
+	next := a.approvalDue()
 	if a.Settings.Paused {
-		return time.Time{}
+		return next
 	}
-	var next time.Time
 	for _, j := range a.Jobs {
 		if j.Status != "planned" && j.Status != "running" {
 			continue

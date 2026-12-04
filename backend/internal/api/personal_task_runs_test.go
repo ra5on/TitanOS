@@ -38,9 +38,18 @@ func TestPersonalTaskRun183Workflow(t *testing.T) {
 	child := personalChild(t, ts, first[0].JobID)
 	workOne(t, ts.server) // enters the actual explicit approval flow
 	wait := get()
-	if len(wait) != 1 || wait[0].Status != "waiting_approval" || wait[0].Started.IsZero() || len(wait[0].PendingApprovals) != 1 || wait[0].PendingApprovals[0] != child.ID {
+	// 1.83 (AP E.3): the open approvals of a run are approval ids; the
+	// approval is the view on the child job.
+	if len(wait) != 1 || wait[0].Status != "waiting_approval" || wait[0].Started.IsZero() || len(wait[0].PendingApprovals) != 1 ||
+		len(wait[0].Approvals) != 1 || wait[0].PendingApprovals[0] != wait[0].Approvals[0] {
 		t.Fatalf("approval history: %+v", wait)
 	}
+	if aps := personalHTTP[[]personalApprovalView](t, ts, ts.client, "GET", "/approvals?run="+wait[0].ID, nil); len(aps) != 1 || aps[0].JobID != child.ID {
+		t.Fatalf("approval of the child job: %+v", aps)
+	}
+	// 1.83 (AP E.12): a waiting run blocks the next one only with
+	// "wait for approvals" (otherwise a new run starts).
+	personalHTTP[pa.Task](t, ts, ts.client, "PUT", "/tasks/"+task.ID, map[string]any{"waitForApprovals": true})
 	tasks := personalHTTP[[]pa.Task](t, ts, ts.client, "GET", "/tasks", nil)
 	if err := ts.server.personalTaskTick(u, tasks[0].Next); err != nil {
 		t.Fatal(err)
