@@ -294,8 +294,11 @@ func TestPersonal183IntentTool(t *testing.T) {
 			t.Errorf("%q → %s, want %s", prompt, got, want)
 		}
 	}
-	if personalChangeIntent("Wie wird das Wetter morgen?") {
-		t.Error("a question is no change")
+	for _, question := range []string{"Wie wird das Wetter morgen?", "Wie viel Speicher ist frei?", "Was steht um 8 an?",
+		"Was ist der Plan?", "Wie viele Mails kommen täglich?", "show my schedule"} {
+		if personalChangeIntent(question) {
+			t.Errorf("%q: a question is no change", question)
+		}
 	}
 	if got := personalIntentTool("erinnere mich um 8", map[string]bool{"tasks_create": true}); got != "tasks_create" {
 		t.Errorf("not offered schedule_create: %s", got)
@@ -399,6 +402,10 @@ func TestPersonal183ModelRoundRetried(t *testing.T) {
 	workOne(t, ts.server)
 	if got := personalHTTP[pa.Job](t, ts, ts.client, "GET", "/jobs/"+j.ID, nil); got.Status != "failed" || got.Error != string(errModelFailed) {
 		t.Fatalf("second failure: %+v", got)
+	}
+	// I.6: the failed answer counts too.
+	if r := ts.server.personalModelReliability("fixture:latest", time.Now()); r == nil || r.Answers != 3 || r.Failed != 1 {
+		t.Fatalf("failed answer not counted: %+v", r)
 	}
 }
 

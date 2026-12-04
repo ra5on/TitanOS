@@ -124,6 +124,17 @@ type personalTurnState struct {
 	notified int
 }
 
+// ranTool: a tool of the catalog ran (or was asked for) in this answer;
+// correction rounds do not count.
+func (st *personalTurnState) ranTool() bool {
+	for _, step := range st.steps {
+		if step.Tool != "correction" {
+			return true
+		}
+	}
+	return false
+}
+
 func (st *personalTurnState) note(read string) {
 	for _, p := range []*string{&st.read, &st.own, &st.foreign, &st.ownForeign} {
 		if *p != "private" && read != "" {
@@ -354,6 +365,17 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		}
 		thinkLevels = agent.Levels(info.Thinking)
 	}
+	// I.6: every answer of a local model counts, also one that failed
+	// (model error after the retry, empty, timeout): as a failed one.
+	answered := false
+	if !cloud {
+		defer func() {
+			if !answered {
+				st.failed++
+			}
+			s.personalModelRecord(status.Model, st, time.Now())
+		}()
+	}
 	input, err := json.Marshal(map[string]any{"request": r.Prompt, "selected_data": map[string]any{"history": history, "memory": memory, "previous_step": limitPersonalText(r.PreviousText, 12000)}})
 	if err != nil || len(input) > 256<<10 {
 		return pa.Preview{}, errors.New("selected text too large")
@@ -516,7 +538,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			// changed, and the person wanted a change: one hint naming the
 			// tool, instead of passing the promise on.
 			if req.Tools != nil && corrected < personalAgentCorrections && r.PreviousText == "" &&
-				len(st.proposals) == 0 && len(st.remembered) == 0 && st.notified == 0 &&
+				len(st.proposals) == 0 && len(st.remembered) == 0 && st.notified == 0 && !st.ranTool() &&
 				personalChangeIntent(r.Prompt) && personalClaimsChange(answer) {
 				tool := personalIntentTool(r.Prompt, allowed)
 				hint := pick(st.english,
@@ -635,7 +657,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		answer += "\n\n" + pick(st.english, "_Nicht ausgeführt: In dieser Antwort wurde nichts geändert. Bitte noch einmal ausdrücklich darum bitten._",
 			"_Not done: nothing was changed in this answer. Please ask for it once more._")
 	}
-	if personalChangeIntent(r.Prompt) && r.PreviousText == "" && len(st.proposals) == 0 && len(st.remembered) == 0 && st.notified == 0 {
+	if personalChangeIntent(r.Prompt) && r.PreviousText == "" && len(st.proposals) == 0 && len(st.remembered) == 0 && st.notified == 0 && !st.ranTool() {
 		st.noTool = true
 	}
 	// "wird gleich eingetragen" stands for a proposal the tool result named
@@ -694,9 +716,7 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	if len(st.corrections) > 0 {
 		data["corrections"] = len(st.corrections)
 	}
-	if !cloud {
-		s.personalModelRecord(status.Model, st, time.Now())
-	}
+	answered = true
 	if cloud {
 		data["provider"] = personalProviderName(p)
 	}

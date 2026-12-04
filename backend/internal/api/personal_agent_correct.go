@@ -81,9 +81,11 @@ func personalOfferedNames(offered map[string]*personalModelTool) string {
 
 var (
 	// personalChangeWords are requests that want something changed: a
-	// reminder, an entry, a plan (A.8 (b)). Together with an answer that
-	// claims a change they make the hint; alone they only count (I.6).
-	personalChangeWords = regexp.MustCompile(`(?i)\b(?:erinner\w*|trag\w*\b.{0,60}\bein\b|eintragen|leg\w*\b.{0,60}\ban\b|anlegen|plane?n?\b|einplanen|plan(?:e|st)\b|jeden\s+(?:tag|morgen|abend|mittag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|woche|monat)|täglich|wöchentlich|monatlich|notier\w*|speicher\w*|um\s+\d{1,2}(?:[:.]\d{2})?\s*(?:uhr)?\b|remind\s+me|schedule|add\b|create\b|set\s+up|every\s+(?:day|morning|evening|week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))`)
+	// reminder, an entry, a plan (A.8 (b)) – an action verb, never a time
+	// or a noun alone ("Was steht um 8 an?", "Wie viel Speicher ist frei?").
+	// Together with an answer that claims a change they make the hint;
+	// alone they only count (I.6).
+	personalChangeWords = regexp.MustCompile(`(?i)\b(?:erinner(?:e|n|st|t)?\b|trag\w*\b.{0,60}\bein\b|eintragen|leg\w*\b.{0,60}\ban\b|anlegen|plane\s+(?:mir|mich|uns|einen|eine|ein|jeden|täglich)\b|einplanen|notier\w*|merk\s+dir|remind\s+me|schedule\s+(?:a|an|my|me|it|the|daily|every)\b|add\s+(?:a|an|the|my)\b|create\s+(?:a|an|the|my)\b|set\s+up\s+(?:a|an|my)\b|(?:jeden\s+(?:tag|morgen|abend|mittag|werktag|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)|täglich|wöchentlich|every\s+(?:day|morning|evening|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily)\s+(?:um|ab|at)\s+\d)`)
 	// personalClockWords are requests for something at a time or again
 	// and again: schedule_create, never a task without an alarm.
 	personalClockWords    = regexp.MustCompile(`(?i)(?:\bum\s+\d{1,2}(?:[:.]\d{2})?\b|\b\d{1,2}:\d{2}\b|\bjeden\s+\w+|\btäglich|\bwöchentlich|\bmonatlich|\bstündlich|\bevery\s+\w+|\bdaily\b|\bweekly\b|\bschedule|\beinplan|\bin\s+\d+\s*(?:min|std|stunde|hour)|\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b)`)
