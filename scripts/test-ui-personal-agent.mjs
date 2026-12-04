@@ -736,7 +736,9 @@ async function run(width, height) {
     }
     if (mobile) await page.keyboard.press("Escape");
     await openTab(page, "jobs");
-    await page.locator(".pa-row").first().waitFor();
+    // 1.83 (AP M): the list of all jobs is a section of Aufträge of its own.
+    await page.locator('.pa-sections [data-section="jobs"]').click();
+    await page.locator("#pa-panel-jobs .pa-row").first().waitFor();
     await shot("auftraege");
     await openTab(page, "settings");
     await page.locator(".pa-sample").waitFor();
