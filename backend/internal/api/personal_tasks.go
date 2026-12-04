@@ -37,6 +37,8 @@ const (
 	personalTaskTimes  = 12
 )
 
+var errPersonalTaskPast = errors.New("scheduled time has passed")
+
 var personalTaskClock = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 // personalTaskCheck checks a repetition and puts it in order.
@@ -111,6 +113,42 @@ func personalTaskCheck(r *pa.Repeat) error {
 	return nil
 }
 
+// personalTaskWall chooses the first occurrence of an ambiguous time.
+// For a clock moved forward, carry the minutes through the gap (02:30
+// becomes 03:30 for a one-hour jump). time.Date alone does not promise
+// which side of a transition it picks.
+func personalTaskWall(day time.Time, clock string, zone *time.Location) time.Time {
+	if !personalTaskClock.MatchString(clock) {
+		return time.Time{}
+	}
+	h, _ := strconv.Atoi(clock[:2])
+	m, _ := strconv.Atoi(clock[3:])
+	wall := time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, time.UTC)
+	// Search the zone intervals in chronological order. Each possible
+	// instant lies within the offsets of the time zones supported by IANA.
+	limit := wall.Add(48 * time.Hour)
+	for probe := wall.Add(-48 * time.Hour); !probe.After(limit); {
+		local := probe.In(zone)
+		_, offset := local.Zone()
+		_, next := local.ZoneBounds()
+		candidate := wall.Add(-time.Duration(offset) * time.Second)
+		if !candidate.Before(probe) && (next.IsZero() || candidate.Before(next)) {
+			return candidate.In(zone)
+		}
+		if next.IsZero() || !next.After(probe) || next.After(limit) {
+			break
+		}
+		_, nextOffset := next.In(zone).Zone()
+		gapStart := next.UTC().Add(time.Duration(offset) * time.Second)
+		gapEnd := next.UTC().Add(time.Duration(nextOffset) * time.Second)
+		if !wall.Before(gapStart) && wall.Before(gapEnd) {
+			return candidate.In(zone)
+		}
+		probe = next
+	}
+	return time.Time{}
+}
+
 // personalTaskNext is the first run of a task after a moment, in the
 // zone of the NAS; zero when none is left (once done, end reached).
 func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time {
@@ -131,15 +169,16 @@ func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time
 			until = d.AddDate(0, 0, 1) // the whole last day
 		}
 	}
-	at := func(day time.Time, clock string) time.Time {
-		h, _ := strconv.Atoi(clock[:2])
-		m, _ := strconv.Atoi(clock[3:])
-		return time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, zone)
+	at := func(day time.Time, clock string) time.Time { return personalTaskWall(day, clock, zone) }
+	ok := func(x time.Time) bool {
+		return !x.IsZero() && x.After(after) && (until.IsZero() || x.Before(until))
 	}
-	ok := func(x time.Time) bool { return x.After(after) && (until.IsZero() || x.Before(until)) }
 	if r.Kind == "hours" {
 		first := at(start, r.Times[0])
 		step := time.Duration(r.Every) * time.Hour
+		if first.IsZero() || step <= 0 {
+			return time.Time{}
+		}
 		if ok(first) {
 			return first
 		}
@@ -169,10 +208,14 @@ func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time
 		if !personalTaskOnDay(r, start, d) {
 			continue
 		}
+		var first time.Time
 		for _, c := range r.Times {
-			if x := at(d, c); ok(x) {
-				return x
+			if x := at(d, c); ok(x) && (first.IsZero() || x.Before(first)) {
+				first = x
 			}
+		}
+		if !first.IsZero() {
+			return first
 		}
 	}
 	return time.Time{}
@@ -182,12 +225,12 @@ func personalTaskOnDay(r pa.Repeat, start, d time.Time) bool {
 	switch r.Kind {
 	case "days":
 		days := int(time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.UTC).Sub(time.Date(start.Year(), start.Month(), start.Day(), 12, 0, 0, 0, time.UTC)).Hours() / 24)
-		return days >= 0 && days%r.Every == 0
+		return days >= 0 && r.Every > 0 && days%r.Every == 0
 	case "weekdays":
 		return slices.Contains(r.Days, int(d.Weekday()))
 	case "monthly":
 		months := (d.Year()-start.Year())*12 + int(d.Month()) - int(start.Month())
-		if months < 0 || months%r.Every != 0 {
+		if months < 0 || r.Every <= 0 || months%r.Every != 0 {
 			return false
 		}
 		// The 31st runs on the last day of shorter months.
@@ -258,11 +301,15 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 			if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
 				return errPersonalDenied // messages of the NAS are for owners and administrators
 			}
-			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: time.Now().UTC()}
+			now := time.Now()
+			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: now.UTC()}
 			if in.Paused != nil {
 				t.Paused = *in.Paused
 			}
-			t.Next = personalTaskNext(t, time.Now(), s.personalZone())
+			t.Next = personalTaskNext(t, now, s.personalZone())
+			if t.Repeat.Kind == "once" && t.Next.IsZero() {
+				return errPersonalTaskPast
+			}
 			a.Tasks = append(a.Tasks, t)
 			if a.TaskOrigins == nil {
 				a.TaskOrigins = map[string]string{}
@@ -302,6 +349,7 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 			delete(a.TaskOrigins, id)
 			return nil
 		case http.MethodPut:
+			rescheduledOnce := false
 			if in.Title == "" && in.Prompt == "" && in.Paused != nil {
 				// Pause or continue only.
 				t.Paused = *in.Paused
@@ -313,7 +361,9 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 					return errPersonalDenied
 				}
 				t.On = in.On
-				if in.Repeat.End != t.Repeat.End || in.Repeat.Kind != t.Repeat.Kind || in.Repeat.Start != t.Repeat.Start {
+				rescheduledOnce = in.Repeat.Kind == "once" &&
+					(t.Repeat.Kind != "once" || in.Repeat.Start != t.Repeat.Start || !slices.Equal(in.Repeat.Times, t.Repeat.Times))
+				if rescheduledOnce || in.Repeat.End != t.Repeat.End || in.Repeat.Kind != t.Repeat.Kind || in.Repeat.Start != t.Repeat.Start {
 					t.Runs = 0 // a new repetition counts anew
 				}
 				t.Title, t.Prompt, t.Repeat = in.Title, in.Prompt, in.Repeat
@@ -322,6 +372,9 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			t.Next = personalTaskNext(*t, time.Now(), s.personalZone())
+			if rescheduledOnce && t.Next.IsZero() {
+				return errPersonalTaskPast
+			}
 			out = *t
 			return nil
 		}

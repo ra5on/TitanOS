@@ -70,6 +70,8 @@ func personalRespond(w http.ResponseWriter, v any, err error) {
 	var status int
 	var code string
 	switch {
+	case errors.Is(err, errPersonalTaskPast):
+		status, code = 400, "agent_task_past"
 	case errors.Is(err, errPersonalInvalid):
 		status, code = 400, "agent_invalid"
 	case errors.Is(err, errPersonalMissing):

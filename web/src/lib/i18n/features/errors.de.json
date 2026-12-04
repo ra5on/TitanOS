@@ -17,6 +17,7 @@
 	"error.agent_same_volume": "Die Daten des KI-Agenten liegen schon auf diesem Volume.",
 	"error.agent_share_elsewhere": "Die Freigabe „KI-Agent“ liegt auf einem anderen Volume als die Daten des KI-Agenten.",
 	"error.agent_storage_full": "Der Speicher des Agenten für dieses Konto ist voll. Lösche alte Chats.",
+	"error.agent_task_past": "Die Zeit liegt in der Vergangenheit. Wähle einen späteren Zeitpunkt.",
 	"error.agent_storage_unavailable": "Die Daten des Agenten sind gerade nicht erreichbar. Ist das Volume eingebunden?",
 	"error.agent_store": "Die Daten des KI-Agenten ließen sich nicht lesen oder speichern.",
 	"error.agent_unavailable": "Der KI-Agent ist gerade nicht verfügbar. Prüfe, ob er eingeschaltet ist, ein Modell gewählt ist und Ollama erreichbar ist.",
