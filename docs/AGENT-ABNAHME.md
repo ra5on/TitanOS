@@ -92,6 +92,31 @@ done
 
 `UI_AGENT_STEPS_ONLY=1 UI_ENGINE=webkit UI_WIDTH=390 node scripts/test-ui-personal-agent.mjs` prüft die mobile Unterhaltung am oben gestarteten Testdienst. Mit `UI_ENGINE=chromium UI_WIDTH=1440` läuft derselbe Fall im Desktopfenster. Der Test meldet nacheinander zwei laufende Schritte desselben Auftrags, wechselt von der Mail zum Kalender, pausiert und öffnet den Chat über den Aufträge-Tab erneut. Er vergleicht die ruhende Punktposition und prüft die Fortsetzung mit dem aktuellen Werkzeug. Bei aktivierter Bewegungsreduktion bleibt der Werkzeugwechsel bedienbar und die Punkte stehen still.
 
+### Selbstständiger Betrieb (1.83)
+
+Die Oberfläche von Aufträge braucht nur die Weboberfläche; alle Antworten der API kommen aus den Skripten. Ein Vite-Entwicklungsserver auf Loopback genügt:
+
+```sh
+(cd web && npx vite dev --port 5861 --strictPort --host 127.0.0.1) &
+export UI_URL=http://127.0.0.1:5861
+export PLAYWRIGHT_MODULE="$PWD/.test-tools/node_modules/playwright/index.mjs"
+for s in reminders template approvals kill monitor; do
+  node "scripts/test-ui-agent-$s-183.mjs" || exit 1
+done
+```
+
+| Skript | Ablauf |
+|---|---|
+| `test-ui-agent-reminders-183.mjs` | Erinnerung mit Uhrzeit anlegen, filtern, über den Link der Mitteilung öffnen und schlummern |
+| `test-ui-agent-template-183.mjs` | Auftrag aus der Vorlage „Wöchentlicher Überblick“, Zustand als Wort und Symbol, Weg vom Editor zu Limits und Autonomieprofil |
+| `test-ui-agent-approvals-183.mjs` | Push-Link `?approvals=`, Zahl am Reiter, Karte (am Handy als Blatt), „Alle ohne Warnung freigeben“ ohne den sensiblen Eintrag, Ablehnen mit Grund, „Wartet auf Freigabe (3)“ |
+| `test-ui-agent-kill-183.mjs` | Not-Aus nach Rückfrage (am Handy aus der Kopfzeile), Zustand in Worten, gesperrte Freigabe, bewusstes Aufheben, Protokoll mit Kettenprüfung |
+| `test-ui-agent-monitor-183.mjs` | Alarm-Link `?monitor=`, Regel aus einer Vorlage, Zustand und Zahl, Test-Alarm, Pausieren; ein Benutzerkonto hat keine Überwachung |
+
+Die vier neuen Skripte laufen bei 1280 und 390 px auf Deutsch und bei 1280 px auf Englisch. Sie prüfen auch, dass die Seite nicht seitlich scrollt und kein Text abgeschnitten oder mit „…“ gekürzt wird. `UI_ENGINE` wählt `chromium` (Standard der neuen Skripte) oder `webkit`, `BROWSER_EXECUTABLE` einen vorhandenen Browser, und `UI_OUTPUT` speichert Bilder. Die gemeinsamen Teile stehen in `scripts/test-ui-agent-183-common.mjs`.
+
+Die Abläufe hinter der Oberfläche (Warteschlange, Läufe, Überwachung, Sicherheit, Mitteilungen) prüfen Go-Tests mit nachgestelltem Modell, Uhr, SMTP und IMAP. Sie laufen in `make test`; welche Tests was abdecken, steht in den Abschnitten von [Agent-Betrieb](AGENT-PERSOENLICH.md). Die Evals gegen ein echtes Ollama-Modell startet `TITANOS_OLLAMA=… go -C backend test -run TestPersonalEval ./internal/api` (Aufbau und Schwellen: `docs/validation/agent-evals-1.83.md`).
+
 ## Release-Prüfungen
 
 Die Schritte und Werkzeugversionen der Build-CI stehen in `.github/workflows/build.yml`. Der Veröffentlichungsworkflow prüft die erzeugten Release-Dateien. Lokal lassen sich die folgenden Prüfungen wiederholen.
