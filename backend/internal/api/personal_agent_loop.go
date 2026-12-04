@@ -1293,8 +1293,9 @@ func (s *Server) personalAgentPropose(ctx context.Context, u auth.User, r pa.Req
 			return string(out)
 		}
 	}
-	if check.Tool == "mail.new" {
-		// 1.83 (AP F.5): a day limit of mails to send (approvals and cards).
+	if check.Tool == "mail.new" && !st.chainKnows(key) {
+		// 1.83 (AP F.5): a day limit of mails to send (approvals and cards);
+		// an action the chain queued already reports its state instead.
 		if err := s.personalMailSendRoom(u, st); err != nil {
 			return personalToolError(err)
 		}
