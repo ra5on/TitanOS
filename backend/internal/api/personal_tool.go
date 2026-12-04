@@ -14,7 +14,10 @@ type personalTool struct {
 	EffectKey      func(auth.User, pa.Request, pa.Preview) string
 	SourceKinds    []string
 	ID, Title, App string
-	Sensitive      bool
+	// Class (1.83, AP E.2) is the risk class: read, own_low, own_change or
+	// critical; empty here is filled from personalCapClasses at start.
+	Class     string
+	Sensitive bool
 	// Answer marks a tool with Apply whose result is an answer, not an
 	// action (chat.cloud): no tick at its end (1.50).
 	Answer  bool

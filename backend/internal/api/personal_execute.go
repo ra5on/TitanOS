@@ -3,18 +3,21 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/notify"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
-	"github.com/ra5on/TitanOS/backend/internal/webpush"
 )
 
 var errPersonalDuplicate = errors.New("another job already attempted this native action")
 
 func (s *Server) personalClaim() (string, error) {
+	// 1.83 (I.6): the model counts of a finished day go to the volume once.
+	_ = s.personalModelMetricsFlush(time.Now(), false)
+	// 1.83 (AP K.1): buffered audit lines go out once two seconds old.
+	_ = s.personalAuditFlush(false)
 	rt := &s.personal
 	rt.tick.Lock()
 	defer rt.tick.Unlock()
@@ -36,16 +39,20 @@ func (s *Server) personalClaim() (string, error) {
 			continue
 		}
 		leaseID := ""
-		var recovered string
+		var recovered, restarted string
 		var notifyRecovery bool
+		var recoveryPush personalPush
+		// 1.83 (AP D): due times follow the Agent's clock (retries after a
+		// pause, reminders of paused tasks); real time outside tests.
+		now := s.personalNow()
 		rt.mu.Lock()
 		next, known := rt.known[personalKey(u)]
 		rt.mu.Unlock()
-		if known && (next.IsZero() || time.Until(next) > 0) {
+		if known && (next.IsZero() || next.After(now)) {
 			continue
 		}
 		// 1.55: scheduled tasks that are due become jobs first.
-		if err := s.personalTaskTick(u, time.Now()); err != nil {
+		if err := s.personalTaskTick(u, now); err != nil {
 			rt.mu.Lock()
 			rt.known[personalKey(u)] = time.Now().Add(15 * time.Second)
 			rt.mu.Unlock()
@@ -58,7 +65,7 @@ func (s *Server) personalClaim() (string, error) {
 			for i := range a.Jobs {
 				j := &a.Jobs[i]
 				p := a.Plans[j.ID]
-				if j.Status != "planned" && j.Status != "running" || j.Request.RunAt.After(time.Now()) || p == nil {
+				if j.Status != "planned" && j.Status != "running" || j.Request.RunAt.After(now) || p == nil {
 					continue
 				}
 				if p.Claim != "" {
@@ -67,6 +74,11 @@ func (s *Server) personalClaim() (string, error) {
 							continue
 						}
 						delete(rt.leases, p.Claim)
+					} else if j.Status == "running" && j.Phase != "executing" && j.Request.Tool == "chat.ask" && a.personalRunForJob(j.ID) != nil {
+						// 1.83 (AP D.8): an answer of a task's run whose worker
+						// is gone (titand restarted): continued once.
+						restarted = j.ID
+						return nil
 					}
 				}
 				if j.Phase == "executing" {
@@ -96,6 +108,31 @@ func (s *Server) personalClaim() (string, error) {
 			rt.mu.Unlock()
 			continue
 		}
+		if restarted != "" {
+			_ = s.personalTxn(u, true, func(a *personalAccount) error {
+				j, err := a.find(restarted)
+				if err != nil {
+					return err
+				}
+				p, run := a.Plans[j.ID], a.personalRunForJob(j.ID)
+				if p == nil || run == nil || j.Status != "running" || j.Phase == "executing" {
+					return errPersonalConflict
+				}
+				p.Claim = ""
+				j.Updated = time.Now().UTC()
+				if run.Recovered >= 1 {
+					// A second restart in the same run: it ends, reported.
+					j.Status, j.Phase, j.Error, j.Result, j.Preview = "failed", "complete", "interrupted", nil, nil
+					personalAudit(j, p, "interrupted")
+					return nil
+				}
+				run.Recovered++
+				j.Status, j.Phase = "planned", "queued"
+				personalAudit(j, p, "resumed")
+				return nil
+			})
+			continue
+		}
 		if recovered != "" {
 			err = s.personalTxn(u, true, func(a *personalAccount) error {
 				j, err := a.find(recovered)
@@ -109,14 +146,17 @@ func (s *Server) personalClaim() (string, error) {
 				j.Phase = "uncertain"
 				j.Result = nil
 				j.Error = "effect_unconfirmed"
-				notifyRecovery = a.Settings.Notifications.Blocker
+				// 1.83 (AP D.4): a job of a task's run is reported once, by the
+				// escalation of the run it ends.
+				recoveryPush, notifyRecovery = s.personalJobPush(a, j, "failed")
+				notifyRecovery = notifyRecovery && !a.isTaskJob(j)
 				personalAudit(j, a.Plans[j.ID], "uncertain")
 				j.Updated = time.Now().UTC()
 				a.Plans[j.ID].Claim = ""
 				return nil
 			})
 			if err == nil && notifyRecovery {
-				s.personalNotice(u, recovered, "failed")
+				s.personalPush(u, recoveryPush)
 			}
 			continue
 		}
@@ -128,33 +168,6 @@ func (s *Server) personalClaim() (string, error) {
 	return "", nil
 }
 
-func (s *Server) personalNotice(u auth.User, id, status string) {
-	current, ok := s.opts.Users.Get(u.Name)
-	if !ok || current.Disabled || personalKey(current) != personalKey(u) {
-		return
-	}
-	body := "Ein Auftrag hat ein Ergebnis."
-	if status == "waiting" {
-		body = "Ein Auftrag benötigt deine Freigabe."
-	} else if status == "failed" {
-		body = "Ein Auftrag benötigt deine Aufmerksamkeit."
-	}
-	link := "/agent?job=" + id
-	// 1.39: no push while an Agent window of the account is in view, on
-	// this or any other device; that window shows the job itself. 1.42
-	// (owner 28.11.2026: "Ich hatte die ganze Zeit den Agent offen, aber
-	// trotzdem legt er mir … Benachrichtigungen an"): no entry in the bell
-	// either – the open window already shows the result.
-	if s.personalLooking(personalKey(current), time.Now()) {
-		return
-	}
-	if s.opts.Notify != nil && u.Role.CanAdminister() {
-		s.opts.Notify.NotifyTo(notify.Info, "personal_agent_"+status, "", []notify.Target{{User: u.Name, Bell: true}}, false, notify.About{Ref: "agent", Link: link})
-	}
-	if s.opts.WebPush != nil {
-		s.opts.WebPush.SendTo(u.Name, webpush.Message{Title: "Agent", Body: body, URL: link, Tag: "personal-agent-" + id})
-	}
-}
 func (s *Server) personalLeaseOwner(token string) (personalLease, auth.User, error) {
 	rt := &s.personal
 	rt.mu.Lock()
@@ -243,8 +256,9 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	}
 	var req pa.Request
 	var approved string
-	var readOK, ask, staleSource bool
+	var readOK, ask, staleSource, scheduled, localOnly bool
 	var saved pa.Preview
+	var runCtx *personalRunCtx
 	err = s.personalTxn(u, true, func(a *personalAccount) error {
 		j, err := a.find(l.Job)
 		if err != nil {
@@ -252,6 +266,11 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 		}
 		p := a.Plans[j.ID]
 		if p == nil || p.Index >= len(p.Steps) || a.Settings.Paused || j.Status != "planned" && j.Status != "running" {
+			return errPersonalConflict
+		}
+		if ap := a.approvalForJob(j.ID); ap != nil && ap.State != pa.ApprovalPending && ap.State != pa.ApprovalApproved {
+			// 1.83 (AP E.3): a rejected, expired, skipped or superseded
+			// approval never runs (the next write cancels its job).
 			return errPersonalConflict
 		}
 		if p.GrantStamp != stamp {
@@ -281,6 +300,11 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 		j.Status = "running"
 		j.Updated = time.Now().UTC()
 		req = s.personalStepRequest(j, p, p.Steps[p.Index])
+		scheduled = req.Tool == "chat.ask" && a.isTaskJob(j)
+		localOnly = a.personalHeadlessJob(j)
+		if scheduled {
+			runCtx = a.personalRunCtxFor(j)
+		}
 		approved = p.Approval
 		readOK = p.ReadOK
 		ask = p.Ask
@@ -289,6 +313,16 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	if err != nil {
 		s.personalDropLease(token)
 		return false, err
+	}
+	if localOnly {
+		// 1.83 (AP K.4): no external provider without the person.
+		parent = context.WithValue(parent, personalLocalOnlyKey{}, true)
+	}
+	if scheduled {
+		parent = context.WithValue(parent, personalTaskModelKey{}, true)
+		if runCtx != nil {
+			parent = context.WithValue(parent, personalRunKey{}, runCtx)
+		}
 	}
 	ctx, stop := s.personalWatch(parent, token, u, l.Job, req)
 	defer stop()
@@ -385,6 +419,11 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	if !again {
 		s.personalDropLease(token)
 	}
+	if err == nil && state == "done" && req.Tool == "chat.ask" && ctx.Err() == nil {
+		// 1.83 (AP H.3): after the answer is saved, a long chat gets its
+		// summary (only when due; the person does not wait for it).
+		s.personalChatSummaryAfter(ctx, u, l.Job)
+	}
 	return again, err
 }
 func (s *Server) personalFence(ctx context.Context, u auth.User, id, token string, req pa.Request, readOK bool, effect string) error {
@@ -415,6 +454,15 @@ func (s *Server) personalFence(ctx context.Context, u auth.User, id, token strin
 		if c.Effective == pa.Never || (c.Effective == pa.Ask && !p.ReadOK) {
 			return errPersonalDenied
 		}
+		if ap := a.approvalForJob(id); ap != nil {
+			// 1.83 (AP E.3): the last check before the external effect.
+			// Only an approval the person approved before it expired, not
+			// halted, with every predecessor executed, ever runs.
+			if ap.State != pa.ApprovalApproved || personalApprovalsHalted(a) || len(a.approvalWaits(ap)) > 0 {
+				return errPersonalDenied
+			}
+			ap.State = pa.ApprovalExecuting
+		}
 		if effect != "" {
 			if a.Effects[effect] != "" {
 				return errPersonalDuplicate
@@ -424,12 +472,21 @@ func (s *Server) personalFence(ctx context.Context, u auth.User, id, token strin
 		}
 		j.Phase = "executing"
 		personalAudit(j, p, "executing")
+		if j.Parent == "" && p.Approval == "" {
+			// 1.83 (AP K.1): a change no answer of the model proposed (a step
+			// of a skill, a mail watch) runs by the rights, without a card:
+			// noted here, once this write is saved. Changes of answers are
+			// noted when they become jobs, approvals when they are given.
+			a.auditOut = append(a.auditOut, personalAuditLine{Trigger: "worker", Tool: req.Tool, Class: s.personalCallClass("", req.Tool),
+				Decision: personalAuditAuto, ArgsHash: personalAuditArgsHash(j.Request.Args), Summary: req.Tool})
+		}
 		return nil
 	})
 }
 func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa.Preview, result pa.Result) (bool, error) {
 	again := false
 	notice := ""
+	var push personalPush
 	var proposed []string
 	err := s.personalTxn(u, true, func(a *personalAccount) error {
 		// Proposals of the model become jobs of the same chat once the
@@ -577,12 +634,46 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 				j.Error = "tool_failed"
 			}
 			notice = j.Status
+			if step := p.Steps[p.Index]; s.personal.tools[step].Apply != nil {
+				// 1.83 (AP K.1): a change that failed or whose effect is unclear.
+				l := personalAuditLine{Trigger: "worker", Tool: step, Class: s.personalCallClass("", step), Decision: personalAuditError,
+					ArgsHash: personalAuditArgsHash(j.Request.Args), Summary: step + ": " + j.Error}
+				if ap := a.approvalForJob(j.ID); ap != nil {
+					l.Run, l.Task = ap.RunID, ap.TaskID
+				}
+				a.auditOut = append(a.auditOut, l)
+			}
 		}
 		if j.Status == "done" || j.Status == "waiting" || j.Status == "failed" {
 			j.Seen = false
 		}
-		if notice == "done" && !a.Settings.Notifications.Result || notice == "failed" && !a.Settings.Notifications.Blocker || notice == "waiting" && !a.Settings.Notifications.Approval {
+		if notice == "failed" && a.isTaskJob(j) {
+			// 1.83 (AP D.4): a run of a task is retried or reported once,
+			// with its reason, when it ends (personalSettleRuns).
 			notice = ""
+		}
+		if notice != "" && a.isTaskJob(j) && (a.approvalForJob(j.ID) != nil || notice == "waiting" && j.Parent != "" && a.personalRunForJob(j.ID) != nil) {
+			// 1.83 (AP E.3.2 (4)): no message per card in a run without the
+			// person; one bundle names every open approval (Vorgabe 5), the
+			// continuation reports what came of them.
+			notice = ""
+		}
+		if notice == "done" && slices.ContainsFunc(follow, func(p pa.Proposal) bool { return p.Approval != nil }) {
+			notice = "" // the answer queued approvals: the bundle is its message
+		}
+		if notice == "done" && j.Parent == "" && a.isTaskJob(j) {
+			if run := a.personalRunForJob(j.ID); run != nil && run.ApprovalResume > 0 {
+				notice = "" // the final report of the task (personalSettleRuns)
+			}
+		}
+		if notice != "" {
+			// 1.83 (AP J): the class and text of the message (chat answer,
+			// approval, failure or the result of a run without the person)
+			// and its switch.
+			var on bool
+			if push, on = s.personalJobPush(a, j, notice); !on {
+				notice = ""
+			}
 		}
 		if !again {
 			p.Claim = ""
@@ -590,7 +681,7 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 		return nil
 	})
 	if err == nil && notice != "" {
-		s.personalNotice(u, id, notice)
+		s.personalPush(u, push)
 	}
 	_ = proposed
 	return again, err

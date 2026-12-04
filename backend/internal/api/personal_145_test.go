@@ -102,7 +102,7 @@ func personalModelServer(t *testing.T, ts *testServer) *personalFakeModel {
 		case "/api/tags":
 			io.WriteString(w, `{"models":[{"name":"fixture:latest"}]}`)
 		case "/api/show":
-			io.WriteString(w, `{"model_info":{"general.architecture":"llama"}}`)
+			io.WriteString(w, `{"capabilities":["completion","tools"],"model_info":{"general.architecture":"llama"}}`)
 		case "/api/chat":
 			var req personalModelRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -659,7 +659,9 @@ func TestPersonalAgentEveryCapability(t *testing.T) {
 	for _, mt := range all {
 		byCap[mt.Cap] = append(byCap[mt.Cap], mt)
 	}
-	never := map[string]pa.Level{"calendar.create": pa.Never, "contacts.create": pa.Never, "reminders.create": pa.Never}
+	never := map[string]pa.Level{"calendar.create": pa.Never, "contacts.create": pa.Never, "reminders.create": pa.Never,
+		personalScheduleRemind: pa.Never, personalScheduleAgent: pa.Never, personalScheduleList: pa.Never,
+		personalScheduleUpdate: pa.Never, personalScheduleDelete: pa.Never, personalScheduleRun: pa.Never}
 	for _, c := range personalAgentCaps {
 		never[c.ID] = pa.Never
 	}
@@ -690,7 +692,8 @@ func TestPersonalAgentEveryCapability(t *testing.T) {
 			if c.Change && (c.Ceiling != pa.Ask || tool.Apply == nil || tool.MustApprove == nil || tool.EffectKey == nil) {
 				t.Fatal("a change without the approval path")
 			}
-			sensitive := strings.HasSuffix(c.ID, ".delete") || c.ID == "mail.new" || c.ID == "mail.organize" || strings.HasPrefix(c.ID, "nas.") && c.Change && c.ID != "nas.home.change"
+			sensitive := strings.HasSuffix(c.ID, ".delete") || c.ID == "mail.new" || c.ID == "mail.organize" || strings.HasPrefix(c.ID, "nas.") && c.Change && c.ID != "nas.home.change" &&
+				c.ID != personalMonitorChange // 1.83 (AP G): own_change, asks ab Werk, no data loss
 			if c.Change && sensitive != c.Sensitive {
 				t.Fatalf("sensitive %v, want %v", c.Sensitive, sensitive)
 			}
@@ -728,6 +731,26 @@ func TestPersonalAgentEveryCapability(t *testing.T) {
 				t.Fatal("tool of another capability accepted")
 			}
 		})
+	}
+	// 1.83 (AP H): the new tools follow the same rules. schedule_from_template
+	// belongs to schedule.create (never above: not offered, refused);
+	// memory_save after foreign content asks through memory.foreign and is
+	// refused at never; task_note_set exists only in a run of a task.
+	st := &personalTurnState{keys: map[string]bool{}, results: map[string]string{}}
+	if text, _ := s.personalAgentCall(t.Context(), u, pa.Request{RequestID: "x", Prompt: "x"}, caps, s.personalOffered(u, caps), st, "schedule_from_template", json.RawMessage(`{"template":"weekly-overview"}`)); !strings.Contains(text, "not allowed") || len(st.proposals) != 0 {
+		t.Fatalf("schedule_from_template at never: %s", text)
+	}
+	personalHTTP[pa.State](t, ts, ts.client, "PUT", "/settings", map[string]any{"rights": map[string]string{personalMemoryForeignCap: "never"}})
+	st.foreign, st.textForeign = "private", true
+	if text := s.personalRememberForeign(t.Context(), u, pa.Request{RequestID: "x", Prompt: "x"}, st, json.RawMessage(`{"text":"Anna wohnt in Mainz"}`)); !strings.Contains(text, "not allowed") || len(st.proposals) != 0 {
+		t.Fatalf("memory from foreign content at never: %s", text)
+	}
+	if text := s.personalTaskNoteSet(u, st, json.RawMessage(`{"text":"x"}`)); !strings.Contains(text, "only in a run") {
+		t.Fatalf("task_note_set outside a run: %s", text)
+	}
+	mt := s.personalTemplateModel(u)
+	if mt.Cap != personalScheduleAgent || !mt.Change || toolcatalog.ValidateArguments(mt.Params, json.RawMessage(`{"template":"x","zzz":1}`)) == nil {
+		t.Fatalf("schedule_from_template: %+v", mt)
 	}
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -44,6 +45,12 @@ func (s *Server) personalStepRequest(j *pa.Job, p *personalPlan, tool string) pa
 		req.PreviousText = p.Prior
 		req.PreviousTool = p.Steps[p.Index-1]
 		req.PreviousOwn = p.Read == "" || p.ReadOwn
+	} else if p != nil && p.Index == 0 && p.Resume != "" {
+		// 1.83 (AP D.5): what an interrupted run of the task did. It counts
+		// as foreign content (stricter): its changes ask as after a mail.
+		req.PreviousText = p.Resume
+		req.PreviousTool = personalResumeTool
+		req.PreviousOwn = false
 	}
 	return req
 }
@@ -134,6 +141,11 @@ func (s *Server) personalCreate(w http.ResponseWriter, r *http.Request) {
 		personalRespond(w, nil, err)
 		return
 	}
+	if personalReservedRequestID(req.RequestID) {
+		// 1.83 (AP E-a): runs of tasks are the server's (isTaskJob).
+		personalRespond(w, nil, errPersonalInvalid)
+		return
+	}
 	if _, err := s.personalCheck(r.Context(), u, req); err != nil {
 		personalRespond(w, nil, err)
 		return
@@ -174,11 +186,29 @@ func (s *Server) personalAct(w http.ResponseWriter, r *http.Request) {
 	}
 	u := currentUser(r)
 	id := r.PathValue("id")
+	err := s.personalActJob(r.Context(), u, id, action, req.Args, req.Token)
+	if errors.Is(err, errPersonalApprovalExpired) || errors.Is(err, errPersonalApprovalWaits) || errors.Is(err, errPersonalApprovalPaused) {
+		personalApprovalRespond(w, nil, err)
+		return
+	}
+	s.personalRespondJob(w, r, id, err)
+}
+
+// personalActJob is the action of a card on one job: seen, cancel, pause,
+// resume, revise, approve. The approval routes (1.83, AP E.3) use it as
+// well: the job's token, personalGrantStamp and the workflow check, and for
+// a job that is an approval its own check in the same write (expired,
+// halted, waiting for a predecessor) – in the execution path, not only in
+// the page.
+func (s *Server) personalActJob(ctx context.Context, u auth.User, id, action string, args json.RawMessage, token string) error {
+	req := struct {
+		Args  json.RawMessage
+		Token string
+	}{args, token}
 	if action == "approve" || action == "revise" {
 		stamp, stampErr := s.personalGrantStamp(u)
 		if stampErr != nil {
-			personalRespond(w, nil, stampErr)
-			return
+			return stampErr
 		}
 		var actionReq pa.Request
 		err := s.personalTxn(u, false, func(a *personalAccount) error {
@@ -187,8 +217,20 @@ func (s *Server) personalAct(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			p := a.Plans[id]
+			if ap := a.approvalForJob(id); ap != nil {
+				// 1.83 (AP E.3): an expired approval says so, also once its
+				// job was cancelled by the tick.
+				if err := s.personalApprovalExecutable(a, ap, s.personalNow()); errors.Is(err, errPersonalApprovalExpired) || errors.Is(err, errPersonalApprovalPaused) && action == "approve" {
+					return err
+				}
+			}
 			if j.Status != "waiting" {
 				return errPersonalConflict
+			}
+			if personalKilled(a) && action == "approve" {
+				// 1.83 (AP K.5): nothing is approved while the emergency stop
+				// is on, also a card of a chat.
+				return errPersonalApprovalPaused
 			}
 			if p.GrantStamp != stamp {
 				return errPersonalDenied
@@ -197,22 +239,22 @@ func (s *Server) personalAct(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 		if err == nil {
-			_, err = s.personalWorkflowCheck(r.Context(), u, id, actionReq)
+			_, err = s.personalWorkflowCheck(ctx, u, id, actionReq)
 		}
 		if err != nil {
 			if errors.Is(err, errPersonalDenied) {
 				s.personalRejectApproval(u, id)
 			}
-			personalRespond(w, nil, err)
-			return
+			return err
 		}
 	}
-	err := s.personalTxn(u, true, func(a *personalAccount) error {
+	return s.personalTxn(u, true, func(a *personalAccount) error {
 		j, err := a.find(id)
 		if err != nil {
 			return err
 		}
 		p := a.Plans[id]
+		wasWaiting := j.Status == "waiting"
 		switch action {
 		case "seen":
 			j.Seen = true
@@ -264,6 +306,11 @@ func (s *Server) personalAct(w http.ResponseWriter, r *http.Request) {
 			if j.Status != "waiting" || j.Phase != "approval" || req.Token == "" || req.Token != j.Token || len(req.Args) == 0 || len(req.Args) > 32768 {
 				return errPersonalConflict
 			}
+			if ap := a.approvalForJob(id); ap != nil {
+				if err := s.personalApprovalExecutable(a, ap, s.personalNow()); err != nil && !errors.Is(err, errPersonalApprovalWaits) && !errors.Is(err, errPersonalApprovalPaused) {
+					return err
+				}
+			}
 			if p.StepArgs == nil {
 				p.StepArgs = map[string]json.RawMessage{}
 			}
@@ -276,6 +323,14 @@ func (s *Server) personalAct(w http.ResponseWriter, r *http.Request) {
 		case "approve":
 			if j.Status != "waiting" || req.Token == "" || !bytes.Equal([]byte(req.Token), []byte(j.Token)) {
 				return errPersonalConflict
+			}
+			if ap := a.approvalForJob(id); ap != nil {
+				// 1.83 (AP E.3.2 (8)): an expired approval never runs, also
+				// when an old card of it is approved late.
+				if err := s.personalApprovalExecutable(a, ap, s.personalNow()); err != nil {
+					return err
+				}
+				ap.State, ap.Decided = pa.ApprovalApproved, s.personalNow().UTC()
 			}
 			if j.Phase == "permission" {
 				p.ReadOK = true
@@ -292,9 +347,34 @@ func (s *Server) personalAct(w http.ResponseWriter, r *http.Request) {
 		}
 		j.Updated = time.Now().UTC()
 		personalAudit(j, p, action)
+		// 1.83 (AP K.1): the person's decision about a card or an approval.
+		switch {
+		case action == "approve":
+			s.personalAuditJob(u, a, j, p, personalAuditApproved)
+		case action == "cancel" && wasWaiting:
+			s.personalAuditJob(u, a, j, p, personalAuditRejected)
+		}
 		return nil
 	})
-	s.personalRespondJob(w, r, id, err)
+}
+
+// personalAuditJob notes a decision about a job (a card in a chat or the
+// job of an approval) in the audit log.
+func (s *Server) personalAuditJob(u auth.User, a *personalAccount, j *pa.Job, p *personalPlan, decision string) {
+	if ap := a.approvalForJob(j.ID); ap != nil {
+		s.personalAuditApproval(a, ap, decision, "")
+		return
+	}
+	tool := j.Request.Tool
+	if p != nil && p.Index < len(p.Steps) {
+		tool = p.Steps[p.Index]
+	}
+	l := personalAuditLine{Trigger: "person", Tool: tool, Class: s.personalCallClass("", tool), Decision: decision,
+		ArgsHash: personalAuditArgsHash(j.Request.Args), Summary: tool}
+	if j.Preview != nil && j.Preview.Title != "" {
+		l.Summary = j.Preview.Title
+	}
+	a.auditOut = append(a.auditOut, l) // logged once the write is saved
 }
 
 func personalAudit(j *pa.Job, p *personalPlan, state string) {

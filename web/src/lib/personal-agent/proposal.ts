@@ -332,3 +332,17 @@ export function proposalView(
 		})();
 	return view(sentence, facts);
 }
+
+/** 1.83 (AP F.5): a mail the Agent proposes to send (mail_send), for the
+ * editor of the approval card and the warning about recipients that are
+ * neither the sender of the answered mail nor in the contacts. */
+export type MailToSend = { args: Fields; warn: string[] };
+export function mailToSend(job: Job | undefined): MailToSend | null {
+	if (!job || job.request.tool !== 'mail.new') return null;
+	const data = job.preview?.data ?? job.request.args;
+	if (!isFields(data) || data.tool !== 'mail_send' || !isFields(data.args)) return null;
+	const warn = Array.isArray(data.warn)
+		? data.warn.filter((w): w is string => typeof w === 'string')
+		: [];
+	return { args: data.args, warn };
+}

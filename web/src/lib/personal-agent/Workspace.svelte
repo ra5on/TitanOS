@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { personalMenu } from './menu.ts';
 
 	import Icon, { type IconName } from '#lib/components/Icon.svelte';
@@ -44,6 +45,7 @@
 	import MotionGuide from './MotionGuide.svelte';
 	import JobDetail from './JobDetail.svelte';
 	import Jobs from './Jobs.svelte';
+	import KillSwitch from './KillSwitch.svelte';
 	import Sheet from './Sheet.svelte';
 	import Drawer from './Drawer.svelte';
 	import VoiceInput from './VoiceInput.svelte';
@@ -51,6 +53,7 @@
 	import Start from './Start.svelte';
 	import Trail, { type TrailMode } from './Trail.svelte';
 	import { startPresence } from './presence.ts';
+	import NoticeBanner from './NoticeBanner.svelte';
 	import SettingsView from './SettingsView.svelte';
 	import OfficeTools from './OfficeTools.svelte';
 	import './personal.css';
@@ -533,6 +536,9 @@
 		const current = page.url.searchParams,
 			context = current.get('context'),
 			job = current.get('job'),
+			task = current.get('task'),
+			approvals = current.get('approvals'),
+			monitor = current.get('monitor'),
 			chat = current.get('chat');
 		if (!snapshot) return;
 		untrack(() => {
@@ -563,7 +569,18 @@
 					});
 				return;
 			}
-			if (job && lastContext !== job) {
+			if (task && lastContext !== 'task:' + task) {
+				lastContext = 'task:' + task;
+				show('jobs');
+			} else if (approvals && lastContext !== 'approvals:' + approvals) {
+				// 1.83 (AP E.3): the push of a run waiting for approvals.
+				lastContext = 'approvals:' + approvals;
+				show('jobs');
+			} else if (monitor && lastContext !== 'monitor:' + monitor) {
+				// 1.83 (AP G): an alarm of the monitoring opens Aufträge › Überwachung.
+				lastContext = 'monitor:' + monitor;
+				show('jobs');
+			} else if (job && lastContext !== job) {
 				const j = snapshot!.jobs.find((v) => v.id === job);
 				if (j) {
 					lastContext = job;
@@ -1085,7 +1102,17 @@
 				ondblclick={() => navKeep(0)}
 				onkeydown={navKey_}
 			></div>
-			<div class="pa-brand">{@render brand()}</div>
+			<div class="pa-brand">
+				{@render brand()}
+				<!-- 1.83 (AP K.5): the emergency stop in the head of the Agent. -->
+				{#if snapshot}<span class="pa-brand-kill"
+						><KillSwitch
+							compact
+							kill={snapshot.settings.kill}
+							onchange={() => void polling?.now()}
+						/></span
+					>{/if}
+			</div>
 			<button class="pa-button pa-new" onclick={newChat}
 				><Icon name="edit" />{msg('newChat')}</button
 			>
@@ -1120,6 +1147,11 @@
 						: msg('modelDown')}</small
 				>
 			</div>
+			{#if snapshot}<KillSwitch
+					compact
+					kill={snapshot.settings.kill}
+					onchange={() => void polling?.now()}
+				/>{/if}
 			<button class="pa-round" aria-label={msg('newChat')} onclick={newChat}
 				><Icon name="edit" /></button
 			>
@@ -1136,6 +1168,8 @@
 					}}><Icon name="refresh" /></button
 				>
 			</div>{/if}
+		<!-- 1.83 (AP J): reminders, alarms, approvals and failures also here. -->
+		<NoticeBanner notices={snapshot?.notices} onopen={(link) => void goto(link)} />
 		{#if !snapshot}<p class="pa-muted pa-pane">{msg('loading')}</p>
 		{:else if tab === 'settings'}<SettingsView
 				{snapshot}
@@ -1153,9 +1187,14 @@
 				jobs={snapshot.jobs}
 				caps={snapshot.capabilities}
 				paused={snapshot.settings.paused}
+				kill={snapshot.settings.kill}
+				onrefresh={() => void polling?.now()}
 				{select}
 				{pending}
 				onopen={openChat}
+				taskId={page.url.searchParams.get('task') ?? undefined}
+				approvalsRun={page.url.searchParams.get('approvals') ?? undefined}
+				monitorLink={page.url.searchParams.get('monitor') ?? undefined}
 				toggle={() => void save({ paused: !snapshot?.settings.paused }).catch(() => {})}
 			/>
 		{:else}

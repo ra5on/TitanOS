@@ -210,6 +210,11 @@ main:has(> .pa-shell) {
 	gap: 11px;
 	min-width: 0;
 }
+/* 1.83 (AP K.5): the emergency stop at the end of the head. */
+.pa-brand-kill {
+	margin-left: auto;
+	flex: none;
+}
 .pa-brand strong,
 .pa-brand small {
 	display: block;
@@ -2225,4 +2230,68 @@ main.in-window .pa-ui .pa-user :is(a, code) {
 	main.in-window .pa-shell {
 		background: var(--pa-background);
 	}
+}
+/* 1.83 (AP J): banners of reminders, alarms, approvals and failures in the
+   open window, until acknowledged (NoticeBanner.svelte). Text wraps, the
+   kind is a word and a symbol, never colour alone. */
+.pa-notices {
+	display: grid;
+	gap: 8px;
+	padding: 10px clamp(12px, 3vw, 40px) 0;
+}
+.pa-notice {
+	display: grid;
+	grid-template-columns: auto 1fr auto;
+	align-items: start;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid var(--pa-line);
+	border-inline-start: 3px solid var(--pa-accent);
+	border-radius: 12px;
+	background: var(--pa-card);
+}
+.pa-notice > svg {
+	margin-top: 2px;
+}
+.pa-notice-text {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+}
+.pa-notice-text small {
+	color: var(--pa-muted);
+}
+.pa-notice-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+}
+.pa-notice-quiet {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 10px;
+}
+.pa-notice-log {
+	display: grid;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.pa-notice-log li {
+	display: flex;
+	align-items: start;
+	gap: 8px;
+}
+.pa-notice-log small {
+	display: block;
+	color: var(--pa-muted);
+}
+/* On a phone the banners never push the chat out of reach. */
+.pa-notices {
+	max-height: 40vh;
+	overflow-y: auto;
 }

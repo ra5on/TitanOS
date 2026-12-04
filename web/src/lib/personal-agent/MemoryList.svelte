@@ -3,12 +3,22 @@
 	// mit Herkunft"): one row per entry with "von dir" or "vom Agenten" and
 	// its date, change in place, delete with a plain question, search and
 	// "Hinzufügen". The words of an entry wrap whole, nothing is cut.
+	// 1.83 (AP H.1, H.4): pinned entries go into every answer (the others
+	// when they fit the question); an entry from foreign content (kept only
+	// after the person's approval) says so.
 	import { onMount } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { formatDateTime } from '#lib/format.ts';
 	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
-	import { addMemory, changeMemory, deleteMemory, getMemory, type MemoryEntry } from './api.ts';
+	import {
+		addMemory,
+		changeMemory,
+		deleteMemory,
+		getMemory,
+		pinMemory,
+		type MemoryEntry,
+	} from './api.ts';
 	const m = (key: string, v?: Record<string, string | number>) =>
 		t(('pa.mem.' + key) as MessageKey, v);
 	let entries = $state<MemoryEntry[] | null>(null);
@@ -68,6 +78,7 @@
 		askDelete = null;
 		if (entry) await run(() => deleteMemory(entry.id));
 	}
+	const source = (e: MemoryEntry) => e.source ?? (e.from === 'agent' ? 'agent' : 'you');
 	const when = (e: MemoryEntry) => {
 		const at = e.updated || e.created;
 		return at && !at.startsWith('0001') ? formatDateTime(new Date(at)) : '';
@@ -120,12 +131,33 @@
 					</div>
 				{:else}
 					<span class="pa-mem-text">{e.text}</span>
-					<span class="pa-mem-meta"
-						><Icon name={e.from === 'agent' ? 'sparkle' : 'person'} size={13} />{e.from === 'agent'
-							? m('fromAgent')
-							: m('fromYou')}{#if when(e)}{' · '}{when(e)}{/if}</span
+					<span class="pa-mem-meta" data-mem-source={source(e)}
+						><Icon
+							name={source(e) === 'foreign'
+								? 'warning'
+								: source(e) === 'agent'
+									? 'sparkle'
+									: 'person'}
+							size={13}
+						/>{source(e) === 'foreign'
+							? m('fromForeign')
+							: source(e) === 'agent'
+								? m('fromAgent')
+								: m('fromYou')}{#if when(e)}{' · '}{when(e)}{/if}{#if e.pinned}{' · '}<Icon
+								name="pin"
+								size={13}
+							/>{m('pinned')}{/if}</span
 					>
 					<div class="pa-mem-actions">
+						<button
+							class="pa-icon"
+							title={m(e.pinned ? 'unpin' : 'pin')}
+							aria-label={m(e.pinned ? 'unpinOf' : 'pinOf', { text: e.text })}
+							aria-pressed={!!e.pinned}
+							disabled={busy}
+							onclick={() => void run(() => pinMemory(e.id, !e.pinned))}
+							data-mem-pin><Icon name="pin" size={16} fill={!!e.pinned} /></button
+						>
 						<button
 							class="pa-icon"
 							title={m('edit')}

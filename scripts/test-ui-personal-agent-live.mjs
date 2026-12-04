@@ -161,7 +161,9 @@ try {
   const reopened = await showBrowser();
   const again = await launcher(reopened);
   await again.locator('[data-guide="jobs-tab"]:visible').click();
-  await again.locator(".pa-row").first().click();
+  // 1.83 (AP M): the list of all jobs is a section of Aufträge of its own.
+  await again.locator('.pa-sections [data-section="jobs"]').click();
+  await again.locator("#pa-panel-jobs .pa-row").first().click();
   await again
     .locator(".pa-detail .pa-readable", { hasText: "2 + 3 = 5" })
     .waitFor();

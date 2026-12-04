@@ -35,7 +35,7 @@ func personalCap(t personalTool, a *personalAccount, u auth.User) pa.Capability 
 	if !ok {
 		pref = preferred
 	}
-	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Sensitive: t.Sensitive, Ceiling: ceiling, Preferred: preferred, Effective: lowerLevel(ceiling, pref), Change: t.Apply != nil && !t.Answer}
+	c := pa.Capability{ID: t.ID, Title: t.Title, App: t.App, Class: personalClassOf(t), Sensitive: t.Sensitive, Ceiling: ceiling, Preferred: preferred, Effective: lowerLevel(ceiling, pref), Change: t.Apply != nil && !t.Answer}
 	switch {
 	case ceiling == pa.Never:
 		c.Reason = "admin"
@@ -287,11 +287,48 @@ type personalPatch struct {
 	Sources       *int                `json:"sources"`
 	Profile       *pa.Profile         `json:"profile"`
 	RoutinesOff   map[string]bool     `json:"routinesOff"`
+	// Unattended (1.83, AP E-a) replaces the section "Selbstständige
+	// Läufe"; classes it leaves out keep their level.
+	Unattended *pa.Unattended `json:"unattended"`
+	// Limits (1.83, AP F.5; AP K adds more): limits per day; a value left
+	// out (0) keeps its setting.
+	Limits *pa.DayLimits `json:"limits"`
 }
 
 func (p personalPatch) apply(v *pa.Settings) error {
 	if p.Notifications != nil {
-		v.Notifications = *p.Notifications
+		// 1.83 (AP J): the switches of before are always sent; a new one
+		// left out (an older page) keeps its value.
+		n, old := *p.Notifications, v.Notifications
+		if n.Daily < 0 || n.Daily > personalNotifyDailyMax {
+			return errPersonalInvalid
+		}
+		if n.Reminder == nil {
+			n.Reminder = old.Reminder
+		}
+		if n.Alarm == nil {
+			n.Alarm = old.Alarm
+		}
+		if n.ShowContent == nil {
+			n.ShowContent = old.ShowContent
+		}
+		if n.Daily == 0 {
+			n.Daily = old.Daily
+		}
+		// Defaults are not stored (an older version reads the same).
+		if n.Reminder != nil && *n.Reminder {
+			n.Reminder = nil
+		}
+		if n.Alarm != nil && *n.Alarm {
+			n.Alarm = nil
+		}
+		if n.ShowContent != nil && !*n.ShowContent {
+			n.ShowContent = nil
+		}
+		if n.Daily == personalNotifyDaily {
+			n.Daily = 0
+		}
+		v.Notifications = n
 	}
 	if p.Theme != nil {
 		if !slices.Contains([]string{"system", "light", "dark"}, *p.Theme) {
@@ -320,6 +357,43 @@ func (p personalPatch) apply(v *pa.Settings) error {
 		v.Profile = &pr
 		if pr == (pa.Profile{}) {
 			v.Profile = nil
+		}
+	}
+	if p.Unattended != nil {
+		u, err := personalUnattendedPatch(p.Unattended, v.Unattended)
+		if err != nil {
+			return err
+		}
+		v.Unattended = u
+	}
+	if p.Limits != nil {
+		l := pa.DayLimits{}
+		if v.Limits != nil {
+			l = *v.Limits
+		}
+		// 1.83 (AP K.3): every limit per day the same way; the default is
+		// not stored, a value left out (0) keeps its setting.
+		for _, f := range []struct {
+			in, def, max int
+			out          *int
+		}{
+			{p.Limits.MailSends, personalMailSendsDay, personalMailSendsDayMax, &l.MailSends},
+			{p.Limits.Runs, personalDayRuns, personalDayRunsMax, &l.Runs},
+			{p.Limits.ToolCalls, personalDayCalls, personalDayCallsMax, &l.ToolCalls},
+			{p.Limits.Schedules, personalScheduleDailyMax, personalScheduleDayMax, &l.Schedules},
+		} {
+			switch n := f.in; {
+			case n < 0 || n > f.max:
+				return errPersonalInvalid
+			case n == f.def:
+				*f.out = 0
+			case n > 0:
+				*f.out = n
+			}
+		}
+		v.Limits = &l
+		if l == (pa.DayLimits{}) {
+			v.Limits = nil
 		}
 	}
 	if p.RoutinesOff != nil {
@@ -358,6 +432,10 @@ func (p personalPatch) apply(v *pa.Settings) error {
 		v.Rights = maps.Clone(p.Rights)
 	}
 	if p.Paused != nil {
+		if !*p.Paused && v.Kill != nil {
+			// 1.83 (AP K.5): only the button of the emergency stop lifts it.
+			return errPersonalKilled
+		}
 		v.Paused = *p.Paused
 	}
 	return nil
@@ -372,7 +450,7 @@ func (s *Server) initPersonalTools() {
 	p.watchDue = map[string]time.Time{}
 	p.known = map[string]time.Time{}
 	p.leases = map[string]personalLease{}
-	p.tools = map[string]personalTool{"agent.example": {ID: "agent.example", Title: "2 + 3", App: "agent", Default: pa.Auto, Prepare: personalExample}}
+	p.tools = map[string]personalTool{"agent.example": {ID: "agent.example", Title: "2 + 3", App: "agent", Class: pa.ClassRead, Default: pa.Auto, Prepare: personalExample}}
 	for _, factory := range personalToolFactories {
 		for _, t := range factory(s) {
 			if !personalIDPattern.MatchString(t.ID) || strings.TrimSpace(t.Title) == "" {
@@ -380,6 +458,9 @@ func (s *Server) initPersonalTools() {
 			}
 			if _, exists := p.tools[t.ID]; exists {
 				panic("duplicate personal Agent tool: " + t.ID)
+			}
+			if t.Class == "" {
+				t.Class = personalCapClasses[t.ID]
 			}
 			p.tools[t.ID] = t
 		}

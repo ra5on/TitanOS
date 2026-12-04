@@ -248,3 +248,17 @@ func TestExportAsksForTextOfOneBoot(t *testing.T) {
 		t.Fatal("unknown source accepted")
 	}
 }
+
+// NewManagerWith runs every command through the given runner (1.83: the
+// Agent's evals read a fake journal, never the host's).
+func TestNewManagerWithRunner(t *testing.T) {
+	system := &fakeSystem{output: map[string]string{"journalctl": journal}}
+	m := NewManagerWith(config.Open(t.TempDir()), "1.2.3", system)
+	logs, err := m.Logs(context.Background(), Query{Priority: 6})
+	if err != nil || len(logs.Entries) != 3 || logs.Entries[1].Message != "Share media: disk full" {
+		t.Fatalf("logs %+v %v", logs, err)
+	}
+	if len(system.calls) != 1 || !strings.HasPrefix(system.calls[0], "journalctl ") {
+		t.Fatalf("calls %v", system.calls)
+	}
+}

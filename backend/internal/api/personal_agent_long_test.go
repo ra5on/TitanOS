@@ -74,6 +74,10 @@ func TestPersonalSampling(t *testing.T) {
 	if o := personalSampling("gemma4:26b", nil); o["top_k"] != 64 {
 		t.Fatalf("gemma: %v", o)
 	}
+	// 1.83 (I.7): the maker's recommendation, documented in the code.
+	if o := personalSampling("gpt-oss:20b", "medium"); o["temperature"] != 1.0 || o["top_p"] != 1.0 || len(o) != 2 {
+		t.Fatalf("gpt-oss: %v", o)
+	}
 	if o := personalSampling("llama3.2", "high"); o != nil {
 		t.Fatalf("other models keep their own: %v", o)
 	}

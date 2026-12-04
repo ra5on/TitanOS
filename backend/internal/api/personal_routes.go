@@ -29,10 +29,29 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/personal-agent/memory", p(s.personalMemory))
 	mux.HandleFunc("GET /api/v1/personal-agent/routines", p(s.personalRoutinesPage))
 	mux.HandleFunc("GET /api/v1/personal-agent/tasks", p(s.personalTasks))
+	// 1.83 (AP H.5, H.6): templates of tasks (they replace the list of
+	// AP F, GET …/task-templates).
+	mux.HandleFunc("GET /api/v1/personal-agent/templates", p(s.personalTemplatesRoute))
+	mux.HandleFunc("POST /api/v1/personal-agent/templates", p(s.personalTemplatesRoute))
+	mux.HandleFunc("POST /api/v1/personal-agent/templates/import", p(s.personalTemplateImport))
+	mux.HandleFunc("GET /api/v1/personal-agent/templates/{id}/export", p(s.personalTemplateExport))
+	mux.HandleFunc("DELETE /api/v1/personal-agent/templates/{id}", p(s.personalTemplateDelete))
+	mux.HandleFunc("POST /api/v1/personal-agent/tasks/from-template", p(s.personalTaskFromTemplate))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks", p(s.personalTasks))
 	mux.HandleFunc("PUT /api/v1/personal-agent/tasks/{id}", p(s.personalTask))
 	mux.HandleFunc("DELETE /api/v1/personal-agent/tasks/{id}", p(s.personalTask))
 	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/run", p(s.personalRunTask))
+	mux.HandleFunc("GET /api/v1/personal-agent/tasks/{id}/runs", p(s.personalTaskRuns))
+	mux.HandleFunc("GET /api/v1/personal-agent/tasks/{id}/runs/{runId}", p(s.personalTaskRuns))
+	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/runs/{runId}/cancel", p(s.personalCancelTaskRun))
+	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/ack", p(s.personalAckTask))
+	// 1.83 (AP E.3): the approval queue of runs without the person; only
+	// in the person's browser session (personalBrowser), never by a push
+	// button or a mail link.
+	mux.HandleFunc("GET /api/v1/personal-agent/approvals", p(s.personalApprovals))
+	mux.HandleFunc("POST /api/v1/personal-agent/approvals/{id}/{action}", p(s.personalApprovalAct))
+	mux.HandleFunc("POST /api/v1/personal-agent/runs/{id}/resume", p(s.personalRunResumeNow))
+	mux.HandleFunc("POST /api/v1/personal-agent/tasks/{id}/reminder", p(s.personalReminderAction))
 	mux.HandleFunc("PUT /api/v1/personal-agent/memory", p(s.personalMemory))
 	mux.HandleFunc("POST /api/v1/personal-agent/memory/entries", p(s.personalMemoryEntry))
 	mux.HandleFunc("PUT /api/v1/personal-agent/memory/entries/{id}", p(s.personalMemoryEntry))
@@ -58,9 +77,23 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/personal-agent/chats/{id}", p(s.personalRenameChat))
 	mux.HandleFunc("DELETE /api/v1/personal-agent/chats/{id}", p(s.personalDeleteChat))
 	mux.HandleFunc("POST /api/v1/personal-agent/presence", p(s.personalPresence))
+	// 1.83 (AP J): the last deliveries of messages (RAM).
+	mux.HandleFunc("GET /api/v1/personal-agent/notify-state", p(s.personalNotifyState))
 	s.registerPersonalAttachments(mux)
 	s.registerPersonalPIMRoutes(mux)
 	s.registerPersonalContextRoutes(mux)
+	// 1.83 (AP G): monitoring rules, owners and administrators only.
+	s.registerPersonalMonitor(mux)
+	// 1.83 (AP K): the audit log and the check of its chain, the limits per
+	// day with today's use (own account, web session) and the emergency
+	// stop: pressed in the web session or with an API token of the account
+	// (publicRoutes, system:write), never by the Agent itself; lifted only
+	// in the web session.
+	mux.HandleFunc("GET /api/v1/personal-agent/audit", p(s.personalAuditLog))
+	mux.HandleFunc("GET /api/v1/personal-agent/audit/verify", p(s.personalAuditVerifyRoute))
+	mux.HandleFunc("GET /api/v1/personal-agent/usage", p(s.personalUsageRoute))
+	mux.HandleFunc("POST /api/v1/personal-agent/kill", g.user(g.clusterLocal(personalNotByAgent(s.personalKillRoute))))
+	mux.HandleFunc("POST /api/v1/personal-agent/kill/resume", p(s.personalKillResume))
 }
 func personalRespond(w http.ResponseWriter, v any, err error) {
 	if err == nil {
@@ -70,12 +103,18 @@ func personalRespond(w http.ResponseWriter, v any, err error) {
 	var status int
 	var code string
 	switch {
+	case errors.Is(err, errPersonalTaskPast):
+		status, code = 400, "agent_task_past"
+	case errors.Is(err, errPersonalNotesSecret):
+		status, code = 400, "agent_secret"
 	case errors.Is(err, errPersonalInvalid):
 		status, code = 400, "agent_invalid"
 	case errors.Is(err, errPersonalMissing):
 		status, code = 404, "agent_missing"
 	case errors.Is(err, errPersonalDenied):
 		status, code = 403, "agent_denied"
+	case errors.Is(err, errPersonalKilled):
+		status, code = 409, "agent_killed"
 	case errors.Is(err, errPersonalConflict):
 		status, code = 409, "agent_changed"
 	case errors.Is(err, errPersonalFull):
@@ -93,7 +132,10 @@ func (s *Server) personalState(w http.ResponseWriter, r *http.Request) {
 		personalRespond(w, nil, err)
 		return
 	}
-	state := pa.State{Chats: a.Chats, Jobs: a.Jobs, Settings: a.Settings, Capabilities: s.personalCaps(u, a)}
+	state := pa.State{Chats: make([]pa.Chat, len(a.Chats)), Jobs: a.Jobs, Settings: a.Settings, Capabilities: s.personalCaps(u, a)}
+	for i, c := range a.Chats {
+		state.Chats[i] = personalChatView(c) // 1.83 (AP H.3): never the summary
+	}
 	titleVisible := map[string]bool{}
 	for i := range state.Jobs {
 		j := &state.Jobs[i]
@@ -107,7 +149,12 @@ func (s *Server) personalState(w http.ResponseWriter, r *http.Request) {
 			state.Chats[i].Title = "Agent"
 		}
 	}
-	personalRespond(w, state, nil)
+	// 1.83 (AP J): reminders, alarms, approvals and failures the open
+	// window shows as a banner until the person acknowledges them.
+	personalRespond(w, struct {
+		pa.State
+		Notices []personalDelivery `json:"notices"`
+	}{state, s.personalBanners(personalKey(u), time.Now())}, nil)
 }
 func (s *Server) personalRedact(ctx context.Context, u auth.User, a *personalAccount, j *pa.Job) bool {
 	t, ok := s.personal.tools[j.Request.Tool]
@@ -199,7 +246,7 @@ func (s *Server) personalMemory(w http.ResponseWriter, r *http.Request) {
 			a.Memory = slices.Clone(data.Items)
 		}
 		personalSetMemory(a, personalMemoryEntries(a))
-		data.Items, data.Entries = a.Memory, a.Memories
+		data.Items, data.Entries = a.Memory, personalMemoryView(a.Memories)
 		return nil
 	})
 	personalRespond(w, data, err)
@@ -443,7 +490,7 @@ func (s *Server) personalSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, c := range a.Chats {
 		if len(cs) < 50 && allowedChat[c.ID] && strings.Contains(strings.ToLower(c.Title), q) {
-			cs = append(cs, c)
+			cs = append(cs, personalChatView(c))
 		}
 	}
 	personalRespond(w, map[string]any{"jobs": hs, "chats": cs}, nil)

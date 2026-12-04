@@ -37,13 +37,16 @@ const (
 	personalTaskTimes  = 12
 )
 
+var errPersonalTaskPast = errors.New("scheduled time has passed")
+
 var personalTaskClock = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 // personalTaskCheck checks a repetition and puts it in order.
 func personalTaskCheck(r *pa.Repeat) error {
-	if r.Kind == "event" {
-		// 1.76: started by messages of the NAS, not by the clock.
-		*r = pa.Repeat{Kind: "event", Start: time.Now().Format(time.DateOnly)}
+	if r.Kind == "event" || r.Kind == "monitor" {
+		// 1.76: started by messages of the NAS, not by the clock; 1.83
+		// (AP G): "monitor", the analysis of alarms, made by titand only.
+		*r = pa.Repeat{Kind: r.Kind, Start: time.Now().Format(time.DateOnly)}
 		return nil
 	}
 	if len(r.Times) == 0 || len(r.Times) > personalTaskTimes {
@@ -111,11 +114,47 @@ func personalTaskCheck(r *pa.Repeat) error {
 	return nil
 }
 
+// personalTaskWall chooses the first occurrence of an ambiguous time.
+// For a clock moved forward, carry the minutes through the gap (02:30
+// becomes 03:30 for a one-hour jump). time.Date alone does not promise
+// which side of a transition it picks.
+func personalTaskWall(day time.Time, clock string, zone *time.Location) time.Time {
+	if !personalTaskClock.MatchString(clock) {
+		return time.Time{}
+	}
+	h, _ := strconv.Atoi(clock[:2])
+	m, _ := strconv.Atoi(clock[3:])
+	wall := time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, time.UTC)
+	// Search the zone intervals in chronological order. Each possible
+	// instant lies within the offsets of the time zones supported by IANA.
+	limit := wall.Add(48 * time.Hour)
+	for probe := wall.Add(-48 * time.Hour); !probe.After(limit); {
+		local := probe.In(zone)
+		_, offset := local.Zone()
+		_, next := local.ZoneBounds()
+		candidate := wall.Add(-time.Duration(offset) * time.Second)
+		if !candidate.Before(probe) && (next.IsZero() || candidate.Before(next)) {
+			return candidate.In(zone)
+		}
+		if next.IsZero() || !next.After(probe) || next.After(limit) {
+			break
+		}
+		_, nextOffset := next.In(zone).Zone()
+		gapStart := next.UTC().Add(time.Duration(offset) * time.Second)
+		gapEnd := next.UTC().Add(time.Duration(nextOffset) * time.Second)
+		if !wall.Before(gapStart) && wall.Before(gapEnd) {
+			return candidate.In(zone)
+		}
+		probe = next
+	}
+	return time.Time{}
+}
+
 // personalTaskNext is the first run of a task after a moment, in the
 // zone of the NAS; zero when none is left (once done, end reached).
 func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time {
 	r := t.Repeat
-	if r.Kind == "event" {
+	if r.Kind == "event" || r.Kind == "monitor" {
 		return time.Time{}
 	}
 	if r.End == "count" && t.Runs >= r.EndCount {
@@ -131,15 +170,16 @@ func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time
 			until = d.AddDate(0, 0, 1) // the whole last day
 		}
 	}
-	at := func(day time.Time, clock string) time.Time {
-		h, _ := strconv.Atoi(clock[:2])
-		m, _ := strconv.Atoi(clock[3:])
-		return time.Date(day.Year(), day.Month(), day.Day(), h, m, 0, 0, zone)
+	at := func(day time.Time, clock string) time.Time { return personalTaskWall(day, clock, zone) }
+	ok := func(x time.Time) bool {
+		return !x.IsZero() && x.After(after) && (until.IsZero() || x.Before(until))
 	}
-	ok := func(x time.Time) bool { return x.After(after) && (until.IsZero() || x.Before(until)) }
 	if r.Kind == "hours" {
 		first := at(start, r.Times[0])
 		step := time.Duration(r.Every) * time.Hour
+		if first.IsZero() || step <= 0 {
+			return time.Time{}
+		}
 		if ok(first) {
 			return first
 		}
@@ -169,10 +209,14 @@ func personalTaskNext(t pa.Task, after time.Time, zone *time.Location) time.Time
 		if !personalTaskOnDay(r, start, d) {
 			continue
 		}
+		var first time.Time
 		for _, c := range r.Times {
-			if x := at(d, c); ok(x) {
-				return x
+			if x := at(d, c); ok(x) && (first.IsZero() || x.Before(first)) {
+				first = x
 			}
+		}
+		if !first.IsZero() {
+			return first
 		}
 	}
 	return time.Time{}
@@ -182,12 +226,12 @@ func personalTaskOnDay(r pa.Repeat, start, d time.Time) bool {
 	switch r.Kind {
 	case "days":
 		days := int(time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.UTC).Sub(time.Date(start.Year(), start.Month(), start.Day(), 12, 0, 0, 0, time.UTC)).Hours() / 24)
-		return days >= 0 && days%r.Every == 0
+		return days >= 0 && r.Every > 0 && days%r.Every == 0
 	case "weekdays":
 		return slices.Contains(r.Days, int(d.Weekday()))
 	case "monthly":
 		months := (d.Year()-start.Year())*12 + int(d.Month()) - int(start.Month())
-		if months < 0 || months%r.Every != 0 {
+		if months < 0 || r.Every <= 0 || months%r.Every != 0 {
 			return false
 		}
 		// The 31st runs on the last day of shorter months.
@@ -203,6 +247,42 @@ func personalTaskOnDay(r pa.Repeat, start, d time.Time) bool {
 	return false
 }
 
+// personalTaskView is a task in the list, with the zone of the NAS.
+type personalTaskView struct {
+	pa.Task
+	Zone string `json:"zone,omitempty"`
+	// Autonomy (1.83, AP E-a) is what the task's runs may do now.
+	Autonomy *personalAutonomy `json:"autonomy,omitempty"`
+	// 1.83 (AP E.3): the open approvals of the task's runs, the run they
+	// wait in (the link of the card) and a run the person may continue now
+	// ("Jetzt fortsetzen"). List only.
+	Approvals    int    `json:"approvals,omitempty"`
+	ApprovalsRun string `json:"approvalsRun,omitempty"`
+	ResumeRun    string `json:"resumeRun,omitempty"`
+	// DefaultMinutes (1.83, AP F.3) is the time limit of a run while the
+	// task sets none: 20 for a task about mail, else 15.
+	DefaultMinutes int `json:"defaultMinutes,omitempty"`
+}
+
+// personalTaskApprovals fills in the approvals of a task for the list.
+func (a *personalAccount) personalTaskApprovals(v *personalTaskView) {
+	for _, ap := range a.Approvals {
+		if ap.TaskID == v.ID && personalApprovalOpen(ap.State) {
+			v.Approvals++
+			if v.ApprovalsRun == "" {
+				v.ApprovalsRun = ap.RunID
+			}
+		}
+	}
+	for i := len(a.RunRecords) - 1; i >= 0; i-- {
+		r := a.RunRecords[i]
+		if r.TaskID == v.ID && len(r.Approvals) > 0 && r.ResumedBy == "" && (r.ResumeDue || r.Ended.IsZero() && r.Status == "waiting_approval") {
+			v.ResumeRun = r.ID
+			break
+		}
+	}
+}
+
 // personalTaskInput is a task as the page sends it.
 type personalTaskInput struct {
 	Title  string    `json:"title"`
@@ -210,13 +290,65 @@ type personalTaskInput struct {
 	Repeat pa.Repeat `json:"repeat"`
 	Paused *bool     `json:"paused"`
 	On     []string  `json:"on"`
+	Action *string   `json:"action"`
+	Text   *string   `json:"text"`
+	// Limits (1.83, AP D): time, rounds, calls, retries; nil keeps them.
+	Limits *pa.TaskLimits `json:"limits"`
+	// Allow (1.83, AP E.6): the task's Allow list; nil keeps it.
+	Allow *[]string `json:"allow"`
+	// WaitForApprovals (1.83, AP E.12): nil keeps it.
+	WaitForApprovals *bool `json:"waitForApprovals"`
+	// Template (1.83, AP F.6) names the template a new task comes from.
+	Template string `json:"template,omitempty"`
+	// Notes (1.83, AP H.2): the person's notes of the task; nil keeps them.
+	Notes *string `json:"notes"`
 }
 
 func (in *personalTaskInput) check() error {
 	in.Title, in.Prompt = strings.TrimSpace(in.Title), strings.TrimSpace(in.Prompt)
+	action := in.taskAction()
+	switch action {
+	case personalRemindAction:
+		if in.Text == nil || in.Repeat.Kind == "event" {
+			return errPersonalInvalid
+		}
+		text := strings.TrimSpace(*in.Text)
+		if !personalReminderTextOK(text) {
+			return errPersonalInvalid
+		}
+		in.Text = &text
+		// If rolled back, an older worker sees a benign instruction
+		// without private reminder text. It cannot deliver the reminder.
+		in.Prompt = personalReminderFallback
+	case "", "agent":
+		if in.Text != nil && *in.Text != "" {
+			return errPersonalInvalid
+		}
+	default:
+		return errPersonalInvalid
+	}
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > personalTaskTitle || in.Prompt == "" || len(in.Prompt) > personalTaskPrompt ||
 		!utf8.ValidString(in.Title+in.Prompt) || strings.ContainsAny(in.Title, "\r\n\x00") || strings.ContainsRune(in.Prompt, 0) {
 		return errPersonalInvalid
+	}
+	if err := personalTaskLimitsCheck(in.Limits); err != nil {
+		return err
+	}
+	if in.Template != "" && (!personalTemplateIDOK(in.Template) || action == personalRemindAction) {
+		return errPersonalInvalid
+	}
+	if err := in.notesCheck(); err != nil {
+		return err
+	}
+	if in.Allow != nil {
+		if action == personalRemindAction && len(*in.Allow) > 0 {
+			return errPersonalInvalid // a reminder runs no model
+		}
+		allow, err := personalTaskAllowCheck(*in.Allow)
+		if err != nil {
+			return err
+		}
+		in.Allow = &allow
 	}
 	if in.Repeat.Kind == "event" {
 		slices.Sort(in.On)
@@ -235,6 +367,45 @@ func (in *personalTaskInput) check() error {
 	return personalTaskCheck(&in.Repeat)
 }
 
+// notesCheck puts the person's notes in order (H.2): never on a reminder,
+// at most 4 KiB, never a secret.
+func (in *personalTaskInput) notesCheck() error {
+	if in.Notes == nil {
+		return nil
+	}
+	if in.taskAction() == personalRemindAction && *in.Notes != "" {
+		return errPersonalInvalid
+	}
+	notes, err := personalTaskNotesCheck(*in.Notes)
+	if err != nil {
+		return err
+	}
+	in.Notes = &notes
+	return nil
+}
+
+// personalSetTaskNotes keeps notes the person wrote.
+func personalSetTaskNotes(t *pa.Task, notes string) {
+	t.Notes, t.NotesSource, t.NotesUpdated = notes, "you", time.Now().UTC()
+	if notes == "" {
+		t.NotesSource, t.NotesUpdated = "", time.Time{}
+	}
+}
+
+func (in personalTaskInput) taskAction() string {
+	if in.Action == nil {
+		return ""
+	}
+	return *in.Action
+}
+
+func (in personalTaskInput) taskText() string {
+	if in.Text == nil {
+		return ""
+	}
+	return *in.Text
+}
+
 func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	var out any
@@ -246,32 +417,35 @@ func (s *Server) personalTasks(w http.ResponseWriter, r *http.Request) {
 	err := s.personalTxn(u, write, func(a *personalAccount) error {
 		switch r.Method {
 		case http.MethodPost:
-			if err := in.check(); err != nil {
+			t, err := s.personalTaskAdd(u, a, in, personalOrigin(r), time.Now())
+			if err != nil {
 				return err
 			}
-			if len(a.Tasks) >= personalTasksMax {
-				return errPersonalFull
-			}
-			if personalCap(s.personal.tools["chat.ask"], a, s.personalFresh(u)).Effective == pa.Never {
-				return errPersonalDenied
-			}
-			if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
-				return errPersonalDenied // messages of the NAS are for owners and administrators
-			}
-			t := pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On, Created: time.Now().UTC()}
-			if in.Paused != nil {
-				t.Paused = *in.Paused
-			}
-			t.Next = personalTaskNext(t, time.Now(), s.personalZone())
-			a.Tasks = append(a.Tasks, t)
-			if a.TaskOrigins == nil {
-				a.TaskOrigins = map[string]string{}
-			}
-			a.TaskOrigins[t.ID] = personalOrigin(r)
 			out = t
 			return nil
 		}
-		out = a.Tasks
+		// 1.83: with the zone of the NAS the times run in; a one-time
+		// reminder done more than 30 days ago is hidden until the next
+		// write removes it.
+		zone := s.personalZone().String()
+		list := []personalTaskView{}
+		now := time.Now()
+		changeFree := personalCap(s.personal.tools["change.free"], a, s.personalFresh(u)).Effective
+		for _, t := range a.Tasks {
+			if !personalReminderExpired(t, now) {
+				t.State = a.personalTaskStateOf(&t)
+				view := personalTaskView{Task: t, Zone: zone, Autonomy: s.personalAutonomyOf(a, changeFree, t)}
+				if t.Action != personalRemindAction {
+					view.DefaultMinutes = personalRunMinutes
+					if personalMailTask(t) {
+						view.DefaultMinutes = personalMailTaskMinutes
+					}
+				}
+				a.personalTaskApprovals(&view)
+				list = append(list, view)
+			}
+		}
+		out = list
 		return nil
 	})
 	if out == nil {
@@ -302,26 +476,109 @@ func (s *Server) personalTask(w http.ResponseWriter, r *http.Request) {
 			delete(a.TaskOrigins, id)
 			return nil
 		case http.MethodPut:
-			if in.Title == "" && in.Prompt == "" && in.Paused != nil {
+			rescheduledOnce := false
+			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused == nil && (in.Limits != nil || in.Allow != nil || in.WaitForApprovals != nil || in.Notes != nil) {
+				// 1.83 (AP D, AP E, AP H.2): the limits of runs, the Allow
+				// list, "wait for approvals" or the notes only.
+				if t.Action == personalRemindAction {
+					return errPersonalInvalid
+				}
+				if in.Notes != nil {
+					if err := in.notesCheck(); err != nil {
+						return err
+					}
+					personalSetTaskNotes(t, *in.Notes)
+				}
+				if in.WaitForApprovals != nil {
+					t.WaitForApprovals = *in.WaitForApprovals
+				}
+				if err := personalTaskLimitsCheck(in.Limits); err != nil {
+					return err
+				}
+				if in.Limits != nil {
+					t.Limits = personalTaskLimitsOrNil(in.Limits)
+				}
+				if in.Allow != nil {
+					allow, err := personalTaskAllowCheck(*in.Allow)
+					if err != nil {
+						return err
+					}
+					t.Allow = allow
+				}
+				out = *t
+				return nil
+			}
+			if in.Paused != nil && !*in.Paused && t.Paused {
+				// Continuing a paused task acknowledges what paused it.
+				t.Failures, t.Escalation = 0, nil
+			}
+			if in.Title == "" && in.Prompt == "" && in.Action == nil && in.Text == nil && in.Repeat.Kind == "" && in.Paused != nil {
 				// Pause or continue only.
 				t.Paused = *in.Paused
+				if t.Action == personalRemindAction {
+					// Keep the occurrence so the ordinary catch-up
+					// policy applies if it fell during the pause.
+					out = *t
+					return nil
+				}
 			} else {
+				// Old clients omit these fields. Editing must not turn a
+				// reminder into a model job or discard its private text.
+				if in.Action == nil && t.Action == personalRemindAction {
+					in.Action = &t.Action
+				}
+				if in.Text == nil && in.taskAction() == personalRemindAction && t.Action == personalRemindAction {
+					in.Text = &t.Text
+				}
+				if t.Action != in.taskAction() && (t.Action == personalRemindAction || in.taskAction() == personalRemindAction) {
+					return errPersonalInvalid // create a new task to change its kind
+				}
 				if err := in.check(); err != nil {
 					return err
 				}
 				if in.Repeat.Kind == "event" && !u.Role.CanAdminister() {
 					return errPersonalDenied
 				}
+				// 1.83 (AP G): the analysis task keeps its kind, and no other
+				// task becomes one.
+				if (in.Repeat.Kind == "monitor") != (t.Repeat.Kind == "monitor") {
+					return errPersonalInvalid
+				}
+				if in.Repeat.Kind == "monitor" && !u.Role.CanAdminister() {
+					return errPersonalDenied
+				}
 				t.On = in.On
-				if in.Repeat.End != t.Repeat.End || in.Repeat.Kind != t.Repeat.Kind || in.Repeat.Start != t.Repeat.Start {
+				rescheduledOnce = in.Repeat.Kind == "once" &&
+					(t.Repeat.Kind != "once" || in.Repeat.Start != t.Repeat.Start || !slices.Equal(in.Repeat.Times, t.Repeat.Times))
+				if rescheduledOnce || in.Repeat.End != t.Repeat.End || in.Repeat.Kind != t.Repeat.Kind || in.Repeat.Start != t.Repeat.Start {
 					t.Runs = 0 // a new repetition counts anew
 				}
 				t.Title, t.Prompt, t.Repeat = in.Title, in.Prompt, in.Repeat
+				t.Action, t.Text = in.taskAction(), in.taskText()
+				if in.Limits != nil {
+					t.Limits = personalTaskLimitsOrNil(in.Limits)
+				}
+				if in.Allow != nil {
+					t.Allow = *in.Allow
+				}
+				if in.WaitForApprovals != nil {
+					t.WaitForApprovals = *in.WaitForApprovals
+				}
+				if in.Notes != nil && *in.Notes != t.Notes {
+					personalSetTaskNotes(t, *in.Notes)
+				}
+				if t.Action == personalRemindAction {
+					t.Allow, t.WaitForApprovals = nil, false
+					t.Notes, t.NotesSource, t.NotesUpdated = "", "", time.Time{}
+				}
 				if in.Paused != nil {
 					t.Paused = *in.Paused
 				}
 			}
 			t.Next = personalTaskNext(*t, time.Now(), s.personalZone())
+			if rescheduledOnce && t.Next.IsZero() {
+				return errPersonalTaskPast
+			}
 			out = *t
 			return nil
 		}
@@ -349,6 +606,45 @@ func (s *Server) personalRunTask(w http.ResponseWriter, r *http.Request) {
 
 // personalTaskEnqueue puts one run of a task into the queue, in its chat.
 func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task, mark string, at time.Time, reason string) (pa.Job, error) {
+	if t.Action == personalRemindAction {
+		return pa.Job{}, errPersonalInvalid // never use a model to deliver a reminder
+	}
+	now := time.Now().UTC()
+	run := pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: personalTaskRunTrigger(mark), Attempt: 1, Queued: now, Status: "running", Mark: mark}
+	for _, old := range a.RunRecords {
+		if old.ID == run.ID {
+			if j, err := a.find(old.JobID); err == nil {
+				return *j, nil
+			}
+			return pa.Job{}, errPersonalConflict
+		}
+	}
+	if a.activeTaskRun(t) {
+		if run.Trigger != "manual" {
+			run.Status, run.Error, run.Ended = "skipped", "task_busy", now
+			a.recordTaskRun(run)
+		}
+		return pa.Job{}, errPersonalConflict
+	}
+	if len(a.RunRecords) >= personalRunsPerAccount && !slices.ContainsFunc(a.RunRecords, func(r pa.RunRecord) bool { return !r.Ended.IsZero() }) {
+		return pa.Job{}, errPersonalFull
+	}
+	prompt := t.Prompt
+	if reason != "" {
+		prompt += "\n\n" + reason
+	}
+	j, err := s.personalTaskJob(u, a, t, "task:"+t.ID+":"+mark, at, prompt, "")
+	if err != nil {
+		return j, err
+	}
+	run.JobID, run.ChatID = j.ID, j.Request.ChatID
+	a.recordTaskRun(run)
+	return j, nil
+}
+
+// personalTaskJob queues the chat.ask job of a run (first try, retry or
+// continuation) in the task's chat. resume is data for a continuation.
+func (s *Server) personalTaskJob(u auth.User, a *personalAccount, t *pa.Task, requestID string, at time.Time, prompt, resume string) (pa.Job, error) {
 	if t.ChatID != "" && !slices.ContainsFunc(a.Chats, func(c pa.Chat) bool { return c.ID == t.ChatID }) {
 		t.ChatID = "" // the person deleted the chat: a new one
 	}
@@ -356,49 +652,98 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 		t.ChatID = personalID()
 		a.Chats = append(a.Chats, pa.Chat{ID: t.ChatID, Title: t.Title, Created: time.Now().UTC()})
 	}
-	prompt := t.Prompt
-	if reason != "" {
-		prompt += "\n\n" + reason
-	}
-	req := pa.Request{Origin: a.TaskOrigins[t.ID], Tool: "chat.ask", Prompt: prompt, ChatID: t.ChatID, RequestID: "task:" + t.ID + ":" + mark, RunAt: at}
+	req := pa.Request{Origin: a.TaskOrigins[t.ID], Tool: "chat.ask", Prompt: prompt, ChatID: t.ChatID, RequestID: requestID, RunAt: at}
 	j, err := s.personalEnqueue(u, a, req, []string{"chat.ask"}, false)
 	if err != nil {
 		return j, err
+	}
+	if p := a.Plans[j.ID]; p != nil && resume != "" {
+		p.Resume = resume
 	}
 	t.LastJob = j.ID
 	return j, nil
 }
 
+// personalTaskLimitsOrNil: limits that are all defaults are no limits.
+func personalTaskLimitsOrNil(l *pa.TaskLimits) *pa.TaskLimits {
+	if l == nil || l.Minutes == 0 && l.Rounds == 0 && l.Calls == 0 && l.Retries == nil && len(l.Backoff) == 0 && l.PauseAfter == 0 {
+		return nil
+	}
+	c := *l
+	return &c
+}
+
 // personalTaskTick queues the runs that are due and moves each task to
 // its next time. It writes only when something is due.
 func (s *Server) personalTaskTick(u auth.User, now time.Time) error {
+	return s.personalTaskTickWithReminder(u, now, s.personalSendReminder)
+}
+
+func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send func(auth.User, personalReminder) bool) error {
 	due := false
 	if err := s.personalTxn(u, false, func(a *personalAccount) error {
 		for _, t := range a.Tasks {
-			if !t.Paused && !t.Next.IsZero() && !t.Next.After(now) {
+			if at := personalScheduledDue(t); !at.IsZero() && !at.After(now) {
 				due = true
 			}
+			if at := personalEscalationDue(t); !at.IsZero() && !at.After(now) {
+				due = true // 1.83 (AP D): a paused task reminds every 6 hours
+			}
+		}
+		if at := a.approvalDue(); !at.IsZero() && !at.After(now) {
+			due = true // 1.83 (AP E.3): an approval expires or reminds
 		}
 		return nil
 	}); err != nil || !due {
 		return err
 	}
 	zone := s.personalZone()
-	return s.personalTxn(u, true, func(a *personalAccount) error {
+	var reminders []personalReminder
+	err := s.personalTxn(u, true, func(a *personalAccount) error {
+		// 1.83 (AP E.3.2 (8)): expiry in the worker's tick, not only when
+		// the page opens; also while paused (an expired one never runs).
+		s.personalApprovalTick(u, a, now)
 		if a.Settings.Paused {
 			return nil // "Alle pausieren": the runs wait like every job
 		}
+		personalEscalationTick(a, now)
 		for i := range a.Tasks {
 			t := &a.Tasks[i]
-			if t.Paused || t.Next.IsZero() || t.Next.After(now) {
+			if at := personalScheduledDue(*t); at.IsZero() || at.After(now) {
 				continue
 			}
-			_, err := s.personalTaskEnqueue(u, a, t, strconv.FormatInt(t.Next.Unix(), 10), time.Time{}, "")
-			if err != nil && !errors.Is(err, errPersonalConflict) {
-				// The Agent may not answer any more (chat.ask "Nie"): the
-				// task pauses instead of trying every minute.
-				t.Paused = true
-				t.Next = time.Time{}
+			if t.Action == personalRemindAction {
+				if item, ok := personalClaimReminder(a, t, now, zone); ok {
+					reminders = append(reminders, item)
+				}
+				continue
+			}
+			mark := strconv.FormatInt(t.Next.Unix(), 10)
+			_, err := s.personalTaskEnqueue(u, a, t, mark, time.Time{}, "")
+			switch {
+			case errors.Is(err, errPersonalConflict), errors.Is(err, errPersonalFull):
+				// 1.83 (Fehler 2, 3): busy or at the limit – this occurrence
+				// is skipped and logged, it is no run (Runs, Last stay) and
+				// the task goes on with its next time instead of pausing.
+				if errors.Is(err, errPersonalFull) {
+					at := time.Now().UTC()
+					a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "time", Attempt: 1,
+						Queued: at, Ended: at, Status: "skipped", Error: "limit_reached"})
+				}
+				t.Next = personalTaskNext(*t, now, zone)
+				continue
+			case err != nil:
+				// 1.83 (AP D.4): no silent pause any more. The occurrence is a
+				// failed run with its reason; it is reported and counts
+				// towards the pause after failures in a row (personalSettleRuns).
+				why := "task_failed"
+				if errors.Is(err, errPersonalDenied) {
+					why = "permission_never" // chat.ask "Nie": the Agent may not answer
+				}
+				at := time.Now().UTC()
+				a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "time", Attempt: 1, Mark: mark,
+					Queued: at, Ended: at, Status: "failed", Error: why})
+				t.Next = personalTaskNext(*t, now, zone)
 				continue
 			}
 			t.Last, t.Runs = t.Next, t.Runs+1
@@ -406,4 +751,12 @@ func (s *Server) personalTaskTick(u auth.User, now time.Time) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err // no side effects until the claim is persisted
+	}
+	var dispatchErr error
+	for _, reminder := range reminders {
+		dispatchErr = errors.Join(dispatchErr, s.personalReminderDispatch(u, reminder, send, now))
+	}
+	return dispatchErr
 }

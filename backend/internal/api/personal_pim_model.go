@@ -52,6 +52,9 @@ func (s *Server) personalModel(u auth.User) (personalModelProfile, error) {
 func (s *Server) registerPersonalPIMRoutes(mux *routeMux) {
 	s.personal.localModel, _ = agent.NewOllama("http://127.0.0.1:11434")
 	mux.HandleFunc("GET /api/v1/personal-agent/model/readiness", s.personalBrowser(s.personalReadiness))
+	mux.HandleFunc("GET /api/v1/personal-agent/model-health", s.personalBrowser(s.personalModelHealth))
+	mux.HandleFunc("POST /api/v1/personal-agent/model-health/selftest", s.personalBrowser(s.personalModelHealth))
+	mux.HandleFunc("PUT /api/v1/personal-agent/model-health/unattended", s.personalBrowser(s.personalModelUnattended))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs/{id}/speech", s.personalBrowser(s.personalReplyVoice(s.sayPersonalReply)))
 	mux.HandleFunc("GET /api/v1/personal-agent/presentation", s.personalBrowser(func(w http.ResponseWriter, r *http.Request) {
 		var out map[string]any
@@ -381,12 +384,18 @@ const (
 	errModelFailed  personalFailure = "model_failed"
 	errModelEmpty   personalFailure = "model_empty"
 	errModelTimeout personalFailure = "model_timeout"
+	errModelTools   personalFailure = "model_tools_unavailable"
+	// errPersonalTimePassed (1.83, Fehler 1): a one-time schedule whose
+	// moment went by while it waited for the person's approval.
+	errPersonalTimePassed personalFailure = "task_time_passed"
 )
 
 // personalFailures are the codes a job may carry from a personalFailure.
 var personalFailures = map[string]bool{
 	string(errModelOffline): true, string(errModelMissing): true, string(errModelFailed): true,
-	string(errModelEmpty): true, string(errModelTimeout): true,
+	string(errModelEmpty): true, string(errModelTimeout): true, string(errModelTools): true,
+	string(errModelUnconfirmed): true, string(errPersonalTimePassed): true, string(errUnattendedOff): true,
+	string(errPersonalDayLimit): true, // 1.83 (AP K.3)
 }
 
 // personalKeepAlive keeps the local model loaded between the questions of a

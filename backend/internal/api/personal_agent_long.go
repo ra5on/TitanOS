@@ -3,14 +3,14 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/notify"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
-	"github.com/ra5on/TitanOS/backend/internal/webpush"
 )
 
 // 1.75 (PLAN §150): what a long task needs from the loop – the context of
@@ -50,14 +50,22 @@ func personalCompact(msgs []agent.Message, window int) {
 			if tools <= personalKeepFull || len(m.Content) <= personalCompactShort {
 				continue
 			}
-			if strings.HasSuffix(m.Content, personalCompactNote) {
+			if strings.HasSuffix(m.Content, personalCompactNote) || strings.Contains(m.Content, personalCompactNote+"\n<<ENDE-") {
 				continue
 			}
 			cut := personalCompactShort
 			for cut > 0 && !utf8Start(m.Content[cut]) {
 				cut--
 			}
-			m.Content = m.Content[:cut] + personalCompactNote
+			end := ""
+			if strings.HasPrefix(m.Content, "<<DATEN-") {
+				// 1.83 (AP K.2 (a)): a shortened foreign result keeps its end
+				// marker, so that nothing after it reads as outside the data.
+				if mark, _, ok := strings.Cut(strings.TrimPrefix(m.Content, "<<DATEN-"), ">>"); ok && len(mark) <= 16 {
+					end = "\n<<ENDE-" + mark + ">>"
+				}
+			}
+			m.Content = m.Content[:cut] + personalCompactNote + end
 		case "assistant":
 			if tools > personalKeepFull/2 {
 				m.Thinking = ""
@@ -84,6 +92,11 @@ func personalSampling(model string, think any) map[string]any {
 		return map[string]any{"temperature": 0.7, "top_p": 0.8, "top_k": 20}
 	case strings.HasPrefix(name, "gemma4") || strings.HasPrefix(name, "gemma-4"):
 		return map[string]any{"temperature": 1.0, "top_p": 0.95, "top_k": 64}
+	case strings.HasPrefix(name, "gpt-oss"):
+		// 1.83 (I.7): OpenAI, github.com/openai/gpt-oss README, "Recommended
+		// Sampling Parameters": "We recommend sampling with temperature=1.0
+		// and top_p=1.0" (checked 04.12.2026); the same for every level.
+		return map[string]any{"temperature": 1.0, "top_p": 1.0}
 	}
 	return nil
 }
@@ -121,22 +134,65 @@ func (s *Server) personalNotifyMe(u auth.User, st *personalTurnState, r pa.Reque
 		return personalToolError(errors.New("account unavailable"))
 	}
 	text := personalLimitText(strings.Join(strings.Fields(a.Text), " "), 300)
+	// 1.83 (AP D.8): a run continued after a restart or a limit never sends
+	// the same message twice.
+	runKey := "notify:" + personalDigest(text)[:32]
+	if st.run != nil && st.run.Keys[runKey] {
+		st.notified++
+		return `{"ok":true,"note":"Diese Mitteilung wurde in diesem Lauf schon gesendet."}`
+	}
 	link := "/agent"
 	if r.ChatID != "" {
 		link = "/agent?chat=" + r.ChatID
 	}
-	sent := false
-	if s.opts.Notify != nil && u.Role.CanAdminister() {
-		s.opts.Notify.NotifyTo(notify.Info, "personal_agent_message", text, []notify.Target{{User: u.Name, Bell: true}}, false, notify.About{Ref: "agent", Link: link})
-		sent = true
-	}
-	if s.opts.WebPush != nil && !s.personalLooking(personalKey(current), time.Now()) {
-		s.opts.WebPush.SendTo(u.Name, webpush.Message{Title: "Agent", Body: text, URL: link, Tag: "personal-agent-message"})
-		sent = true
-	}
-	if !sent {
+	// 1.83 (AP J): a message of a run without the person always goes out;
+	// one written in an interactive chat the person is looking at is part
+	// of that answer (1.42). At most personalNotifyDaily a day (RAM).
+	interactive := st.run == nil
+	key := personalKey(current)
+	if interactive && s.personalLooking(key, time.Now()) {
 		return `{"ok":false,"note":"Die Person sieht die Antwort gerade selbst; keine Mitteilung nötig."}`
 	}
+	var prefs pa.Settings
+	title := ""
+	quiet := false
+	if err := s.personalTxn(current, false, func(a *personalAccount) error {
+		prefs = a.Settings
+		quiet = s.personalQuietNow(a)
+		if st.run != nil {
+			if i := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == st.run.TaskID }); i >= 0 {
+				title = a.Tasks[i].Title
+			}
+		}
+		return nil
+	}); err != nil {
+		return personalToolError(errors.New("account unavailable"))
+	}
+	limit := personalNotifyDailyOf(prefs.Notifications)
+	if !s.personalNotifyCount(key, limit, time.Now()) {
+		return personalToolError(personalModelText(fmt.Sprintf("Tageslimit für Mitteilungen erreicht (%d am Tag); nicht erneut versuchen, nenne es in der Antwort. Daily limit of messages reached", limit)))
+	}
+	// No content of mails or other foreign data in a push unless the person
+	// lets it show (Einstellungen › Mitteilungen).
+	body := text
+	if (st.foreign != "" || st.ownForeign != "") && !personalShowContent(prefs.Notifications) {
+		english := st.english
+		if p := prefs.Profile; p != nil && p.Language != "" {
+			english = p.Language == "en"
+		}
+		body = pick(english, "Der Agent hat eine Mitteilung für dich.", "The Agent has a message for you.")
+		if title != "" {
+			body = pick(english, "Auftrag „"+title+"“: neue Mitteilung des Agenten.", "Task “"+title+"”: a new message of the Agent.")
+		}
+	}
+	p := personalPush{Kind: personalPushMessage, Title: "Agent", Body: body, Link: link, Tag: "personal-agent-message", Chat: interactive, Quiet: quiet}
+	if st.run != nil {
+		p.RunID = st.run.RunID
+	}
+	if !s.personalPush(current, p) {
+		return `{"ok":false,"note":"Keine Mitteilung möglich."}`
+	}
 	st.notified++
+	s.personalRunKeyAdd(u, st.run, runKey)
 	return `{"ok":true,"note":"Mitteilung gesendet."}`
 }

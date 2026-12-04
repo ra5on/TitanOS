@@ -71,6 +71,10 @@ func (s *Server) ServePersonalBroker(ctx context.Context, path string, uid int) 
 		return err
 	}
 	defer func() { _ = l.Close() }()
+	// 1.83 (I.6): titand stops – today's model counts are written too.
+	defer func() { _ = s.personalModelMetricsFlush(time.Now(), true) }()
+	// 1.83 (AP K.1): and the audit lines still in RAM.
+	defer func() { _ = s.personalAuditFlush(true) }()
 	stop := context.AfterFunc(ctx, func() { _ = l.Close() })
 	defer stop()
 	var work sync.WaitGroup

@@ -17,6 +17,7 @@
 	"error.agent_same_volume": "The data of the AI agent is already on this volume.",
 	"error.agent_share_elsewhere": "The share “KI-Agent” is on another volume than the data of the AI agent.",
 	"error.agent_storage_full": "The Agent storage of this account is full. Delete old chats.",
+	"error.agent_task_past": "This time has already passed. Choose a later time.",
 	"error.agent_storage_unavailable": "The Agent data cannot be reached right now. Is the volume mounted?",
 	"error.agent_store": "The data of the AI agent could not be read or saved.",
 	"error.agent_unavailable": "The AI agent is not available right now. Check that it is switched on, a model is chosen and Ollama can be reached.",
@@ -180,5 +181,9 @@
 	"error.voice_failed": "The recording could not be turned into text. Check that Whisper can be reached.",
 	"error.voice_off": "Voice input is switched off.",
 	"error.volume_not_mounted": "The volume is not mounted.",
-	"error.whatif_unavailable": "Playing this through is not possible right now."
+	"error.whatif_unavailable": "Playing this through is not possible right now.",
+	"error.agent_approval_expired": "The approval has expired and is no longer carried out. Queue the task again.",
+	"error.agent_approval_waits": "This approval still waits for an earlier one.",
+	"error.agent_approval_paused": "The Agent is paused; approvals are carried out afterwards.",
+	"error.agent_secret": "This looks like a secret (password, PIN, key, account number). The Agent never keeps such a thing."
 }

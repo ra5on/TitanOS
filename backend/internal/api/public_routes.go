@@ -57,6 +57,11 @@ var publicRoutes = []publicRoute{
 	{Method: "GET", Path: "/docker", Scope: "docker:read", En: "Docker state, containers and apps.", De: "Docker-Zustand, Container und Apps."},
 	{Method: "GET", Path: "/docker/containers/{id}/logs", Scope: "docker:read", En: "Log of a container.", De: "Protokoll eines Containers.", Query: map[string]any{"tail": map[string]any{"type": "integer", "minimum": 1, "description": "Newest lines, 300 if left out."}}},
 	{Method: "GET", Path: "/vms", Scope: "vms:read", En: "Virtual machines.", De: "Virtuelle Maschinen."},
+	// 1.83 (AP K.5): the emergency stop of the token's own personal Agent.
+	// No MCP tool (Tool empty): the Agent never reaches it.
+	{Method: "POST", Path: "/personal-agent/kill", Scope: "system:write",
+		En: "Emergency stop of the personal Agent of the token's account: cancels its running jobs, pauses its tasks and monitoring rules and halts open approvals. Only the person lifts it in the web session.",
+		De: "Not-Aus des persönlichen Agenten des Token-Kontos: bricht laufende Aufträge ab, pausiert Aufgaben und Überwachungsregeln und hält offene Freigaben an. Aufheben nur die Person in der Websitzung."},
 
 	{Method: "POST", Path: "/files/mkdir", Scope: "files:write", Tool: "files_mkdir", Level: toolcatalog.LevelNormal,
 		En: "Create a folder.", De: "Ordner anlegen.", Body: rootPath(), Required: []string{"root", "path"}},

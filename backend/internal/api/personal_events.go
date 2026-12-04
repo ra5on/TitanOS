@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/notify"
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 )
 
 // 1.76 (PLAN §150, "eigenständig arbeiten"): a scheduled task can start
@@ -50,11 +51,16 @@ const personalEventPause = 15 * time.Minute
 
 // personalOnEvent is the observer of the NAS's messages.
 func (s *Server) personalOnEvent(m notify.Message) {
+	// 1.83 (AP G.3): a rule about the same thing does not alarm twice (RAM).
+	s.personalMonitorNoteNAS(m)
 	group := personalEventGroupOf(m.Kind)
 	if group == "" || s.opts.Users == nil {
 		return
 	}
-	reason := "Anlass – Meldung des NAS (" + m.Time.Format("02.01.2006 15:04") + "): " + personalLimitText(strings.TrimSpace(m.Title+": "+m.Text), 600)
+	// 1.83 (AP K.2 (a)): the message is data between markers (its text may
+	// name a device or a file chosen by others).
+	reason := "Anlass – Meldung des NAS (" + m.Time.Format("02.01.2006 15:04") + "):\n" +
+		personalDataFrame(personalDataMarker(), personalLimitText(strings.TrimSpace(m.Title+": "+m.Text), 600))
 	for _, u := range s.opts.Users.List() {
 		if u.Disabled || !u.Role.CanAdminister() {
 			continue
@@ -80,9 +86,26 @@ func (s *Server) personalOnEvent(m notify.Message) {
 				if t.Paused || t.Repeat.Kind != "event" || !containsString(t.On, group) || now.Sub(t.LastEvent) < personalEventPause {
 					continue
 				}
-				_, err := s.personalTaskEnqueue(u, a, t, "event:"+strconv.FormatInt(now.UnixNano(), 36), time.Time{}, reason)
-				if err != nil && !errors.Is(err, errPersonalConflict) {
-					t.Paused = true // the Agent may not answer any more
+				mark := "event:" + strconv.FormatInt(now.UnixNano(), 36)
+				_, err := s.personalTaskEnqueue(u, a, t, mark, time.Time{}, reason)
+				switch {
+				case errors.Is(err, errPersonalConflict), errors.Is(err, errPersonalFull):
+					// 1.83 (Fehler 2, 3): skipped and logged, no run.
+					if errors.Is(err, errPersonalFull) {
+						a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "event", Attempt: 1,
+							Queued: now.UTC(), Ended: now.UTC(), Status: "skipped", Error: "limit_reached"})
+					}
+					continue
+				case err != nil:
+					// 1.83 (AP D.4): no silent pause; a failed run with its
+					// reason, reported, counting towards the pause.
+					why := "task_failed"
+					if errors.Is(err, errPersonalDenied) {
+						why = "permission_never" // the Agent may not answer any more
+					}
+					a.recordTaskRun(pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: "event", Attempt: 1, Mark: mark,
+						Queued: now.UTC(), Ended: now.UTC(), Status: "failed", Error: why})
+					t.LastEvent = now.UTC()
 					continue
 				}
 				t.LastEvent, t.Last, t.Runs = now.UTC(), now.UTC(), t.Runs+1

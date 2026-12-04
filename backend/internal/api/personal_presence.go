@@ -13,6 +13,12 @@ import (
 // to any device of the account – the open window shows it. The marks live
 // in RAM only and end on their own: a window that closes, sleeps or loses
 // its connection stops saying so.
+//
+// 1.83 (AP J, owner 03.12.2026: "Push darf nicht unterdrückt werden, wenn
+// der Agent-Tab offen ist, plus Glocke"): this holds only for the answer of
+// an interactive chat (and a notify_me written in it). Reminders, alarms,
+// approvals, failures and the results of runs without the person go out
+// also while a window is in view (personal_push.go).
 const personalLookingFor = 45 * time.Second
 
 // personalPresence takes {window, visible} from one Agent window. window is

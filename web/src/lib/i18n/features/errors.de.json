@@ -17,6 +17,7 @@
 	"error.agent_same_volume": "Die Daten des KI-Agenten liegen schon auf diesem Volume.",
 	"error.agent_share_elsewhere": "Die Freigabe „KI-Agent“ liegt auf einem anderen Volume als die Daten des KI-Agenten.",
 	"error.agent_storage_full": "Der Speicher des Agenten für dieses Konto ist voll. Lösche alte Chats.",
+	"error.agent_task_past": "Die Zeit liegt in der Vergangenheit. Wähle einen späteren Zeitpunkt.",
 	"error.agent_storage_unavailable": "Die Daten des Agenten sind gerade nicht erreichbar. Ist das Volume eingebunden?",
 	"error.agent_store": "Die Daten des KI-Agenten ließen sich nicht lesen oder speichern.",
 	"error.agent_unavailable": "Der KI-Agent ist gerade nicht verfügbar. Prüfe, ob er eingeschaltet ist, ein Modell gewählt ist und Ollama erreichbar ist.",
@@ -180,5 +181,9 @@
 	"error.voice_failed": "Die Aufnahme konnte nicht in Text umgewandelt werden. Prüfe, ob Whisper erreichbar ist.",
 	"error.voice_off": "Die Spracheingabe ist ausgeschaltet.",
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
-	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich."
+	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
+	"error.agent_approval_expired": "Die Freigabe ist abgelaufen und wird nicht mehr ausgeführt. Reihe den Auftrag neu ein.",
+	"error.agent_approval_waits": "Diese Freigabe wartet noch auf eine vorige.",
+	"error.agent_approval_paused": "Der Agent ist pausiert; Freigaben werden erst danach ausgeführt.",
+	"error.agent_secret": "Das sieht nach einem Geheimnis aus (Passwort, PIN, Schlüssel, Kontonummer). So etwas speichert der Agent nie."
 }

@@ -5,6 +5,11 @@
 // tells the NAS so every 15 seconds and at once when that changes; the NAS
 // sends no push to any device of the account while one does
 // (backend/internal/api/personal_presence.go, 45 seconds).
+// 1.83 (AP J, owner 03.12.2026: "Push darf nicht unterdrückt werden, wenn
+// der Agent-Tab offen ist, plus Glocke"): that holds for the answer of an
+// interactive chat only; reminders, alarms, approvals, failures and results
+// of runs without the person always go out, and this window shows them as
+// a banner as well (NoticeBanner.svelte).
 import { api, apiFetch } from '#lib/api.ts';
 import { pageHidden, PAGE_VISIBILITY } from '#lib/embedded.ts';
 import { base } from './api.ts';
