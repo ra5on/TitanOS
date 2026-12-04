@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -138,5 +139,115 @@ func TestPersonalTimedReminderCatchup183(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPersonalTimedReminderSnooze183(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	s := ts.server
+	u, _ := ts.users.Get("alex")
+	zone := s.personalZone()
+	due := time.Date(2027, 1, 21, 20, 25, 0, 0, zone)
+	next := personalTaskWall(due.AddDate(0, 0, 1), "20:25", zone)
+	repeat := pa.Repeat{Kind: "days", Every: 1, Start: due.Format(time.DateOnly), Times: []string{"20:25"}}
+	task := pa.Task{ID: "scheduled", Action: personalRemindAction, Text: "Backups einrichten", Next: due, Repeat: repeat}
+	if err := s.personalTxn(u, true, func(a *personalAccount) error {
+		a.Tasks = []pa.Task{task}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var calls []personalReminder
+	tick := func(at time.Time) {
+		t.Helper()
+		if err := s.personalTaskTickWithReminder(u, at, func(_ auth.User, item personalReminder) bool {
+			calls = append(calls, item)
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tick(due)
+	now := due.Add(time.Second)
+	later := now.Add(10 * time.Minute)
+	row, err := s.personalDecideReminder(u, task.ID, "10min", due, now)
+	if err != nil || !row.SnoozedUntil.Equal(later) || !row.Next.Equal(next) || row.LastReminder.Decision != "10min" {
+		t.Fatalf("snooze should retain next normal run: %+v %v", row, err)
+	}
+	if err := s.personalTxn(u, false, func(a *personalAccount) error {
+		if got := a.nextDue(); !got.Equal(later) {
+			return fmt.Errorf("worker would wake at %s, want %s", got, later)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.personalDecideReminder(u, task.ID, "done", due, now); !errors.Is(err, errPersonalConflict) {
+		t.Fatalf("duplicate decision succeeded: %v", err)
+	}
+	tick(later.Add(-time.Nanosecond))
+	tick(later)
+	tick(later)
+	if len(calls) != 2 || !calls[1].Due.Equal(later) || calls[0].Tag == calls[1].Tag {
+		t.Fatalf("expected one initial and one snoozed notification, got %+v", calls)
+	}
+	if got := personalStatus(t, ts, ts.client, "POST", "/tasks/"+task.ID+"/reminder",
+		map[string]any{"action": "done", "due": due}); got != http.StatusConflict {
+		t.Fatalf("stale receipt: HTTP %d", got)
+	}
+	guest, err := ts.users.Create("bea", testPassword, auth.RoleUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := ts.newClient()
+	resp, _ := ts.do(other, "POST", "/api/v1/login", credentials{Name: guest.Name, Password: testPassword})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("second account login: HTTP %d", resp.StatusCode)
+	}
+	data := map[string]any{"action": "done", "due": later}
+	if got := personalStatus(t, ts, other, "POST", "/tasks/"+task.ID+"/reminder", data); got != http.StatusNotFound {
+		t.Fatalf("another account changed the reminder: HTTP %d", got)
+	}
+	row = personalHTTP[pa.Task](t, ts, ts.client, "POST", "/tasks/"+task.ID+"/reminder", data)
+	if row.LastReminder.Decision != "done" || !row.Next.Equal(next) || !row.SnoozedUntil.IsZero() || row.Runs != 1 {
+		t.Fatalf("wrong acknowledgement or recurrence: %+v", row)
+	}
+	if len(personalJobsOf(t, ts, ts.client)) != 0 {
+		t.Fatal("a snooze generated a model job")
+	}
+}
+
+func TestPersonalTimedReminderCoincidentSnooze183(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	s := ts.server
+	u, _ := ts.users.Get("alex")
+	zone := s.personalZone()
+	initial := time.Date(2027, 1, 21, 20, 25, 0, 0, zone)
+	next := personalTaskWall(initial.AddDate(0, 0, 1), "20:25", zone)
+	task := pa.Task{ID: "recurring", Action: personalRemindAction, Text: "Backups einrichten",
+		Next: next, Runs: 1, LastReminder: &pa.ReminderRun{Due: initial, Status: "submitted"},
+		Repeat: pa.Repeat{Kind: "days", Every: 1, Start: initial.Format(time.DateOnly), Times: []string{"20:25"}}}
+	if err := s.personalTxn(u, true, func(a *personalAccount) error {
+		a.Tasks = []pa.Task{task}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.personalDecideReminder(u, task.ID, "tomorrow", initial, initial.Add(time.Minute))
+	if err != nil || !row.SnoozedUntil.Equal(next) {
+		t.Fatalf("tomorrow should keep the civil time: %+v %v", row, err)
+	}
+	count := 0
+	for i := 0; i < 2; i++ {
+		if err := s.personalTaskTickWithReminder(u, next, func(_ auth.User, item personalReminder) bool {
+			count++
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := personalHTTP[[]pa.Task](t, ts, ts.client, "GET", "/tasks", nil)
+	if count != 1 || len(rows) != 1 || rows[0].Runs != 2 || !rows[0].SnoozedUntil.IsZero() || !rows[0].Next.After(next) {
+		t.Fatalf("coincident deadlines were not coalesced: %d %+v", count, rows)
 	}
 }

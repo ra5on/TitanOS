@@ -225,8 +225,8 @@ func (a *personalAccount) nextDue() time.Time {
 		}
 	}
 	for _, t := range a.Tasks {
-		if !t.Paused && !t.Next.IsZero() && (next.IsZero() || t.Next.Before(next)) {
-			next = t.Next
+		if due := personalScheduledDue(t); !due.IsZero() && (next.IsZero() || due.Before(next)) {
+			next = due
 		}
 	}
 	return next

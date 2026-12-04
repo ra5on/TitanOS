@@ -210,6 +210,7 @@ type Task struct {
 	Action       string       `json:"action,omitempty"`
 	Text         string       `json:"text,omitempty"`
 	LastReminder *ReminderRun `json:"lastReminder,omitempty"`
+	SnoozedUntil time.Time    `json:"snoozedUntil,omitzero"`
 }
 
 // ReminderRun records submission to the configured notification channels,
@@ -219,6 +220,7 @@ type ReminderRun struct {
 	Claimed   time.Time `json:"claimed"`
 	Status    string    `json:"status"`
 	Submitted time.Time `json:"submitted,omitzero"`
+	Decision  string    `json:"decision,omitempty"`
 }
 
 // Repeat is the repetition of a task, as in the calendar: once, every N

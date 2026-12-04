@@ -491,7 +491,7 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 	due := false
 	if err := s.personalTxn(u, false, func(a *personalAccount) error {
 		for _, t := range a.Tasks {
-			if !t.Paused && !t.Next.IsZero() && !t.Next.After(now) {
+			if at := personalScheduledDue(t); !at.IsZero() && !at.After(now) {
 				due = true
 			}
 		}
@@ -507,7 +507,7 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 		}
 		for i := range a.Tasks {
 			t := &a.Tasks[i]
-			if t.Paused || t.Next.IsZero() || t.Next.After(now) {
+			if at := personalScheduledDue(*t); at.IsZero() || at.After(now) {
 				continue
 			}
 			if t.Action == personalRemindAction {

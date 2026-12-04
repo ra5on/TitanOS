@@ -2,7 +2,9 @@ package api
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -32,10 +34,31 @@ type personalReminder struct {
 	Claimed                       time.Time
 }
 
+// personalScheduledDue also advertises snoozes to the broker's wake-up
+// cache. A snoozed occurrence never changes the regular recurrence.
+func personalScheduledDue(t pa.Task) time.Time {
+	if t.Paused {
+		return time.Time{}
+	}
+	if t.Action == personalRemindAction && !t.SnoozedUntil.IsZero() &&
+		(t.Next.IsZero() || t.SnoozedUntil.Before(t.Next)) {
+		return t.SnoozedUntil
+	}
+	return t.Next
+}
+
 func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (personalReminder, bool) {
-	due := t.Next
-	t.Last, t.Runs = due, t.Runs+1
-	t.Next = personalTaskNext(*t, now, zone)
+	due := personalScheduledDue(*t)
+	if due.IsZero() || due.After(now) {
+		return personalReminder{}, false
+	}
+	if due.Equal(t.SnoozedUntil) {
+		t.SnoozedUntil = time.Time{}
+	}
+	if due.Equal(t.Next) { // coincident snooze and regular time count once
+		t.Last, t.Runs = due, t.Runs+1
+		t.Next = personalTaskNext(*t, now, zone)
+	}
 	if t.LastReminder != nil && t.LastReminder.Due.Equal(due) {
 		return personalReminder{}, false
 	}
@@ -74,7 +97,7 @@ func (s *Server) personalReminderDispatch(u auth.User, remind personalReminder, 
 	active := false
 	if err := s.personalTxn(u, false, func(a *personalAccount) error {
 		t := personalCurrentReminder(a, remind)
-		active = t != nil && !a.Settings.Paused && !t.Paused && t.Text == remind.Original
+		active = t != nil && !a.Settings.Paused && !t.Paused && t.Text == remind.Original && t.LastReminder.Decision == ""
 		return nil
 	}); err != nil {
 		return err
@@ -117,4 +140,56 @@ func (s *Server) personalSendReminder(u auth.User, reminder personalReminder) bo
 		submitted = true
 	}
 	return submitted
+}
+
+// personalReminderAction accepts only a browser session belonging to the
+// task's account. A push link only selects a task; it cannot change state.
+func (s *Server) personalReminderAction(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Action string    `json:"action"`
+		Due    time.Time `json:"due"`
+	}
+	if !readPersonalJSON(w, r, &in) {
+		return
+	}
+	task, err := s.personalDecideReminder(currentUser(r), r.PathValue("id"), in.Action, in.Due, time.Now())
+	personalRespond(w, task, err)
+}
+
+func (s *Server) personalDecideReminder(u auth.User, id, action string, due, now time.Time) (pa.Task, error) {
+	var out pa.Task
+	zone := s.personalZone()
+	err := s.personalTxn(u, true, func(a *personalAccount) error {
+		at := slices.IndexFunc(a.Tasks, func(t pa.Task) bool { return t.ID == id && t.Action == personalRemindAction })
+		if at < 0 {
+			return errPersonalMissing
+		}
+		t := &a.Tasks[at]
+		r := t.LastReminder
+		if due.IsZero() || r == nil || !r.Due.Equal(due) || r.Decision != "" || r.Status == "cancelled" {
+			return errPersonalConflict
+		}
+		var until time.Time
+		switch action {
+		case "done":
+		case "10min":
+			until = now.Add(10 * time.Minute)
+		case "1h":
+			until = now.Add(time.Hour)
+		case "tomorrow":
+			day := now.In(zone).AddDate(0, 0, 1)
+			until = personalTaskWall(day, due.In(zone).Format("15:04"), zone)
+			if until.IsZero() || !until.After(now) {
+				return errPersonalInvalid
+			}
+		default:
+			return errPersonalInvalid
+		}
+		// At most one deferred repeat per reminder. The most recent
+		// choice replaces or clears any earlier outstanding snooze.
+		r.Decision, t.SnoozedUntil = action, until.UTC()
+		out = *t
+		return nil
+	})
+	return out, err
 }
