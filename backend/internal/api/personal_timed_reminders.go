@@ -40,11 +40,15 @@ func personalScheduledDue(t pa.Task) time.Time {
 	if t.Paused {
 		return time.Time{}
 	}
-	if t.Action == personalRemindAction && !t.SnoozedUntil.IsZero() &&
-		(t.Next.IsZero() || t.SnoozedUntil.Before(t.Next)) {
-		return t.SnoozedUntil
+	due := t.Next
+	if t.Action == personalRemindAction {
+		for _, extra := range []time.Time{t.SnoozedUntil, t.ImmediateAt} {
+			if !extra.IsZero() && (due.IsZero() || extra.Before(due)) {
+				due = extra
+			}
+		}
 	}
-	return t.Next
+	return due
 }
 
 func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (personalReminder, bool) {
@@ -54,6 +58,10 @@ func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (pers
 	}
 	if due.Equal(t.SnoozedUntil) {
 		t.SnoozedUntil = time.Time{}
+	}
+	immediate := due.Equal(t.ImmediateAt)
+	if immediate {
+		t.ImmediateAt = time.Time{}
 	}
 	if due.Equal(t.Next) { // coincident snooze and regular time count once
 		t.Last, t.Runs = due, t.Runs+1
@@ -76,9 +84,12 @@ func personalClaimReminder(t *pa.Task, now time.Time, zone *time.Location) (pers
 	if now.Sub(due) > personalReminderLateAfter {
 		text += " (verpasst um " + due.In(zone).Format("15:04") + ")"
 	}
+	tag := fmt.Sprintf("personal-remind-%s-%d", t.ID, due.Unix())
+	if immediate {
+		tag = fmt.Sprintf("personal-remind-%s-manual-%d", t.ID, due.UnixNano())
+	}
 	return personalReminder{ID: t.ID, Original: t.Text, Text: text, Due: due, Claimed: receipt.Claimed,
-		Link: "/agent?task=" + url.QueryEscape(t.ID),
-		Tag:  fmt.Sprintf("personal-remind-%s-%d", t.ID, due.Unix())}, true
+		Link: "/agent?task=" + url.QueryEscape(t.ID), Tag: tag}, true
 }
 
 func personalCurrentReminder(a *personalAccount, remind personalReminder) *pa.Task {

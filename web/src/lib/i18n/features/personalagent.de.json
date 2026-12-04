@@ -722,6 +722,7 @@
 	"pa.navWidthHint": "Ziehen oder Pfeiltasten ändern die Breite; Doppelklick oder Pos1 stellt sie zurück.",
 	"pa.task.title": "Geplante Aufgaben",
 	"pa.task.new": "Neue geplante Aufgabe",
+	"pa.task.createdByAgent": "Erstellt vom Agenten",
 	"pa.task.filter": "Geplante Einträge filtern",
 	"pa.task.filter.all": "Alle",
 	"pa.task.filter.remind": "Erinnerungen",

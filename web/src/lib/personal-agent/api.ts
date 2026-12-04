@@ -253,6 +253,7 @@ export type Task = {
 	text?: string;
 	lastReminder?: ReminderRun;
 	snoozedUntil?: string;
+	createdBy?: 'agent' | 'person';
 };
 /** 1.76: the groups of NAS messages a task can start on (owners and administrators). */
 export const EVENT_GROUPS = [

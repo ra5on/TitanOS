@@ -722,6 +722,7 @@
 	"pa.navWidthHint": "Drag or use the arrow keys to change the width; a double click or Home resets it.",
 	"pa.task.title": "Scheduled tasks",
 	"pa.task.new": "New scheduled task",
+	"pa.task.createdByAgent": "Created by the Agent",
 	"pa.task.filter": "Filter scheduled entries",
 	"pa.task.filter.all": "All",
 	"pa.task.filter.remind": "Reminders",

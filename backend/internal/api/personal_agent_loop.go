@@ -737,6 +737,8 @@ func (s *Server) personalAgentCall(ctx context.Context, u auth.User, r pa.Reques
 		capID := personalToolCaps[name]
 		if name == "schedule_create" {
 			capID = personalScheduleRemind
+		} else if scheduled, ok := personalScheduleManageNames[name]; ok {
+			capID = scheduled
 		}
 		if c, known := caps[capID]; known {
 			return personalToolError(fmt.Errorf("not allowed for the Agent: %s (Agent › Einstellungen › Persönliche Rechte)", c.Title)), ""
@@ -1131,6 +1133,11 @@ func personalToolCapOf(id string) bool {
 	if id == personalScheduleRemind || id == personalScheduleAgent {
 		return true
 	}
+	for _, capID := range personalScheduleManageNames {
+		if id == capID {
+			return true
+		}
+	}
 	for _, c := range personalToolCaps {
 		if c == id {
 			return true
@@ -1145,6 +1152,9 @@ func personalToolCapOf(id string) bool {
 // and nobody else may write into one of the account's own. Anything else,
 // and every error, counts as foreign content.
 func (s *Server) personalOwnRead(u auth.User, tool string) bool {
+	if tool == "schedule_list" {
+		return true
+	}
 	var kind pimstore.Kind
 	switch personalToolCaps[tool] {
 	case "calendar.search":

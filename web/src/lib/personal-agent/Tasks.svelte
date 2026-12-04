@@ -281,9 +281,9 @@
 					class="pa-task-main"
 					onclick={() => (task.action === 'remind' ? openReminder(task) : edit(task))}
 					><Icon name={task.paused ? 'pause' : task.action === 'remind' ? 'bell' : 'clock'} /><span
-						><b>{task.title}</b><small>{rule(task.repeat, task.on)}</small><small
-							>{when(task)}</small
-						></span
+						><b>{task.title}</b>{#if task.createdBy === 'agent'}<small
+								>{msg('task.createdByAgent')}</small
+							>{/if}<small>{rule(task.repeat, task.on)}</small><small>{when(task)}</small></span
 					></button
 				>
 				<div class="pa-task-actions">
