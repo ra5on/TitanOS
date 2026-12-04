@@ -2,6 +2,7 @@
 	// PLAN 61: the bar above a program on the phone – back to the home
 	// screen, the program's name and its pages.
 	import { page } from '$app/state';
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import Icon from '../components/Icon.svelte';
 	import { t } from '../i18n/index.svelte.ts';
@@ -104,6 +105,28 @@
 		nvrSideFor(sideFor(app?.side ?? [], role), nvrRights).filter((i) => 'href' in i),
 	);
 	let open = $state(false);
+	let menuTrigger = $state<HTMLButtonElement>();
+	let menuPanel = $state<HTMLDivElement>();
+	function closeMenu() {
+		open = false;
+		menuTrigger?.focus({ preventScroll: true });
+	}
+	async function toggleMenu() {
+		if (open) return closeMenu();
+		open = true;
+		await tick();
+		if (open && app?.id !== 'notes') {
+			const focus = menuPanel?.querySelector<HTMLElement>('button:not([disabled])') ?? menuPanel;
+			focus?.focus({ preventScroll: true });
+		}
+	}
+	function menuKey(event: KeyboardEvent) {
+		if (!open || event.key !== 'Escape') return;
+		event.preventDefault();
+		event.stopPropagation();
+		closeMenu();
+	}
+
 	// PLAN 67-1: the program's menus of the desktop's menu bar, as groups in the ⋯ menu.
 	const pageHrefs = $derived(
 		new Set(items.length > 1 ? items.map((i) => ('href' in i ? i.href : '')) : []),
@@ -251,9 +274,11 @@
 		<button
 			type="button"
 			class="back"
+			bind:this={menuTrigger}
 			aria-haspopup="menu"
 			aria-expanded={open}
-			onclick={() => (open = !open)}
+			onkeydown={menuKey}
+			onclick={toggleMenu}
 			aria-label={t('desktop.phone.pages')}><Icon name="more" size={20} /></button
 		>
 		{#if open && app?.id === 'notes'}
@@ -269,13 +294,14 @@
 		{:else if open}
 			<!-- PLAN 87: a sheet from the bottom (app.css); a touch beside it or a swipe down closes it. -->
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-			<div class="sheet-back" onclick={() => (open = false)}></div>
+			<div class="sheet-back" onclick={closeMenu}></div>
 			<div
 				class="pages dropdown-panel floating-menu"
+				bind:this={menuPanel}
 				role="menu"
 				tabindex="-1"
-				use:swipeDown={{ close: () => (open = false) }}
-				onkeydown={(e) => e.key === 'Escape' && (open = false)}
+				use:swipeDown={{ close: closeMenu }}
+				onkeydown={menuKey}
 			>
 				{@render pageCommands()}
 			</div>

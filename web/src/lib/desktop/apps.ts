@@ -139,7 +139,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 				match: ['/storage/import', '/storage/replace'],
 			},
 			{ group: 'desktop.side.settings' },
-			{ href: '/settings/memory', label: 'desktop.side.memory', icon: 'chip' },
+			{ href: '/settings/memory', label: 'memoryPolicy.title', icon: 'chip' },
 		],
 		roles: ADMIN,
 		kind: 'system',
@@ -150,7 +150,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 		glyph: 'docker',
 		gradient: 'blue',
 		href: '/docker',
-		paths: ['/docker', '/settings/proxy'],
+		paths: ['/docker', '/settings/viewer'],
 		side: [
 			{
 				href: '/docker',
@@ -165,6 +165,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 			{ href: '/docker/cleanup', label: 'desktop.side.dockerCleanup', icon: 'trash' },
 			{ group: 'desktop.side.settings' },
 			{ href: '/settings/proxy', label: 'desktop.side.httpsNames', icon: 'lock' },
+			{ href: '/settings/viewer', label: 'settingshome.area.viewer', icon: 'monitor' },
 		],
 		roles: ADMIN,
 		service: 'docker',
@@ -244,7 +245,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 			{ href: '/settings/backups/applications', label: 'desktop.side.applications', icon: 'box' },
 			{
 				href: '/settings/backups/configuration',
-				label: 'desktop.side.configuration',
+				label: 'stick.title',
 				icon: 'gear',
 			},
 			{ href: '/settings/backups/coverage', label: 'desktop.side.coverage', icon: 'shield' },
@@ -368,7 +369,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 		glyph: 'agent',
 		gradient: 'ember',
 		href: '/agent',
-		paths: ['/agent', '/settings/agent', '/settings/mcp'],
+		paths: ['/agent', '/settings/agent', '/settings/speech'],
 		side: [],
 		optIn: true,
 		kind: 'system',
@@ -420,7 +421,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 		glyph: 'planner',
 		gradient: 'teal',
 		href: '/tools/scripts',
-		paths: ['/tools/scripts', '/tools/maintenance', '/settings/energy', '/tools'],
+		paths: ['/tools/scripts', '/tools/maintenance', '/tools'],
 		side: [
 			{ href: '/tools/scripts', label: 'desktop.side.scripts', icon: 'terminal' },
 			{ href: '/tools/maintenance', label: 'desktop.side.maintenance', icon: 'tool' },
@@ -447,7 +448,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 		glyph: 'users',
 		gradient: 'blue',
 		href: '/users',
-		paths: ['/users', '/settings/access', '/settings/programs'],
+		paths: ['/users', '/settings/users', '/settings/access', '/settings/programs'],
 		side: [
 			{ href: '/users', label: 'desktop.side.accounts', icon: 'users' },
 			{ href: '/settings/access', label: 'desktop.side.access', icon: 'key' },
@@ -462,7 +463,11 @@ export const SYSTEM_APPS: SystemApp[] = [
 		gradient: 'green',
 		href: '/settings/firewall',
 		paths: ['/settings/firewall'],
-		side: [{ href: '/settings/firewall', label: 'desktop.side.firewall', icon: 'shield' }],
+		side: [
+			{ href: '/settings/firewall', label: 'desktop.side.firewall', icon: 'shield' },
+			{ href: '/settings/wireguard', label: 'wg.title', icon: 'key' },
+			{ href: '/settings/access', label: 'access.title', icon: 'lock' },
+		],
 		roles: ADMIN,
 		kind: 'system',
 	},
@@ -536,6 +541,48 @@ export function launchAppForPath(path: string, role: Role, services: Record<stri
 	if (setting && (!setting.admin || role === 'owner' || role === 'admin'))
 		return SYSTEM_APPS.find((program) => program.id === 'settings');
 	return undefined;
+}
+
+/**
+ * Settings pages which appear in more than one place. Keep their old URLs
+ * working; the navigation opens the canonical program without duplicating
+ * its UI in another window. If that optional app is off, the settings page
+ * remains accessible in Systemsteuerung under the existing permissions.
+ */
+const sharedSettings = [
+	'/settings/backups',
+	'/settings/users',
+	'/settings/access',
+	'/settings/firewall',
+	'/settings/energy',
+	'/settings/hardware',
+	'/settings/temperatures',
+	'/settings/proxy',
+	'/settings/wireguard',
+	'/settings/viewer',
+	'/settings/agent',
+	'/settings/speech',
+] as const;
+
+export function canonicalSettingsLink(
+	href: string,
+	role: Role,
+	services: Record<string, boolean>,
+): { app: string; href: string } | null {
+	const path = href.split(/[?#]/, 1)[0].replace(/\/$/, '');
+	if (!sharedSettings.some((prefix) => path === prefix || path.startsWith(prefix + '/')))
+		return null;
+	const target = appForPath(path);
+	if (!target || !appAllowed(target, role, services)) return null;
+	const area = settingsAreas.find(
+		(a) => path === '/settings/' + a.id || path.startsWith('/settings/' + a.id + '/'),
+	);
+	if (area?.admin && role === 'user') return null;
+	return {
+		app: 'app:' + target.id,
+		href:
+			path === '/settings/users' ? '/users' + href.slice(href.split(/[?#]/, 1)[0].length) : href,
+	};
 }
 
 /** The program a page belongs to: the longest matching path prefix. */

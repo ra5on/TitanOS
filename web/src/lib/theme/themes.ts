@@ -196,7 +196,7 @@ export type Appearance = {
 	rTile: number;
 	/** Corner radius of buttons, fields and menus in px, 0–22. */
 	rCtl: number;
-	/** Font size in percent, 90–120. */
+	/** Font size in percent, 90–150. */
 	font: number;
 	density: Density;
 	bg: Background;
@@ -241,7 +241,7 @@ export const LIMITS = {
 	shine: { min: 0, max: 60, step: 5 },
 	rTile: { min: 0, max: 32, step: 2 },
 	rCtl: { min: 0, max: 22, step: 1 },
-	font: { min: 90, max: 120, step: 5 },
+	font: { min: 90, max: 150, step: 5 },
 	dim: { min: 0, max: 80, step: 5 },
 	glow: { min: 0, max: 100, step: 5 },
 	duration: { min: 150, max: 1000, step: 50 },
@@ -458,6 +458,8 @@ export function accountLook(a: Appearance): Appearance {
 		desktopProfile: 'custom',
 		theme: a.theme === 'hell' || a.theme === 'auto' ? a.theme : 'graphit',
 		custom: d.custom,
+		// Older versions saved the "Deckend" endpoint with glass and blur still on.
+		...(liquidOf(a.glass) === 100 ? { glass: 0, blur: 0, style: 'flat' as const } : {}),
 		shine: d.shine,
 		rTile: d.rTile,
 		rCtl: d.rCtl,
@@ -503,7 +505,7 @@ export function liquidOf(glass: number): number {
 	return Math.max(0, Math.min(100, Math.round((80 - glass) / 0.75 / 5) * 5));
 }
 export function glassOf(liquid: number): number {
-	return Math.round(80 - 0.75 * liquid);
+	return liquid >= 100 ? 0 : Math.round(80 - 0.75 * liquid);
 }
 
 /**

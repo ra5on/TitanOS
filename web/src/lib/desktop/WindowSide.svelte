@@ -22,7 +22,7 @@
 		type SettingsIndexEntry,
 	} from '../settings-find.ts';
 	import { showsNew } from '../settings-seen.svelte.ts';
-	import { appForPath, sideActive, type SideItem } from './apps.ts';
+	import { appForPath, canonicalSettingsLink, sideActive, type SideItem } from './apps.ts';
 	import { openProgram } from './programs.svelte.ts';
 	import { navigateWindow, type Win } from './wm.svelte.ts';
 
@@ -77,15 +77,22 @@
 	function wantIndex() {
 		if (!index) void loadSettingsIndex().then((loaded) => (index = loaded));
 	}
+	function visit(href: string) {
+		const canonical = canonicalSettingsLink(
+			href,
+			session.data?.user?.role ?? 'user',
+			session.services,
+		);
+		if (canonical && canonical.app !== win.app)
+			void openProgram(canonical.app, { href: canonical.href });
+		else navigateWindow(win.id, canonical?.href ?? href);
+	}
 	function openHit(entry: SettingsHit) {
-		// Settings pages open in this window (also those another program shows
-		// too, like Zugang in Benutzer); a page of another program (Mein Konto)
-		// opens in that program.
 		const program = entry.href.startsWith('/settings')
 			? undefined
 			: appForPath(entry.href.split(/[?#]/)[0]);
 		if (program) void openProgram(`app:${program.id}`, { href: entry.href });
-		else navigateWindow(win.id, entry.href);
+		else visit(entry.href);
 		query = '';
 		hit = 0;
 	}
@@ -290,7 +297,7 @@
 									data-kind="page"
 									data-group={entry.group}
 									aria-current={on ? 'page' : undefined}
-									onclick={() => navigateWindow(win.id, `/settings/${p.id}`)}
+									onclick={() => visit(`/settings/${p.id}`)}
 								>
 									<Icon name={p.icon} size={15} />
 									<span>{t(p.label)}</span>
@@ -315,7 +322,7 @@
 						class:on
 						title={folded ? item.text : undefined}
 						aria-current={on ? 'page' : undefined}
-						onclick={() => navigateWindow(win.id, item.href)}
+						onclick={() => visit(item.href)}
 					>
 						<span class="state {item.state}" aria-hidden="true"></span>
 						{#if !folded}<span>{item.text}</span>{/if}
@@ -327,7 +334,7 @@
 						class:on={sideActive(item, path, side)}
 						title={folded ? t(item.label) : undefined}
 						aria-current={sideActive(item, path, side) ? 'page' : undefined}
-						onclick={() => navigateWindow(win.id, item.href)}
+						onclick={() => visit(item.href)}
 					>
 						<Icon name={item.icon} size={17} />
 						{#if !folded}<span>{t(item.label)}</span>{/if}

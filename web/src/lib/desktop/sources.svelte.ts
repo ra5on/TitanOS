@@ -4,6 +4,7 @@
 import { api, type DockerContainer, type VM } from '../api.ts';
 import { appURL } from '../app-links.ts';
 import { session } from '../session.svelte.ts';
+import { inWindow } from './frame.ts';
 import { loadWebApps } from '../webapps/webapps.svelte.ts';
 
 export type DockerProgram = {
@@ -108,9 +109,33 @@ export function sourcesDue(now: number, last: number, hurried: boolean): boolean
 	return now - last >= (hurried ? FAST_MS : SLOW_MS) - 50;
 }
 
+let activeLoad: Promise<void> | undefined;
+let nextLoad: Promise<void> | undefined;
+
 function loadNow() {
+	if (activeLoad) return activeLoad;
 	lastLoad = Date.now();
-	return load();
+	activeLoad = load().finally(() => {
+		activeLoad = undefined;
+	});
+	return activeLoad;
+}
+
+/** Refresh after a confirmed app install, even if a pre-install read is still in flight. */
+export function refreshSources(): Promise<void> {
+	if (!activeLoad) return loadNow();
+	return (nextLoad ??= activeLoad
+		.catch(() => {})
+		.then(() => {
+			nextLoad = undefined;
+			return loadNow();
+		}));
+}
+
+/** Signal a mutation confirmed by the NAS to the shell that displays the apps. */
+export function appsChanged(): void {
+	if (inWindow) window.parent.postMessage({ type: 'titanos-apps-changed' }, location.origin);
+	else void refreshSources();
 }
 
 function startSources(): () => void {

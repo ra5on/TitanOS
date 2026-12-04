@@ -146,16 +146,50 @@
 	const ICON_LEFT = 18;
 	const ICON_TOP = 8;
 	const rowRoom = $derived(Math.max(1, wm.area.h - ICON_TOP - 8 - wm.inset.b));
-	const gridRows = $derived(Math.max(1, Math.floor(rowRoom / (iconPx + 56))));
-	const rowH = $derived(Math.max(iconPx + 56, Math.floor(rowRoom / gridRows)));
-	const gridCols = $derived(
-		Math.max(1, Math.floor((wm.area.w - ICON_LEFT - wm.inset.l - wm.inset.r) / colW)),
+	const visibleRows = $derived(Math.max(1, Math.floor(rowRoom / (iconPx + 56))));
+	const rowH = $derived(Math.max(iconPx + 56, Math.floor(rowRoom / visibleRows)));
+	const availableW = $derived(wm.area.w - wm.inset.l - wm.inset.r);
+	const fullCols = $derived(Math.max(1, Math.floor((availableW - ICON_LEFT) / colW)));
+	const shownWidgets = $derived(desktop.prefs.widgetsHidden ? [] : desktop.prefs.widgets);
+	const boxes = $derived(
+		shownWidgets.map((w) => ({
+			l: widgetLeft(w, columns),
+			t: w.y * CELL,
+			r: widgetLeft(w, columns) + w.w * CELL - 10,
+			b: w.y * CELL + w.h * CELL - 10,
+		})),
 	);
-	const places = $derived(placeIcons(icons, desktop.prefs, gridRows, gridCols));
+	const coveredCells = $derived.by(() => {
+		const covered = new Set<string>();
+		for (let c = 0; c < fullCols; c++)
+			for (let r = 0; r < visibleRows; r++) {
+				const l = ICON_LEFT + wm.inset.l + c * colW;
+				const t = ICON_TOP + r * rowH;
+				if (boxes.some((b) => l < b.r && l + colW - 4 > b.l && t < b.b && t + rowH - 4 > b.t))
+					covered.add(c + ':' + r);
+			}
+		return covered;
+	});
+	// Keep custom positions on large screens. On small desktops use a scrollable widget
+	// column rather than hiding apps/widgets or overwriting saved coordinates.
+	const compactWidgets = $derived(
+		boxes.length > 0 &&
+			(icons.length > fullCols * visibleRows - coveredCells.size ||
+				boxes.some(
+					(b) => b.l < wm.inset.l || b.r > wm.area.w - wm.inset.r || b.b > wm.area.h - wm.inset.b,
+				)),
+	);
+	const widgetRail = $derived(compactWidgets ? Math.min(380, Math.floor(availableW * 0.39)) : 0);
+	const gridCols = $derived(Math.max(1, Math.floor((availableW - ICON_LEFT - widgetRail) / colW)));
+	const gridRows = $derived(Math.max(visibleRows, Math.ceil(icons.length / gridCols)));
+	const blockedCells = $derived(compactWidgets ? new Set<string>() : coveredCells);
+	const places = $derived(placeIcons(icons, desktop.prefs, gridRows, gridCols, blockedCells));
+	let iconPane = $state<HTMLDivElement>();
+	const iconScroll = $derived(gridRows > visibleRows);
 	function cellAt(clientX: number, clientY: number): { c: number; r: number } {
 		const box = area?.getBoundingClientRect();
 		const x = clientX - (box?.left ?? 0) - ICON_LEFT - wm.inset.l;
-		const y = clientY - (box?.top ?? 0) - ICON_TOP;
+		const y = clientY - (box?.top ?? 0) - ICON_TOP + (iconPane?.scrollTop ?? 0);
 		return {
 			c: Math.max(0, Math.min(gridCols - 1, Math.floor(x / colW))),
 			r: Math.max(0, Math.min(gridRows - 1, Math.floor(y / rowH))),
@@ -308,6 +342,8 @@
 		}
 		const cell = cellAt(event.clientX, event.clientY);
 		const shown = new Map(places);
+		const to = target ? shown.get(target) : cell;
+		if (!to || blockedCells.has(to.c + ':' + to.r)) return;
 		savePrefs((p) => {
 			if (!iconsNow().includes(key)) p.icons = [...iconsNow(), key];
 			else p.icons = iconsNow();
@@ -315,8 +351,6 @@
 			p.folders = p.folders.map((f) => ({ ...f, apps: f.apps.filter((a) => a !== key) }));
 			// Onto another icon: the two change places; onto free space: it stays there.
 			const other = target ?? [...shown].find(([, at]) => at.c === cell.c && at.r === cell.r)?.[0];
-			const to = target ? shown.get(target) : cell;
-			if (!to) return;
 			// Only the moved icon (and the one it swaps with) change their stored place (PLAN 65-10).
 			p.iconPos = dropIcon(p, shown, key, to, other);
 			p.sort = 'free';
@@ -341,23 +375,9 @@
 	// PLAN 66: the cells shown while dragging a program – not those under a widget.
 	const dragCells = $derived.by(() => {
 		if (!programDrag && !dragKey) return [];
-		const boxes = (desktop.prefs.widgetsHidden ? [] : desktop.prefs.widgets).map((w) => ({
-			l: widgetLeft(w, columns),
-			t: w.y * CELL,
-			r: widgetLeft(w, columns) + w.w * CELL - 10,
-			b: w.y * CELL + w.h * CELL - 10,
-		}));
-		const used = new Set([...places.values()].map((at) => at.c + ':' + at.r));
 		const out: { c: number; r: number }[] = [];
 		for (let r = 0; r < gridRows; r++)
-			for (let c = 0; c < gridCols; c++) {
-				const l = ICON_LEFT + wm.inset.l + c * colW;
-				const t = ICON_TOP + r * rowH;
-				const covered = boxes.some(
-					(b) => l < b.r && l + colW - 4 > b.l && t < b.b && t + rowH - 4 > b.t,
-				);
-				if (!covered || used.has(c + ':' + r)) out.push({ c, r });
-			}
+			for (let c = 0; c < gridCols; c++) if (!blockedCells.has(c + ':' + r)) out.push({ c, r });
 		return out;
 	});
 	// PLAN 79-5: "Widget hinzufügen" offers the graphics widgets only for devices this NAS has.
@@ -487,6 +507,16 @@
 		if (launcher && !el?.closest('.launcher, [data-opens="launcher"], .dropdown-panel, dialog'))
 			launcher = false;
 	}
+	// The launcher is a non-modal tool: if keyboard focus leaves it, close it.
+	function deskFocus(event: FocusEvent) {
+		const el = event.target;
+		if (
+			launcher &&
+			el instanceof HTMLElement &&
+			!el.closest('.launcher, [data-opens="launcher"], .dropdown-panel, dialog')
+		)
+			launcher = false;
+	}
 	function blurred() {
 		// Focus went into a window's frame: that was a click beside the menu.
 		setTimeout(() => {
@@ -529,7 +559,13 @@
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 </script>
 
-<svelte:window onkeydown={keys} onkeyup={keyUp} onpointerdowncapture={outside} onblur={blurred} />
+<svelte:window
+	onkeydown={keys}
+	onkeyup={keyUp}
+	onpointerdowncapture={outside}
+	onfocusin={deskFocus}
+	onblur={blurred}
+/>
 
 <div
 	class:light
@@ -600,7 +636,7 @@
 			if (!dropFiles(e)) dropOn(e, null);
 		}}
 		oncontextmenu={(e) => {
-			if (e.target !== area && !(e.target as HTMLElement).classList.contains('icons')) return;
+			if (e.target !== area && !(e.target as HTMLElement).matches('.icons, .icon-content')) return;
 			editDock = false;
 			e.preventDefault();
 			menu = { ...menuAt(e), kind: 'desk' };
@@ -613,6 +649,11 @@
 			bind:dropBefore
 			bind:programDrag
 			bind:dragCell
+			bind:pane={iconPane}
+			scroll={iconScroll}
+			bottom={wm.inset.b}
+			right={wm.inset.r + widgetRail}
+			contentHeight={gridRows * rowH}
 			{icons}
 			{byKey}
 			{places}
@@ -626,7 +667,15 @@
 			{endIconDrag}
 		/>
 
-		<DesktopWidgets bind:menu bind:editWidgets bind:dialog {columns} {open} {activity} />
+		<DesktopWidgets
+			bind:menu
+			bind:editWidgets
+			bind:dialog
+			{columns}
+			rail={widgetRail}
+			{open}
+			{activity}
+		/>
 
 		{#each wm.windows as w (w.id)}
 			{@const p = programOf(w.app)}

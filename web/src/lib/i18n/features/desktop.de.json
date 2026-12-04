@@ -1,4 +1,9 @@
 {
+	"desktop.menu.categories": "Kategorien",
+	"desktop.menu.category.data": "Dateien und Daten",
+	"desktop.menu.category.compute": "Container und VMs",
+	"desktop.menu.category.monitor": "Überwachung",
+	"desktop.menu.category.account": "Konto und Sicherheit",
 	"desktop.closeBusyAnyway": "Trotzdem schließen",
 	"desktop.closeBusyText": "In {app} läuft noch ein Vorgang, zum Beispiel ein Hochladen. Beim Schließen wird er abgebrochen.",
 	"desktop.closeBusyTitle": "Hier läuft noch etwas",

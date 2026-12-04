@@ -53,7 +53,17 @@
 		phone?: boolean;
 	} = $props();
 
+	const categories = {
+		data: ['files', 'shares', 'storage', 'backup', 'notes'],
+		compute: ['docker', 'vms', 'lxc', 'appcenter', 'terminal'],
+		monitor: ['monitor', 'logs', 'planner', 'nvr'],
+		account: ['account', 'users', 'security', 'settings'],
+	} as const satisfies Record<string, readonly string[]>;
+	type Category = keyof typeof categories;
 	type Filter = 'all' | 'system' | 'docker' | 'vm' | 'webapp' | 'recent';
+	let category = $state<Category | 'all'>('all');
+	const inCategory = (p: Program, c: Category) =>
+		(categories[c] as readonly string[]).includes(p.key.slice(4)) && p.kind === 'system';
 	let filter = $state<Filter>('all');
 
 	const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -82,7 +92,12 @@
 		let list = ordered.filter(
 			(p) => !q || p.label.toLowerCase().includes(q) || p.key.toLowerCase().includes(q),
 		);
-		if (filter === 'system') list = list.filter((p) => p.kind === 'system');
+		if (filter === 'system') {
+			const selected = category;
+			list = list.filter(
+				(p) => p.kind === 'system' && (q || selected === 'all' || inCategory(p, selected)),
+			);
+		}
 		if (filter === 'docker') list = list.filter((p) => p.kind === 'docker');
 		if (filter === 'vm') list = list.filter((p) => p.kind === 'vm');
 		if (filter === 'webapp') list = list.filter((p) => p.kind === 'webapp');
@@ -178,7 +193,9 @@
 	// ---- PLAN 79-11: the account's own order ----
 
 	/** Reordering needs the whole list in its order: not while searching or in "Zuletzt". */
-	const canOrder = $derived(filter !== 'recent' && !query.trim());
+	const canOrder = $derived(
+		filter !== 'recent' && (filter !== 'system' || category === 'all') && !query.trim(),
+	);
 	let arranging = $state(false);
 	let moved = $state('');
 	/** Puts `key` in front of `before` (a program shown now), or at the end. */
@@ -304,6 +321,12 @@
 			first();
 			return true;
 		}
+		if (event.key === 'Tab' && !event.shiftKey) {
+			const first = root?.querySelector<HTMLElement>('button:not([disabled]), a[href]');
+			if (!first) return false;
+			first.focus();
+			return true;
+		}
 		if (event.key === 'ArrowDown') {
 			const list = items();
 			if (!list.length) return false;
@@ -420,6 +443,23 @@
 			>
 		</div>
 	</div>
+	{#if filter === 'system' && !query.trim()}
+		<div class="filters category-filters" role="group" aria-label={t('desktop.menu.categories')}>
+			{#each ['all', ...Object.keys(categories)] as id}
+				{@const c = id as Category | 'all'}
+				{#if c === 'all' || all.some((p) => inCategory(p, c))}
+					<button
+						type="button"
+						class="chip"
+						class:on={category === c}
+						aria-pressed={category === c}
+						onclick={() => (category = c)}
+						>{t(c === 'all' ? 'desktop.menu.all' : `desktop.menu.category.${c}`)}</button
+					>
+				{/if}
+			{/each}
+		</div>
+	{/if}
 	{#if arranging}<p class="hint">
 			{canOrder
 				? t(touch ? 'desktop.menu.arrangeHintTouch' : 'desktop.menu.arrangeHint')
@@ -643,15 +683,27 @@
 		font-size: var(--text-sm);
 	}
 	/* PLAN 62: nearly solid, so icons and widgets behind never shine through the text. */
+	.category-filters {
+		margin-block: var(--space-1);
+	}
 	.launcher.glass-panel {
 		background: color-mix(in srgb, var(--surface) 97%, transparent);
 	}
 	.launcher:not(.phone) {
-		background: color-mix(in srgb, var(--surface) 92%, transparent);
+		background: color-mix(
+			in srgb,
+			var(--surface) max(85%, calc(var(--desk-alpha, 0.92) * 100%)),
+			transparent
+		);
 		border: 1px solid var(--nord-line, var(--border));
 		border-radius: var(--nord-radius, calc(18px * var(--radius-scale, 1)));
 		-webkit-backdrop-filter: var(--nord-blur, blur(var(--desk-blur, 16px)));
 		backdrop-filter: var(--nord-blur, blur(var(--desk-blur, 16px)));
+	}
+	:global([data-surface='flat']) .launcher.glass-panel {
+		background: var(--surface);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 	.launcher:not(.phone) .row + .row {
 		padding-top: var(--space-2);

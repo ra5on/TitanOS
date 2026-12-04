@@ -131,7 +131,7 @@
 	footer,
 	.quiet,
 	.partial {
-		color: var(--muted);
+		color: color-mix(in srgb, var(--text) 20%, var(--muted));
 		font-size: var(--text-sm);
 	}
 	.state {
@@ -183,7 +183,7 @@
 	}
 	footer b {
 		color: var(--text);
-		font-weight: 550;
+		font-weight: 500;
 		overflow-wrap: anywhere;
 	}
 </style>

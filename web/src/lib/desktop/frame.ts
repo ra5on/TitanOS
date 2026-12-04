@@ -25,6 +25,7 @@ export type FrameMessage =
 			crumbs?: { label: string; href?: string }[];
 	  }
 	| { type: 'titanos-goto'; href: string }
+	| { type: 'titanos-apps-changed' }
 	| { type: 'titanos-open'; href: string }
 	| { type: 'titanos-upload'; files: File[]; drop?: string }
 	/** PLAN 76: the page holds unsaved changes ('edits') or running work ('busy'); '' for neither. */

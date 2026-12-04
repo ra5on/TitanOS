@@ -28,6 +28,11 @@
 		rowH,
 		iconPx,
 		left,
+		right,
+		bottom,
+		contentHeight,
+		scroll,
+		pane = $bindable(),
 		open,
 		dropOn,
 		endIconDrag,
@@ -47,6 +52,11 @@
 		rowH: number;
 		iconPx: number;
 		left: number;
+		right: number;
+		bottom: number;
+		contentHeight: number;
+		scroll: boolean;
+		pane: HTMLDivElement | undefined;
 		open: (key: string, event?: Event, href?: string) => void;
 		dropOn: (event: DragEvent, target: string | null) => void;
 		endIconDrag: () => void;
@@ -58,117 +68,128 @@
 	}
 </script>
 
-<div class="icons" style:left="{left}px">
-	{#if programDrag || dragKey}
-		<div class="drag-grid" aria-hidden="true">
-			{#each dragCells as { c, r } (c + ':' + r)}
-				<span
-					class="cell"
-					class:target={!dropBefore && dragCell?.c === c && dragCell?.r === r}
-					style:left="{c * colW}px"
-					style:top="{r * rowH}px"
-					style:width="{colW - 4}px"
-					style:height="{rowH - 4}px"
-				></span>
-			{/each}
-		</div>
-	{/if}
-	{#each icons as key (key)}
-		{@const p = byKey.get(key)}
-		{@const folder = key.startsWith('folder:') ? folderOf(key) : undefined}
-		{#if p || folder}
-			<button
-				type="button"
-				class="ico"
-				data-key={key}
-				class:drop={dropBefore === key && dragKey !== key}
-				class:lifted={dragKey === key}
-				style:left="{(places.get(key)?.c ?? 0) * colW}px"
-				style:top="{(places.get(key)?.r ?? 0) * rowH}px"
-				style:width="{colW - 4}px"
-				draggable="true"
-				ondragstart={(e) => {
-					dragKey = key;
-					e.dataTransfer?.setData('text/x-titanos-program', key);
-					// The icon at its full size under the pointer (the browser shows it see-through).
-					const el = e.currentTarget as HTMLElement;
-					const box = el.getBoundingClientRect();
-					e.dataTransfer?.setDragImage(el, e.clientX - box.left, e.clientY - box.top);
-				}}
-				ondragend={endIconDrag}
-				ondragover={(e) => {
-					e.preventDefault();
-					e.stopPropagation();
-					programDrag = true;
-					dropBefore = dragKey === key ? null : key;
-					dragCell = places.get(key) ?? null;
-				}}
-				ondrop={(e) => {
-					e.stopPropagation();
-					dropOn(e, key);
-				}}
-				ondblclick={(e) => open(key, e)}
-				onclick={(e) => {
-					// One click opens, like the menu (a double click does the same).
-					if (e.detail === 1) open(key, e);
-				}}
-				oncontextmenu={(e) => {
-					e.preventDefault();
-					e.stopPropagation();
-					menu = { ...menuAt(e), kind: 'icon', key };
-				}}
-				title={p?.badge?.title}
-			>
-				<span class="ico-wrap">
-					{#if folder}
-						<span class="folder-ico" style:width="var(--icon)" style:height="var(--icon)">
-							{#each folder.apps.slice(0, 4) as app (app)}
-								{@const fp = byKey.get(app)}
-								{#if fp}<DesktopIcon
-										glyph={fp.glyph}
-										gradient={fp.gradient}
-										image={fp.image}
-										name={fp.label}
-										size={Math.round(iconPx * 0.36)}
-									/>{/if}
-							{/each}
-						</span>
-					{:else if p}
-						<DesktopIcon
-							glyph={p.glyph}
-							gradient={p.gradient}
-							image={p.image}
-							name={p.label}
-							size={iconPx}
-						/>
-						{#if p.badge?.count}<span class="badge count" aria-label={p.badge.title}
-								>{p.badge.count}</span
-							>
-						{:else if p.badge?.warn}<span class="badge warn" aria-label={p.badge.title}>!</span>
-						{:else if p.badge?.busy}<span class="badge busy" role="img" aria-label={p.badge.title}
-								><Icon name="clock" size={13} /></span
-							>
-						{:else if p.badge?.dot}<span class="badge dot {p.badge.dot}" aria-label={p.badge.title}
-							></span>{/if}
-					{/if}
-				</span>
-				{#if renaming === key && folder}
-					<!-- svelte-ignore a11y_autofocus -->
-					<input
-						class="rename"
-						value={folder.name}
-						autofocus
-						onclick={(e) => e.stopPropagation()}
-						onblur={(e) => renameFolder(key, e.currentTarget.value)}
-						onkeydown={(e) => e.key === 'Enter' && renameFolder(key, e.currentTarget.value)}
-						aria-label={t('desktop.folder.rename')}
-					/>
-				{:else}
-					<span class="label" data-cut="excerpt">{folder?.name ?? p?.label}</span>
-				{/if}
-			</button>
+<div
+	class="icons"
+	class:scroll
+	bind:this={pane}
+	style:left="{left}px"
+	style:right="{right}px"
+	style:bottom="{bottom}px"
+>
+	<div class="icon-content" style:min-height={scroll ? contentHeight + 'px' : undefined}>
+		{#if programDrag || dragKey}
+			<div class="drag-grid" aria-hidden="true">
+				{#each dragCells as { c, r } (c + ':' + r)}
+					<span
+						class="cell"
+						class:target={!dropBefore && dragCell?.c === c && dragCell?.r === r}
+						style:left="{c * colW}px"
+						style:top="{r * rowH}px"
+						style:width="{colW - 4}px"
+						style:height="{rowH - 4}px"
+					></span>
+				{/each}
+			</div>
 		{/if}
-	{/each}
+		{#each icons as key (key)}
+			{@const p = byKey.get(key)}
+			{@const folder = key.startsWith('folder:') ? folderOf(key) : undefined}
+			{#if p || folder}
+				<button
+					type="button"
+					class="ico"
+					data-key={key}
+					class:drop={dropBefore === key && dragKey !== key}
+					class:lifted={dragKey === key}
+					style:left="{(places.get(key)?.c ?? 0) * colW}px"
+					style:top="{(places.get(key)?.r ?? 0) * rowH}px"
+					style:width="{colW - 4}px"
+					draggable="true"
+					ondragstart={(e) => {
+						dragKey = key;
+						e.dataTransfer?.setData('text/x-titanos-program', key);
+						// The icon at its full size under the pointer (the browser shows it see-through).
+						const el = e.currentTarget as HTMLElement;
+						const box = el.getBoundingClientRect();
+						e.dataTransfer?.setDragImage(el, e.clientX - box.left, e.clientY - box.top);
+					}}
+					ondragend={endIconDrag}
+					ondragover={(e) => {
+						e.preventDefault();
+						e.stopPropagation();
+						programDrag = true;
+						dropBefore = dragKey === key ? null : key;
+						dragCell = places.get(key) ?? null;
+					}}
+					ondrop={(e) => {
+						e.stopPropagation();
+						dropOn(e, key);
+					}}
+					ondblclick={(e) => open(key, e)}
+					onclick={(e) => {
+						// One click opens, like the menu (a double click does the same).
+						if (e.detail <= 1) open(key, e);
+					}}
+					oncontextmenu={(e) => {
+						e.preventDefault();
+						e.stopPropagation();
+						menu = { ...menuAt(e), kind: 'icon', key };
+					}}
+					title={p?.badge?.title}
+				>
+					<span class="ico-wrap">
+						{#if folder}
+							<span class="folder-ico" style:width="var(--icon)" style:height="var(--icon)">
+								{#each folder.apps.slice(0, 4) as app (app)}
+									{@const fp = byKey.get(app)}
+									{#if fp}<DesktopIcon
+											glyph={fp.glyph}
+											gradient={fp.gradient}
+											image={fp.image}
+											name={fp.label}
+											size={Math.round(iconPx * 0.36)}
+										/>{/if}
+								{/each}
+							</span>
+						{:else if p}
+							<DesktopIcon
+								glyph={p.glyph}
+								gradient={p.gradient}
+								image={p.image}
+								name={p.label}
+								size={iconPx}
+							/>
+							{#if p.badge?.count}<span class="badge count" aria-label={p.badge.title}
+									>{p.badge.count}</span
+								>
+							{:else if p.badge?.warn}<span class="badge warn" aria-label={p.badge.title}>!</span>
+							{:else if p.badge?.busy}<span class="badge busy" role="img" aria-label={p.badge.title}
+									><Icon name="clock" size={13} /></span
+								>
+							{:else if p.badge?.dot}<span
+									class="badge dot {p.badge.dot}"
+									aria-label={p.badge.title}
+								></span>{/if}
+						{/if}
+					</span>
+					{#if renaming === key && folder}
+						<!-- svelte-ignore a11y_autofocus -->
+						<input
+							class="rename"
+							value={folder.name}
+							autofocus
+							onclick={(e) => e.stopPropagation()}
+							onblur={(e) => renameFolder(key, e.currentTarget.value)}
+							onkeydown={(e) => e.key === 'Enter' && renameFolder(key, e.currentTarget.value)}
+							aria-label={t('desktop.folder.rename')}
+						/>
+					{:else}
+						<span class="label" data-cut="excerpt">{folder?.name ?? p?.label}</span>
+					{/if}
+				</button>
+			{/if}
+		{/each}
+	</div>
 </div>
 
 <style>
@@ -179,7 +200,15 @@
 		bottom: 0;
 		pointer-events: none;
 	}
-	.icons > .ico {
+	.icons.scroll {
+		overflow: hidden auto;
+		scrollbar-width: thin;
+		pointer-events: auto;
+	}
+	.icon-content {
+		position: relative;
+	}
+	.icon-content > .ico {
 		position: absolute;
 		pointer-events: auto;
 		transition:
@@ -258,7 +287,7 @@
 		box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 45%, transparent);
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.icons > .ico {
+		.icon-content > .ico {
 			transition: none;
 		}
 	}

@@ -172,7 +172,7 @@
 	function run(e: MenuEntry) {
 		const action = e.do;
 		const win = front;
-		close(false);
+		close(!!action && 'sys' in action && action.sys === 'shortcuts');
 		if (!action) return;
 		if ('cmd' in action) {
 			if (!win) return;

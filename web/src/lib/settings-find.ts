@@ -305,12 +305,20 @@ export function findSettings(
 			page: area?.id ?? entry.p.split('/')[1],
 			kind: entry.kind,
 			score:
-				restorePage &&
-				words.some((w) =>
-					['restore', 'recover', 'wiederherstellen', 'zurückspielen', 'zuruckspielen'].includes(w),
-				)
-					? 1
-					: 3 + score,
+				entry.k === 'lang.label' && entry.p === '/settings/appearance' && title === q
+					? 0 // An exact request for the interface language beats the voice settings.
+					: restorePage &&
+						  words.some((w) =>
+								[
+									'restore',
+									'recover',
+									'wiederherstellen',
+									'zurückspielen',
+									'zuruckspielen',
+								].includes(w),
+						  )
+						? 1
+						: 3 + score,
 			n: (order.get(area?.id ?? '') ?? settingsAreas.length) * 10_000 + i,
 		});
 	});

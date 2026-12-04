@@ -1,4 +1,8 @@
 {
+	"docker146.pager.title": "Listenseiten",
+	"docker146.pager.prev": "Zurück",
+	"docker146.pager.next": "Weiter",
+	"docker146.pager.position": "Seite {page} von {total}",
 	"docker146.search": "App suchen",
 	"docker146.state.running": "Läuft",
 	"docker146.state.stopped": "Gestoppt",

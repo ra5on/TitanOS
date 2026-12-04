@@ -183,14 +183,14 @@ const ownerGroups = [
   "Netzwerk",
   "Sicherheit und Zugriff",
   "Hardware und Energie",
-  "Apps, KI und Smart Home",
+  "Integrationen",
 ];
 const userGroups = [
   "System",
   "Persönlich",
   "Sicherheit und Zugriff",
   "Hardware und Energie",
-  "Apps, KI und Smart Home",
+  "Integrationen",
 ];
 // 1.47: the short names of the pills (settings147.pill.*).
 const ownerPills = [
@@ -200,9 +200,9 @@ const ownerPills = [
   "Netzwerk",
   "Sicherheit",
   "Hardware",
-  "Apps und KI",
+  "Integrationen",
 ];
-const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und KI"];
+const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Integrationen"];
 
 // --- 1. The start page in a window: no side bar, the NAS, pills, search ---
 // 1.47 (§127): /settings draws its own column (the NAS) beside the pills,
@@ -256,7 +256,7 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
   await page.keyboard.press("End");
   await at(page, "/settings?area=smarthome");
   await frame.locator('[data-pill="smarthome"]:focus').waitFor();
-  assert.equal(await selectedPill(frame), "Apps und KI");
+  assert.equal(await selectedPill(frame), "Integrationen");
   await page.keyboard.press("ArrowRight");
   await at(page, "/settings");
   await frame.locator('[data-pill="all"]:focus').waitFor();
@@ -494,11 +494,20 @@ const userPills = ["System", "Persönlich", "Sicherheit", "Hardware", "Apps und 
     .filter({ hasText: "Angemeldet bleiben" })
     .first()
     .click();
-  await at(page, "/settings/access#access-stay");
-  await frame.locator("#access-stay.found").waitFor();
+  const accessFrame = 'iframe[data-app="app:users"]';
+  await page.waitForFunction((selector) => {
+    const loc = document.querySelector(selector)?.contentWindow?.location;
+    return loc?.pathname === "/settings/access" && loc.hash === "#access-stay";
+  }, accessFrame);
+  await page.frameLocator(accessFrame).locator("#access-stay.found").waitFor();
+  await page.locator("section.win").filter({ has: page.locator(accessFrame) })
+    .locator('.titlebar button[aria-label="Schließen"]').click();
+  await page.locator(accessFrame).waitFor({ state: "detached" });
   await sound(page, "search hit");
+  // The settings search stays open while a result in another app is viewed.
+  await at(page, "/settings");
+  await search.waitFor();
   // Nothing found says so.
-  await toSearch();
   await search.fill("xyzzy");
   await frame.getByText("Keine passenden Einstellungen gefunden.").waitFor();
   await search.fill("");
@@ -651,8 +660,8 @@ for (const role of ["owner", "user"]) {
   assert.deepEqual(pages.slice(0, groups.length + 1), ["Übersicht", ...groups]);
   if (role === "user") await shot(page, "16-handy-menue-benutzer");
   await page.keyboard.press("Escape");
-  if (await menu.isVisible())
-    await page.locator('.phone-bar button[aria-haspopup="menu"]').click();
+  await menu.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.matches('.phone-bar button[aria-haspopup="menu"]'));
   const search = page.locator(".home-search input[type=search]");
   await search.fill("Sprache");
   await page.locator(".groups .hit a.srow").first().waitFor();

@@ -138,13 +138,13 @@
 		padding: calc(26px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
 			calc(var(--phone-dock-height, 0px) + 34px + env(safe-area-inset-bottom))
 			max(16px, env(safe-area-inset-left));
-		color: #f5f9fb;
+		color: var(--text);
 	}
 	h1 {
 		margin: 0;
 		font-size: 1.75rem;
 		letter-spacing: -0.03em;
-		text-shadow: 0 1px 5px #0b1b24;
+		text-shadow: 0 1px 5px var(--bg);
 	}
 	.search {
 		display: flex;
@@ -159,7 +159,7 @@
 		background: var(--nord-chrome);
 		-webkit-backdrop-filter: var(--nord-blur);
 		backdrop-filter: var(--nord-blur);
-		color: rgb(245 249 251 / 0.82);
+		color: var(--text);
 		font: inherit;
 		text-align: start;
 		cursor: text;

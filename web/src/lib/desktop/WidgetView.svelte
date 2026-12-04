@@ -616,7 +616,7 @@
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 		gap: 3px 8px;
 		padding: 5px 0;
-		color: var(--muted);
+		color: color-mix(in srgb, var(--text) 20%, var(--muted));
 		overflow-wrap: anywhere;
 	}
 	.backup-row[open] .backup-details,
@@ -733,7 +733,7 @@
 		font-weight: 600;
 	}
 	.muted {
-		color: var(--muted);
+		color: color-mix(in srgb, var(--text) 20%, var(--muted));
 	}
 	.small {
 		font-size: var(--text-sm);
@@ -765,7 +765,7 @@
 		place-items: center;
 		background: linear-gradient(160deg, #4fd67a, #1b9a4b);
 		color: #fff;
-		font-weight: 700;
+		font-weight: 600;
 		font-size: 18px;
 	}
 	.dot.warn {
@@ -831,7 +831,7 @@
 	}
 	.state {
 		font-size: var(--text-sm);
-		color: var(--muted);
+		color: color-mix(in srgb, var(--text) 20%, var(--muted));
 	}
 	.state.on {
 		color: color-mix(in srgb, var(--ok-text, #9be3be) 75%, var(--text));
@@ -853,7 +853,7 @@
 	}
 	.clock {
 		font-size: 48px;
-		font-weight: 300;
+		font-weight: 400;
 		line-height: 1.1;
 		font-variant-numeric: tabular-nums;
 	}

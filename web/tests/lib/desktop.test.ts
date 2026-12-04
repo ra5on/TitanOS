@@ -334,3 +334,14 @@ test('a disabled service still has a settings window for its authorized administ
 	expect(launchAppForPath('/mail', 'owner', { mail: false })).toBeUndefined();
 	expect(launchAppForPath('/settings/agent', 'admin', { agent: true })?.id).toBe('agent');
 });
+
+test('widget cells are skipped while saved icon positions survive', () => {
+	const prefs = { sort: 'free' as const, iconPos: { a: { c: 1, r: 0 }, b: { c: 0, r: 0 } } };
+	const keys = ['a', 'b', 'c'];
+	const blocked = new Set(['1:0', '1:1']);
+	const compact = placeIcons(keys, prefs, 2, 3, blocked);
+	expect(compact.size).toBe(3);
+	expect(compact.get('b')).toEqual(prefs.iconPos.b);
+	for (const { c, r } of compact.values()) expect(blocked.has(c + ':' + r)).toBe(false);
+	expect(placeIcons(keys, prefs, 2, 3).get('a')).toEqual({ c: 1, r: 0 });
+});

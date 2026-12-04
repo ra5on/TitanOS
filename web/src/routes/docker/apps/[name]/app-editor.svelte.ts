@@ -2,6 +2,7 @@
 // is the single truth, the form a view of one service in it; besides that
 // the state of the app's containers, applying, discarding and removing.
 // The page and its parts (AppHead, ServiceFields, EditorDialogs) get this one object.
+import { appsChanged } from '#lib/desktop/sources.svelte.ts';
 import { guardWindowClose } from '#lib/desktop/unsaved.svelte.ts';
 import { poll } from '#lib/poll.ts';
 import { beforeNavigate, goto } from '$app/navigation';
@@ -274,6 +275,7 @@ export class AppEditor {
 			await api.delete(
 				`/docker/apps/${encodeURIComponent(this.name)}${purge ? `?deleteData=${encodeURIComponent(this.name)}` : ''}`,
 			);
+			appsChanged();
 			this.removing = false;
 			this.allowNavigation = true;
 			await goto('/docker');

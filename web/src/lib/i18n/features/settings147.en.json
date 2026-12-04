@@ -18,7 +18,7 @@
 	"settings147.pill.network": "Network",
 	"settings147.pill.security": "Security",
 	"settings147.pill.hardware": "Hardware",
-	"settings147.pill.smarthome": "Apps and AI",
+	"settings147.pill.smarthome": "Integrations",
 	"settings147.update.current": "TitanOS {version} is up to date",
 	"settings147.update.checked": "checked {time}",
 	"settings147.update.checkFailed": "The last search for updates failed.",

@@ -93,7 +93,7 @@ test('programs of windows and their help', () => {
 	expect(programOf('webapp:wordcraft')).toBe('webapp');
 	expect(programOf('vm:x')).toBe('vmscreen');
 	expect(helpUrl('docker:immich')).toMatch(/FERNANSICHT\.md$/);
-	expect(helpUrl('')).toMatch(/DESKTOP\.md$/);
+	expect(helpUrl('')).toBe('/manual/docs/DESKTOP.md');
 	expect(commandIds('app:files').has('files.mkdir')).toBe(true);
 	expect(commandIds('app:files').has('docker.startAll')).toBe(false);
 });
@@ -112,7 +112,7 @@ test('go: own pages in the window, other programs open, forbidden ones not at al
 		'/docker/apps/my%20app',
 	);
 	// The Systemsteuerung lists Zugang in its own side bar: it stays in its window.
-	expect(goTarget('/settings/access', 'app:settings', 'owner', services)?.kind).toBe('here');
+	expect(goTarget('/settings/access', 'app:settings', 'owner', services)?.kind).toBe('program');
 	expect(goTarget('/settings/access', 'app:files', 'owner', services)?.app).toBe('app:users');
 	expect(goTarget('/docker', 'app:files', 'user', services)).toBeNull();
 	expect(goTarget('/docker', 'app:files', 'owner', { docker: false })).toBeNull();
@@ -187,4 +187,35 @@ test('every page command of the menus is registered by some page (no entry disab
 			if (!found) missing.push(id);
 		}
 	expect([...new Set(missing)]).toEqual([]);
+});
+
+test('navigation lives under Go without moving the NVR creation action or changing roles', () => {
+	for (const key of WINDOWS) {
+		const menus = menusFor(key, 'owner');
+		for (const menu of menus)
+			for (const entry of entries([menu])) {
+				if (
+					!entry.do ||
+					!('go' in entry.do) ||
+					new URLSearchParams(entry.do.go.split('?')[1]).has('new')
+				)
+					continue;
+				expect(menu.id, entry.id).toBe('go');
+			}
+	}
+	const nvr = menusFor('app:nvr', 'owner');
+	expect(entries(nvr.filter((m) => m.id === 'file')).map((e) => e.id)).toContain('nvr.go.add');
+	expect(entries(menusFor('app:nvr', 'user')).map((e) => e.id)).not.toContain('nvr.go.add');
+});
+
+test('shared settings open in their canonical program and keep old account URLs working', () => {
+	const tests = [
+		['/settings/users?tab=programs', 'app:users', '/users?tab=programs'],
+		['/settings/backups/data', 'app:backup', '/settings/backups/data'],
+		['/settings/energy', 'app:settings', '/settings/energy'],
+		['/settings/proxy', 'app:settings', '/settings/proxy'],
+		['/settings/viewer', 'app:docker', '/settings/viewer'],
+	];
+	for (const [path, app, href] of tests)
+		expect(goTarget(path, 'app:files', 'owner', {})).toEqual({ kind: 'program', app, href });
 });

@@ -1,6 +1,7 @@
 // Docker › Container: the page's state and actions – the apps as rows, their
 // figures and filters, requests on their way, the menus and the dialogs.
 // The page and its parts (AppTable, PageMenu, DockerDialogs) get this one object.
+import { appsChanged } from '#lib/desktop/sources.svelte.ts';
 import { poll, type Poller } from '#lib/poll.ts';
 import { onMount } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
@@ -180,7 +181,16 @@ export class DockerPage {
 	fetchStatus = async () => {
 		this.refreshing = true;
 		try {
-			this.status = await api.get<DockerStatus>('/docker');
+			const next = await api.get<DockerStatus>('/docker');
+			const previous = this.status;
+			this.status = next;
+			if (
+				previous &&
+				Object.entries(next.jobs ?? {}).some(
+					([name, job]) => job.state === 'done' && previous.jobs?.[name]?.state === 'running',
+				)
+			)
+				appsChanged();
 			this.refreshError = '';
 			this.lastRefresh = new Date().toISOString();
 		} catch (err) {
@@ -372,6 +382,7 @@ export class DockerPage {
 			await api.delete(
 				`/docker/apps/${encodeURIComponent(app)}${purge ? `?deleteData=${encodeURIComponent(app)}` : ''}`,
 			);
+			appsChanged();
 			this.dialog = null;
 			await this.load();
 		} catch (err) {

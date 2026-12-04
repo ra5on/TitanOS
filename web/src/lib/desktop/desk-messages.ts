@@ -4,6 +4,7 @@ import { applyLockSoon, clampLockMinutes, lockAnswer } from './lock-link.svelte.
 import { setWindowDrag } from '../file-drag.ts';
 import { loadWebApps } from '../webapps/webapps.svelte.ts';
 import { sanitizeNvrPrefs } from '../nvr/layout.ts';
+import { refreshSources } from './sources.svelte.ts';
 import { frameMessage, ownPath } from './frame.ts';
 import { appForPath, taskPage } from './apps.ts';
 import { t } from '../i18n/index.svelte.ts';
@@ -75,6 +76,7 @@ export function watchWindows(
 		const source = windowFrames().find((f) => f.contentWindow === event.source)?.contentWindow;
 		if (!source) return;
 		if (msg.type === 'titanos-dock-get') sendDock(source, dockNow());
+		else if (msg.type === 'titanos-apps-changed') void refreshSources();
 		else if (msg.type === 'titanos-prefs') savePrefs((p) => (p.dock = sanitizeDock(msg.dock)));
 		else if (msg.type === 'titanos-bar-get')
 			source.postMessage(
@@ -135,20 +137,20 @@ export function watchWindows(
 		// are such a task (taskPage), and only of a program the account has.
 		else if (msg.type === 'titanos-open-task') {
 			const href = typeof msg.href === 'string' ? msg.href : '';
-			const app = ownPath(href) && taskPage(href) ? appForPath(href.split('?')[0]) : undefined;
+			const app = ownPath(href) && taskPage(href) ? appForPath(href.split(/[?#]/)[0]) : undefined;
 			if (app && findProgram('app:' + app.id))
 				void openProgram('app:' + app.id, { href, fresh: true });
 		} else if (msg.type === 'titanos-open-app') {
 			// 1.13: the agent's panel opens a page of a program – only a page of
 			// this UI, of a program the account has; a task page gets its own window.
 			const href = typeof msg.href === 'string' ? msg.href : '';
-			const app = ownPath(href) ? appForPath(href.split('?')[0]) : undefined;
+			const app = ownPath(href) ? appForPath(href.split(/[?#]/)[0]) : undefined;
 			if (app && findProgram('app:' + app.id))
 				void openProgram('app:' + app.id, { href, fresh: taskPage(href) });
 		} else if (msg.type === 'titanos-open-window') {
 			// 1.43: a second window of the file manager for one folder; only its own pages.
 			const href = typeof msg.href === 'string' ? msg.href : '';
-			const app = ownPath(href) ? appForPath(href.split('?')[0]) : undefined;
+			const app = ownPath(href) ? appForPath(href.split(/[?#]/)[0]) : undefined;
 			if (app?.id === 'files' && findProgram('app:files'))
 				void openProgram('app:files', { href, fresh: true });
 		} else if (msg.type === 'titanos-close') {

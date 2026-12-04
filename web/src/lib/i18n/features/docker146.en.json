@@ -1,4 +1,8 @@
 {
+	"docker146.pager.title": "List pages",
+	"docker146.pager.prev": "Previous",
+	"docker146.pager.next": "Next",
+	"docker146.pager.position": "Page {page} of {total}",
 	"docker146.search": "Search apps",
 	"docker146.state.running": "Running",
 	"docker146.state.stopped": "Stopped",

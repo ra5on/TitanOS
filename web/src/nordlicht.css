@@ -6,3 +6,10 @@
 	--nord-radius: calc(18px * var(--radius-scale, 1));
 	--nord-blur: blur(var(--desk-blur, 16px)) saturate(1.18);
 }
+:root[data-nordlicht][data-mode='light'] {
+	--nord-chrome: var(--phone-surface, var(--surface));
+}
+:root:is([data-nordlicht], [data-nord-desktop])[data-surface='flat'] {
+	--nord-chrome: var(--surface);
+	--nord-blur: none;
+}

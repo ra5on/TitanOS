@@ -92,7 +92,7 @@
 		gap: 2px;
 		min-height: 54px;
 		border-radius: 28px;
-		color: rgb(236 244 248 / 0.78);
+		color: var(--text);
 		text-decoration: none;
 		font-size: 0.75rem;
 		font-weight: 600;
@@ -105,8 +105,8 @@
 		hyphens: manual;
 	}
 	a[aria-current='page'] {
-		color: var(--accent);
-		background: color-mix(in srgb, var(--accent) 17%, transparent);
+		color: var(--on-accent);
+		background: var(--accent);
 	}
 	a:focus-visible {
 		outline: 2px solid var(--accent);
@@ -135,7 +135,7 @@
 	}
 	@media (prefers-reduced-transparency: reduce) {
 		.tabbar {
-			background: #1a3038;
+			background: var(--surface);
 			backdrop-filter: none;
 		}
 	}

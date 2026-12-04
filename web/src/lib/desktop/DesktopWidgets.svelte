@@ -22,6 +22,7 @@
 		editWidgets = $bindable(),
 		dialog = $bindable(),
 		columns,
+		rail,
 		activity,
 		open,
 	}: {
@@ -30,12 +31,13 @@
 		dialog: DeskDialog | null;
 		/** The width of the desktop in cells of the widget grid. */
 		columns: number;
+		rail: number;
 		activity: WorkspaceActivity | null;
 		open: (key: string, event?: Event, href?: string) => void;
 	} = $props();
 
 	function startWidget(event: PointerEvent, w: Widget, mode: 'move' | 'size') {
-		if (!editWidgets || event.button !== 0) return;
+		if (rail || !editWidgets || event.button !== 0) return;
 		event.preventDefault();
 		const start = {
 			px: event.clientX,
@@ -70,48 +72,59 @@
 	}
 </script>
 
-{#each desktop.prefs.widgetsHidden ? [] : desktop.prefs.widgets as w (w.id)}
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div
-		class="widget glass-panel"
-		class:edit={editWidgets}
-		data-widget={w.kind}
-		style:left="{widgetLeft(w, columns)}px"
-		style:top="{w.y * CELL}px"
-		style:width="{w.w * CELL - 10}px"
-		style:height="{w.h * CELL - 10}px"
-		onpointerdown={(e) => startWidget(e, w, 'move')}
-		oncontextmenu={(e) => {
-			e.preventDefault();
-			e.stopPropagation();
-			menu = { ...menuAt(e), kind: 'widget', key: w.id };
-		}}
-	>
-		{#if w.kind === 'status'}
-			<WorkspaceStatus {activity} onopen={(key, href) => open(key, undefined, href)} />
-		{:else}
-			<WidgetView
-				kind={w.kind}
-				hide={w.hide}
-				device={w.device}
-				camera={w.camera}
-				large={w.w * CELL >= 520}
-				onopen={(key, href) => open(key, undefined, href)}
-			/>
-		{/if}
-		{#if editWidgets}
-			<button
-				type="button"
-				class="w-remove"
-				onclick={() => removeWidget(w.id)}
-				aria-label={t('desktop.widgets.remove')}><Icon name="close" size={14} /></button
-			>
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<span class="w-size" onpointerdown={(e) => (e.stopPropagation(), startWidget(e, w, 'size'))}
-			></span>
-		{/if}
-	</div>
-{/each}
+<div
+	class:rail={rail > 0}
+	style:--widget-rail="{rail}px"
+	style:--widget-right="{wm.inset.r}px"
+	style:--widget-bottom="{wm.inset.b}px"
+>
+	{#each desktop.prefs.widgetsHidden ? [] : desktop.prefs.widgets as w (w.id)}
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div
+			class="widget glass-panel"
+			class:edit={editWidgets}
+			data-widget={w.kind}
+			style:left={rail ? undefined : widgetLeft(w, columns) + 'px'}
+			style:top={rail ? undefined : w.y * CELL + 'px'}
+			style:width={rail ? undefined : w.w * CELL - 10 + 'px'}
+			style:height="{w.h * CELL - 10}px"
+			onpointerdown={(e) => startWidget(e, w, 'move')}
+			oncontextmenu={(e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				menu = { ...menuAt(e), kind: 'widget', key: w.id };
+			}}
+		>
+			{#if w.kind === 'status'}
+				<WorkspaceStatus {activity} onopen={(key, href) => open(key, undefined, href)} />
+			{:else}
+				<WidgetView
+					kind={w.kind}
+					hide={w.hide}
+					device={w.device}
+					camera={w.camera}
+					large={w.w * CELL >= 520}
+					onopen={(key, href) => open(key, undefined, href)}
+				/>
+			{/if}
+			{#if editWidgets}
+				<button
+					type="button"
+					class="w-remove"
+					onclick={() => removeWidget(w.id)}
+					aria-label={t('desktop.widgets.remove')}><Icon name="close" size={14} /></button
+				>
+				{#if !rail}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<span
+						class="w-size"
+						onpointerdown={(e) => (e.stopPropagation(), startWidget(e, w, 'size'))}
+					></span>
+				{/if}
+			{/if}
+		</div>
+	{/each}
+</div>
 {#if editWidgets}
 	<!-- Clear of the dock (PLAN 69: the dock covered the hint). -->
 	<div
@@ -132,6 +145,36 @@
 {/if}
 
 <style>
+	.rail {
+		position: absolute;
+		inset: var(--space-2) var(--widget-right) var(--widget-bottom) auto;
+		width: var(--widget-rail);
+		box-sizing: border-box;
+		padding: 0 var(--space-2) var(--space-2);
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-2);
+		overflow: hidden auto;
+		scrollbar-width: thin;
+		z-index: 1;
+	}
+	.rail .widget {
+		position: relative;
+		flex: none;
+		min-width: 0;
+	}
+	.rail .widget.edit {
+		cursor: auto;
+	}
+
+	/* Preserve the glass effect but keep fine status text readable over photos. */
+	.widget.glass-panel {
+		background: color-mix(
+			in srgb,
+			var(--surface) max(86%, calc(var(--desk-alpha, 1) * 100%)),
+			transparent
+		);
+	}
 	.widget {
 		position: absolute;
 		border-radius: 18px;

@@ -374,7 +374,7 @@
 							oninput={(e) => {
 								const v = Number(e.currentTarget.value);
 								draft.glass = glassOf(v);
-								draft.blur = Math.round((10 + 0.2 * v) / 2) * 2;
+								draft.blur = v === 100 ? 0 : Math.round((10 + 0.2 * v) / 2) * 2;
 							}}
 						/><span>{t('look.liquidTinted')}</span></span
 					>
