@@ -702,7 +702,7 @@ func (s *Server) personalTaskTickWithReminder(u auth.User, now time.Time, send f
 	err := s.personalTxn(u, true, func(a *personalAccount) error {
 		// 1.83 (AP E.3.2 (8)): expiry in the worker's tick, not only when
 		// the page opens; also while paused (an expired one never runs).
-		s.personalApprovalTick(a, now)
+		s.personalApprovalTick(u, a, now)
 		if a.Settings.Paused {
 			return nil // "Alle pausieren": the runs wait like every job
 		}

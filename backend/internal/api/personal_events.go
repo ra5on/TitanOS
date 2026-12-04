@@ -57,7 +57,10 @@ func (s *Server) personalOnEvent(m notify.Message) {
 	if group == "" || s.opts.Users == nil {
 		return
 	}
-	reason := "Anlass – Meldung des NAS (" + m.Time.Format("02.01.2006 15:04") + "): " + personalLimitText(strings.TrimSpace(m.Title+": "+m.Text), 600)
+	// 1.83 (AP K.2 (a)): the message is data between markers (its text may
+	// name a device or a file chosen by others).
+	reason := "Anlass – Meldung des NAS (" + m.Time.Format("02.01.2006 15:04") + "):\n" +
+		personalDataFrame(personalDataMarker(), personalLimitText(strings.TrimSpace(m.Title+": "+m.Text), 600))
 	for _, u := range s.opts.Users.List() {
 		if u.Disabled || !u.Role.CanAdminister() {
 			continue

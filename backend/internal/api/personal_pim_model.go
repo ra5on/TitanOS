@@ -395,6 +395,7 @@ var personalFailures = map[string]bool{
 	string(errModelOffline): true, string(errModelMissing): true, string(errModelFailed): true,
 	string(errModelEmpty): true, string(errModelTimeout): true, string(errModelTools): true,
 	string(errModelUnconfirmed): true, string(errPersonalTimePassed): true, string(errUnattendedOff): true,
+	string(errPersonalDayLimit): true, // 1.83 (AP K.3)
 }
 
 // personalKeepAlive keeps the local model loaded between the questions of a

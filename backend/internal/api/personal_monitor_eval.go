@@ -1169,9 +1169,11 @@ func (s *Server) personalMonitorAnalyse(u auth.User, it personalMonitorItem, now
 			return nil
 		}
 		r := it.Rule
-		reason := pick(en, "Anlass – Überwachungsregel (", "Reason – monitoring rule (") + now.In(zone).Format("02.01.2006 15:04") + "): " +
-			personalLimitText(personalMonitorRuleText(r, en), 400) + pick(en, "; Ziel: ", "; target: ") + personalMonitorOr(it.Point.Target, "–") +
-			pick(en, "; Wert: ", "; value: ") + personalMonitorValueText(r, it.Point, en)
+		// 1.83 (AP K.2 (a)): the target (a container's name) is data
+		// between markers.
+		reason := pick(en, "Anlass – Überwachungsregel (", "Reason – monitoring rule (") + now.In(zone).Format("02.01.2006 15:04") + "):\n" +
+			personalDataFrame(personalDataMarker(), personalLimitText(personalMonitorRuleText(r, en), 400)+pick(en, "; Ziel: ", "; target: ")+personalMonitorOr(it.Point.Target, "–")+
+				pick(en, "; Wert: ", "; value: ")+personalMonitorValueText(r, it.Point, en))
 		mark := "monitor:" + strconv.FormatInt(now.UnixNano(), 36)
 		_, err := s.personalTaskEnqueue(u, a, t, mark, time.Time{}, reason)
 		switch {

@@ -84,6 +84,16 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	s.registerPersonalContextRoutes(mux)
 	// 1.83 (AP G): monitoring rules, owners and administrators only.
 	s.registerPersonalMonitor(mux)
+	// 1.83 (AP K): the audit log and the check of its chain, the limits per
+	// day with today's use (own account, web session) and the emergency
+	// stop: pressed in the web session or with an API token of the account
+	// (publicRoutes, system:write), never by the Agent itself; lifted only
+	// in the web session.
+	mux.HandleFunc("GET /api/v1/personal-agent/audit", p(s.personalAuditLog))
+	mux.HandleFunc("GET /api/v1/personal-agent/audit/verify", p(s.personalAuditVerifyRoute))
+	mux.HandleFunc("GET /api/v1/personal-agent/usage", p(s.personalUsageRoute))
+	mux.HandleFunc("POST /api/v1/personal-agent/kill", g.user(g.clusterLocal(personalNotByAgent(s.personalKillRoute))))
+	mux.HandleFunc("POST /api/v1/personal-agent/kill/resume", p(s.personalKillResume))
 }
 func personalRespond(w http.ResponseWriter, v any, err error) {
 	if err == nil {
@@ -103,6 +113,8 @@ func personalRespond(w http.ResponseWriter, v any, err error) {
 		status, code = 404, "agent_missing"
 	case errors.Is(err, errPersonalDenied):
 		status, code = 403, "agent_denied"
+	case errors.Is(err, errPersonalKilled):
+		status, code = 409, "agent_killed"
 	case errors.Is(err, errPersonalConflict):
 		status, code = 409, "agent_changed"
 	case errors.Is(err, errPersonalFull):

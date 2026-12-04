@@ -371,13 +371,25 @@ func (p personalPatch) apply(v *pa.Settings) error {
 		if v.Limits != nil {
 			l = *v.Limits
 		}
-		switch n := p.Limits.MailSends; {
-		case n < 0 || n > personalMailSendsDayMax:
-			return errPersonalInvalid
-		case n == personalMailSendsDay:
-			l.MailSends = 0 // the default is not stored
-		case n > 0:
-			l.MailSends = n
+		// 1.83 (AP K.3): every limit per day the same way; the default is
+		// not stored, a value left out (0) keeps its setting.
+		for _, f := range []struct {
+			in, def, max int
+			out          *int
+		}{
+			{p.Limits.MailSends, personalMailSendsDay, personalMailSendsDayMax, &l.MailSends},
+			{p.Limits.Runs, personalDayRuns, personalDayRunsMax, &l.Runs},
+			{p.Limits.ToolCalls, personalDayCalls, personalDayCallsMax, &l.ToolCalls},
+			{p.Limits.Schedules, personalScheduleDailyMax, personalScheduleDayMax, &l.Schedules},
+		} {
+			switch n := f.in; {
+			case n < 0 || n > f.max:
+				return errPersonalInvalid
+			case n == f.def:
+				*f.out = 0
+			case n > 0:
+				*f.out = n
+			}
 		}
 		v.Limits = &l
 		if l == (pa.DayLimits{}) {
@@ -420,6 +432,10 @@ func (p personalPatch) apply(v *pa.Settings) error {
 		v.Rights = maps.Clone(p.Rights)
 	}
 	if p.Paused != nil {
+		if !*p.Paused && v.Kill != nil {
+			// 1.83 (AP K.5): only the button of the emergency stop lifts it.
+			return errPersonalKilled
+		}
 		v.Paused = *p.Paused
 	}
 	return nil

@@ -224,6 +224,16 @@ func (s *Server) personalSettleRuns(root *os.Root, u auth.User, a *personalAccou
 			// run says why; it neither counts towards the pause nor reports.
 			continue
 		}
+		if why == string(errPersonalDayLimit) {
+			// 1.83 (AP K.3): a limit per day: failed(limit), one failure
+			// push (whatever the switch of blockers), no retry, no
+			// continuation, not counted towards the pause – tomorrow the
+			// task runs again.
+			english := personalTaskEnglish(a, t)
+			a.outbox = append(a.outbox, personalPush{Kind: personalPushFailure, Title: "Agent", Link: "/agent?task=" + t.ID, Tag: "personal-task-" + t.ID, RunID: r.ID, High: true,
+				Body: pick(english, "Auftrag „"+t.Title+"“ ist fehlgeschlagen: "+personalRunReason(why, english), "Task “"+t.Title+"” failed: "+personalRunReason(why, english))})
+			continue
+		}
 		s.personalRunEscalate(a, t, r, why, now)
 	}
 	for _, res := range resumes {
@@ -372,6 +382,7 @@ func personalRunReason(code string, english bool) string {
 		"effect_unconfirmed":          {"Ob die Aktion ausgeführt wurde, ist unklar.", "It is unclear whether the action was carried out."},
 		"interrupted":                 {"Der Lauf wurde durch einen Neustart unterbrochen.", "A restart interrupted the run."},
 		"limit_reached":               {"Der Lauf hat sein Limit erreicht.", "The run reached its limit."},
+		string(errPersonalDayLimit):   {"Ein Tageslimit des Agenten ist erreicht (Einstellungen › Persönliche Rechte › Limits).", "A day limit of the Agent is reached (Settings › Personal rights › Limits)."},
 		"job_removed":                 {"Der Auftrag wurde entfernt.", "The job was removed."},
 	}
 	if r, ok := reasons[code]; ok {

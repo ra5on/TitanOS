@@ -313,7 +313,14 @@ func (s *Server) personalRunTrace(u auth.User, rc *personalRunCtx, st *personalT
 	if personalPlanOpen(plan) && (limit != "" || failure != nil) {
 		resume = personalRunResume(plan, entries, st.english)
 	}
-	summary := personalRunScrub(personalLimitText(strings.TrimSpace(answer), personalRunSummary))
+	head := ""
+	if len(st.suspect) > 0 {
+		// 1.83 (AP K.2 (g)): the run says first that it read a suspicious
+		// text (the hint at the end of the answer may be cut here).
+		head = pick(st.english, "Verdacht auf Einschleusung in gelesenen Inhalten – Änderungen warten auf Freigabe. ",
+			"Suspected prompt injection in content read – changes wait for approval. ")
+	}
+	summary := personalRunScrub(personalLimitText(head+strings.TrimSpace(answer), personalRunSummary))
 	key := personalKey(u)
 	_ = s.personalTxnRoot(u, true, func(root *os.Root, a *personalAccount) error {
 		i := slices.IndexFunc(a.RunRecords, func(r pa.RunRecord) bool { return r.ID == rc.RunID })

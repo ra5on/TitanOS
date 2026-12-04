@@ -215,13 +215,39 @@ type Settings struct {
 	// Limits (1.83) are the account's limits per day. AP F starts it with
 	// the approvals of mails to send; AP K adds its own. Missing: defaults.
 	Limits *DayLimits `json:"limits,omitempty"`
+	// Kill (1.83, AP K.5) is the emergency stop ("Not-Aus"): set, every
+	// run was cancelled, tasks and monitoring rules paused (Paused is set
+	// too, so an older titand stays paused as well) and open approvals
+	// cannot be approved. Only the person lifts it (POST …/kill/resume);
+	// it records what it paused for "alles fortsetzen".
+	Kill *KillState `json:"kill,omitempty"`
+}
+
+// KillState is what the emergency stop did (1.83, AP K.5).
+type KillState struct {
+	At time.Time `json:"at"`
+	// By is "browser" (the person's web session) or "api" (an API token
+	// of the account).
+	By string `json:"by,omitempty"`
+	// WasPaused: "Alle pausieren" was on before; lifting the stop keeps it.
+	WasPaused bool `json:"wasPaused,omitempty"`
+	// Tasks and Rules are the ids the stop paused (not those the person
+	// had paused before); "alles fortsetzen" continues only these.
+	Tasks []string `json:"tasks,omitempty"`
+	Rules []string `json:"rules,omitempty"`
 }
 
 // DayLimits are limits per account and day (zone of the NAS); zero is the
 // default. MailSends bounds the mails the Agent proposes to send per day
-// (approvals and cards of mail_send), 1–100, default 20.
+// (approvals and cards of mail_send), 1–100, default 20. Runs (1.83, AP
+// K.3) bounds the runs without the person per day (1–1000, default 200),
+// ToolCalls the tool calls of all answers per day (1–10000, default 2000)
+// and Schedules the schedules the Agent creates per day (1–50, default 10).
 type DayLimits struct {
 	MailSends int `json:"mailSends,omitempty"`
+	Runs      int `json:"runs,omitempty"`
+	ToolCalls int `json:"toolCalls,omitempty"`
+	Schedules int `json:"schedules,omitempty"`
 }
 
 // Risk classes of capabilities (1.83, AP E.2). Every capability has

@@ -170,6 +170,10 @@ type personalRuntime struct {
 	// 1.83 (AP G): the evaluator of the monitoring rules (RAM only).
 	monitorOnce sync.Once
 	monitor     *personalMonitor
+	// 1.83 (AP K): the audit lines not written yet and today's use of the
+	// limits per day (RAM only, personal_audit.go, personal_limits.go).
+	audit personalAuditState
+	usage personalUsageState
 }
 type personalLease struct {
 	Owner   string
@@ -258,6 +262,11 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 		a.Settings.Unattended = personalUnattendedNew()
 	} else if err != nil {
 		return err
+	}
+	if a.Settings.Kill != nil {
+		// 1.83 (AP K.5): the emergency stop keeps the account paused, also
+		// when an older titand unpaused it in between.
+		a.Settings.Paused = true
 	}
 	if err := fn(&a); err != nil {
 		return err

@@ -16,6 +16,8 @@ var errPersonalDuplicate = errors.New("another job already attempted this native
 func (s *Server) personalClaim() (string, error) {
 	// 1.83 (I.6): the model counts of a finished day go to the volume once.
 	_ = s.personalModelMetricsFlush(time.Now(), false)
+	// 1.83 (AP K.1): buffered audit lines go out once two seconds old.
+	_ = s.personalAuditFlush(false)
 	rt := &s.personal
 	rt.tick.Lock()
 	defer rt.tick.Unlock()
@@ -254,7 +256,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	}
 	var req pa.Request
 	var approved string
-	var readOK, ask, staleSource, scheduled bool
+	var readOK, ask, staleSource, scheduled, localOnly bool
 	var saved pa.Preview
 	var runCtx *personalRunCtx
 	err = s.personalTxn(u, true, func(a *personalAccount) error {
@@ -299,6 +301,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 		j.Updated = time.Now().UTC()
 		req = s.personalStepRequest(j, p, p.Steps[p.Index])
 		scheduled = req.Tool == "chat.ask" && a.isTaskJob(j)
+		localOnly = a.personalHeadlessJob(j)
 		if scheduled {
 			runCtx = a.personalRunCtxFor(j)
 		}
@@ -310,6 +313,10 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	if err != nil {
 		s.personalDropLease(token)
 		return false, err
+	}
+	if localOnly {
+		// 1.83 (AP K.4): no external provider without the person.
+		parent = context.WithValue(parent, personalLocalOnlyKey{}, true)
 	}
 	if scheduled {
 		parent = context.WithValue(parent, personalTaskModelKey{}, true)
@@ -619,6 +626,15 @@ func (s *Server) personalFinish(u auth.User, id, token, state string, preview pa
 				j.Error = "tool_failed"
 			}
 			notice = j.Status
+			if step := p.Steps[p.Index]; s.personal.tools[step].Apply != nil {
+				// 1.83 (AP K.1): a change that failed or whose effect is unclear.
+				l := personalAuditLine{Trigger: "worker", Tool: step, Class: s.personalCallClass("", step), Decision: personalAuditError,
+					ArgsHash: personalAuditArgsHash(j.Request.Args), Summary: step + ": " + j.Error}
+				if ap := a.approvalForJob(j.ID); ap != nil {
+					l.Run, l.Task = ap.RunID, ap.TaskID
+				}
+				s.personalAuditAdd(u, l)
+			}
 		}
 		if j.Status == "done" || j.Status == "waiting" || j.Status == "failed" {
 			j.Seen = false

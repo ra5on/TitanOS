@@ -14,9 +14,23 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
-const personalScheduleDailyMax = 10
+// personalScheduleDailyMax is the default of the schedules the Agent may
+// create per account and day; settings.limits.schedules changes it (1.83,
+// AP K.3: 1–personalScheduleDayMax).
+const (
+	personalScheduleDailyMax = 10
+	personalScheduleDayMax   = 50
+)
 
-var errPersonalScheduleQuota = errors.New("höchstens 10 neue Zeitpläne pro Konto und Tag durch den Agenten")
+var errPersonalScheduleQuota = errors.New("Tageslimit neuer Zeitpläne durch den Agenten erreicht (Einstellungen › Persönliche Rechte › Limits; day limit of new schedules reached)")
+
+// personalScheduleLimitOf is the day limit of schedules the Agent creates.
+func personalScheduleLimitOf(v pa.Settings) int {
+	if v.Limits != nil && v.Limits.Schedules >= 1 && v.Limits.Schedules <= personalScheduleDayMax {
+		return v.Limits.Schedules
+	}
+	return personalScheduleDailyMax
+}
 
 type personalScheduleQuota struct {
 	Day   string `json:"day"`
@@ -292,7 +306,7 @@ func (s *Server) personalApplySchedule(ctx context.Context, u auth.User, r pa.Re
 		if a.ScheduleQuota.Day != day {
 			a.ScheduleQuota = personalScheduleQuota{Day: day}
 		}
-		if a.ScheduleQuota.Count >= personalScheduleDailyMax {
+		if a.ScheduleQuota.Count >= personalScheduleLimitOf(a.Settings) {
 			return errPersonalScheduleQuota
 		}
 		task = pa.Task{ID: personalID(), Title: in.Title, Prompt: in.Prompt, Repeat: in.Repeat, On: in.On,

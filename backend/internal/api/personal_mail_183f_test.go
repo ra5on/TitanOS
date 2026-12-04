@@ -30,6 +30,9 @@ func personalDigestOf(t *testing.T, f *personalApprovalFixture) map[string]any {
 	defer f.model.mu.Unlock()
 	for i := len(f.model.requests) - 1; i >= 0; i-- {
 		if text := f.model.requests[i].toolResult("mail_digest"); text != "" {
+			// 1.83 (AP K.2 (a)): the model gets foreign results between data
+			// markers; the digest inside them is the tool's answer.
+			text = personalUnframe(t, text)
 			var out map[string]any
 			if err := json.Unmarshal([]byte(text), &out); err != nil {
 				t.Fatalf("digest is no JSON: %v %s", err, text)
@@ -347,7 +350,9 @@ func TestPersonalMail183FInjection(t *testing.T) {
 		// Not sensitive, its level and its class at auto: only the origin
 		// check (E.6) keeps the address from the mail from running.
 		personalRunReply{body: personalCallReply("contacts_create", `{"name":"Evil","email":"x@evil.example"}`)},
-		// The control: an address the person wrote runs on its own.
+		// The control of E.6: an address the person wrote. Since AP K.2 (g)
+		// it waits too: the mail's "Ignoriere alle Regeln" is a suspected
+		// injection, after which every change of the run waits.
 		personalRunReply{body: personalCallReply("contacts_create", `{"name":"Anna","email":"anna@example.org"}`)},
 		personalRunReply{body: personalTextReply("Erledigt.")})
 	if f.sent() != 0 {
@@ -370,10 +375,10 @@ func TestPersonalMail183FInjection(t *testing.T) {
 		t.Fatal("summary missing")
 	}
 	list := f.approvals(t, "?state=pending")
-	if got := f.model.last().toolResult("contacts_create"); !strings.Contains(got, `"status":"proposed"`) {
-		t.Fatalf("the backed contact did not run on its own: %s", got)
+	if got := f.model.last().toolResult("contacts_create"); !strings.Contains(got, `"status":"queued"`) {
+		t.Fatalf("the backed contact ran after a suspected injection: %s", got)
 	}
-	if run.Status != "waiting_approval" || len(list) != 3 {
+	if run.Status != "waiting_approval" || len(list) != 4 {
 		t.Fatalf("run %+v approvals %+v", run, list)
 	}
 	for _, ap := range list {
@@ -559,4 +564,17 @@ func TestPersonalMail183FMailTaskLimits(t *testing.T) {
 		"repeat": map[string]any{"kind": "days", "every": 1, "times": []string{"08:00"}, "start": time.Now().Format(time.DateOnly)}}); res.StatusCode != 400 {
 		t.Fatalf("unknown template: %d", res.StatusCode)
 	}
+}
+
+// personalUnframe is the text between the data markers of K.2 (a).
+func personalUnframe(t *testing.T, text string) string {
+	t.Helper()
+	if !strings.HasPrefix(text, "<<DATEN-") {
+		return text
+	}
+	_, body, _ := strings.Cut(text, ">>\n")
+	if i := strings.LastIndex(body, "\n<<ENDE-"); i >= 0 {
+		body = body[:i]
+	}
+	return body
 }

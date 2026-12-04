@@ -50,14 +50,22 @@ func personalCompact(msgs []agent.Message, window int) {
 			if tools <= personalKeepFull || len(m.Content) <= personalCompactShort {
 				continue
 			}
-			if strings.HasSuffix(m.Content, personalCompactNote) {
+			if strings.HasSuffix(m.Content, personalCompactNote) || strings.Contains(m.Content, personalCompactNote+"\n<<ENDE-") {
 				continue
 			}
 			cut := personalCompactShort
 			for cut > 0 && !utf8Start(m.Content[cut]) {
 				cut--
 			}
-			m.Content = m.Content[:cut] + personalCompactNote
+			end := ""
+			if strings.HasPrefix(m.Content, "<<DATEN-") {
+				// 1.83 (AP K.2 (a)): a shortened foreign result keeps its end
+				// marker, so that nothing after it reads as outside the data.
+				if mark, _, ok := strings.Cut(strings.TrimPrefix(m.Content, "<<DATEN-"), ">>"); ok && len(mark) <= 16 {
+					end = "\n<<ENDE-" + mark + ">>"
+				}
+			}
+			m.Content = m.Content[:cut] + personalCompactNote + end
 		case "assistant":
 			if tools > personalKeepFull/2 {
 				m.Thinking = ""

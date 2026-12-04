@@ -227,6 +227,11 @@ func (s *Server) personalActJob(ctx context.Context, u auth.User, id, action str
 			if j.Status != "waiting" {
 				return errPersonalConflict
 			}
+			if personalKilled(a) && action == "approve" {
+				// 1.83 (AP K.5): nothing is approved while the emergency stop
+				// is on, also a card of a chat.
+				return errPersonalApprovalPaused
+			}
 			if p.GrantStamp != stamp {
 				return errPersonalDenied
 			}
@@ -249,6 +254,7 @@ func (s *Server) personalActJob(ctx context.Context, u auth.User, id, action str
 			return err
 		}
 		p := a.Plans[id]
+		wasWaiting := j.Status == "waiting"
 		switch action {
 		case "seen":
 			j.Seen = true
@@ -341,8 +347,34 @@ func (s *Server) personalActJob(ctx context.Context, u auth.User, id, action str
 		}
 		j.Updated = time.Now().UTC()
 		personalAudit(j, p, action)
+		// 1.83 (AP K.1): the person's decision about a card or an approval.
+		switch {
+		case action == "approve":
+			s.personalAuditJob(u, a, j, p, personalAuditApproved)
+		case action == "cancel" && wasWaiting:
+			s.personalAuditJob(u, a, j, p, personalAuditRejected)
+		}
 		return nil
 	})
+}
+
+// personalAuditJob notes a decision about a job (a card in a chat or the
+// job of an approval) in the audit log.
+func (s *Server) personalAuditJob(u auth.User, a *personalAccount, j *pa.Job, p *personalPlan, decision string) {
+	if ap := a.approvalForJob(j.ID); ap != nil {
+		s.personalAuditApproval(u, ap, decision, "")
+		return
+	}
+	tool := j.Request.Tool
+	if p != nil && p.Index < len(p.Steps) {
+		tool = p.Steps[p.Index]
+	}
+	l := personalAuditLine{Trigger: "person", Tool: tool, Class: s.personalCallClass("", tool), Decision: decision,
+		ArgsHash: personalAuditArgsHash(j.Request.Args), Summary: tool}
+	if j.Preview != nil && j.Preview.Title != "" {
+		l.Summary = j.Preview.Title
+	}
+	s.personalAuditAdd(u, l)
 }
 
 func personalAudit(j *pa.Job, p *personalPlan, state string) {

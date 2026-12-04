@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"slices"
@@ -223,6 +224,42 @@ func (a *personalAccount) isTaskJob(j *pa.Job) bool {
 		j, _ = a.find(j.Parent)
 	}
 	return false
+}
+
+// personalLocalOnlyKey (1.83, AP K.4) marks a job that runs without the
+// person: only the worker sets it (personalStep), from the request id of
+// the job's root, which clients cannot choose for task: and run: (and
+// which the server gives mail watches and scheduled skills).
+type personalLocalOnlyKey struct{}
+
+// personalHeadlessJob: the job or the job it came from was started by
+// titand, not by the person in a chat: a run of a task (also a retry, a
+// continuation, an answer after an approved read in a run), a mail watch
+// or a scheduled skill.
+func (a *personalAccount) personalHeadlessJob(j *pa.Job) bool {
+	for depth := 0; j != nil && depth <= len(a.Jobs); depth++ {
+		for _, prefix := range []string{"task:", "run:", "mail:", "schedule:"} {
+			if strings.HasPrefix(j.Request.RequestID, prefix) {
+				return true
+			}
+		}
+		if j.Parent == "" {
+			return false
+		}
+		j, _ = a.find(j.Parent)
+	}
+	return false
+}
+
+// personalCloudInteractive: an external provider may answer – only in an
+// answer of a chat the person asked herself (AP K.4: no cloud in runs,
+// reminders, monitoring, mail watches or scheduled skills).
+func personalCloudInteractive(ctx context.Context) bool {
+	if scheduled, _ := ctx.Value(personalTaskModelKey{}).(bool); scheduled {
+		return false
+	}
+	local, _ := ctx.Value(personalLocalOnlyKey{}).(bool)
+	return !local
 }
 
 func personalTaskRunTrigger(mark string) string {
