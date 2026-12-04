@@ -242,6 +242,7 @@
 	"pa.failedTool": "Das Werkzeug konnte den Auftrag nicht abschließen.",
 	"pa.failedModelOffline": "Ollama läuft auf diesem NAS gerade nicht. Starte Ollama im App-Center und frag dann noch einmal.",
 	"pa.failedModelMissing": "Es ist kein passendes lokales Modell installiert. Wähle unter Einstellungen › Modellverbindung ein Modell oder lade eins in Ollama.",
+	"pa.failedModelTools": "Geplante Aufträge brauchen ein lokales Ollama-Modell, das Werkzeuge unterstützt. Wähle ein geeignetes Modell unter Einstellungen › Modellverbindung.",
 	"pa.failedModelTimeout": "Das Modell hat nicht innerhalb von zwei Minuten geantwortet. Versuche eine kürzere Frage oder ein kleineres Modell.",
 	"pa.failedModelEmpty": "Das Modell hat keine verwendbare Antwort geliefert. Frag noch einmal oder wähle ein anderes Modell.",
 	"pa.failedModel": "Das Modell hat die Anfrage abgebrochen. Frag noch einmal; hilft das nicht, starte Ollama neu.",

@@ -461,6 +461,26 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 	if t.Action == personalRemindAction {
 		return pa.Job{}, errPersonalInvalid // never use a model to deliver a reminder
 	}
+	now := time.Now().UTC()
+	run := pa.RunRecord{ID: personalRunID(t.ID, mark), TaskID: t.ID, Trigger: personalTaskRunTrigger(mark), Attempt: 1, Queued: now, Status: "running"}
+	for _, old := range a.RunRecords {
+		if old.ID == run.ID {
+			if j, err := a.find(old.JobID); err == nil {
+				return *j, nil
+			}
+			return pa.Job{}, errPersonalConflict
+		}
+	}
+	if a.activeTaskRun(t) {
+		if run.Trigger != "manual" {
+			run.Status, run.Error, run.Ended = "skipped", "task_busy", now
+			a.recordTaskRun(run)
+		}
+		return pa.Job{}, errPersonalConflict
+	}
+	if len(a.RunRecords) >= personalRunsPerAccount && !slices.ContainsFunc(a.RunRecords, func(r pa.RunRecord) bool { return !r.Ended.IsZero() }) {
+		return pa.Job{}, errPersonalFull
+	}
 	if t.ChatID != "" && !slices.ContainsFunc(a.Chats, func(c pa.Chat) bool { return c.ID == t.ChatID }) {
 		t.ChatID = "" // the person deleted the chat: a new one
 	}
@@ -478,6 +498,8 @@ func (s *Server) personalTaskEnqueue(u auth.User, a *personalAccount, t *pa.Task
 		return j, err
 	}
 	t.LastJob = j.ID
+	run.JobID, run.ChatID = j.ID, j.Request.ChatID
+	a.recordTaskRun(run)
 	return j, nil
 }
 

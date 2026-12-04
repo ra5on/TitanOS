@@ -215,6 +215,22 @@ type Task struct {
 	CreatedBy    string       `json:"createdBy,omitempty"`
 }
 
+// RunRecord is the compact, account-scoped history of a scheduled worker job.
+type RunRecord struct {
+	ID               string    `json:"id"`
+	TaskID           string    `json:"taskId"`
+	Trigger          string    `json:"trigger"`
+	Attempt          int       `json:"attempt"`
+	Queued           time.Time `json:"queued"`
+	Started          time.Time `json:"started,omitzero"`
+	Ended            time.Time `json:"ended,omitzero"`
+	Status           string    `json:"status"`
+	JobID            string    `json:"jobId,omitempty"`
+	ChatID           string    `json:"chatId,omitempty"`
+	Error            string    `json:"error,omitempty"`
+	PendingApprovals []string  `json:"pendingApprovals,omitempty"`
+}
+
 // ReminderRun records submission to the configured notification channels,
 // not receipt on a device. An interrupted attempt is never silently repeated.
 type ReminderRun struct {

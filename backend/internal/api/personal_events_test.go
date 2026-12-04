@@ -55,6 +55,18 @@ func TestPersonalTaskOnEvent(t *testing.T) {
 		a.Tasks[0].LastEvent = time.Now().Add(-time.Hour)
 		return nil
 	})
+	ts.server.personalOnEvent(msg)
+	history := personalHTTP[[]pa.RunRecord](t, ts, ts.client, "GET", "/tasks/"+created.ID+"/runs", nil)
+	if len(history) != 2 || history[0].Trigger != "event" || history[0].Status != "skipped" || len(jobsOf()) != 1 {
+		t.Fatalf("concurrent event was not skipped: %+v", history)
+	}
+	personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs/"+jobs[0].ID+"/cancel", nil)
+	if err := ts.server.personalTxn(u, true, func(a *personalAccount) error {
+		a.Tasks[0].LastEvent = time.Now().Add(-time.Hour)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ts.server.opts.Notify.Notify(notify.Warning, "backup_failed", "Fotos")
 	deadline := time.Now().Add(5 * time.Second)
 	for len(jobsOf()) < 2 && time.Now().Before(deadline) {

@@ -1,0 +1,212 @@
+package api
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+)
+
+const (
+	personalRunsPerTask    = 30
+	personalRunsPerAccount = 300
+)
+
+// A run is bound to the task and to the already-authorized worker job. The
+// scheduler never copies prompts, results, approvals' tokens or tool arguments
+// into the journal.
+func personalRunID(taskID, mark string) string {
+	return personalDigest([]string{"task-run", taskID, mark})[:32]
+}
+
+func (a *personalAccount) activeTaskRun(t *pa.Task) bool {
+	for _, run := range a.RunRecords {
+		if run.TaskID == t.ID && run.Ended.IsZero() {
+			return true
+		}
+	}
+	// Upgrade while an older scheduled job is still pending.
+	j, err := a.find(t.LastJob)
+	return err == nil && personalRunJobActive(j.Status)
+}
+
+func personalRunJobActive(status string) bool {
+	switch status {
+	case "planned", "running", "paused", "waiting":
+		return true
+	}
+	return false
+}
+
+func (a *personalAccount) recordTaskRun(run pa.RunRecord) {
+	a.RunRecords = append(a.RunRecords, run)
+	count := 0
+	for _, r := range a.RunRecords {
+		if r.TaskID == run.TaskID {
+			count++
+		}
+	}
+	for i := 0; i < len(a.RunRecords) && count > personalRunsPerTask; {
+		r := a.RunRecords[i]
+		if r.TaskID == run.TaskID && !r.Ended.IsZero() {
+			a.RunRecords = slices.Delete(a.RunRecords, i, i+1)
+			count--
+		} else {
+			i++
+		}
+	}
+	for len(a.RunRecords) > personalRunsPerAccount {
+		idx := slices.IndexFunc(a.RunRecords, func(r pa.RunRecord) bool { return !r.Ended.IsZero() })
+		if idx < 0 {
+			break // live runs are never evicted (enqueue also has a hard cap)
+		}
+		a.RunRecords = slices.Delete(a.RunRecords, idx, idx+1)
+	}
+}
+
+// Reconcile at the same persistence boundary as every job transition, including
+// cancel, lease recovery and approval. No separate write can get out of sync.
+func (a *personalAccount) refreshTaskRuns() {
+	if !slices.ContainsFunc(a.RunRecords, func(r pa.RunRecord) bool { return r.Ended.IsZero() }) {
+		return
+	}
+	jobs := map[string]*pa.Job{}
+	children := map[string][]*pa.Job{}
+	for i := range a.Jobs {
+		j := &a.Jobs[i]
+		jobs[j.ID] = j
+		if j.Parent != "" {
+			children[j.Parent] = append(children[j.Parent], j)
+		}
+	}
+	for i := range a.RunRecords {
+		r := &a.RunRecords[i]
+		if !r.Ended.IsZero() {
+			continue
+		}
+		j := jobs[r.JobID]
+		if j == nil {
+			r.Status, r.Error, r.Ended = "cancelled", "job_removed", time.Now().UTC()
+			continue
+		}
+		r.PendingApprovals = nil
+		if r.Started.IsZero() {
+			for _, e := range j.Audit {
+				if e.State == "preparing" {
+					r.Started = e.Time
+					break
+				}
+			}
+			if r.Started.IsZero() && j.Status == "running" {
+				r.Started = j.Updated
+			}
+		}
+		active, childFailed, childCancelled := false, false, false
+		ended := j.Updated
+		if j.Status == "waiting" {
+			r.PendingApprovals = append(r.PendingApprovals, j.ID)
+		}
+		queue := slices.Clone(children[j.ID])
+		seen := map[string]bool{j.ID: true}
+		for len(queue) > 0 {
+			child := queue[0]
+			queue = queue[1:]
+			if seen[child.ID] {
+				continue
+			}
+			seen[child.ID] = true
+			queue = append(queue, children[child.ID]...)
+			if child.Updated.After(ended) {
+				ended = child.Updated
+			}
+			active = active || personalRunJobActive(child.Status)
+			childFailed = childFailed || child.Status == "failed"
+			childCancelled = childCancelled || child.Status == "canceled"
+			if child.Status == "waiting" {
+				r.PendingApprovals = append(r.PendingApprovals, child.ID)
+			}
+		}
+		switch {
+		case len(r.PendingApprovals) > 0:
+			r.Status = "waiting_approval"
+		case personalRunJobActive(j.Status) || active:
+			r.Status = "running"
+		default:
+			r.Ended = ended
+			switch {
+			case j.Status == "canceled" || j.Status == "done" && childCancelled && !childFailed:
+				r.Status = "cancelled"
+			case j.Error == string(errModelTimeout):
+				r.Status, r.Error = "timeout", j.Error
+			case j.Status == "done" && !childFailed:
+				r.Status = "done"
+			default:
+				r.Status = "failed"
+				switch {
+				case childFailed:
+					r.Error = "step_failed"
+				case personalFailures[j.Error], j.Error == "effect_unconfirmed", j.Error == "permission_revoked":
+					r.Error = j.Error
+				default:
+					r.Error = "task_failed"
+				}
+			}
+		}
+	}
+}
+
+// Only the worker assigns this context marker. Existing scheduled jobs
+// continue to be local-only on upgrade, including a follow-up chat.ask
+// after a child read receives approval.
+type personalTaskModelKey struct{}
+
+func (a *personalAccount) isTaskJob(j *pa.Job) bool {
+	for depth := 0; j != nil && depth < len(a.Jobs); depth++ {
+		if strings.HasPrefix(j.Request.RequestID, "task:") {
+			return true
+		}
+		if j.Parent == "" {
+			return false
+		}
+		j, _ = a.find(j.Parent)
+	}
+	return false
+}
+
+func personalTaskRunTrigger(mark string) string {
+	switch {
+	case strings.HasPrefix(mark, "event:"):
+		return "event"
+	case strings.HasPrefix(mark, "manual:"), strings.HasPrefix(mark, "now:"):
+		return "manual"
+	default:
+		return "time"
+	}
+}
+
+func (s *Server) personalTaskRuns(w http.ResponseWriter, r *http.Request) {
+	taskID, runID := r.PathValue("id"), r.PathValue("runId")
+	out := []pa.RunRecord{}
+	err := s.personalTxn(currentUser(r), false, func(a *personalAccount) error {
+		if !slices.ContainsFunc(a.Tasks, func(t pa.Task) bool { return t.ID == taskID }) {
+			return errPersonalMissing
+		}
+		for i := len(a.RunRecords) - 1; i >= 0; i-- {
+			run := a.RunRecords[i]
+			if run.TaskID == taskID && (runID == "" || run.ID == runID) {
+				out = append(out, run)
+			}
+		}
+		if runID != "" && len(out) == 0 {
+			return errPersonalMissing
+		}
+		return nil
+	})
+	if runID != "" && err == nil {
+		personalRespond(w, out[0], nil)
+		return
+	}
+	personalRespond(w, out, err)
+}

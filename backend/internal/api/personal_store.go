@@ -72,7 +72,8 @@ type personalAccount struct {
 	Memories []pa.MemoryEntry `json:"memories,omitempty"`
 	// Tasks are the scheduled tasks of 1.55 (optional: 1.54 drops them
 	// when it saves the file).
-	Tasks []pa.Task `json:"tasks,omitempty"`
+	Tasks      []pa.Task      `json:"tasks,omitempty"`
+	RunRecords []pa.RunRecord `json:"runRecords,omitempty"`
 	// TaskOrigins is the address each task was made from (for links in
 	// its runs); kept apart so that the task list never shows it.
 	TaskOrigins   map[string]string     `json:"taskOrigins,omitempty"`
@@ -193,6 +194,7 @@ func (s *Server) personalAccountTx(root *os.Root, u auth.User, write bool, fn fu
 		return err
 	}
 	if write {
+		a.refreshTaskRuns()
 		contents, err := json.Marshal(&a)
 		if err != nil {
 			return err

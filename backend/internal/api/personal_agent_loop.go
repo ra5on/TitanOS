@@ -289,7 +289,8 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	var status personalLocalStatus
 	// 1.77: an account an administrator allowed answers with its external
 	// provider and the tools (personal_cloud.go); everything read goes there.
-	cloud := p.Tools && p.Cloud != "" && p.Key != "" && s.personalCloudToolsAllowed(u)
+	scheduled, _ := ctx.Value(personalTaskModelKey{}).(bool)
+	cloud := !scheduled && p.Tools && p.Cloud != "" && p.Key != "" && s.personalCloudToolsAllowed(u)
 	if cloud {
 		key, keyErr := s.openModelKey(u, p.Key)
 		if keyErr != nil {
@@ -307,6 +308,15 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 			return pa.Preview{}, errModelOffline
 		default:
 			return pa.Preview{}, errModelMissing
+		}
+	}
+	if scheduled {
+		info, infoErr := s.personalModelMetadata(ctx, personalModelHealthCacheKey{client: client, model: status.Model})
+		if infoErr != nil {
+			return pa.Preview{}, errModelOffline
+		}
+		if !slices.Contains(info.Capabilities, "tools") {
+			return pa.Preview{}, errModelTools
 		}
 	}
 	input, err := json.Marshal(map[string]any{"request": r.Prompt, "selected_data": map[string]any{"history": history, "memory": memory, "previous_step": limitPersonalText(r.PreviousText, 12000)}})

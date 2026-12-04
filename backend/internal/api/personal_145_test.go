@@ -102,7 +102,7 @@ func personalModelServer(t *testing.T, ts *testServer) *personalFakeModel {
 		case "/api/tags":
 			io.WriteString(w, `{"models":[{"name":"fixture:latest"}]}`)
 		case "/api/show":
-			io.WriteString(w, `{"model_info":{"general.architecture":"llama"}}`)
+			io.WriteString(w, `{"capabilities":["completion","tools"],"model_info":{"general.architecture":"llama"}}`)
 		case "/api/chat":
 			var req personalModelRequest
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

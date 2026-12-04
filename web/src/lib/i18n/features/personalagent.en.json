@@ -242,6 +242,7 @@
 	"pa.failedTool": "The tool could not finish this job.",
 	"pa.failedModelOffline": "Ollama is not running on this NAS right now. Start Ollama in the App Center, then ask again.",
 	"pa.failedModelMissing": "No suitable local model is installed. Choose one under Settings › Model connection or download one in Ollama.",
+	"pa.failedModelTools": "Scheduled tasks need a local Ollama model that supports tools. Choose a suitable model under Settings › Model connection.",
 	"pa.failedModelTimeout": "The model did not answer within two minutes. Try a shorter question or a smaller model.",
 	"pa.failedModelEmpty": "The model returned no usable answer. Ask again or choose another model.",
 	"pa.failedModel": "The model stopped the request. Ask again; if that does not help, restart Ollama.",

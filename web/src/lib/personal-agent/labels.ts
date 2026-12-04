@@ -111,6 +111,8 @@ export function failure(job: Job): string {
 			return msg('failedModelOffline');
 		case 'model_missing':
 			return msg('failedModelMissing');
+		case 'model_tools_unavailable':
+			return msg('failedModelTools');
 		case 'model_timeout':
 			return msg('failedModelTimeout');
 		case 'model_empty':

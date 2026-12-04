@@ -243,7 +243,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	}
 	var req pa.Request
 	var approved string
-	var readOK, ask, staleSource bool
+	var readOK, ask, staleSource, scheduled bool
 	var saved pa.Preview
 	err = s.personalTxn(u, true, func(a *personalAccount) error {
 		j, err := a.find(l.Job)
@@ -281,6 +281,7 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 		j.Status = "running"
 		j.Updated = time.Now().UTC()
 		req = s.personalStepRequest(j, p, p.Steps[p.Index])
+		scheduled = req.Tool == "chat.ask" && a.isTaskJob(j)
 		approved = p.Approval
 		readOK = p.ReadOK
 		ask = p.Ask
@@ -289,6 +290,9 @@ func (s *Server) personalStep(parent context.Context, token string, apply bool) 
 	if err != nil {
 		s.personalDropLease(token)
 		return false, err
+	}
+	if scheduled {
+		parent = context.WithValue(parent, personalTaskModelKey{}, true)
 	}
 	ctx, stop := s.personalWatch(parent, token, u, l.Job, req)
 	defer stop()

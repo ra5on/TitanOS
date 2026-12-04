@@ -383,12 +383,13 @@ const (
 	errModelFailed  personalFailure = "model_failed"
 	errModelEmpty   personalFailure = "model_empty"
 	errModelTimeout personalFailure = "model_timeout"
+	errModelTools   personalFailure = "model_tools_unavailable"
 )
 
 // personalFailures are the codes a job may carry from a personalFailure.
 var personalFailures = map[string]bool{
 	string(errModelOffline): true, string(errModelMissing): true, string(errModelFailed): true,
-	string(errModelEmpty): true, string(errModelTimeout): true,
+	string(errModelEmpty): true, string(errModelTimeout): true, string(errModelTools): true,
 }
 
 // personalKeepAlive keeps the local model loaded between the questions of a

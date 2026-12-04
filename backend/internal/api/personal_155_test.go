@@ -119,6 +119,10 @@ func TestPersonalTasksRun155(t *testing.T) {
 	if !paused.Paused || paused.Title != "Wetter am Morgen" {
 		t.Fatalf("pause: %+v", paused)
 	}
+	if got := personalStatus(t, ts, ts.client, "POST", "/tasks/"+created.ID+"/run", nil); got != http.StatusConflict {
+		t.Fatalf("manual run overlapped pending run: %d", got)
+	}
+	personalHTTP[pa.Job](t, ts, ts.client, "POST", "/jobs/"+run.ID+"/cancel", nil)
 	now := personalHTTP[pa.Job](t, ts, ts.client, "POST", "/tasks/"+created.ID+"/run", nil)
 	if now.Request.ChatID != run.Request.ChatID || now.ID == run.ID {
 		t.Fatalf("run now: %+v", now)
