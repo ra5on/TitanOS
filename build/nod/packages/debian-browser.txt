@@ -7,8 +7,8 @@ base-passwd 3.6.1 base-passwd 3.6.1
 bash 5.2.15-2+b13 bash 5.2.15-2
 bsdutils 1:2.38.1-5+deb12u3 util-linux 2.38.1-5+deb12u3
 ca-certificates 20250419~deb12u2 ca-certificates 20250419~deb12u2
-chromium 156.0.8078.114-1~deb12u1 chromium 156.0.8078.114-1~deb12u1
-chromium-common 156.0.8078.114-1~deb12u1 chromium 156.0.8078.114-1~deb12u1
+chromium 156.0.8078.129-1~deb12u1 chromium 156.0.8078.129-1~deb12u1
+chromium-common 156.0.8078.129-1~deb12u1 chromium 156.0.8078.129-1~deb12u1
 coreutils 9.1-1 coreutils 9.1-1
 dash 0.5.12-2 dash 0.5.12-2
 dbus 1.14.10-1~deb12u1 dbus 1.14.10-1~deb12u1
@@ -90,7 +90,7 @@ libcolord2 1.4.6-2.2 colord 1.4.6-2.2
 libcom-err2 1.47.0-2+b2 e2fsprogs 1.47.0-2
 libcrypt1 1:4.4.33-2 libxcrypt 1:4.4.33-2
 libcryptsetup12 2:2.6.1-4~deb12u2 cryptsetup 2:2.6.1-4~deb12u2
-libcups2 2.4.2-3+deb12u10 cups 2.4.2-3+deb12u10
+libcups2 2.4.2-3+deb12u11 cups 2.4.2-3+deb12u11
 libdatrie1 0.2.13-2+b1 libdatrie 0.2.13-2
 libdav1d6 1.0.0-2+deb12u1 dav1d 1.0.0-2+deb12u1
 libdb5.3 5.3.28+dfsg2-1 db5.3 5.3.28+dfsg2-1
@@ -255,7 +255,7 @@ libtasn1-6 4.19.0-2+deb12u1 libtasn1-6 4.19.0-2+deb12u1
 libthai-data 0.1.29-1 libthai 0.1.29-1
 libthai0 0.1.29-1 libthai 0.1.29-1
 libtheora0 1.1.1+dfsg.1-16.1+deb12u1 libtheora 1.1.1+dfsg.1-16.1+deb12u1
-libtiff6 4.5.0-6+deb12u4 tiff 4.5.0-6+deb12u4
+libtiff6 4.5.0-6+deb12u5 tiff 4.5.0-6+deb12u5
 libtinfo6 6.4-4 ncurses 6.4-4
 libtwolame0 0.4.0-2 twolame 0.4.0-2
 libudev1 252.39-1~deb12u2 systemd 252.39-1~deb12u2

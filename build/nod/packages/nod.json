@@ -1,8 +1,8 @@
 {
   "name": "Nod",
-  "tag": "nod-v0.10.6",
-  "commit": "0c6e9b53eee0a69da117caa13f75706ebd2712f2",
+  "tag": "nod-v0.10.8",
+  "commit": "c3771194929c3579e9d57acdf2145a773ab3fda0",
   "license": "Apache-2.0",
-  "source": "https://github.com/n8n-io/nod/tree/0c6e9b53eee0a69da117caa13f75706ebd2712f2",
-  "notice": "https://github.com/n8n-io/nod/blob/0c6e9b53eee0a69da117caa13f75706ebd2712f2/NOTICE"
+  "source": "https://github.com/n8n-io/nod/tree/c3771194929c3579e9d57acdf2145a773ab3fda0",
+  "notice": "https://github.com/n8n-io/nod/blob/c3771194929c3579e9d57acdf2145a773ab3fda0/NOTICE"
 }
