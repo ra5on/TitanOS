@@ -30,6 +30,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -63,12 +64,23 @@ const (
 	maxChallenges = 1000
 )
 
-// Apps are the apps that can be paired: the two phone apps and the watch
-// (watch.go).
-var Apps = []string{"titanos", "agent", WatchApp}
+// KyceApp is the Kyce assistant app (ra5on/Kyce, since 1.84): paired like the
+// phone apps and with a normal session of the account, but no phone-app extras
+// (no sibling codes, no watch confirmation, no WireGuard device).
+const KyceApp = "kyce"
+
+// Apps are the apps that can be paired: the two phone apps, the watch
+// (watch.go) and Kyce.
+var Apps = []string{"titanos", "agent", WatchApp, KyceApp}
 
 // phoneApps are the apps of a phone; a sibling pairing is only between them.
 var phoneApps = []string{"titanos", "agent"}
+
+// IsPhoneApp reports whether app is one of TitanOS's own phone apps, the only
+// ones that hand out sibling codes, confirm a watch or add a WireGuard device.
+func IsPhoneApp(app string) bool {
+	return slices.Contains(phoneApps, app)
+}
 
 // Pairing states.
 const (
@@ -674,8 +686,9 @@ func (m *Manager) Sibling(user auth.User, device, app, address string) (Pairing,
 	if from.App == app {
 		return Pairing{}, ErrSameApp
 	}
-	if from.App == WatchApp {
-		// A watch has no other app beside it.
+	if !IsPhoneApp(from.App) {
+		// A watch has no other app beside it, and Kyce is not a TitanOS
+		// phone app: neither hands out a code for one.
 		return Pairing{}, ErrInvalidApp
 	}
 	open := 0

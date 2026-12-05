@@ -234,7 +234,9 @@
 					? 'androidApps.sessionAgent'
 					: app[1] === 'watch'
 						? 'androidApps.sessionWatch'
-						: 'androidApps.sessionTitanos',
+						: app[1] === 'kyce'
+							? 'androidApps.sessionKyce'
+							: 'androidApps.sessionTitanos',
 				{ name: app[2] },
 			);
 		const name = /Firefox\/|Edg\/|Chrome\/|Safari\//.exec(agent)?.[0].replace(/\/$/, '') ?? '';

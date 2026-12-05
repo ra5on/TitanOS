@@ -160,7 +160,9 @@
 				? 'androidApps.appAgent'
 				: app === 'watch'
 					? 'androidApps.appWatch'
-					: 'androidApps.appTitanos',
+					: app === 'kyce'
+						? 'androidApps.appKyce'
+						: 'androidApps.appTitanos',
 		);
 </script>
 

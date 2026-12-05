@@ -198,8 +198,9 @@ func (a appVPNArea) handleSet(w http.ResponseWriter, r *http.Request) {
 		writeAppsError(w, err)
 		return
 	}
-	if device.App == appdevices.WatchApp {
-		// A WireGuard access only for a phone app, never for a watch.
+	if !appdevices.IsPhoneApp(device.App) {
+		// A WireGuard access only for a TitanOS phone app, never for a watch
+		// or Kyce.
 		writeError(w, http.StatusForbidden, "app_phone_required", "only a phone app may add a WireGuard device")
 		return
 	}

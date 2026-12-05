@@ -30,7 +30,7 @@ Die Android-App „TitanOS“ (`io.github.ra5on.titanos`), bis 1.00 auch „Agen
    - `spki` ist der SHA-256 des öffentlichen Schlüssels im Zertifikat, das das NAS für diese Adresse ausliefert, base64url ohne Auffüllung.
 2. **App:** `POST /api/v1/app/pair/claim` mit `{code, name, app, publicKey}`.
    - `code` ist der lange Code oder `manualCode` (8 Zeichen, Bindestrich egal, Groß/klein egal).
-   - `app` ist `titanos` oder `agent`.
+   - `app` ist `titanos`, `agent` oder seit 1.84 `kyce` (siehe „Kyce“ unten).
    - `publicKey` ist SPKI-DER base64 (P-256).
    - Antwort: `{state:"claimed"}`.
    - Falsche Codes zählen gegen die Adresse (Mengenbegrenzung wie beim Login).
@@ -47,6 +47,8 @@ Die Android-App „TitanOS“ (`io.github.ra5on.titanos`), bis 1.00 auch „Agen
    - `signature` geht über `titanos-app-session\n<user>\n<device>\n<nonce>`.
    - Antwort: `{cookie, token, user}`. Danach schickt die App `Cookie: <cookie>=<token>`.
    - `401 app_unknown`: Das Gerät ist beendet, abgelaufen oder unbekannt. Die App zeigt die Kopplung wieder.
+
+**Kyce (seit 1.84):** Der KI-Assistent Kyce (`io.github.ra5on.kyce`, Repo `ra5on/Kyce`) koppelt sich genauso: QR-Code oder Link aus Einstellungen › Handy › „Android-App koppeln“, Bestätigung im Browser mit Kontopasswort, ECDSA-P-256-Schlüssel im Android Keystore, Sitzung über `challenge`/`session`, TLS über den SPKI-Wert aus dem Link. Die Sitzung hat die Rechte des Kontos wie die TitanOS-App; Kyce nutzt sie für Notizen (`/api/v1/notes…`). Kyce ist aber **keine Handy-App von TitanOS** (`appdevices.IsPhoneApp`): Es bekommt und vergibt keinen Code für eine zweite App (`/app/pair/sibling`, `400 invalid_app`), bestätigt keine Uhr (`403 watch_confirmer`) und legt kein WireGuard-Gerät an (`403 app_phone_required`). Unter Mein Konto › Geräte steht es als „Kyce (Assistent)“ mit eigenem „Beenden“. Entscheidung des Inhabers vom 05.12.2026.
 
 **Die zweite App ohne zweite Kopplung** (seit 1.19, Inhaber 20.11.2026: „Warum klappt das nicht simultan?“): Eine App kann den Schlüssel der anderen nicht mitbenutzen (jede App hat ihren eigenen Keystore). Deshalb koppelt eine gekoppelte App die andere auf demselben Handy:
 1. **Gekoppelte App:** `POST /api/v1/app/pair/sibling` mit `{app}` aus ihrer App-Sitzung (`appOnly`, sonst 403 `app_session_required`). `app` ist die jeweils andere App (dieselbe: 400 `invalid_app`). Antwort `{code, expires}`, 2 Minuten, nur der lange Code.
