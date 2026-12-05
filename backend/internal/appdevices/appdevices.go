@@ -64,7 +64,7 @@ const (
 	maxChallenges = 1000
 )
 
-// KyceApp is the Kyce assistant app (ra5on/Kyce, since 1.84): paired like the
+// KyceApp is the Kyce assistant app (ra5on/Kyce, since 1.85): paired like the
 // phone apps and with a normal session of the account, but no phone-app extras
 // (no sibling codes, no watch confirmation, no WireGuard device).
 const KyceApp = "kyce"
