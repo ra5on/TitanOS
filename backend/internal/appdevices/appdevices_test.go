@@ -241,7 +241,7 @@ func TestSiblingPairing(t *testing.T) {
 	}
 }
 
-// Kyce (since 1.84) pairs like a phone app and gets a normal session, but it
+// Kyce (since 1.85) pairs like a phone app and gets a normal session, but it
 // is not one of TitanOS's own phone apps: no sibling codes (neither asked by
 // it nor for it) and no watch confirmation.
 func TestKyceApp(t *testing.T) {

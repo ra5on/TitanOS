@@ -1,11 +1,7 @@
-Debian updates for the image of TitanOS 1.20.0 (latest release 1.30.0).
+Debian updates for the image of TitanOS 1.67.0 (latest release 1.83.0).
 A full release (not an app release) brings them.
-Checked on 2026-11-26.
+Checked on 2026-12-05.
 
-libsubid5: 1:4.17.4-2 -> 1:4.17.4-2+deb13u1
-libzstd1: 1.5.7+dfsg-1 -> 1.5.7+dfsg-1+deb13u1
-login.defs: 1:4.17.4-2 -> 1:4.17.4-2+deb13u1
-passwd: 1:4.17.4-2 -> 1:4.17.4-2+deb13u1
-runc: 1.1.15+ds1-2+b4 -> 1.1.15+ds1-2+deb13u1
-uidmap: 1:4.17.4-2 -> 1:4.17.4-2+deb13u1
-zstd: 1.5.7+dfsg-1 -> 1.5.7+dfsg-1+deb13u1
+libssl3t64: 3.5.9-1~deb13u1 -> 3.5.10-1~deb13u1
+openssl: 3.5.9-1~deb13u1 -> 3.5.10-1~deb13u1
+openssl-provider-legacy: 3.5.9-1~deb13u1 -> 3.5.10-1~deb13u1
