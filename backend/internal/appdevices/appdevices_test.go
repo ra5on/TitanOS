@@ -240,3 +240,41 @@ func TestSiblingPairing(t *testing.T) {
 		t.Fatalf("expired: %v", err)
 	}
 }
+
+// Kyce (since 1.84) pairs like a phone app and gets a normal session, but it
+// is not one of TitanOS's own phone apps: no sibling codes (neither asked by
+// it nor for it) and no watch confirmation.
+func TestKyceApp(t *testing.T) {
+	cfg := &memConfig{files: map[string][]byte{}}
+	user := auth.User{Name: "zeus", Created: time.Unix(1, 0).UTC(), PasswordHash: "h1"}
+	users := accounts{"zeus": user}
+	m := New(cfg, users, func() int { return 0 })
+	now := time.Now()
+	m.SetClockForTest(func() time.Time { return now })
+	p, _ := m.Start(user)
+	if got, err := m.Claim(p.Code, "Pixel · Kyce", KyceApp, key(t), ""); err != nil || got.State != Claimed {
+		t.Fatalf("claim: %+v %v", got, err)
+	}
+	kyce, err := m.Confirm(user, p.ID)
+	if err != nil || kyce.App != KyceApp {
+		t.Fatalf("confirm: %+v %v", kyce, err)
+	}
+	if IsPhoneApp(KyceApp) || !IsPhoneApp("titanos") || !IsPhoneApp("agent") || IsPhoneApp(WatchApp) {
+		t.Fatal("phone apps")
+	}
+	for _, app := range []string{"titanos", "agent"} {
+		if _, err := m.Sibling(user, kyce.ID, app, "10.0.0.5"); !errors.Is(err, ErrInvalidApp) {
+			t.Fatalf("Kyce asked a sibling code for %s: %v", app, err)
+		}
+	}
+	if _, err := m.WatchConfirm(user, kyce.ID, "123456"); !errors.Is(err, ErrWatchConfirmer) {
+		t.Fatalf("Kyce confirmed a watch: %v", err)
+	}
+	// A TitanOS phone app still cannot hand a sibling code to Kyce.
+	q, _ := m.Start(user)
+	m.Claim(q.Code, "Pixel", "titanos", key(t), "")
+	phone, _ := m.Confirm(user, q.ID)
+	if _, err := m.Sibling(user, phone.ID, KyceApp, "10.0.0.5"); !errors.Is(err, ErrInvalidApp) {
+		t.Fatalf("sibling code for Kyce: %v", err)
+	}
+}

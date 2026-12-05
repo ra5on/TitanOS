@@ -343,3 +343,45 @@ func TestAppSiblingPairing(t *testing.T) {
 		t.Fatalf("second claim: %d", res.StatusCode)
 	}
 }
+
+// Kyce (ra5on/Kyce, since 1.84) pairs through the same browser flow and gets a
+// normal session of the account, but none of the phone-app extras.
+func TestKyceAppSession(t *testing.T) {
+	ts := newTestServer(t)
+	ts.setup()
+	app := newTestApp(t)
+	res, body := ts.request("POST", "/api/v1/account/apps/pair", nil)
+	var start pairStart
+	if res.StatusCode != http.StatusOK || json.Unmarshal(body, &start) != nil {
+		t.Fatalf("start: %d %s", res.StatusCode, body)
+	}
+	phone := ts.newClient()
+	if res, body := ts.do(phone, "POST", "/api/v1/app/pair/claim", map[string]string{"code": start.Code, "name": "Pixel · Kyce", "app": "kyce", "publicKey": app.public()}); res.StatusCode != http.StatusOK {
+		t.Fatalf("claim: %d %s", res.StatusCode, body)
+	}
+	if res, body := ts.request("POST", "/api/v1/account/apps/pair/"+start.ID+"/confirm", map[string]string{"password": testPassword}); res.StatusCode != http.StatusOK {
+		t.Fatalf("confirm: %d %s", res.StatusCode, body)
+	}
+	res, body = ts.do(phone, "POST", "/api/v1/app/pair/wait", map[string]string{"code": start.Code, "signature": app.sign("titanos-pair\n" + start.Code)})
+	var waited struct{ State, Device, User string }
+	if json.Unmarshal(body, &waited) != nil || waited.State != "confirmed" {
+		t.Fatalf("wait: %d %s", res.StatusCode, body)
+	}
+	kyce, res, body := ts.appSession(app, waited.User, waited.Device)
+	if kyce == nil {
+		t.Fatalf("session: %d %s", res.StatusCode, body)
+	}
+	if res, body := ts.do(kyce, "GET", "/api/v1/session", nil); res.StatusCode != http.StatusOK || !strings.Contains(string(body), `"alex"`) {
+		t.Fatalf("session of Kyce: %d %s", res.StatusCode, body)
+	}
+	if _, listed := ts.request("GET", "/api/v1/account/apps", nil); !strings.Contains(string(listed), `"app":"kyce"`) {
+		t.Fatalf("apps %s", listed)
+	}
+	// No sibling code and no WireGuard device for Kyce.
+	if res, body := ts.do(kyce, "POST", "/api/v1/app/pair/sibling", map[string]string{"app": "titanos"}); res.StatusCode != http.StatusBadRequest || errorCode(t, body) != "invalid_app" {
+		t.Fatalf("sibling: %d %s", res.StatusCode, body)
+	}
+	if res, body := ts.do(kyce, "POST", "/api/v1/app/vpn", map[string]string{"publicKey": wgPublic(t)}); res.StatusCode != http.StatusForbidden || errorCode(t, body) != "app_phone_required" {
+		t.Fatalf("vpn: %d %s", res.StatusCode, body)
+	}
+}

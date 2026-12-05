@@ -243,7 +243,7 @@ func (m *Manager) WatchConfirm(user auth.User, device, code string) (Device, err
 	}
 	allowed := false
 	for _, d := range st.devices {
-		allowed = allowed || (d.ID == device && d.App != WatchApp && m.live(d))
+		allowed = allowed || (d.ID == device && IsPhoneApp(d.App) && m.live(d))
 	}
 	if !allowed {
 		return Device{}, ErrWatchConfirmer

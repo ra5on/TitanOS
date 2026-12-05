@@ -84,6 +84,21 @@ try {
       const win = page.locator(".desk-area .win:not(.min)").first();
       await win.waitFor();
       await page.waitForFunction(() => document.documentElement.dataset.surface === "flat");
+      // The settings frame is still loading here; on a slow runner the window can show the
+      // glass of the moment before. Wait for the settled state; a lasting glass still fails.
+      await win
+        .evaluate(
+          (el) =>
+            new Promise((done) => {
+              const until = Date.now() + 10000;
+              const tick = () =>
+                getComputedStyle(el).backdropFilter === "none" || Date.now() > until
+                  ? done()
+                  : requestAnimationFrame(tick);
+              tick();
+            }),
+        )
+        .catch(() => {});
       assert.equal(await win.evaluate((el) => getComputedStyle(el).backdropFilter), "none");
       const frame = page
         .frames()
