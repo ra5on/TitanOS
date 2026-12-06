@@ -267,7 +267,10 @@
 				// comes live from the phone while it is reachable, with its
 				// approval cards; decided here, sent there.
 				const live = await phoneConversation(id, String(a.thread), offset, String(a.owner || ''));
-				return live ? [...mine.filter((j) => !('mirror' in j)), ...live] : mine;
+				// Its mirrored copies give way to the live rows; what still waits for the phone stays.
+				return live
+					? [...mine.filter((j) => !('mirror' in j) || String(j.id).startsWith('queued-')), ...live]
+					: mine;
 			}
 			case 'jobs': {
 				const mine = own(snapshot.jobs.slice().reverse().map(fromJob));

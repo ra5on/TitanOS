@@ -81,8 +81,23 @@ try {
         return r.fulfill({ json: peer });
       }
       if (p.includes("/devices/")) {
-        const m = r.request().postDataJSON().method;
-        const value = m === "state" ? phoneState : m === "capabilities" ? { write: true } : m === "thread" ? "" : m === "nudge" ? null : [];
+        const { method: m, args } = r.request().postDataJSON();
+        // The phone's own conversation with its approval card, and a chat only the phone has.
+        const phoneJob = {
+          id: "pj1", owner: "a1", thread: "incoming-abc", kind: "chat", run: "r1", time: now - 500000,
+          status: queued.some((q) => q.method === "approve") ? "done" : "waiting", label: "Antwort senden",
+          question: "Neue Nachricht von Daniel Wins · WhatsApp", answer: "**Daniel Wins** · WhatsApp\n> Schon lustig\n\nVorschlag: Finde ich auch!",
+          pending: { tool: "device", args: { action: "reply", name: "Daniel Wins", text: "Finde ich auch!" } }, scene: 6,
+        };
+        const value =
+          m === "state" ? phoneState
+          : m === "capabilities" ? { write: true }
+          : m === "thread" ? ""
+          : m === "nudge" ? null
+          : m === "conversation" && args.thread === "incoming-abc" ? [phoneJob]
+          : m === "job" && args.id === "pj1" ? phoneJob
+          : m === "threads" && /urlaub/i.test(args.query || "") ? [{ thread: "c-only-phone", title: "Urlaub planen", owner: "a1", time: now - 86400000, match: true }]
+          : [];
         return r.fulfill({ json: { id: "x", value } });
       }
       return r.fulfill({ json: {} });
@@ -117,6 +132,15 @@ try {
       await frame.locator("#drawer .thread", { hasText: "Daniel" }).click();
     }
     await frame.locator(".turn", { hasText: "Schon lustig" }).waitFor();
+    // Handy-Freigaben in TitanOS: the phone's card, decided here, sent there.
+    await frame.getByRole("button", { name: /Antwort senden · Prüfen/ }).click();
+    await frame.getByText("Finde ich auch!").first().waitFor();
+    await frame.getByRole("button", { name: "Einmal erlauben" }).click();
+    await page.waitForTimeout(800);
+    const phoneOk = queued.find((q) => q.method === "approve");
+    assert.ok(phoneOk, `${what}: phone approval not queued`);
+    assert.deepEqual([phoneOk.args.id, phoneOk.args.run, phoneOk.args.yes], ["pj1", "r1", true], `${what}: phone approval`);
+    await page.waitForTimeout(5200);
     await frame.locator("#entry").fill("Antworte, dass ich es auch gut finde");
     await frame.locator("#entry").press("Enter");
     await page.waitForTimeout(1500);
@@ -130,6 +154,15 @@ try {
     await frame.getByText("Wird ans Handy übergeben").first().waitFor();
     const bar = await page.locator(".kybar").boundingBox();
     assert.ok(bar.height < 60, `${what}: bar wraps (${bar.height}px)`);
+
+    // Gemeinsame Chatsuche: a chat only the phone has is found too.
+    if (!wide) await frame.locator("#bar button[aria-label='Menü öffnen']").click();
+    const box = wide ? "#rail" : "#drawer";
+    await frame.locator(box + " .dock button[aria-label='Chats durchsuchen']").click();
+    await frame.locator(box + " input[type=search]").fill("Urlaub");
+    await frame.locator(box + " .thread", { hasText: "Urlaub planen" }).waitFor({ timeout: 6000 });
+    await frame.locator(box + " .dock button[aria-label='Chats durchsuchen']").click();
+    if (!wide) await page.keyboard.press("Escape");
 
     // A new question about the NAS goes to TitanOS.
     await frame.locator("#bar button[aria-label='Neues Gespräch']").click();
