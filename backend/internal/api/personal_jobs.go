@@ -151,6 +151,16 @@ func (s *Server) personalCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j, err := s.personalNewJob(u, req, []string{req.Tool}, false)
+	if errors.Is(err, errPersonalMissing) && req.Tool == "chat.ask" && s.kyceAdopt(u, req.ChatID) {
+		err = s.personalTxn(u, true, func(a *personalAccount) error {
+			if !slices.ContainsFunc(a.Chats, func(c pa.Chat) bool { return c.ID == req.ChatID }) {
+				a.Chats = append(a.Chats, pa.Chat{ID: req.ChatID, Title: personalTitleFrom(req.Prompt), Created: time.Now().UTC()})
+			}
+			var e error
+			j, e = s.personalEnqueue(u, a, req, []string{req.Tool}, false)
+			return e
+		})
+	}
 	s.personalRespondJob(w, r, j.ID, err)
 }
 func (s *Server) personalGetJob(w http.ResponseWriter, r *http.Request) {

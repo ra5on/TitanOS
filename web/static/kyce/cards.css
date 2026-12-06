@@ -1,0 +1,577 @@
+/* Reply tiles, place cards and the long-press message menu. */
+/* Reply tiles: only under the newest answer, they slide in once it is finished. */
+.follow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.follow-label {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.turn:not(:last-child) .follow {
+  display: none;
+}
+.follow .chip {
+  padding: 9px 15px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, var(--line));
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  animation: lift-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.follow .chip:nth-child(2) {
+  animation-delay: 60ms;
+}
+.follow .chip:nth-child(3) {
+  animation-delay: 120ms;
+}
+.follow .chip:active {
+  transform: scale(0.96);
+}
+body.reduced .follow .chip {
+  animation: none;
+}
+.place-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 10px;
+}
+.place-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  text-align: left;
+  animation: card 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.place-card:nth-child(2) { animation-delay: 40ms; }
+.place-card:nth-child(3) { animation-delay: 80ms; }
+.place-card:nth-child(4) { animation-delay: 120ms; }
+.place-card:nth-child(5) { animation-delay: 160ms; }
+.place-card svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+.place-card .grow {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.place-card .truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The name carries the price for petrol stations: up to two lines instead of cutting it off. */
+.place-card b.truncate {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.place-card .km {
+  flex: none;
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+body[data-style="farbig"] .place-card {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
+.wheel {
+  position: relative;
+  width: min(240px, 70vw);
+  aspect-ratio: 1;
+  margin: 8px auto 4px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #fff 0%, rgb(255 255 255 / 0) 70%),
+    /* Same hue per angle as the picked colour (hsl hue = angle from the top). */
+    conic-gradient(hsl(0 85% 55%), hsl(60 85% 55%), hsl(120 85% 55%), hsl(180 85% 55%), hsl(240 85% 55%), hsl(300 85% 55%), hsl(360 85% 55%));
+  box-shadow: 0 8px 26px rgb(0 0 0 / 0.18), inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  touch-action: none;
+  cursor: crosshair;
+}
+.wheel .knob {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+.wheel-dot {
+  position: absolute;
+  inset: 39%;
+  border-radius: 50%;
+  border: 4px solid var(--panel);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+  pointer-events: none;
+}
+
+/* Messages: long press opens the menu; text selection only via "Auswählen". */
+.turn .question,
+.turn .answer {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.turn .selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.turn .answer[data-reaction]:not([data-reaction=""]) {
+  position: relative;
+}
+.turn .answer[data-reaction]:not([data-reaction=""])::after {
+  content: attr(data-reaction);
+  position: absolute;
+  right: 6px;
+  bottom: -12px;
+  padding: 1px 6px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18), inset 0 0 0 1px var(--line);
+  font-size: 15px;
+}
+.msgmenu {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(6 8 14 / 0.42);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+  animation: veil 0.18s ease-out;
+}
+.msgmenu.out {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.msgmenu .lifted {
+  position: fixed;
+  margin: 0;
+  overflow: auto;
+  background: var(--q-bg, var(--panel));
+  border-radius: 20px;
+  padding: 12px 15px;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.35);
+  animation: lift 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.msgmenu .lifted.answer {
+  background: var(--panel);
+}
+.msgmenu .reactions {
+  position: fixed;
+  left: 12px;
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 30px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.3);
+  animation: lift 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.msgmenu .reactions:empty {
+  display: none;
+}
+.msgmenu .react {
+  font-size: 26px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: none;
+  transition: transform 0.15s;
+}
+.msgmenu .react:active,
+.msgmenu .react.on {
+  transform: scale(1.18);
+  background: var(--soft);
+}
+.msgmenu .menu {
+  position: fixed;
+  min-width: 230px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.35);
+  animation: lift 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.msgmenu .menu button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: 17px;
+  color: var(--ink);
+  justify-content: flex-start;
+}
+.msgmenu .menu button:active {
+  background: var(--soft);
+}
+.msgmenu .menu svg {
+  width: 22px;
+  height: 22px;
+}
+@keyframes lift {
+  from {
+    transform: scale(0.94);
+    opacity: 0;
+  }
+}
+/* Charts (own class names: "line", "grid" and friends are taken elsewhere in the app).
+   The global svg rule strokes everything for icons; chart text and bars must not inherit it,
+   or the numbers get a smeared outline. */
+.chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  color: var(--ink);
+  stroke: none;
+  --rain: #1f7fe0;
+  --temp: #e4572e;
+}
+body.night .chart,
+body.night .chart-legend {
+  --rain: #5cb0ff;
+  --temp: #ff8a5c;
+}
+.chart text {
+  stroke: none;
+  paint-order: normal;
+  fill: currentColor;
+  fill-opacity: 1;
+  font-family: system-ui, sans-serif;
+  letter-spacing: 0;
+}
+.chart .ch-tick {
+  fill: var(--muted);
+  font-size: 14px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+}
+.chart .ch-unit {
+  font-weight: 600;
+}
+.chart .ch-grid {
+  stroke: currentColor;
+  stroke-opacity: 0.09;
+  stroke-width: 1;
+}
+.chart .ch-base {
+  stroke-opacity: 0.22;
+}
+.chart .ch-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart .ch-dashed.ch-line {
+  stroke-dasharray: 5 5;
+}
+.chart .ch-area {
+  stroke: none;
+  fill: var(--accent);
+  fill-opacity: 0.14;
+}
+.chart .ch-dot {
+  fill: var(--accent);
+  stroke: var(--panel);
+  stroke-width: 2;
+}
+.chart .ch-bar {
+  stroke: none;
+  fill: var(--rain);
+  fill-opacity: 0.55;
+}
+body.night .chart .ch-bar {
+  fill-opacity: 0.6;
+}
+.chart .s1.ch-line { stroke: #ff8a1f; }
+.chart .s1.ch-dot { fill: #ff8a1f; }
+.chart .s1.ch-area { fill: #ff8a1f; }
+.chart .s2.ch-line { stroke: #3ec47a; }
+.chart .st.ch-line { stroke: var(--temp); }
+.chart .st.ch-dot { fill: var(--temp); }
+.chart .st.ch-area { fill: var(--temp); fill-opacity: 0.1; }
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+  margin-top: 8px;
+  --rain: #1f7fe0;
+  --temp: #e4572e;
+}
+.chart-legend .key {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  margin-right: 7px;
+  vertical-align: middle;
+  border-top: 3px solid var(--accent);
+}
+.chart-legend .key.s1 { border-top-color: #ff8a1f; }
+.chart-legend .key.st { border-top-color: var(--temp); }
+.chart-legend .key.ch-dashed { border-top-style: dashed; }
+.chart-legend .key.bars { height: 12px; border: none; border-radius: 2px; background: var(--rain); opacity: 0.75; width: 10px; }
+/* Numbers behind a chart: label muted on the left, value in text colour on the right. */
+.chart-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.chart-facts span {
+  color: var(--muted);
+}
+.chart-facts b {
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.card-text {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.chart-wrap {
+  padding: 6px 0 0;
+}
+.battery-card,
+.chart-tile {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  animation: lift-in 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.battery-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.battery-level {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  color: var(--ink);
+}
+.battery-head span {
+  font-size: 15px;
+  color: var(--muted);
+}
+.chart-tile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.chart-tile .chart.mini {
+  width: 120px;
+  flex: none;
+}
+.chart-tile b,
+.place-card b {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.chart-tile small,
+.place-card small,
+.done-card small,
+.action-tile small {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.chart-empty {
+  color: var(--muted);
+  font-size: 14px;
+}
+/* Action tiles */
+.action-tile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  animation: lift-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.tile-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.tile-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.action-tile b {
+  display: block;
+  font-size: 16px;
+  line-height: 1.35;
+}
+/* A value in a tile ("40 %") reads in the text colour, not as a grey note. */
+.action-tile small.tile-value {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tile-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tile-btn {
+  width: 42px;
+  height: 42px;
+  min-height: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.tile-btn:nth-child(2) {
+  width: 50px;
+  height: 50px;
+  background: var(--accent-solid, var(--accent));
+  color: var(--on);
+}
+.range-field {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  accent-color: var(--accent);
+}
+.tile-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+/* A slider gets its own full-width line under the title, so the title never squeezes. */
+.tile-actions:has(.tile-range) {
+  flex-basis: 100%;
+}
+.status-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  animation: lift-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.status-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tile-icon.heat.h0, .tile-icon.heat.h1 { color: #3ec47a; background: color-mix(in srgb, #3ec47a 16%, transparent); }
+.tile-icon.heat.h2 { color: #e0a32e; background: color-mix(in srgb, #e0a32e 16%, transparent); }
+.tile-icon.heat.h3, .tile-icon.heat.h4, .tile-icon.heat.h5, .tile-icon.heat.h6 { color: #e5484d; background: color-mix(in srgb, #e5484d 16%, transparent); }
+.meter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  line-height: 1.4;
+}
+.meter-row > span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.meter-row > b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.status-tile .status-head b {
+  display: block;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.status-tile small {
+  line-height: 1.4;
+}
+.meter {
+  flex-basis: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  overflow: hidden;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.status-chips .chip {
+  padding: 5px 11px;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
+}

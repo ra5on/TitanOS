@@ -57,6 +57,36 @@
 	import SettingsView from './SettingsView.svelte';
 	import OfficeTools from './OfficeTools.svelte';
 	import './personal.css';
+	import Kyce from '../kyce/Portal.svelte';
+	import type { Args as KyceArgs } from '../kyce/records.ts';
+	import { i18n } from '#lib/i18n/index.svelte.ts';
+	let advanced = $state(i18n.locale === 'en');
+	function kyceTools(a: KyceArgs) {
+		advanced = true;
+		const section = String(a.section);
+		if (section === 'job') {
+			const j = snapshot?.jobs.find((j) => j.id === a.id);
+			if (j) {
+				openChat(j.request.chatId || '');
+				select(j);
+			}
+		} else if (section === 'model' || section === 'settings')
+			show('settings', section === 'model' ? 'model' : '');
+		else if (section === 'jobs') show('jobs');
+		else {
+			openChat(snapshot?.chats.some((c) => c.id === a.thread) ? String(a.thread) : '');
+			prompt = String(a.text || '');
+			sheet = section === 'voice' ? 'voice' : section === 'history' ? 'history' : 'context';
+		}
+	}
+	$effect(() => {
+		if (
+			['context', 'job', 'task', 'approvals', 'monitor', 'chat'].some((k) =>
+				page.url.searchParams.has(k),
+			)
+		)
+			advanced = true;
+	});
 
 	type Tab = 'chat' | 'jobs' | 'settings';
 	const tabs: { id: Tab; icon: IconName }[] = [
@@ -917,8 +947,22 @@
 	}
 </script>
 
+{#if snapshot}
+	{#key session.data?.user?.name}
+		<Kyce
+			{snapshot}
+			bind:advanced
+			tools={kyceTools}
+			refresh={() => void polling?.now()}
+			model={model.state === 'ready'
+				? 'TitanOS · ' + (model.model || 'Ollama')
+				: msg('model') + ' · TitanOS'}
+		/>
+	{/key}
+{/if}
 <div
 	class="pa-ui pa-shell"
+	style:display={snapshot && !advanced ? 'none' : undefined}
 	class:pa-small={small}
 	class:pa-narrow={narrow}
 	class:pa-expanded={!!detail && !narrow}
@@ -1021,7 +1065,7 @@
 	{/snippet}
 	{#snippet brand()}<span class="pa-logo"><Icon name="sparkle" size={21} /></span>
 		<div>
-			<strong>Agent</strong><small
+			<strong>Kyce</strong><small
 				>{small ? session.data?.user?.name + ' · ' + msg('onlyRights') : msg('assistant')}</small
 			>
 		</div>{/snippet}
@@ -1139,7 +1183,7 @@
 					>{/if}</button
 			>
 			<div class="pa-phone-title">
-				<b>{tab === 'chat' ? (chosen?.title ?? 'Agent') : msg(tab)}</b>
+				<b>{tab === 'chat' ? (chosen?.title ?? 'Kyce') : msg(tab)}</b>
 				<small
 					><span class="pa-state-dot" class:off={model.state !== 'ready'}></span>{model.state ===
 					'ready'
@@ -1374,7 +1418,7 @@
 			{calm}
 			onclose={() => (sheet = '')}
 			onnew={newChat}
-			><nav class="pa-drawer-card pa-drawer-nav" aria-label="Agent">
+			><nav class="pa-drawer-card pa-drawer-nav" aria-label="Kyce">
 				{@render navButtons()}
 				<button onclick={() => openInProgram('/')}
 					><Icon name="home" /><span>{msg('home')}</span></button

@@ -87,7 +87,7 @@ func (s *Server) personalChatContext(u auth.User, r pa.Request) ([]personalTurn,
 		if len(turns) > 0 {
 			query += "\n" + turns[len(turns)-1].Prompt
 		}
-		memory = personalMemorySelect(personalMemoryEntries(a), query, personalMemoryTopK, personalMemoryBudget)
+		memory = personalMemorySelect(s.kyceMemory(u, a), query, personalMemoryTopK, personalMemoryBudget)
 		return nil
 	})
 	return turns, memory, err
