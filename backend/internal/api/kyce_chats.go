@@ -3,14 +3,15 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/volumedata"
 	"io/fs"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
+	"github.com/ra5on/TitanOS/backend/internal/volumedata"
 )
 
 // Only completed conversation text crosses devices. No approval, model
@@ -160,4 +161,16 @@ func (s *Server) kycePrevious(u auth.User, chat string, at time.Time) string {
 		return err
 	})
 	return text
+}
+
+// A revoked device is already excluded by Device checks, even when the
+// storage volume is unavailable during this best-effort cleanup.
+func (s *Server) forgetKyce(u auth.User, id string) error {
+	return s.personalTxnRoot(u, true, func(root *os.Root, a *personalAccount) error {
+		delete(a.Kyce, id)
+		if err := root.Remove(kyceFile(u, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	})
 }

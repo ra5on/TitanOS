@@ -3,9 +3,10 @@ package api
 import (
 	_ "embed"
 	"encoding/json"
-	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 	"net/http"
 	"strings"
+
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 )
 
 //go:embed kyce-catalog.json

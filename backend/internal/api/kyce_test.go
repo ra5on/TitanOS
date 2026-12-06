@@ -78,7 +78,12 @@ func TestKyceReconnect(t *testing.T) {
 			t.Fatalf("%s: %d", v.path, res.StatusCode)
 		}
 	}
+	res, _ = ts.request("DELETE", "/api/v1/account/apps/"+waited.Device, nil)
+	if res.StatusCode != http.StatusNoContent || strings.Contains(post(ts.client, "chats", map[string]string{}), "mychat") {
+		t.Fatal("revoked chat still visible")
+	}
 }
+
 func TestKyceWithdrawalAndGrant(t *testing.T) {
 	now := time.Now()
 	m := kyceMirror{Grant: "a"}
