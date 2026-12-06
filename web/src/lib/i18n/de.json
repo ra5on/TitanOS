@@ -1417,6 +1417,8 @@
 	"error.vm_copy_not_found": "In diesem Ordner liegt keine lesbare Kopie von VM-Einstellungen.",
 	"error.invalid_vm": "Die Einstellungen der VM sind nicht gültig.",
 	"error.vm_volume_unavailable": "Ein Volume der VM ist nicht eingebunden.",
+	"error.kyce_storage_unavailable": "Für Kyce ist gerade kein Volume verfügbar.",
+	"error.kyce_volume_unmounted": "Dieses Volume ist nicht eingehängt.",
 	"error.invalid_iso": "Das Installationsmedium muss eine Datei auf einem Volume sein.",
 	"error.vm_running": "Das geht nur, solange die VM aus ist.",
 	"error.vm_not_running": "Die VM läuft nicht.",

@@ -1417,6 +1417,8 @@
 	"error.vm_copy_not_found": "There is no readable copy of VM settings in this folder.",
 	"error.invalid_vm": "The settings of the VM are not valid.",
 	"error.vm_volume_unavailable": "A volume of the VM is not mounted.",
+	"error.kyce_storage_unavailable": "No volume is available for Kyce right now.",
+	"error.kyce_volume_unmounted": "This volume is not mounted.",
 	"error.invalid_iso": "The installation medium has to be a file on a volume.",
 	"error.vm_running": "This is only possible while the VM is off.",
 	"error.vm_not_running": "The VM is not running.",

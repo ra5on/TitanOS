@@ -5,6 +5,12 @@ let visibleTag = "",
   queryToken = 0,
   drawerSignature = "",
   drawerMotion;
+// Resizable windows (TitanOS, Android desktop mode, unfolded phones): from 900 px the menu stays
+// as a column beside the chat instead of sliding in over it.
+const wideQuery = matchMedia("(min-width: 900px)"),
+  wide = () => wideQuery.matches && !document.body.classList.contains("quick"),
+  rail = $("#rail"),
+  menuShown = () => drawer.open || (wide() && !rail.hidden);
 const lowMotion = () =>
   S.prefs.reduced || matchMedia("(prefers-reduced-motion: reduce)").matches;
 function reading() {
@@ -15,11 +21,19 @@ function reading() {
 }
 async function jumpChat(id, t) {
   if (drawer.open) drawer.close();
+  if (modal.open && wide() && modal.classList.contains("side")) close();
   await switchTo(id, t);
   go(0);
+  if (wide()) markThread();
+}
+// The rail stays visible: the open conversation is marked without loading the list again.
+function markThread() {
+  for (const b of rail.querySelectorAll(".thread"))
+    if (b.dataset.key === owner + "/" + thread) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
 }
 function dropChat(t) {
-  drawer.close();
+  if (drawer.open) drawer.close();
   confirmAction(
     "Gespräch löschen?",
     "„" + (t.title || "Gespräch") + "“ mit allen Antworten, Bildern und Abläufen wird gelöscht. Laufende Aufträge werden gestoppt.",
@@ -71,12 +85,35 @@ function openDrawer(drag = false, pop = false) {
       });
     return;
   }
+  if (wide()) {
+    if (document.body.classList.contains("railfolded")) foldRail(false);
+    // Back to the menu from a page: the rail is already there.
+    if (pop && modal.open) close();
+    if (rail.hidden || !rail.firstChild) buildRail();
+    (drawerSearch.hidden ? rail.querySelector(".routes button") : drawerSearch)?.focus();
+    return;
+  }
   if ((modal.open && !pop) || drawer.open) return;
   // The overlay has no menu: anything beyond the quick card continues in the full app.
   if (document.body.classList.contains("quick"))
     return api("expand", { owner, thread });
   document.activeElement.blur();
   resetDrawer();
+  drawer.replaceChildren(...menuParts(false));
+  drawer.showModal();
+  reading();
+  // The last list at once, refreshed as soon as the app answers: no empty menu while waiting.
+  if (chatCache && chatCache.owner === owner) renderThreads(chatCache.chats, 0, "");
+  updateThreads();
+  // Back from a page: the menu comes back from the left, as the previous page.
+  if (pop && !lowMotion())
+    drawer.animate([{ transform: "translateX(-28%)", opacity: 0.5 }, { transform: "none", opacity: 1 }], {
+      duration: 295,
+      easing: "cubic-bezier(.2,.78,.25,1)",
+    });
+  else if (!drag && !pop) animateDrawer(-drawer.clientWidth, 0);
+}
+function menuParts(inRail) {
   drawerSignature = "";
   const routes = make("div", "routes");
   const link = (title, k, fn) => {
@@ -86,6 +123,13 @@ function openDrawer(drag = false, pop = false) {
         // Opened from the menu: the menu stays where it is and the new page pushes in over it
         // from the right, like turning a page; the menu moves a little to the left and goes.
         sideMode = true;
+        if (inRail) {
+          if (modal.open) close();
+          sideMode = true;
+          return Promise.resolve(fn()).finally(() => {
+            if (!(modal.open && modal.classList.contains("side"))) sideMode = false;
+          });
+        }
         return Promise.resolve(fn()).finally(() => {
           if (modal.open && modal.classList.contains("side")) {
             if (!lowMotion()) {
@@ -137,7 +181,7 @@ function openDrawer(drag = false, pop = false) {
     );
   };
   chatList = make("section", "threads");
-  drawer.replaceChildren(
+  return [
     routes,
     drawerSearch,
     make("strong", "chatheading", "Chats"),
@@ -161,21 +205,104 @@ function openDrawer(drag = false, pop = false) {
         ico("gear", "Einstellungen", () => go(4)),
       ),
     ),
-    ico("x", "Menü schließen", dismissDrawer, "plain dismiss"),
+    ...(inRail ? [] : [ico("x", "Menü schließen", dismissDrawer, "plain dismiss")]),
+  ];
+}
+// The rail can be folded away and made wider or narrower by dragging its edge; both are kept.
+const railStore = {
+  get(k) {
+    try {
+      return localStorage.getItem("kyce.rail." + k);
+    } catch (e) {
+      return null;
+    }
+  },
+  set(k, v) {
+    try {
+      localStorage.setItem("kyce.rail." + k, v);
+    } catch (e) {}
+  },
+};
+function railWidth(px) {
+  const w = Math.round(Math.max(220, Math.min(560, px, innerWidth * 0.5)));
+  document.body.style.setProperty("--rail", w + "px");
+  return w;
+}
+function foldRail(folded) {
+  document.body.classList.toggle("railfolded", folded);
+  railStore.set("folded", folded ? "1" : "");
+  if (S) drawBar();
+}
+function railGrip() {
+  const grip = make("div", "grip");
+  grip.setAttribute("role", "separator");
+  grip.setAttribute("aria-orientation", "vertical");
+  grip.setAttribute("aria-label", "Breite der Seitenleiste");
+  grip.tabIndex = 0;
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    document.body.classList.add("resizing");
+    const moveTo = (ev) => railWidth(ev.clientX);
+    const stop = (ev) => {
+      grip.removeEventListener("pointermove", moveTo);
+      document.body.classList.remove("resizing");
+      railStore.set("width", String(railWidth(ev.clientX)));
+    };
+    grip.addEventListener("pointermove", moveTo);
+    grip.addEventListener("pointerup", stop, { once: true });
+    grip.addEventListener("pointercancel", stop, { once: true });
+  });
+  grip.addEventListener("dblclick", () => {
+    document.body.style.removeProperty("--rail");
+    railStore.set("width", "");
+  });
+  grip.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    railStore.set("width", String(railWidth(rail.offsetWidth + (e.key === "ArrowLeft" ? -16 : 16))));
+  });
+  return grip;
+}
+let railKey = "";
+function buildRail() {
+  const key = owner + "/" + agent()?.name + "/" + jobs.filter((j) => j.status === "waiting").length;
+  if (!rail.hidden && rail.firstChild && key === railKey) return;
+  railKey = key;
+  const search = !rail.hidden && drawerSearch && !drawerSearch.hidden ? drawerSearch.value : "";
+  drawerSignature = "";
+  rail.replaceChildren(
+    ico("sidebar", "Seitenleiste einklappen", () => foldRail(true), "plain fold"),
+    ...menuParts(true),
+    railGrip(),
   );
-  drawer.showModal();
-  reading();
-  // The last list at once, refreshed as soon as the app answers: no empty menu while waiting.
+  rail.hidden = false;
+  if (search) {
+    drawerSearch.hidden = false;
+    drawerSearch.value = search;
+    rail.querySelector(".routes").hidden = true;
+  }
   if (chatCache && chatCache.owner === owner) renderThreads(chatCache.chats, 0, "");
   updateThreads();
-  // Back from a page: the menu comes back from the left, as the previous page.
-  if (pop && !lowMotion())
-    drawer.animate([{ transform: "translateX(-28%)", opacity: 0.5 }, { transform: "none", opacity: 1 }], {
-      duration: 295,
-      easing: "cubic-bezier(.2,.78,.25,1)",
-    });
-  else if (!drag && !pop) animateDrawer(-drawer.clientWidth, 0);
 }
+// Called when the window changes between narrow (menu slides in) and wide (menu as a column).
+function layoutMenu() {
+  const on = wide() && !!S;
+  document.body.classList.toggle("wide", on);
+  if (on) {
+    const w = Number(railStore.get("width"));
+    if (w) railWidth(w);
+    document.body.classList.toggle("railfolded", railStore.get("folded") === "1");
+    if (drawer.open) drawer.close();
+    railKey = "";
+    buildRail();
+  } else if (!rail.hidden) {
+    rail.hidden = true;
+    rail.replaceChildren();
+  }
+  if (S) drawBar();
+}
+wideQuery.addEventListener("change", () => layoutMenu());
 function updateThreads() {
   const key =
     owner +
@@ -193,7 +320,7 @@ async function loadThreads(offset = 0, keep = false) {
     query = drawerSearch.value;
   const chats = await api("threads", { query, offset });
   if (!offset && !query) chatCache = { owner, chats };
-  if (version !== queryToken || !drawer.open || query !== drawerSearch.value)
+  if (version !== queryToken || !menuShown() || query !== drawerSearch.value)
     return;
   renderThreads(chats, offset, query, keep || offset);
 }
@@ -205,6 +332,7 @@ function renderThreads(chats, offset, query, keep = false) {
     const a = agent(t.owner);
     if (!a) continue;
     let b = btn("", () => jumpChat(t.owner, t.thread), "plain thread");
+    b.dataset.key = t.owner + "/" + t.thread;
     // Long press (or the context menu) offers to delete this conversation.
     let hold;
     const ask = () => {
@@ -244,7 +372,14 @@ function renderThreads(chats, offset, query, keep = false) {
     chatList.append(
       sub(query ? "Kein Treffer" : "Hier erscheinen deine Gespräche."),
     );
-  else if (!offset) chatList.append(sub("Lange drücken, um ein Gespräch zu löschen."));
+  else if (!offset)
+    chatList.append(
+      sub(
+        matchMedia("(pointer: fine)").matches
+          ? "Rechtsklick, um ein Gespräch zu löschen."
+          : "Lange drücken, um ein Gespräch zu löschen.",
+      ),
+    );
   if (chats.length === 60)
     chatList.append(
       btn("Ältere Chats", () => loadThreads(offset + 60), "plain"),

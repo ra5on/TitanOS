@@ -140,3 +140,52 @@ func TestLocationRejectsConflictingHistoryAndUnreadableRecord(t *testing.T) {
 		t.Fatal("invalid anchor accepted", v)
 	}
 }
+
+// 1.88: the owner pins the agent's data to a volume of their choice (the
+// NVMe); it moves there once and stays there across restarts, even while
+// the default volume is another one.
+func TestLocationPinnedVolume(t *testing.T) {
+	const feature, file = "agent-v2", "system/agent-volume.json"
+	base := homeFixture(t, "hdd", "nvme")
+	store := config.Open(t.TempDir())
+	mounted := []string{"hdd", "nvme"}
+	start := func() *Home {
+		return &Home{MountRoot: base, Mounted: func() []string { return mounted }, Choose: func() string { return "hdd" },
+			Locations: map[string]*Location{feature: NewLocation(store, file)}}
+	}
+	h := start()
+	v, release := h.Use(feature)
+	if v != "hdd" {
+		t.Fatal(v)
+	}
+	dir, _ := Open(base, v, feature, mounted)
+	if err := Write(dir, "kyce.sealed", []byte("chats")); err != nil {
+		t.Fatal(err)
+	}
+	dir.Close()
+	release()
+	if err := h.Pin(feature, "nvme"); err != nil {
+		t.Fatal(err)
+	}
+	if want, current, _ := h.Chosen(feature); want != "nvme" || current != "hdd" {
+		t.Fatal(want, current)
+	}
+	h.Volume(feature) // starts the move
+	h.Wait()
+	if v := h.Volume(feature); v != "nvme" {
+		t.Fatalf("after move %q", v)
+	}
+	if b, err := os.ReadFile(filepath.Join(base, "nvme", ".titanos", feature, "kyce.sealed")); err != nil || string(b) != "chats" {
+		t.Fatalf("%q %v", b, err)
+	}
+	again := start()
+	if v := again.Volume(feature); v != "nvme" {
+		t.Fatalf("restart chose %q", v)
+	}
+	if want, _, _ := again.Chosen(feature); want != "nvme" {
+		t.Fatal(want)
+	}
+	if err := again.Pin(feature, "../x"); err == nil {
+		t.Fatal("invalid volume accepted")
+	}
+}

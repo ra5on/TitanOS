@@ -85,8 +85,8 @@ func TestHomeAppLinksInHTML(t *testing.T) {
 	}
 	for path, want := range map[string][]string{
 		"/":              {"/manifest.webmanifest", "/icons/app-180.png", `content="TitanOS"`},
-		"/agent":         {"/agent.webmanifest", "/icons/agent2-180.png", `content="TitanOS Agent"`},
-		"/agent/x":       {"/agent.webmanifest", "/icons/agent2-180.png"},
+		"/agent":         {"/agent.webmanifest", "/icons/kyce-180.png", `content="Kyce"`},
+		"/agent/x":       {"/agent.webmanifest", "/icons/kyce-180.png"},
 		"/notizen?app=1": {"/notizen.webmanifest", "/icons/notes-180.png", `content="Notizen"`},
 		// 1.80: the account's own Nod as a page of its own.
 		"/nod":   {"/nod.webmanifest", "/icons/nod-180.png", `content="Nod"`},

@@ -175,11 +175,11 @@ func (s *Server) kyceSync(w http.ResponseWriter, r *http.Request, id string, pho
 				next.Claimed = true
 			}
 		}
+		// 1.88: one knowledge for TitanOS and every paired phone. The phone
+		// gets what TitanOS and the other phones know, never its own back.
 		var knowledge []string
-		if m.Knowledge != nil {
-			for _, e := range s.kyceMemoryExcept(u, a, id) {
-				knowledge = append(knowledge, e.Text)
-			}
+		for _, e := range s.kyceMemoryExcept(u, a, id) {
+			knowledge = append(knowledge, e.Text)
 		}
 		result = map[string]any{"next": next, "knowledge": knowledge, "paused": paused}
 		return nil

@@ -28,6 +28,8 @@ export type Turn = {
 	thread: string;
 	time: number;
 	device?: string;
+	title?: string;
+	kind?: string;
 };
 export function fromJob(j: Job) {
 	const out = jobOutput(j);
@@ -72,7 +74,10 @@ export function threads(state: State, mirrors: Turn[], query: string, offset: nu
 		{ thread: string; title: string; owner: string; match: boolean }
 	>();
 	for (const t of conversation(state, mirrors)) {
-		const title = state.chats.find((c) => c.id === t.thread)?.title || t.question.slice(0, 100);
+		const title =
+			state.chats.find((c) => c.id === t.thread)?.title ||
+			('title' in t && t.title ? String(t.title) : '') ||
+			t.question.slice(0, 100);
 		const row = unique.get(t.thread) ?? { thread: t.thread, title, owner: 'nas', match: false };
 		row.match ||= (title + ' ' + t.question + ' ' + t.answer)
 			.toLowerCase()
@@ -94,4 +99,72 @@ export function phonePrompt(q: string) {
 			'',
 		)
 		.trim();
+}
+
+/** A conversation of a phone (a messenger conversation included) continues there. */
+export function phoneThread(mirrors: Turn[], thread: string) {
+	if (!thread) return false;
+	if (thread.startsWith('incoming-')) return true;
+	return mirrors.some((t) => t.thread === thread && !!t.device && t.device !== 'TitanOS');
+}
+/**
+ * Jobs for the phone shown in their conversation until its answer arrives:
+ * waiting, taken over by the phone, or why it failed.
+ */
+export function pendingTurns(
+	peer: Peer | undefined,
+	mirrors: Turn[],
+	online: boolean,
+	tr: (de: string, en: string) => string,
+) {
+	if (!peer) return [];
+	const row = (c: Call, status: string, progress: string, answer = '') => ({
+		id: 'queued-' + c.id,
+		owner: 'nas',
+		thread: String(c.args.thread ?? ''),
+		time: c.created || Date.now(),
+		end: c.created || Date.now(),
+		status,
+		kind: 'chat',
+		question: String(c.args.question ?? ''),
+		answer,
+		label: progress,
+		progress,
+		scene: 2,
+		sources: [],
+		mirror: true,
+	});
+	const out = [];
+	for (const c of peer.pending ?? []) {
+		if (c.method !== 'submit') continue;
+		out.push(
+			row(
+				c,
+				c.claimed ? 'running' : 'queued',
+				c.claimed
+					? tr('Das Handy arbeitet daran', 'The phone is working on it')
+					: online
+						? tr('Wird ans Handy übergeben', 'Handing over to the phone')
+						: tr(
+								'Wartet auf das Handy · wird übergeben, sobald es online ist',
+								'Waiting for the phone · handed over once it is online',
+							),
+			),
+		);
+	}
+	const recent = Date.now() - 10 * 60 * 1000;
+	for (const r of peer.receipts ?? []) {
+		const c = r.command;
+		if (!c || c.method !== 'submit' || (c.created || 0) < recent) continue;
+		if (r.error) {
+			out.push(row(c, 'error', r.error, r.error));
+			continue;
+		}
+		const answered = mirrors.some(
+			(t) => t.thread === c.args.thread && t.time >= (c.created || 0) - 1000,
+		);
+		if (!answered)
+			out.push(row(c, 'running', tr('Das Handy antwortet gleich', 'The phone answers shortly')));
+	}
+	return out;
 }

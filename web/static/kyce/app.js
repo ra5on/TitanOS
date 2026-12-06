@@ -11,6 +11,7 @@ safe(async () => {
   // The overlay always starts a fresh conversation; the full app continues the last one.
   thread = quickStart ? uid() : await api("thread", { owner });
   go(0);
+  layoutMenu();
   await refresh();
   if (!quickStart && !S.prefs.welcome && !S.models.length && !jobs.length) welcome();
   await api("ready");

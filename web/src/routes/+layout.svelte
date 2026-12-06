@@ -226,7 +226,7 @@
 	// manifest in the language of the page (1.03).
 	const homeApp = $derived(
 		agentRoute
-			? { manifest: '/agent.webmanifest', icon: '/icons/agent2-180.png', title: 'TitanOS Agent' }
+			? { manifest: '/agent.webmanifest', icon: '/icons/kyce-180.png', title: 'Kyce' }
 			: notesRoute
 				? { manifest: '/notizen.webmanifest', icon: '/icons/notes-180.png', title: 'Notizen' }
 				: nodRoute

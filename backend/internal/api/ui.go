@@ -349,7 +349,7 @@ func agentIndexHTML(ui fs.FS) ([]byte, error) {
 type homeApp struct{ manifest, icon, title string }
 
 var (
-	agentHomeApp = homeApp{"/agent.webmanifest", "/icons/agent2-180.png", "TitanOS Agent"}
+	agentHomeApp = homeApp{"/agent.webmanifest", "/icons/kyce-180.png", "Kyce"}
 	notesHomeApp = homeApp{"/notizen.webmanifest", "/icons/notes-180.png", "Notizen"}
 	nodHomeApp   = homeApp{"/nod.webmanifest", "/icons/nod-180.png", "Nod"}
 )

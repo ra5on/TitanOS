@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -81,6 +83,76 @@ func TestKyceReconnect(t *testing.T) {
 	res, _ = ts.request("DELETE", "/api/v1/account/apps/"+waited.Device, nil)
 	if res.StatusCode != http.StatusNoContent || strings.Contains(post(ts.client, "chats", map[string]string{}), "mychat") {
 		t.Fatal("revoked chat still visible")
+	}
+}
+
+// 1.88: a paired phone always shares, also one of 0.20 that never opted in,
+// and nothing of a conversation is readable on the data volume.
+func TestKyceAlwaysSharedAndSealed(t *testing.T) {
+	ts, _ := personalAgentFixture(t)
+	app := newTestApp(t)
+	_, body := ts.request("POST", "/api/v1/account/apps/pair", nil)
+	var start pairStart
+	if json.Unmarshal(body, &start) != nil {
+		t.Fatal(string(body))
+	}
+	phone := ts.newClient()
+	ts.do(phone, "POST", "/api/v1/app/pair/claim", map[string]string{"code": start.Code, "name": "Pixel · Kyce", "app": "kyce", "publicKey": app.public()})
+	ts.request("POST", "/api/v1/account/apps/pair/"+start.ID+"/confirm", map[string]string{"password": testPassword})
+	_, body = ts.do(phone, "POST", "/api/v1/app/pair/wait", map[string]string{"code": start.Code, "signature": app.sign("titanos-pair\n" + start.Code)})
+	var waited struct{ State, Device, User string }
+	if json.Unmarshal(body, &waited) != nil || waited.State != "confirmed" {
+		t.Fatal(string(body))
+	}
+	kyce, _, _ := ts.appSession(app, waited.User, waited.Device)
+	grant := strings.Repeat("b", 36)
+	post := func(client *http.Client, path string, v any) (int, string) {
+		res, body := ts.do(client, "POST", "/api/v1/kyce/"+path, v)
+		return res.StatusCode, string(body)
+	}
+	// No "chats" and no "knowledge": the opt-ins of 0.20 are gone.
+	if code, out := post(kyce, "sync", map[string]any{"grant": grant, "state": map[string]any{"prefs": map[string]any{}}}); code != 200 {
+		t.Fatal(code, out)
+	}
+	secret := "Hast du morgen um 13 Uhr einen Termin"
+	turns := []kyceTurn{
+		{ID: "in1", Thread: "incoming-abc", Question: "Neue Nachricht von Schatz", Answer: secret, Time: 5, Title: "Schatz · WhatsApp", Kind: "incoming"},
+		{ID: "c1", Thread: "chat1", Question: "Taschenlampe an", Answer: "Ist an.", Time: 6},
+	}
+	if code, out := post(kyce, "history", map[string]any{"grant": grant, "turns": turns}); code != 200 || !strings.Contains(out, `"sealed":true`) {
+		t.Fatal(code, out)
+	}
+	if _, out := post(ts.client, "chats", map[string]string{}); !strings.Contains(out, "incoming-abc") || !strings.Contains(out, `"kind":"incoming"`) || !strings.Contains(out, "Schatz · WhatsApp") {
+		t.Fatal(out)
+	}
+	if code, _ := post(kyce, "history", map[string]any{"grant": grant, "turns": []kyceTurn{{ID: "x", Thread: "t", Kind: "script"}}}); code == 200 {
+		t.Fatal("unknown kind accepted")
+	}
+	dir := ts.server.opts.PersonalDataDir
+	entries, _ := os.ReadDir(dir)
+	sealed := 0
+	for _, e := range entries {
+		data, _ := os.ReadFile(filepath.Join(dir, e.Name()))
+		if strings.Contains(string(data), secret) {
+			t.Fatalf("%s holds the conversation readable", e.Name())
+		}
+		if strings.HasSuffix(e.Name(), ".sealed") {
+			sealed++
+		}
+	}
+	if sealed != 1 {
+		t.Fatalf("%d sealed archives", sealed)
+	}
+	// What TitanOS knows reaches the phone without the knowledge opt-in.
+	alex, _ := ts.users.Get("alex")
+	if err := ts.server.personalTxn(alex, true, func(a *personalAccount) error {
+		a.Memory = append(a.Memory, "Patrick mag Kaffee")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, out := post(kyce, "sync", map[string]any{"grant": grant}); !strings.Contains(out, "Patrick mag Kaffee") {
+		t.Fatal(out)
 	}
 }
 
