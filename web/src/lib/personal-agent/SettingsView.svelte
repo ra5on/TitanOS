@@ -17,6 +17,8 @@
 	import { reason, msg, capTitle, appTitle, preferredLevel } from './labels.ts';
 	import Appearance from './Appearance.svelte';
 	import Skills from './Skills.svelte';
+	import AndroidApps from '../../routes/account/AndroidApps.svelte';
+	import { i18n } from '#lib/i18n/index.svelte.ts';
 	import MemoryList from './MemoryList.svelte';
 	import ReadingRights from './ReadingRights.svelte';
 	import UnattendedSettings from './UnattendedSettings.svelte';
@@ -91,7 +93,16 @@
 </script>
 
 <div class="pa-pane" bind:this={section}>
-	<h1>{msg('settings')}</h1>
+	<h1>Kyce · {msg('settings')}</h1>
+	{#if !['agent.invalid', 'kyce-nas.invalid'].includes(location.hostname)}
+		<details class="pa-settings-card">
+			<summary
+				>{i18n.locale === 'de'
+					? 'Verbindungen · Handy koppeln'
+					: 'Connections · Pair phone'}</summary
+			><AndroidApps />
+		</details>
+	{/if}
 	<div class="pa-settings-card">
 		<Appearance settings={snapshot.settings} {ondraft} {onsave} {pending} />
 	</div>

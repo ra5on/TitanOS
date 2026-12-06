@@ -378,6 +378,18 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 	if err != nil {
 		return pa.Preview{}, err
 	}
+	if rc == nil && r.ChatID != "" && len(r.Sources) == 0 {
+		if text := s.kycePrevious(u, r.ChatID, st.ref); text != "" {
+			history = append(history, personalTurn{Prompt: "Kyce Android · Gesprächsverlauf", Answer: text})
+			st.note("private", personalForeignLog)
+		}
+	}
+	for _, line := range memory {
+		if strings.Contains(line, "[Kyce Android]") {
+			st.note("private", personalForeignLog)
+			break
+		}
+	}
 	if notesForeign {
 		// Notes written after foreign content may carry its text: the run
 		// treats them like what it came from (changes ask, H.2).
@@ -582,6 +594,9 @@ func (s *Server) personalAgentAnswer(ctx context.Context, u auth.User, r pa.Requ
 		}
 	}
 	selected := map[string]any{"history": history, "memory": memory, "previous_step": previous}
+	if info := kyceGuides(r.Prompt, "Android"); info != "" {
+		selected["android_reference_only"] = info
+	}
 	if notes != nil {
 		selected["task_notes"] = notes
 		if notesForeign {

@@ -22,6 +22,7 @@ func (s *Server) personalBrowser(next http.HandlerFunc) http.HandlerFunc {
 }
 func (s *Server) registerPersonalAgent(mux *routeMux) {
 	s.initPersonalTools()
+	s.registerKyce(mux)
 	p := s.personalBrowser
 	mux.HandleFunc("GET /api/v1/personal-agent/activity", p(s.personalActivity))
 	mux.HandleFunc("GET /api/v1/personal-agent/state", p(s.personalState))

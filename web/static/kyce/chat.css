@@ -1,0 +1,311 @@
+/* Chat: header figure, feed, answers and the composer. */
+#chat {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+#hero {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  flex: 1;
+}
+#avatar,
+.stage {
+  display: block;
+  touch-action: pan-y;
+  width: 100%;
+  height: min(200px, 26dvh);
+  color: var(--soft);
+}
+#greet {
+  margin: 4px 0 0;
+  text-align: center;
+}
+#presence {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 450;
+  background: none;
+  max-width: 90%;
+  overflow: hidden;
+  min-height: 36px;
+}
+#first {
+  margin: 12px 0;
+}
+/* In a running chat the figure sits centred in the header line, between menu and buttons. */
+#chat.working #hero {
+  position: absolute;
+  top: -74px;
+  left: 50%;
+  z-index: 3;
+  width: 180px;
+  margin-left: -90px;
+  flex: none;
+  pointer-events: none;
+}
+#chat.working #avatar {
+  width: 132px;
+  height: 100px;
+  margin: 0 auto;
+  pointer-events: auto;
+}
+/* The agent name keeps its taps left of the figure. */
+#bar:has(+ #main #chat.working:not([hidden])) .agent {
+  max-width: calc(50% - 66px - 52px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#chat.working #messages {
+  padding-top: 32px;
+  transition: padding-top 0.25s;
+}
+#chat.working.busy #messages {
+  padding-top: 54px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 60px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 60px);
+}
+/* The running-state shimmer draws on the text only; in the header pill keep its background. */
+body:not(.reduced) #chat.working #presence.shimmer {
+  background: var(--soft);
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--ink);
+  animation: none;
+}
+.working #greet,
+.working #first {
+  display: none;
+}
+.working #presence {
+  display: block;
+  max-height: 22px;
+  max-width: min(240px, 62vw);
+  min-height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 18px;
+  padding: 2px 10px;
+  margin-top: -4px;
+  font-size: 12.5px;
+  border-radius: 12px;
+  background: var(--soft);
+  pointer-events: auto;
+}
+#chat.working:not(.busy) #presence {
+  display: none;
+}
+#messages {
+  display: none;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 16px 19px 5px;
+}
+.working #messages {
+  display: block;
+  /* Lines fade out under the figure instead of being cut off. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 30px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 30px);
+  flex: 1;
+}
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 18px;
+  overflow-wrap: anywhere;
+}
+.question {
+  background: var(--q-bg, var(--wash));
+  color: var(--q-ink, inherit);
+  border: var(--q-border, none);
+  align-self: flex-end;
+  max-width: 91%;
+  border-radius: 21px 21px 6px 21px;
+  padding: 10px 15px;
+  white-space: pre-wrap;
+}
+.answer,
+.prose {
+  white-space: pre-wrap;
+  line-height: 1.58;
+  overflow-wrap: break-word;
+}
+.answer .li,
+.prose .li {
+  position: relative;
+  padding-left: 1.35em;
+  margin: 2px 0;
+}
+.answer .li::before,
+.prose .li::before {
+  content: attr(data-mark);
+  position: absolute;
+  left: 0.1em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.answer .h,
+.prose .h {
+  font-weight: 650;
+  font-size: 1.05em;
+  margin: 8px 0 2px;
+}
+.answer code,
+.prose code {
+  font: 0.9em monospace;
+  background: var(--soft);
+  border-radius: 6px;
+  padding: 1px 5px;
+}
+.answer.typing::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+  vertical-align: 0.05em;
+  animation: caret 0.9s ease-in-out infinite;
+}
+@keyframes caret {
+  50% {
+    opacity: 0.15;
+    transform: scale(0.7);
+  }
+}
+sup.cite {
+  font-size: 0.68em;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--soft);
+  border-radius: 6px;
+  padding: 0 4px;
+  margin-left: 2px;
+  vertical-align: 0.5em;
+  line-height: 1;
+}
+.answer pre,
+.code {
+  font: 14px/1.6 monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 10px;
+  margin: 4px 0;
+}
+.turn .row {
+  gap: 1px;
+}
+.turn button {
+  font-size: 14px;
+}
+.turn img,
+.result-img {
+  max-width: 100%;
+  max-height: 210px;
+  object-fit: contain;
+  border-radius: 18px;
+}
+#bottom {
+  position: absolute;
+  bottom: 135px;
+  align-self: center;
+  box-shadow: 0 3px 16px #1112;
+}
+#extras:not(:empty) {
+  padding: 4px 16px;
+}
+.thumb {
+  height: 40px;
+  max-width: 55px;
+  border-radius: 9px;
+}
+#composer {
+  padding: 9px 10px 8px;
+  margin: 8px 12px;
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 3px 16px #17192408;
+  border-radius: 25px;
+}
+#entry {
+  display: block;
+  resize: none;
+  padding: 4px 7px;
+  border: 0;
+  background: none;
+  max-height: 22dvh;
+  min-height: 36px;
+  outline: none;
+}
+#composebar {
+  gap: 2px;
+}
+#composebar .icon {
+  height: 42px;
+}
+#composebar .mode {
+  font-size: 14px;
+  padding: 0 7px;
+  min-width: 0;
+}
+#camera {
+  padding: 4px 12px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+video {
+  height: min(130px, 20dvh);
+  max-width: 54%;
+  border-radius: 14px;
+}
+/* "Quellen" and other tinted buttons under answers: in light mode a light accent (yellow,
+   light green) would leave the label under 4.5:1, so it takes more of the text colour. */
+body:not(.night) .turn .tinted {
+  color: color-mix(in srgb, var(--accent) 38%, var(--ink));
+}
+
+/* Reply choices under a waiting reply suggestion: one tap sends that text. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.choices button {
+  border-radius: 999px;
+  padding: 8px 14px;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--panel);
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+
+/* Keep the conversation legible in resizable windows and unfolded layouts. */
+@media (min-width: 760px) {
+  #main, #bar { width: min(100%, 960px); margin-inline: auto; }
+  #avatar { height: min(238px, 28dvh); }
+  #messages { padding-inline: clamp(16px, 4vw, 60px); }
+}
+@media (max-height: 510px) {
+  #chat:not(.working) #avatar { height: min(92px, 18dvh); }
+  #first .ideas { display: none; }
+}

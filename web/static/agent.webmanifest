@@ -1,6 +1,6 @@
 {
-	"name": "TitanOS Agent",
-	"short_name": "Agent",
+	"name": "Kyce · TitanOS",
+	"short_name": "Kyce",
 	"id": "/agent",
 	"start_url": "/agent?app=1",
 	"scope": "/agent",

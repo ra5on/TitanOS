@@ -38,7 +38,8 @@ type appsArea struct {
 	remoteIPFunc func(*http.Request) string
 	guard        appSessionGuard
 	// vpnPrune takes the WireGuard device of an ended app along.
-	vpnPrune func()
+	vpnPrune   func()
+	forgetKyce func(auth.User, string) error
 }
 
 func (s *Server) appsArea() appsArea {
@@ -51,7 +52,7 @@ func (s *Server) appsArea() appsArea {
 	return appsArea{apps: s.appDevices, sessions: s.sessionStore, cookieName: s.authArea().cookieName,
 		webSession: s.requireWebSession, reconfirm: s.authArea().reconfirm, limiter: s.rateLimiter, record: s.recordActivity,
 		addresses: func() []setupAddress { return s.deviceSetup("").Addresses }, certificate: cert, remoteIPFunc: remoteIP,
-		guard: s.appSessionGuard(), vpnPrune: s.appVPNPrune}
+		guard: s.appSessionGuard(), vpnPrune: s.appVPNPrune, forgetKyce: s.forgetKyce}
 }
 
 func (s *Server) registerApps(mux *routeMux) {
@@ -273,10 +274,12 @@ func (a appsArea) handleDelete(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	id := r.PathValue("id")
 	name := id
+	isKyce := false
 	if list, err := a.apps.List(user); err == nil {
 		for _, d := range list {
 			if d.ID == id {
 				name = d.Name
+				isKyce = d.App == appdevices.KyceApp
 			}
 		}
 	}
@@ -285,6 +288,11 @@ func (a appsArea) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.sessions().DeleteDevice(user.Name, id)
+	if isKyce && a.forgetKyce != nil {
+		if err := a.forgetKyce(user, id); err != nil {
+			slog.Warn("could not remove archive of revoked Kyce device", "error", err)
+		}
+	}
 	if a.vpnPrune != nil {
 		a.vpnPrune()
 	}

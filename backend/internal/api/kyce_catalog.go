@@ -1,0 +1,85 @@
+package api
+
+import (
+	_ "embed"
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+)
+
+//go:embed kyce-catalog.json
+var kyceCatalogJSON []byte
+
+type kyceCapability struct{ Platform, ID, Title, Description, Example string }
+
+var kyceCatalog = func() []kyceCapability {
+	var rows []kyceCapability
+	if err := json.Unmarshal(kyceCatalogJSON, &rows); err != nil {
+		panic(err)
+	}
+	return rows
+}()
+
+func kyceGuides(query, platform string) string {
+	var result []string
+	words := strings.Fields(strings.ToLower(query))
+	for _, r := range kyceCatalog {
+		if r.Platform != platform {
+			continue
+		}
+		title := strings.ToLower(r.ID + " " + r.Title)
+		for _, w := range words {
+			if len(w) >= 4 && strings.Contains(title, w) {
+				result = append(result, r.Platform+" · "+r.Title+" · "+personalLimitText(r.Description, 300)+" "+r.Example)
+				break
+			}
+		}
+		if len(result) == 3 {
+			break
+		}
+	}
+	return strings.Join(result, "\n")
+}
+
+// A person can explicitly attach an authorized NAS read to a question
+// for the handset model. ASK uses the original NAS workflow instead.
+func (s *Server) kyceSource(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Tool string          `json:"tool"`
+		Args json.RawMessage `json:"args"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	switch in.Tool {
+	case "calendar_search", "contacts_search", "notes_search", "mail_search", "files_search":
+	default:
+		personalRespond(w, nil, errPersonalDenied)
+		return
+	}
+	u := currentUser(r)
+	tool, ok := s.personalModelTool(u, in.Tool)
+	if !ok || tool.Change || tool.read == nil {
+		personalRespond(w, nil, errPersonalDenied)
+		return
+	}
+	err := s.personalTxn(u, false, func(a *personalAccount) error {
+		if a.Settings.Paused || a.Settings.Kill != nil {
+			return errPersonalDenied
+		}
+		for _, c := range s.personalCaps(u, a) {
+			if c.ID == tool.Cap && c.Effective == pa.Auto {
+				return nil
+			}
+		}
+		return errPersonalDenied
+	})
+	if err != nil {
+		personalRespond(w, nil, err)
+		return
+	}
+	text, err := tool.read(r.Context(), u, in.Args)
+	personalRespond(w, map[string]string{"text": personalLimitText(text, 12000)}, err)
+}
