@@ -205,8 +205,10 @@ async function refresh() {
           tell(j.question + " · " + j.progress);
       jobs = list;
       recent = own;
+      // A job running elsewhere shows here too; jobs that run side by side (TitanOS) stay in
+      // their own conversation.
       const extra = list.filter(
-        (j) => j.owner === owner && open(j) && !own.some((x) => x.id === j.id),
+        (j) => j.owner === owner && open(j) && !j.parallel && !own.some((x) => x.id === j.id),
       );
       for (let j of extra) recent.push(await api("job", { id: j.id }));
       for (let k = 1; k <= more; k++)
@@ -222,7 +224,7 @@ async function refresh() {
         continue;
       }
       if (done) await sync();
-      pending = recent.find((j) => open(j) && j.kind === "chat");
+      pending = recent.find((j) => open(j) && j.kind === "chat" && !j.parallel);
       badges();
       renderChat();
       if (tab === 3) tasks();

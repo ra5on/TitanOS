@@ -67,7 +67,11 @@
 	const error = (e: unknown) =>
 		e instanceof ApiError ? apiErrorText(e) : String(e instanceof Error ? e.message : e);
 	const agentId = () => String(peer?.state.prefs.current || peer?.state.agents[0]?.id || 'nas');
-	async function load() {
+	// 1.89 (owner: "Wenn ich auf TitanOS den Agent öffne, kann er gerade alles
+	// aktualisieren"): opening Kyce or coming back to it wakes the phone and
+	// fetches what changed there; quick polling only while something runs.
+	let seen = '';
+	async function load(wake = false) {
 		if (busy || document.hidden) return;
 		busy = true;
 		try {
@@ -84,7 +88,9 @@
 			}
 			const id = phone?.id;
 			if (id) {
-				const now = await api.post<Peer>(path(id), {}).catch(() => undefined);
+				const now = await api
+					.post<Peer>(path(id), wake ? { refresh: true } : {})
+					.catch(() => undefined);
 				if (id === phone?.id) peer = now;
 			} else peer = undefined;
 		} catch (e) {
@@ -93,7 +99,26 @@
 			busy = false;
 			ready = true;
 		}
+		// Something new arrived: the chat list and the open chat load again.
+		const now = digest + '|' + (peer?.updated ?? '');
+		if (now !== seen) {
+			seen = now;
+			if (!advanced) post({ tick: true, state: true, changed: true });
+		}
 	}
+	let woken = 0;
+	function wake() {
+		if (document.hidden || Date.now() - woken < 4000) return;
+		woken = Date.now();
+		void load(true);
+		// The phone answers the wake-up within seconds: fetch its upload too.
+		for (const ms of [3000, 8000]) setTimeout(() => void load(), ms);
+	}
+	const running = () =>
+		!!peer?.pending?.length ||
+		submitted ||
+		pendingTurns(peer, turns, online, tr).length > 0 ||
+		snapshot.jobs.some((j) => j.status === 'planned' || j.status === 'running');
 	async function queue(id: string, method: string, args: Args, token = requestId()) {
 		const p = await api.post<Peer>(path(id), {});
 		if (!p.caps[method === 'prefs' ? 'rules' : 'write'])
@@ -179,7 +204,7 @@
 			const id = phone?.id;
 			// A conversation of the phone (a messenger conversation included)
 			// continues on the phone, as does anything for the phone itself.
-			if (id && (phoneThread(turns, thread) || targetsPhone(q))) {
+			if (id && (ofPhone(thread) || targetsPhone(q))) {
 				const destination = thread || requestId();
 				thread = destination;
 				const key = JSON.stringify([destination, q]);
@@ -188,7 +213,7 @@
 					previous = key;
 				}
 				const token = await queue(id, 'submit', {
-					question: phoneThread(turns, destination) ? q : phonePrompt(q),
+					question: ofPhone(destination) ? q : phonePrompt(q),
 					thread: destination,
 					owner: a.owner,
 				});
@@ -208,14 +233,41 @@
 			case 'thread':
 				thread = String(a.value ?? thread);
 				return thread;
-			case 'threads':
-				return own(threads(snapshot, turns, String(a.query || ''), offset));
+			case 'threads': {
+				const query = String(a.query || '');
+				const here = own(
+					threads(
+						snapshot,
+						turns,
+						query,
+						offset,
+						Object.fromEntries(devices.map((d) => [d.id, d.name])),
+					),
+				);
+				// 1.89 (gemeinsame Chatsuche): a search also asks the phone for
+				// its chats TitanOS does not have (other agents, older ones).
+				if (!query.trim() || !online || offset) return here;
+				const there = (await Promise.race([
+					mobile(id, 'threads', { query }),
+					new Promise((r) => setTimeout(() => r([]), 4000)),
+				]).catch(() => [])) as Args[];
+				const known = new Set(here.map((t) => t.thread));
+				const extra = (Array.isArray(there) ? there : [])
+					.filter((t) => !known.has(String(t.thread)) && phoneOnly.add(String(t.thread)))
+					.map((t) => ({ ...t, device: t.device || phone?.name }));
+				return [...here, ...extra].slice(0, 60);
+			}
 			case 'conversation': {
 				const all = [
 					...pendingTurns(peer, turns, online, tr),
 					...conversation(snapshot, turns),
 				].sort((x, y) => y.time - x.time || String(y.id).localeCompare(String(x.id)));
-				return own(all.filter((j) => j.thread === a.thread).slice(offset, offset + 45));
+				const mine = own(all.filter((j) => j.thread === a.thread).slice(offset, offset + 45));
+				// 1.89 (Handy-Freigaben in TitanOS): a conversation of the phone
+				// comes live from the phone while it is reachable, with its
+				// approval cards; decided here, sent there.
+				const live = await phoneConversation(id, String(a.thread), offset, String(a.owner || ''));
+				return live ? [...mine.filter((j) => !('mirror' in j)), ...live] : mine;
 			}
 			case 'jobs': {
 				const mine = own(snapshot.jobs.slice().reverse().map(fromJob));
@@ -234,18 +286,12 @@
 				}
 				return mobile(id, method, a);
 			case 'approve':
-				if (snapshot.jobs.some((j) => j.id === a.id)) {
-					advanced = true;
-					tools({ section: 'job', id: a.id });
-					return true;
-				}
+				if (snapshot.jobs.some((j) => j.id === a.id)) return approveNAS(a);
 				return mobile(id, method, a);
 			case 'submit':
 				return submit(a);
 			case 'tools':
-				advanced = true;
-				tools(a);
-				return true;
+				return openTools(a);
 			case 'openNAS':
 				return true;
 		}
@@ -268,10 +314,10 @@
 				await changeJob(String(a.id), 'cancel');
 				refresh();
 				return true;
+			case 'approve':
+				return approveNAS(a);
 			case 'tools':
-				advanced = true;
-				tools(a);
-				return true;
+				return openTools(a);
 			case 'nudge':
 				return null;
 			case 'projects':
@@ -306,18 +352,71 @@
 			}
 		};
 		window.addEventListener('message', receive);
-		void load();
+		wake();
+		const back = () => wake();
+		document.addEventListener('visibilitychange', back);
+		window.addEventListener('focus', back);
 		const timer = setInterval(() => {
 			if (document.hidden) return;
 			ticks++;
-			if (ticks % 3 === 0 || peer?.pending?.length) void load();
-			if (!advanced) post({ tick: true, state: ticks % 4 === 0 });
+			// Something runs here or on the phone: follow it closely. Otherwise
+			// only a rare check, in case the phone changed something meanwhile.
+			const busyNow = running();
+			if (busyNow || ticks % 24 === 0) void load();
+			if (busyNow && !advanced) post({ tick: true, state: ticks % 4 === 0 });
 		}, 2500);
 		return () => {
 			clearInterval(timer);
 			window.removeEventListener('message', receive);
+			document.removeEventListener('visibilitychange', back);
+			window.removeEventListener('focus', back);
 		};
 	});
+	// Threads only the phone has (found by a search): they continue there.
+	const phoneOnly = new Set<string>();
+	const ofPhone = (t: string) => phoneThread(turns, t) || phoneOnly.has(t);
+	let liveCache: { key: string; at: number; value?: Args[] } = { key: '', at: 0 };
+	async function phoneConversation(id: string, thread: string, offset: number, who: string) {
+		if (!online || !thread || !ofPhone(thread)) return undefined;
+		const owner = peer?.state.agents.some((x) => x.id === who) ? who : agentId();
+		const key = [id, owner, thread, offset, peer?.updated].join('|');
+		if (liveCache.key === key && Date.now() - liveCache.at < 5000) return liveCache.value;
+		const value = await Promise.race([
+			mobile(id, 'conversation', { owner, thread, offset }) as Promise<Args[]>,
+			new Promise<undefined>((r) => setTimeout(r, 4000)),
+		]).catch(() => undefined);
+		const rows =
+			Array.isArray(value) && value.length
+				? value.map((j) => ({ ...j, device: phone?.name }))
+				: undefined;
+		liveCache = { key, at: Date.now(), value: rows };
+		return rows;
+	}
+	// 1.89: a NAS change decided in the chat card; an outdated card (the job
+	// changed meanwhile) is refused instead of approving something else.
+	async function approveNAS(a: Args) {
+		const j = snapshot.jobs.find((x) => x.id === a.id);
+		if (!j || j.status !== 'waiting' || (a.run && a.run !== j.updated))
+			throw Error(
+				tr('Der Auftrag hat sich inzwischen geändert.', 'The job has changed meanwhile.'),
+			);
+		if (a.yes) await changeJob(j.id, 'approve', j.token);
+		else await changeJob(j.id, 'cancel');
+		refresh();
+		return true;
+	}
+	// 1.89: the former bar entries open from the Kyce settings.
+	function openTools(a: Args) {
+		const section = String(a.section || '');
+		if (['storage', 'pair', 'queue'].includes(section)) {
+			panel = section;
+			return true;
+		}
+		advanced = true;
+		panel = '';
+		if (section !== 'advanced') tools(a);
+		return true;
+	}
 	async function withdraw(c: { id: string }, method = 'withdraw') {
 		if (!phone) return;
 		try {
@@ -352,7 +451,7 @@
 			hidden={advanced}
 			title="Kyce"
 			bind:this={frame}
-			src={'/kyce/index.html#' + mode}
+			src={'/kyce/index.html' + (localApp || standalone ? '' : '?links=1') + '#' + mode}
 		></iframe>
 	{/key}
 {/if}

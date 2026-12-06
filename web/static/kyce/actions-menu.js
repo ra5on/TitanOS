@@ -2,7 +2,7 @@
 "use strict";
 function searchProvider() {
   return (
-    { brave: "Brave Search", searx: "SearXNG" }[
+    { brave: "Brave Search", searx: "SearXNG", titan: "TitanOS" }[
       S.links.find((x) => x.id === "search")?.provider
     ] || "DuckDuckGo · ohne Schlüssel"
   );
@@ -59,7 +59,11 @@ const NEWS_SOURCES = {
 function newsSummary() {
   const off = S.prefs.news?.off || [];
   const on = Object.keys(NEWS_SOURCES).filter((k) => !off.includes(k));
-  return on.length === Object.keys(NEWS_SOURCES).length ? "Alle " + on.length + " Quellen" : on.length + " von " + Object.keys(NEWS_SOURCES).length + " Quellen";
+  const own = (S.prefs.news?.custom || []).length;
+  return (
+    (on.length === Object.keys(NEWS_SOURCES).length ? "Alle " + on.length + " Quellen" : on.length + " von " + Object.keys(NEWS_SOURCES).length + " Quellen") +
+    (own ? " · " + own + " eigene" : "")
+  );
 }
 function newsSources(back) {
   sheet("Nachrichtenquellen", back);
@@ -78,6 +82,42 @@ function newsSources(back) {
       await prefs({ news: { ...(S.prefs.news || {}), off: [...off] } });
     });
   }
+  // 0.22: own pages and feeds, e.g. the club's site for "FC Bayern".
+  C.append(head("Eigene Quellen"));
+  const own = S.prefs.news?.custom || [];
+  for (const [i, c] of own.entries())
+    C.append(
+      item("globe", c.name || c.url, (c.words ? "Für: " + c.words + " · " : "Für alle Themen · ") + c.url, () =>
+        ownSource(back, i),
+      ),
+    );
+  if (own.length < 12) C.append(btn("Eigene Quelle hinzufügen", () => ownSource(back, -1), "plain", "plus"));
+  C.append(
+    sub(
+      "Eine Webseite oder ein RSS-Feed. Mit Stichwörtern („FC Bayern, Bundesliga“) fragt Kyce die Quelle nur bei diesen Themen, dann aber zuerst. Ohne Stichwörter gehört sie zu den Schlagzeilen. Bundesliga-Ergebnisse und die Tabelle kommen von OpenLigaDB.",
+    ),
+  );
+}
+function ownSource(back, i) {
+  const list = [...(S.prefs.news?.custom || [])];
+  const c = list[i] || {};
+  sheet(i < 0 ? "Eigene Quelle" : c.name || "Eigene Quelle", () => newsSources(back));
+  const name = field("Name", c.name || ""),
+    url = field("Adresse (https://…)", c.url || "", "url"),
+    words = field("Stichwörter, durch Komma getrennt (optional)", c.words || "");
+  const save = async (next) => {
+    await prefs({ news: { ...(S.prefs.news || {}), custom: next } });
+    newsSources(back);
+  };
+  action("Speichern", async () => {
+    const u = url.value.trim();
+    if (!/^https:\/\/[^\s/]+\.[^\s]+$/.test(u)) throw new Error("Bitte eine https-Adresse eingeben.");
+    const entry = { name: name.value.trim().slice(0, 60), url: u.slice(0, 500), words: words.value.trim().slice(0, 200) };
+    if (i < 0) list.push(entry);
+    else list[i] = entry;
+    await save(list);
+  });
+  if (i >= 0) action("Entfernen", () => save(list.filter((_, k) => k !== i)), "danger");
 }
 function toolsMenu(back) {
   if (document.body.classList.contains("quick")) return api("expand", { owner, thread });

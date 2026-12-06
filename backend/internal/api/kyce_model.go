@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
@@ -50,6 +52,12 @@ func (s *Server) kyceModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer, _, err := s.personal.localModel.Chat(ctx, agent.ChatRequest{Model: local.Model, Messages: input.Messages}, nil)
+	// 1.89: a reasoning model (gpt-oss) sometimes only thinks and writes no
+	// answer; ask once more for the text instead of handing Kyce nothing.
+	if err == nil && strings.TrimSpace(answer.Content) == "" {
+		again := append(slices.Clone(input.Messages), agent.Message{Role: "user", Content: "Schreibe jetzt deine Antwort als Text. Brauchst du ein Werkzeug, schreibe den Aufruf."})
+		answer, _, err = s.personal.localModel.Chat(ctx, agent.ChatRequest{Model: local.Model, Messages: again}, nil)
+	}
 	if err != nil {
 		writeError(w, 503, "kyce_model_down", "Ollama unavailable")
 		return

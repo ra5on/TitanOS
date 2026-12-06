@@ -1,6 +1,7 @@
 <script lang="ts">
 	// 1.88: no choice of device. The bar shows which phone Kyce shares
-	// everything with, what still waits for it, and the TitanOS tools.
+	// everything with, what still waits for it, and the emergency stop; the
+	// rest opens from the Kyce settings (1.89).
 	import type { Phone, Peer, Call } from './records.ts';
 	import type { State } from '../personal-agent/api.ts';
 	import KillSwitch from '../personal-agent/KillSwitch.svelte';
@@ -46,23 +47,6 @@
 	const toggle = (name: string) => (panel = panel === name ? '' : name);
 </script>
 
-{#snippet entries()}
-	<button
-		onclick={() => {
-			advanced = !advanced;
-			panel = '';
-		}}>{advanced ? 'Kyce' : tr('TitanOS-Werkzeuge', 'TitanOS tools')}</button
-	>
-	{#if !localApp && !standalone}
-		<button aria-expanded={panel === 'pair'} onclick={() => toggle('pair')}
-			>{tr('Verbindungen', 'Connections')}</button
-		>
-		<button aria-expanded={panel === 'storage'} onclick={() => toggle('storage')}
-			>{tr('Speicherort', 'Storage')}</button
-		>
-	{/if}
-{/snippet}
-
 <div class="kywrap">
 	<nav class="kybar pa-ui" aria-label="Kyce">
 		{#if phone}
@@ -80,19 +64,19 @@
 			</button>
 		{/if}
 		<span class="grow"></span>
-		<!-- Wide: the three entries side by side; narrow: one button opens them as a list. -->
-		<span class="wide-only">{@render entries()}</span>
-		<button class="narrow-only" aria-expanded={panel === 'menu'} onclick={() => toggle('menu')}
-			>TitanOS ▾</button
-		>
-		{#if !advanced}<KillSwitch compact kill={snapshot.settings.kill} onchange={refresh} />{/if}
+		<!-- 1.89: storage, pairing and the TitanOS tools open from the Kyce settings. -->
+		{#if advanced}<button
+				onclick={() => {
+					advanced = false;
+					panel = '';
+				}}>{tr('Zurück zu Kyce', 'Back to Kyce')}</button
+			>{:else}<KillSwitch compact labeled kill={snapshot.settings.kill} onchange={refresh} />{/if}
 	</nav>
 	{#if notice}<p class="kynotice" role="status">{notice}</p>{/if}
 	{#if panel}
 		<section class="kypanel">
 			<button class="dismiss" onclick={() => (panel = '')}>{tr('Schließen', 'Close')}</button>
-			{#if panel === 'menu'}<div class="menu">{@render entries()}</div>
-			{:else if panel === 'pair'}<AndroidApps onchange={load} />
+			{#if panel === 'pair'}<AndroidApps onchange={load} />
 			{:else if panel === 'storage'}<Storage {tr} />
 			{:else if panel === 'queue' && phone}
 				<h3>
@@ -140,26 +124,6 @@
 	}
 	.kybar {
 		container-type: inline-size;
-	}
-	.wide-only {
-		display: contents;
-	}
-	.narrow-only {
-		display: none;
-	}
-	@container (max-width: 620px) {
-		.wide-only {
-			display: none;
-		}
-		.narrow-only {
-			display: inline-block;
-		}
-	}
-	.menu {
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 0.4rem;
 	}
 	.kybar {
 		display: flex;

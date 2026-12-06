@@ -54,7 +54,9 @@ func (s *Server) kyceSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch in.Tool {
-	case "calendar_search", "contacts_search", "notes_search", "mail_search", "files_search":
+	// 1.89: the phone may use TitanOS's web search (own SearXNG or DuckDuckGo) and page reader
+	// as its search service; the same "Internet" permission of the account applies.
+	case "calendar_search", "contacts_search", "notes_search", "mail_search", "files_search", "web_search", "web_read":
 	default:
 		personalRespond(w, nil, errPersonalDenied)
 		return

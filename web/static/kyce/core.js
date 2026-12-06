@@ -134,7 +134,12 @@ window.receive = safe(async ({ type, value: v }) => {
     if (detail === v.id && jobAnswer) prose(jobAnswer, v.answer);
     return;
   }
-  if (type === "change") return refresh();
+  // Something changed elsewhere (a sync with TitanOS or the phone): the chat list too, not only
+  // the open chat; its signature only knows running jobs.
+  if (type === "change") {
+    drawerSignature = "";
+    return refresh();
+  }
   if (type === "back") {
     if (modal.open) return close(true);
     if (drawer.open) return dismissDrawer();

@@ -132,7 +132,9 @@ async function send() {
   photo = "";
   entry.value = "";
   fit();
-  entry.blur();
+  // A keyboard stays in the input for the next question; a touch screen closes its keyboard.
+  if (enterSends()) entry.focus();
+  else entry.blur();
   follow = true;
   await refresh();
 }

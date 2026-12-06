@@ -34,6 +34,9 @@ type kyceChange struct {
 	Method    string          `json:"method"`
 	Args      json.RawMessage `json:"args"`
 	ID        string          `json:"id"`
+	// 1.89: TitanOS opened Kyce (or came back to it): wake the phone so it
+	// sends what changed there, without writing anything.
+	Refresh bool `json:"refresh"`
 }
 
 // Persist only opted-in data on the account volume. A new grant invalidates
@@ -190,7 +193,7 @@ func (s *Server) kyceSync(w http.ResponseWriter, r *http.Request, id string, pho
 		err = s.personalTxn(u, true, txn)
 	}
 	personalRespond(w, result, err)
-	return !phone && write && err == nil
+	return !phone && (write || in.Refresh) && err == nil
 }
 
 // Mirror entries never replace a native memory and are never sent back
