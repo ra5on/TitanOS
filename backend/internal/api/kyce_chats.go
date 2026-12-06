@@ -218,11 +218,14 @@ func (s *Server) kyceChats(w http.ResponseWriter, r *http.Request, id string, ph
 		}
 	}
 	digest := personalDigest(out)
+	// "sealed" tells Kyce 0.21+ that this archive is encrypted, so it may
+	// send messenger conversations too; 1.87 stored them in the clear and
+	// never said so.
 	if digest == in.Known {
-		writeJSON(w, 200, map[string]string{"digest": digest})
+		writeJSON(w, 200, map[string]any{"digest": digest, "sealed": true})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"turns": out, "digest": digest})
+	writeJSON(w, 200, map[string]any{"turns": out, "digest": digest, "sealed": true})
 }
 
 // A mobile conversation can continue as a NAS conversation under the

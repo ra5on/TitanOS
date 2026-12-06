@@ -119,7 +119,7 @@ func TestKyceAlwaysSharedAndSealed(t *testing.T) {
 		{ID: "in1", Thread: "incoming-abc", Question: "Neue Nachricht von Schatz", Answer: secret, Time: 5, Title: "Schatz · WhatsApp", Kind: "incoming"},
 		{ID: "c1", Thread: "chat1", Question: "Taschenlampe an", Answer: "Ist an.", Time: 6},
 	}
-	if code, out := post(kyce, "history", map[string]any{"grant": grant, "turns": turns}); code != 200 {
+	if code, out := post(kyce, "history", map[string]any{"grant": grant, "turns": turns}); code != 200 || !strings.Contains(out, `"sealed":true`) {
 		t.Fatal(code, out)
 	}
 	if _, out := post(ts.client, "chats", map[string]string{}); !strings.Contains(out, "incoming-abc") || !strings.Contains(out, `"kind":"incoming"`) || !strings.Contains(out, "Schatz · WhatsApp") {
