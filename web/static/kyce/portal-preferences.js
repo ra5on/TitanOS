@@ -4,36 +4,19 @@ async function portalPage(back) {
   sheet("Kyce in TitanOS", back);
   C.append(
     sub(
-      "Das gekoppelte Konto kann bei aktiver Verbindung deine Handy-Chats, Profile, Projekte, Nachrichten und dein Wissen lesen. Ein Stand von Profilen und Einstellungen samt Kontaktregeln bleibt auf dem NAS auch offline lesbar, bis du das Gerät dort beendest.",
+      "Kyce ist auf dem Handy und in TitanOS derselbe: Chats, Nachrichten-Unterhaltungen, Profile, Einstellungen, Kontaktregeln und Wissen sind auf beiden Seiten gleich. Aufträge aus TitanOS, etwa eine WhatsApp-Nachricht oder die Taschenlampe, führt das Handy aus. Geld, Codes, Links und Terminzusagen fragen weiter am Handy nach.",
     ),
   );
-  const on = toggle("Fernzugriff erlauben", state.on);
-  const write = toggle("Aufträge starten, Wissen bearbeiten und Antworten senden", state.write);
-  const rules = toggle("Profile, Einstellungen und automatische Antworten ändern", state.rules);
-  const chats = toggle(
-    "Abgeschlossene Chats von " + agent().name + " und TitanOS abgleichen",
-    state.chats,
-  );
+  const on = toggle("Mit TitanOS abgleichen", state.on);
   if (state.synced) C.append(sub("Letzter Abgleich · " + new Date(state.synced).toLocaleString()));
-  const memory = toggle(
-    "Erinnerungen von " + agent().name + " und TitanOS beidseitig verwenden",
-    state.memory,
-  );
   C.append(
     sub(
-      "Die freigegebenen Erinnerungen können an das jeweils gewählte Modell gehen. Eine Änderung der Freigaben verwirft offene Aufträge der bisherigen Freigabe. " +
+      "Messenger-Inhalte liegen auf dem NAS verschlüsselt. Wissen kann an das jeweils gewählte Modell gehen. " +
         (state.status || ""),
     ),
   );
   action("Speichern", async () => {
-    await api("portal", {
-      on: on.checked,
-      write: write.checked,
-      rules: rules.checked,
-      memory: memory.checked,
-      chats: chats.checked,
-      owner,
-    });
+    await api("portal", { on: on.checked, owner });
     await back();
   });
 }

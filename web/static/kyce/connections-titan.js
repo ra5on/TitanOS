@@ -53,7 +53,7 @@ async function titan(back, link) {
         sub(st.server + (st.online === false ? " · gerade nicht erreichbar: " + (st.problem || "") : " · erreichbar")),
       ),
       item("chat", "Kyce auf TitanOS", "Chats, Kontakte, Kalender, Mail, Dateien, Notizen und Aufgaben", () => api("openNAS")),
-      item("settings", "Verbindung und Freigaben", "Steuerung im Browser, Kontaktregeln und Gedächtnis", () => portalPage(() => titan(back))),
+      item("settings", "Abgleich mit TitanOS", "Chats, Nachrichten, Profile, Einstellungen und Wissen", () => portalPage(() => titan(back))),
       item("plus", "Ollama von TitanOS als Modell hinzufügen", "Danach je Profil Modell und lokales Ersatzmodell wählen.", async () => {
         await api("saveModel",{id:"titan-ollama",name:"TitanOS · Ollama",type:"titan",model:"local",context:8192});
         await sync(); editAgent(agent());
