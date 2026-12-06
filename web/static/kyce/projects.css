@@ -1,0 +1,213 @@
+/* Projects, checklists and the start-screen initiative card. */
+/* Projects */
+.project-dot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px;
+  border-radius: 8px;
+  box-shadow: inset 0 -6px 10px rgb(0 0 0 / 0.18);
+}
+.project-notes {
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.project-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+.project-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px;
+  border-radius: 14px;
+}
+/* Round tick boxes, not the settings switch. */
+label.check input {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--muted) 70%, transparent);
+  display: grid;
+  place-items: center;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s,
+    transform 0.2s;
+}
+label.check input::before {
+  width: 12px;
+  height: 7px;
+  border-radius: 0;
+  background: none;
+  border: solid var(--on, #fff);
+  border-width: 0 0 2.5px 2.5px;
+  transform: translateY(-2px) rotate(-45deg) scale(0);
+  transition: transform 0.22s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+label.check input:checked {
+  background: var(--accent);
+  box-shadow: none;
+}
+label.check input:checked::before {
+  transform: translateY(-2px) rotate(-45deg) scale(1);
+  background: none;
+}
+label.check input:active {
+  transform: scale(0.88);
+}
+label.check.done span {
+  color: var(--muted);
+  text-decoration: line-through;
+  transition: color 0.2s;
+}
+#content > label.check + label.check {
+  margin-top: -8px;
+}
+.swatches {
+  gap: 10px;
+}
+.swatch {
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+.swatch.on {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--ink);
+}
+#projectChip {
+  align-self: flex-start;
+}
+/* Initiative on the start screen: Kyce asks, tiles answer. */
+.nudge {
+  width: 100%;
+  max-width: 420px;
+  margin: 4px auto 14px;
+  padding: 14px 16px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, var(--line));
+  text-align: left;
+  animation: lift-in 0.5s 0.25s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
+}
+.nudge.out {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+}
+.nudge .follow {
+  margin-top: 10px;
+}
+.add-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.add-row input {
+  flex: 1;
+  min-width: 0;
+}
+.follow .chip.save svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+.project-photos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.photo-tile {
+  padding: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.photo-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s;
+}
+.photo-tile:active img {
+  transform: scale(0.96);
+}
+.project-photo-big {
+  width: 100%;
+  max-height: 55dvh;
+  object-fit: contain;
+  border-radius: 18px;
+}
+.scene-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+}
+.scene-chips .chip {
+  flex: none;
+  padding: 7px 13px;
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-size: 14px;
+}
+.scene-chips .chip.on {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: none;
+}
+/* Recommended model: impossible to miss. */
+.item.recommended {
+  position: relative;
+  box-shadow: inset 0 0 0 2px #ff8a1f;
+  background: color-mix(in srgb, #ff8a1f 9%, transparent);
+  padding-top: 22px;
+}
+.item.recommended .badge {
+  position: absolute;
+  top: 6px;
+  left: 14px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: #ff8a1f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+.item.recommended > svg:first-of-type {
+  color: #ff8a1f;
+}
+.fingerprint {
+  font-family: ui-monospace, monospace;
+  font-size: 17px;
+  letter-spacing: 1px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--panel);
+  text-align: center;
+}

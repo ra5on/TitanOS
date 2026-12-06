@@ -54,6 +54,7 @@ type personalPlan struct {
 	Resume string `json:"resume,omitempty"`
 }
 type personalAccount struct {
+	Kyce        map[string]*kyceMirror       `json:"kyce,omitempty"`
 	Effects     map[string]string            `json:"effects,omitempty"`
 	Watches     map[string]personalMailWatch `json:"watches"`
 	Attachments []personalAttachment         `json:"attachments,omitempty"`

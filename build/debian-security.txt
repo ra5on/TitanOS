@@ -1,7 +1,13 @@
-Debian updates for the image of TitanOS 1.67.0 (latest release 1.83.0).
+Debian updates for the image of TitanOS 1.84.0 (latest release 1.85.0).
 A full release (not an app release) brings them.
-Checked on 2026-12-05.
+Checked on 2026-12-06.
 
-libssl3t64: 3.5.9-1~deb13u1 -> 3.5.10-1~deb13u1
-openssl: 3.5.9-1~deb13u1 -> 3.5.10-1~deb13u1
-openssl-provider-legacy: 3.5.9-1~deb13u1 -> 3.5.10-1~deb13u1
+ffmpeg: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libavcodec61: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libavdevice61: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libavfilter10: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libavformat61: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libavutil59: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libpostproc58: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libswresample5: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+libswscale8: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
