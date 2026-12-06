@@ -87,9 +87,14 @@ async function prefs(changes) {
 function drawBar() {
   const pick = btn("", agentsPicker, "plain agent");
   pick.append(make("span", "truncate", agent().name), glyph("down"));
-  const menuButton = ico("menu", "Menü öffnen", () => openDrawer());
+  // Wide window with the rail folded away: the same button brings it back.
+  const folded = wide() && document.body.classList.contains("railfolded");
+  const menuButton = folded
+    ? ico("sidebar", "Seitenleiste ausklappen", () => foldRail(false))
+    : ico("menu", "Menü öffnen", () => openDrawer());
+  // In a wide window the menu is a column beside the chat; no button for it.
   bar.replaceChildren(
-    menuButton,
+    ...(wide() && !folded ? [] : [menuButton]),
     [0, 2].includes(tab) ? pick : make("h1", "", labels[tab]),
     make("span", "grow"),
   );
@@ -105,9 +110,10 @@ function drawBar() {
 function badges() {
   bar.firstChild?.classList.toggle(
     "alert",
-    jobs.some((j) => j.status === "waiting") || S.facts.length > 0,
+    !wide() && (jobs.some((j) => j.status === "waiting") || S.facts.length > 0),
   );
-  if (drawer.open) updateThreads();
+  if (wide() && S) buildRail();
+  if (menuShown()) updateThreads();
 }
 function go(n) {
   if (n !== 0 && document.body.classList.contains("quick"))

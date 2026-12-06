@@ -5,10 +5,14 @@
 	// colour of the gradient for details.
 	// 1.42 (§127): the program symbols are Phosphor's solid forms (MIT,
 	// scripts/phosphor-icons.mjs), white on the program's gradient. Only the
-	// agent keeps its own core with rings (owner 15 Nov 2026).
+	// agent keeps its own symbol: since 1.88 the flame figure of Kyce.
 	const GLYPHS: Record<string, string> = {
+		// 1.88 (owner 6 Dec 2026): Kyce's own figure, the flame (shape "Flamme"
+		// of motion-shapes.js) with its upright gradient and eyes, as in Kyce.
 		agent:
-			'<circle cx="12" cy="12" r="3.7" fill="#f2915f"/><circle cx="10.8" cy="10.7" r="1.3" fill="#ffd9bf" fill-opacity=".8"/><path d="M12 5.2a6.8 6.8 0 0 1 6.4 4.5M12 18.8a6.8 6.8 0 0 1-6.4-4.5" stroke="#e07a4c" stroke-width="1.9" fill="none" stroke-linecap="round"/><path d="M20.3 12a8.3 8.3 0 0 1-2.4 5.9M3.7 12a8.3 8.3 0 0 1 2.4-5.9" stroke="#e07a4c" stroke-opacity=".6" stroke-width="1" fill="none" stroke-linecap="round"/>',
+			'<defs><linearGradient id="kyce-flame" x1="0" y1="50" x2="0" y2="-48" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#7d3518"/><stop offset=".5" stop-color="#e8622c"/><stop offset="1" stop-color="#f2a789"/></linearGradient></defs>' +
+			'<g transform="translate(12 13.4) scale(.19)"><path d="M-46 0 C-45 -20 -35 -34 -27 -33 C-20 -32 -25 -23 -18 -24 C-7 -27 8 -38 5 -51 C4 -63 27 -50 33 -31 C41 -9 52 -12 45 16 C39 56 -49 60 -46 0Z" fill="url(#kyce-flame)"/>' +
+			'<rect x="-17" y="-10" width="10" height="20" rx="5" fill="#141a26"/><rect x="7" y="-10" width="10" height="20" rx="5" fill="#141a26"/></g>',
 	};
 	export const GRADIENTS: Record<string, [string, string]> = {
 		blue: ['#5aa9ff', '#1f6fe0'],

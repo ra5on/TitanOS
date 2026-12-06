@@ -4,7 +4,7 @@ const projectOf = (t = thread) => (t?.startsWith("p_") ? t.split("_")[1] : "");
 
 async function projectsList() {
   const list = await api("projects");
-  sheet("Projekte", () => openDrawer());
+  sheet("Projekte", toDrawer);
   C.append(
     sub(
       "Ein Projekt sammelt Liste, Notizen und eigene Chats. Kyce kennt darin den Stand, hakt auf Zuruf ab („Bremsen sind fertig“) und fragt nach, wenn länger nichts passiert ist.",

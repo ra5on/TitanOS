@@ -83,6 +83,14 @@ if (nas) {
   };
 }
 if (!nas) {
+  // 1.88: the phone's Kyce inside TitanOS. "TitanOS" (open the NAS) makes no
+  // sense here; the TitanOS tools are in the bar of the window.
+  const phoneBar = drawBar;
+  drawBar = () => {
+    phoneBar();
+    for (const b of bar.querySelectorAll("button"))
+      if (b.textContent.trim() === "TitanOS") b.remove();
+  };
   const fallbackPick = pick;
   pick = async (mode, opts) => {
     if (mode !== "contact") return fallbackPick(mode, opts);

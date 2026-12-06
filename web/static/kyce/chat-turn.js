@@ -282,3 +282,10 @@ function fit() {
   entry.style.height = entry.scrollHeight + "px";
 }
 entry.oninput = fit;
+// With a keyboard and mouse (a TitanOS window, Android desktop mode): Enter sends, Shift+Enter
+// starts a new line. On a touch screen Enter stays a new line, as before.
+entry.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing || !matchMedia("(pointer: fine)").matches) return;
+  e.preventDefault();
+  if (entry.value.trim()) safe(send)();
+});

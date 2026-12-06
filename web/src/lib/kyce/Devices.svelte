@@ -1,51 +1,41 @@
 <script lang="ts">
-	import type { Args, Phone, Peer, Call } from './records.ts';
+	// 1.88: no choice of device. The bar shows which phone Kyce shares
+	// everything with, what still waits for it, and the TitanOS tools.
+	import type { Phone, Peer, Call } from './records.ts';
 	import type { State } from '../personal-agent/api.ts';
 	import KillSwitch from '../personal-agent/KillSwitch.svelte';
 	import AndroidApps from '../../routes/account/AndroidApps.svelte';
+	import Storage from './Storage.svelte';
 	let {
 		snapshot,
-		devices,
+		phone,
 		peer,
 		online,
-		selected,
 		notice,
-		choose,
 		load,
-		retry,
 		withdraw,
 		refresh,
-		post,
 		tr,
 		localApp,
 		standalone,
 		advanced = $bindable(),
 		panel = $bindable(),
-		deadline = $bindable(),
-		extra = $bindable(),
-		hold = $bindable(),
 	}: {
 		snapshot: State;
-		devices: Phone[];
+		phone?: Phone;
 		peer?: Peer;
 		online?: boolean;
-		selected: string;
 		notice: string;
-		choose: (id: string) => void;
 		load: () => void;
-		retry: (c: Call) => void;
 		withdraw: (c: Call, method?: string) => void;
 		refresh: () => void;
-		post: (v: Args) => void;
 		tr: (de: string, en: string) => string;
 		localApp: boolean;
 		standalone: boolean;
 		advanced: boolean;
 		panel: string;
-		deadline: string;
-		extra: string[];
-		hold: boolean;
 	} = $props();
+	const waiting = $derived(peer?.pending?.length ?? 0);
 	function description(c?: Call) {
 		return c?.method === 'submit'
 			? String(c.args.question)
@@ -53,168 +43,198 @@
 				? tr('Entscheidung', 'Decision')
 				: tr('Einstellungen', 'Settings');
 	}
+	const toggle = (name: string) => (panel = panel === name ? '' : name);
 </script>
 
-<nav class="kybar pa-ui" aria-label="Kyce">
-	<select
-		aria-label={tr('Gerät', 'Device')}
-		value={selected}
-		onchange={(e) => choose(e.currentTarget.value)}
+{#snippet entries()}
+	<button
+		onclick={() => {
+			advanced = !advanced;
+			panel = '';
+		}}>{advanced ? 'Kyce' : tr('TitanOS-Werkzeuge', 'TitanOS tools')}</button
 	>
-		<option value="">Kyce · TitanOS</option>
-		{#each devices as d}<option value={d.id}>{d.name} · {d.online ? 'online' : 'offline'}</option
-			>{/each}
-	</select>
-	{#if !selected}
-		<button
-			onclick={() => {
-				advanced = !advanced;
-				panel = '';
-			}}>{advanced ? 'Kyce' : tr('TitanOS-Werkzeuge', 'TitanOS tools')}</button
+	{#if !localApp && !standalone}
+		<button aria-expanded={panel === 'pair'} onclick={() => toggle('pair')}
+			>{tr('Verbindungen', 'Connections')}</button
 		>
-		{#if !localApp && !standalone}<button onclick={() => (panel = panel === 'pair' ? '' : 'pair')}
-				>{tr('Verbindungen', 'Connections')}</button
-			>{/if}
-	{:else if peer}
-		<button
-			onclick={() => {
-				panel = '';
-				post({ people: true });
-			}}>{tr('Kontaktregeln', 'Contact rules')}</button
-		>
-		<button onclick={() => (panel = panel === 'queue' ? '' : 'queue')}
-			>{tr('Abgleich', 'Sync')} · {peer.pending?.length || 0}</button
-		>
-		<button onclick={() => (panel = panel === 'targets' ? '' : 'targets')}
-			>{tr('Ziele & Frist', 'Targets & deadline')} · {extra.length + 1}</button
+		<button aria-expanded={panel === 'storage'} onclick={() => toggle('storage')}
+			>{tr('Speicherort', 'Storage')}</button
 		>
 	{/if}
-	{#if !advanced}<KillSwitch compact kill={snapshot.settings.kill} onchange={refresh} />{/if}
-</nav>
-{#if notice}<p role="status">{notice}</p>{/if}
-{#if panel}
-	<section class="kypanel">
-		<button class="dismiss" onclick={() => (panel = '')}>{tr('Schließen', 'Close')}</button>
-		{#if panel === 'pair'}<AndroidApps onchange={load} />
-		{:else if panel === 'targets'}
-			<h3>{tr('Auftrag zusätzlich ausführen auf', 'Also run on')}</h3>
-			<button onclick={() => (extra = devices.filter((d) => d.id !== selected).map((d) => d.id))}
-				>{tr('Alle Handys', 'All phones')}</button
+{/snippet}
+
+<div class="kywrap">
+	<nav class="kybar pa-ui" aria-label="Kyce">
+		{#if phone}
+			<button
+				class="status"
+				aria-expanded={panel === 'queue'}
+				onclick={() => toggle('queue')}
+				title={tr('Abgleich mit dem Handy', 'Sync with the phone')}
 			>
-			{#each devices.filter((d) => d.id !== selected) as d}<label
-					><input type="checkbox" value={d.id} bind:group={extra} />{d.name}</label
-				>{/each}
-			<label
-				>{tr('Ohne Frist unbegrenzt warten', 'Wait indefinitely unless a deadline is set')}<input
-					type="datetime-local"
-					bind:value={deadline}
-				/></label
-			>
-			<label
-				><input type="checkbox" bind:checked={hold} />{tr(
-					'Diesen Auftrag vor der Übergabe erneut bestätigen',
-					'Confirm this job before handover',
-				)}</label
-			>
-		{:else if peer}
-			<h3>{devices.find((d) => d.id === selected)?.name} · {online ? 'online' : 'offline'}</h3>
-			<p>
-				{tr('Letzter gespeicherter Stand', 'Last saved snapshot')} · {new Date(
-					peer.updated,
-				).toLocaleString()}
-			</p>
-			{#each peer.pending || [] as c}
+				<span class="dot" class:on={online} aria-hidden="true"></span>
+				{phone.name} · {online
+					? tr('verbunden', 'connected')
+					: tr('nicht erreichbar', 'unreachable')}
+				{#if waiting}· {waiting} {tr('wartet', 'waiting')}{/if}
+			</button>
+		{/if}
+		<span class="grow"></span>
+		<!-- Wide: the three entries side by side; narrow: one button opens them as a list. -->
+		<span class="wide-only">{@render entries()}</span>
+		<button class="narrow-only" aria-expanded={panel === 'menu'} onclick={() => toggle('menu')}
+			>TitanOS ▾</button
+		>
+		{#if !advanced}<KillSwitch compact kill={snapshot.settings.kill} onchange={refresh} />{/if}
+	</nav>
+	{#if notice}<p class="kynotice" role="status">{notice}</p>{/if}
+	{#if panel}
+		<section class="kypanel">
+			<button class="dismiss" onclick={() => (panel = '')}>{tr('Schließen', 'Close')}</button>
+			{#if panel === 'menu'}<div class="menu">{@render entries()}</div>
+			{:else if panel === 'pair'}<AndroidApps onchange={load} />
+			{:else if panel === 'storage'}<Storage {tr} />
+			{:else if panel === 'queue' && phone}
+				<h3>
+					{phone.name} · {online
+						? tr('verbunden', 'connected')
+						: tr('nicht erreichbar', 'unreachable')}
+				</h3>
 				<p>
-					{description(c)} · {c.claimed
-						? tr('Wartet auf Bestätigung', 'Awaiting receipt')
-						: tr('Wartet auf Handy', 'Waiting for phone')}
-					{#if c.hold}<button disabled={!online} onclick={() => withdraw(c, 'release')}
-							>{tr('Freigeben', 'Approve')}</button
-						>{/if}
-					{#if !c.claimed}<button onclick={() => withdraw(c)}
-							>{tr('Zurückziehen', 'Withdraw')}</button
-						>{/if}
+					{tr(
+						'Chats, Kontaktregeln, Einstellungen und Wissen gleichen sich automatisch ab. Aufträge für das Handy warten hier, bis es erreichbar ist.',
+						'Chats, contact rules, settings and knowledge sync by themselves. Jobs for the phone wait here until it is reachable.',
+					)}
 				</p>
-			{/each}
-			{#each (peer.receipts || []).slice().reverse() as r}
-				<p>
-					{description(r.command)} · {r.error ||
-						(r.command?.method === 'prefs' && !peer.caps.notificationAccess
-							? tr(
-									'Übernommen · Benachrichtigungszugriff prüfen',
-									'Saved · check notification access',
-								)
-							: r.command?.method === 'prefs'
+				{#if peer?.updated}
+					<p>
+						{tr('Zuletzt abgeglichen', 'Last synced')} · {new Date(peer.updated).toLocaleString()}
+					</p>
+				{/if}
+				{#each peer?.pending || [] as c}
+					<p>
+						{description(c)} · {c.claimed
+							? tr('Das Handy arbeitet daran', 'The phone is working on it')
+							: tr('Wartet auf das Handy', 'Waiting for the phone')}
+						{#if !c.claimed}<button onclick={() => withdraw(c)}
+								>{tr('Zurückziehen', 'Withdraw')}</button
+							>{/if}
+					</p>
+				{/each}
+				{#each (peer?.receipts || []).slice().reverse() as r}
+					<p>
+						{description(r.command)} · {r.error ||
+							(r.command?.method === 'prefs'
 								? tr('Auf dem Handy aktiv', 'Active on phone')
 								: tr('Vom Handy übernommen', 'Accepted by phone'))}
-				</p>
-				{#if r.error && r.command?.method === 'prefs'}
-					{@const c = r.command}
-					<details>
-						<summary>{tr('Welche Fassung soll gelten?', 'Which version should apply?')}</summary>
-						<b>{tr('Am Handy', 'On phone')}</b>
-						<pre>{JSON.stringify(
-								Object.fromEntries(Object.keys(c.args).map((k) => [k, peer?.state.prefs[k]])),
-								null,
-								2,
-							)}</pre>
-						<b>TitanOS</b>
-						<pre>{JSON.stringify(c.args, null, 2)}</pre>
-						<button onclick={() => (panel = '')}
-							>{tr('Handyfassung behalten', 'Keep phone version')}</button
-						>
-						<button onclick={() => retry(c)}
-							>{tr('TitanOS-Fassung verwenden', 'Use TitanOS version')}</button
-						>
-					</details>
-				{/if}
-			{/each}
-		{/if}
-	</section>
-{/if}
+					</p>
+				{/each}
+			{/if}
+		</section>
+	{/if}
+</div>
 
 <style>
+	.kywrap {
+		display: contents;
+	}
+	.kybar {
+		container-type: inline-size;
+	}
+	.wide-only {
+		display: contents;
+	}
+	.narrow-only {
+		display: none;
+	}
+	@container (max-width: 620px) {
+		.wide-only {
+			display: none;
+		}
+		.narrow-only {
+			display: inline-block;
+		}
+	}
+	.menu {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.4rem;
+	}
 	.kybar {
 		display: flex;
 		align-items: center;
-		gap: 0.45rem;
-		padding: 0.45rem 0.65rem;
-		flex-wrap: wrap;
+		gap: 0.4rem;
+		padding: 0.35rem 0.6rem;
+		flex-wrap: nowrap;
 		background: var(--surface);
 		border-bottom: 1px solid var(--border);
 	}
+	.grow {
+		flex: 1;
+	}
+	.kybar > button,
+	.kybar :global(button) {
+		flex: none;
+	}
+	.kybar .status {
+		flex: 0 1 auto;
+	}
 	.kybar button,
-	.kybar select,
 	.kypanel button {
 		max-width: 100%;
 		color: inherit;
 		background: var(--chip, var(--surface));
 		border: 1px solid var(--border);
 		border-radius: 2rem;
-		padding: 0.4rem 0.7rem;
+		padding: 0.35rem 0.7rem;
 		cursor: pointer;
 		font: inherit;
-		font-size: 0.875rem;
+		font-size: 0.85rem;
+		text-align: left;
+		overflow-wrap: anywhere;
 	}
-	.kybar select {
-		max-width: min(16rem, 40vw);
+	.kybar .status {
 		min-width: 0;
+		flex: 0 1 auto;
+		line-height: 1.25;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		background: transparent;
+		border-color: transparent;
+	}
+	.kybar .status:hover {
+		border-color: var(--border);
+	}
+	.dot {
+		width: 0.55rem;
+		height: 0.55rem;
+		flex: none;
+		border-radius: 50%;
+		border: 2px solid var(--text-muted, currentColor);
+	}
+	.dot.on {
+		background: var(--success, #2f9e5b);
+		border-color: var(--success, #2f9e5b);
+	}
+	.kynotice {
+		margin: 0;
+		padding: 0.4rem 0.8rem;
+		overflow-wrap: anywhere;
 	}
 	.kypanel {
 		overflow: auto;
-		max-height: 44%;
+		max-height: 50%;
 		padding: 0.75rem 1rem;
 		background: var(--surface);
+		border-bottom: 1px solid var(--border);
 		overflow-wrap: anywhere;
 	}
-	.kypanel label {
-		display: block;
-		margin: 0.5rem 0;
+	.kypanel p {
+		margin: 0.4rem 0;
 	}
 	.dismiss {
 		float: right;
-	}
-	pre {
-		white-space: pre-wrap;
 	}
 </style>

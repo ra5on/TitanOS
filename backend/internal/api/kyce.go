@@ -227,6 +227,8 @@ func (s *Server) registerKyce(mux *routeMux) {
 	register("POST /api/v1/kyce/model", true)
 	register("POST /api/v1/kyce/sync", true)
 	register("POST /api/v1/kyce/queue/{id}", false)
+	mux.HandleFunc("GET /api/v1/kyce/storage", s.requireAdmin(s.handleKyceStorage))
+	mux.HandleFunc("PUT /api/v1/kyce/storage", s.requireAdmin(s.handleKyceStorageSet))
 }
 
 func (h *kyceHub) exchange(w http.ResponseWriter, r *http.Request, key, method string, args json.RawMessage) {

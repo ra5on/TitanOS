@@ -42,6 +42,8 @@ function sheet(title, back) {
   clearPreview();
   // Handlers passed straight to item() get the click event: only a function is a way back.
   backPanel = typeof back === "function" ? back : side && sideMode ? toDrawer : null;
+  // A wide window keeps the menu beside the page: no way back to it needed.
+  if (backPanel === toDrawer && wide()) backPanel = null;
   const heading = make("h2", "", title);
   heading.id = "panelTitle";
   modal.setAttribute("aria-labelledby", "panelTitle");

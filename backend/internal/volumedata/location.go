@@ -20,6 +20,9 @@ import (
 type locationRecord struct {
 	Current string `json:"current"`
 	To      string `json:"to,omitempty"`
+	// Want is the volume the owner chose for the feature (1.88); empty
+	// follows the system data volume. Older versions ignore it.
+	Want string `json:"want,omitempty"`
 }
 
 // Location belongs to exactly one feature of a Home. Its feature mutex
@@ -40,7 +43,7 @@ func NewLocation(store *config.Store, file string) *Location {
 		// First installation. Only claim a volume after validating its mount.
 	case err != nil:
 		l.loadErr = err
-	case !naming.ValidVolume(r.Current) || r.To != "" && (!naming.ValidVolume(r.To) || r.To == r.Current):
+	case !naming.ValidVolume(r.Current) || r.To != "" && (!naming.ValidVolume(r.To) || r.To == r.Current) || r.Want != "" && !naming.ValidVolume(r.Want):
 		l.loadErr = fmt.Errorf("invalid data volume in %s", file)
 	default:
 		l.record = r
@@ -63,6 +66,9 @@ func (l *Location) volume(h *Home, feature, want string) string {
 	state := h.feature(feature)
 	state.mu.Lock()
 	defer state.mu.Unlock()
+	if l.record.Want != "" {
+		want = l.record.Want
+	}
 	if l.loadErr != nil || h.context().Err() != nil || state.moving != nil {
 		return ""
 	}
@@ -85,7 +91,7 @@ func (l *Location) volume(h *Home, feature, want string) string {
 		// validates an existing feature directory without creating one.
 		err := CleanLeftovers(h.MountRoot, target, feature, mounted)
 		if err == nil && l.record.Current == "" {
-			err = l.save(locationRecord{Current: target})
+			err = l.save(locationRecord{Current: target, Want: l.record.Want})
 		}
 		if err == nil {
 			state.cleaned[target] = true
@@ -99,7 +105,7 @@ func (l *Location) volume(h *Home, feature, want string) string {
 	from := l.record.Current
 	if l.record.To == "" {
 		// If this write fails neither volume has been modified.
-		if err := l.save(locationRecord{Current: from, To: target}); err != nil {
+		if err := l.save(locationRecord{Current: from, To: target, Want: l.record.Want}); err != nil {
 			state.retry[target] = h.clock().Add(time.Minute)
 			slog.Warn("unable to record feature volume change", "feature", feature, "err", err)
 			return ""
@@ -123,7 +129,7 @@ func (l *Location) volume(h *Home, feature, want string) string {
 		state.mu.Lock()
 		defer state.mu.Unlock()
 		if err == nil {
-			err = l.save(locationRecord{Current: target})
+			err = l.save(locationRecord{Current: target, Want: l.record.Want})
 		}
 		if err != nil {
 			delay := h.RetryAfter
@@ -140,4 +146,52 @@ func (l *Location) volume(h *Home, feature, want string) string {
 		state.moving = nil
 	})
 	return ""
+}
+
+// Pin records the volume a feature with a Location shall use; "" follows
+// the default volume again. The move itself starts with the next use of the
+// feature, the same way as for a change of the default volume.
+func (h *Home) Pin(feature, volume string) error {
+	l := h.Locations[feature]
+	if l == nil {
+		return ErrUnavailable
+	}
+	if volume != "" && !naming.ValidVolume(volume) {
+		return fmt.Errorf("invalid volume %q", volume)
+	}
+	state := h.feature(feature)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if l.loadErr != nil {
+		return l.loadErr
+	}
+	if l.record.Want == volume {
+		return nil
+	}
+	next := l.record
+	next.Want = volume
+	return l.saveWant(next)
+}
+
+func (l *Location) saveWant(r locationRecord) error {
+	if r.Current == "" {
+		// The record file is only written with a current volume; until then
+		// the choice lives in memory and is written with the first claim.
+		l.record = r
+		return nil
+	}
+	return l.save(r)
+}
+
+// Chosen is the volume chosen with Pin ("" for the default one) and
+// whether the feature's folder is being moved right now.
+func (h *Home) Chosen(feature string) (volume, current string, moving bool) {
+	l := h.Locations[feature]
+	if l == nil {
+		return "", "", false
+	}
+	state := h.feature(feature)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return l.record.Want, l.record.Current, state.moving != nil || l.record.To != ""
 }
