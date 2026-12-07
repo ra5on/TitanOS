@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The panel as Mail, Calendar and Contacts embed it: their selection
 	// (the sources of the former agent panel) becomes Kyce's context.
-	import type { Source } from '#lib/personal-agent/api.ts';
+	import type { Source } from './sources.ts';
 	import KycePanel from './KycePanel.svelte';
 	let {
 		app,

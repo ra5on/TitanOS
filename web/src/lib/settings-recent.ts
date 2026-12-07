@@ -40,7 +40,6 @@ const prefixes: [string, string][] = (
 		['homeassistant/connections', 'homeassistant'],
 		['homeassistant/storage', 'homeassistant'],
 		['homeassistant/undo', 'homeassistant'],
-		['agent/settings', 'agent'],
 		['docker/proxy', 'proxy'],
 		['services', 'services'],
 		['hardware', 'hardware'],

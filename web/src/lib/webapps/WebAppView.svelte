@@ -663,7 +663,7 @@
 	ondragover={dragOver}
 	ondrop={drop}
 >
-	{#if officeDoc && session.services.agent === true && !activeNode() && ['t-word', 't-exel', 't-deck', 't-pdf'].includes(app.id)}
+	{#if officeDoc && session.services.kyce === true && !activeNode() && ['t-word', 't-exel', 't-deck', 't-pdf'].includes(app.id)}
 		{#key JSON.stringify( [app.id, user(), officeDoc.root, officeDoc.path, current?.mtime, binding?.id] )}<OfficeHandoff
 				doc={officeDoc}
 				appId={app.id}

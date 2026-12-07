@@ -2,7 +2,7 @@
 // "Öffnen mit", the clipboard, the commands of bars and menus, and uploads.
 // The state they work on is in files-state.svelte.ts.
 
-import { openPersonalAgent } from '#lib/personal-agent/open.ts';
+import { openKyceWith } from '#lib/kyce-app/handoff.ts';
 import { activeNode } from '#lib/cluster-node.ts';
 import { apiPath } from '#lib/cluster-node.ts';
 import { onMount } from 'svelte';
@@ -485,7 +485,7 @@ export class FilesPage extends FilesState {
 					ref: { root: this.rootId },
 				}));
 				if (sources.length)
-					void openPersonalAgent({
+					void openKyceWith({
 						sources,
 						tool: sources.some((s) => s.kind === 'folder') ? 'office.table' : 'files.read',
 					}).catch((error) => {

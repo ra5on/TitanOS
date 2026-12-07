@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { loadPersonalDraft } from '#lib/personal-agent/pim.ts';
 	// 1.11: a new or changed event of T-Kalender (drafts 05, 06, 43, 44). On
 	// the desktop a window of its own like writing in T-Mail (taskPage), on
 	// the phone a page with the fields one below the other. Title, calendar
@@ -10,10 +9,6 @@
 	// place, notes. Changing one event of a series asks which ones are meant
 	// when saving; the danger zone deletes. A conflict (changed elsewhere)
 	// says so and reads the event again.
-	// 1.13: a draft of the KI-Agent (?agentDraft=<chat>:<entry>, "Öffnen und
-	// bearbeiten") fills the form – a new event, or a change of the event the
-	// draft names (cal, id, occurrence; only the fields that change). It is
-	// text to check: saved only with "Speichern", a series asks as always.
 	// 1.15 (draft 33, compact: the phone and windows under 620 px): a sheet
 	// as at Apple – on top "Abbrechen · Neues Ereignis · Hinzufügen" (changing:
 	// "Abbrechen · Ereignis bearbeiten · Fertig") in place of the buttons of
@@ -90,25 +85,16 @@
 	import DeleteEventDialog from '#lib/pim/cal/DeleteEventDialog.svelte';
 	import ScopeChoices from '#lib/pim/cal/ScopeChoices.svelte';
 	import { shellOfError } from '#lib/pim/shell.ts';
-	import { eventDraftForm, type AgentDraft } from '#lib/agent/drafts.ts';
-	import type { Simple } from '#lib/pim/calendar.ts';
 
 	const phone = $derived(phoneView());
 	const compact = $derived(compactView());
 	/** Compact: the choice sheet open now – the calendar, or the alert at an index (its length: a new one). */
 	let choose = $state<{ kind: 'cal' } | { kind: 'alarm'; at: number } | null>(null);
 	const params = page.url.searchParams;
-	// A draft of a change names its event itself (load() sets these).
-	let editCal = $state(params.get('cal') ?? '');
-	let editId = $state(params.get('id') ?? '');
-	let editOcc = $state(params.get('occurrence') ?? '');
+	const editCal = params.get('cal') ?? '';
+	const editId = params.get('id') ?? '';
+	const editOcc = params.get('occurrence') ?? '';
 	const editing = $derived(!!(editCal && editId));
-	const draftParam = params.get('personalDraft');
-	/** A draft was put in ('applied') or could not be opened ('gone'). */
-	let fromAgent = $state<'' | 'applied' | 'gone'>('');
-	let draftRule: Simple | null = null;
-	let draftScope: Scope | '' = '';
-	let draftZone = $state('');
 	const back = safeBack(params.get('back'));
 	// Without ?date= today in the NAS zone (known once loadNasZone answered).
 	const startDayIn = (zone: string) => {
@@ -121,7 +107,7 @@
 		const v = params.get('time') ?? '';
 		return /^\d{2}:\d{2}$/.test(v) ? v : '09:00';
 	})();
-	// 1.13 (dragging in the week, later the agent): more of a new event in
+	// 1.13 (dragging in the week): more of a new event in
 	// the address – its end (`end` HH:MM on `endDate` or the start's day) or
 	// length (`duration` in minutes, 1 … 10 080), all day (`allDay=1`, to
 	// `endDate`), place, notes and calendar. Each bounded; anything else is
@@ -232,27 +218,14 @@
 	const own = $derived(calendars.filter((c) => writableCalendar(c)));
 	// New events in the NAS zone (/calendar/access), the browser's without one.
 	let nasZone = $state(viewZone());
-	const zone = $derived(editing ? (event?.timezone ?? '') : draftZone || nasZone);
+	const zone = $derived(editing ? (event?.timezone ?? '') : nasZone);
 	const dirty = $derived(JSON.stringify(form) !== initial);
 
 	async function load() {
 		loading = true;
 		loadError = '';
 		try {
-			let got: AgentDraft | null;
-			[calendars, nasZone, got] = await Promise.all([
-				loadCalendars(),
-				loadNasZone(),
-				draftParam ? loadPersonalDraft(draftParam) : Promise.resolve(null),
-			]);
-			const draft = got?.app === 'calendar' && got.kind === 'event' ? got : null;
-			if (draftParam && !draft) fromAgent = 'gone';
-			const f = draft?.fields ?? {};
-			if (draft && !editing && typeof f.cal === 'string' && typeof f.id === 'string') {
-				editCal = f.cal;
-				editId = f.id;
-				editOcc = typeof f.occurrence === 'string' ? f.occurrence : '';
-			}
+			[calendars, nasZone] = await Promise.all([loadCalendars(), loadNasZone()]);
 			if (editing) {
 				event = await loadEvent(editCal, editId, editOcc);
 				form = formOf(event);
@@ -263,17 +236,7 @@
 					calendars.find((c) => writableCalendar(c));
 				form = { ...blank(nasZone), calendar: first?.id ?? '' };
 			}
-			// What was there before the draft: the change is what differs from it.
 			initial = JSON.stringify(form);
-			if (draft) {
-				const ids = calendars.filter((c) => writableCalendar(c)).map((c) => c.id);
-				const put = eventDraftForm(form, f, ids);
-				form = put.form;
-				draftRule = put.rule;
-				draftScope = put.scope;
-				if (!editing) draftZone = put.zone;
-				fromAgent = 'applied';
-			}
 			takeDuration();
 		} catch (err) {
 			unavailable = shellOfError(err).kind === 'unavailable';
@@ -402,11 +365,7 @@
 		if (!editing || JSON.stringify(form.alarms) !== JSON.stringify(base.alarms))
 			out.alarms = form.alarms;
 		if (!editing || JSON.stringify(form.repeat) !== JSON.stringify(base.repeat) || timesChanged)
-			// A rule of the agent's draft the form shows only as "custom" goes as it came.
-			out.repeat =
-				form.repeat.kind === 'custom' && draftRule
-					? draftRule
-					: toSimple(form.repeat, form.startDate);
+			out.repeat = toSimple(form.repeat, form.startDate);
 		return out;
 	}
 
@@ -415,7 +374,7 @@
 		conflict = false;
 		if (error) return;
 		if (editing && event?.recurring) {
-			scope = moved ? 'all' : draftScope || 'this';
+			scope = moved ? 'all' : 'this';
 			askScope = true;
 			return;
 		}
@@ -574,11 +533,6 @@
 		onsubmit={(e) => (e.preventDefault(), save())}
 		data-event-form
 	>
-		{#if fromAgent === 'applied'}<p class="notice-warn" role="note" data-agent-draft>
-				{t('agentpim.draft.eventNote')}
-			</p>{:else if fromAgent === 'gone'}<p class="muted" role="status">
-				{t('agentpim.draft.gone')}
-			</p>{/if}
 		{#if note}<p class="notice-warn" role="status">{note}</p>{/if}
 		<div class="row g-first" class:g-last={!compact}>
 			<label class="lbl" class:sr-only={compact} for="t-title">{t('calendar.form.title')}</label>

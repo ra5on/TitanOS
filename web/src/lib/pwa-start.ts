@@ -4,7 +4,7 @@ import { SYSTEM_APPS, appAllowed } from './desktop/apps.ts';
 export function startApps(user: User, services: Record<string, boolean>) {
 	return SYSTEM_APPS.filter(
 		(app) =>
-			['files', 'backup', 'calendar', 'contacts', 'mail', 'agent'].includes(app.id) &&
+			['files', 'backup', 'calendar', 'contacts', 'mail'].includes(app.id) &&
 			appAllowed(app, user.role, services),
 	);
 }

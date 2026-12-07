@@ -79,7 +79,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 			['network', ['network', 'ddns', 'letsencrypt', 'proxy', 'cluster']],
 			['security', ['users', 'access', 'firewall', 'wireguard', 'api']],
 			['hardware', ['hardware', 'energy', 'temperatures', 'power-button', 'ups', 'memory']],
-			['smarthome', ['homeassistant', 'agent', 'kyce', 'speech', 'mcp', 'viewer']],
+			['smarthome', ['homeassistant', 'kyce', 'speech', 'mcp', 'viewer']],
 		],
 	);
 	const fresh = admin
@@ -87,7 +87,6 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 		.filter((e) => e.newSince)
 		.map((e) => e.id);
 	assert.deepEqual(fresh.sort(), [
-		'agent',
 		'cluster',
 		'ddns',
 		'firewall',

@@ -364,14 +364,17 @@ export const SYSTEM_APPS: SystemApp[] = [
 		kind: 'system',
 	},
 	{
+		// 1.92: Kyce, the app per account (docs/KYCE-APP.md). The id stays
+		// "agent" so docks and icon places of the old KI-Agent keep it; the
+		// page shows the account's instance with "Öffnen" and the rights.
 		id: 'agent',
-		label: 'desktop.app.agent',
+		label: 'desktop.app.kyce',
 		glyph: 'agent',
 		gradient: 'ember',
-		href: '/agent',
-		paths: ['/agent', '/settings/agent', '/settings/speech'],
+		href: '/settings/kyce',
+		paths: ['/settings/kyce'],
 		side: [],
-		optIn: true,
+		service: 'kyce',
 		kind: 'system',
 	},
 	{
@@ -560,8 +563,6 @@ const sharedSettings = [
 	'/settings/proxy',
 	'/settings/wireguard',
 	'/settings/viewer',
-	'/settings/agent',
-	'/settings/speech',
 ] as const;
 
 export function canonicalSettingsLink(

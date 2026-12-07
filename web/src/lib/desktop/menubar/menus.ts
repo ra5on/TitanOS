@@ -353,19 +353,6 @@ const PROGRAMS: Record<string, Menu[]> = {
 			cmd('backup.reload', 'menubar.refresh'),
 		]),
 	],
-	agent: [
-		menu('file', 'menubar.menu.file', [
-			cmd('agent.newChat', 'pa.newChat', { keys: 'Alt+Shift+N' }),
-			list('agent.chats', 'pa.chats'),
-			cmd('agent.previousChat', 'pa.previousChat', { keys: 'Alt+Shift+↑' }),
-			cmd('agent.nextChat', 'pa.nextChat', { keys: 'Alt+Shift+↓' }),
-		]),
-		menu('view', 'menubar.menu.view', [
-			{ ...radio('agent.chat', 'pa.chat'), keys: 'Alt+Shift+1' },
-			{ ...radio('agent.jobs', 'pa.jobs'), keys: 'Alt+Shift+2' },
-			{ ...radio('agent.settings', 'pa.settings'), keys: 'Alt+Shift+3' },
-		]),
-	],
 	monitor: [
 		menu('view', 'menubar.menu.view', [
 			...radios('monitor.tab', [
@@ -496,6 +483,10 @@ const PROGRAMS: Record<string, Menu[]> = {
 			sep,
 			go('contacts.go.iphone', 'calendar.side.iphone', '/contacts/iphone'),
 		]),
+	],
+	// 1.92: Kyce, the app per account (docs/KYCE-APP.md).
+	agent: [
+		menu('view', 'menubar.menu.view', [go('agent.go.kyce', 'desktop.app.kyce', '/settings/kyce')]),
 	],
 	// 1.56: Notizen (docs/NOTIZEN.md); the page registers the commands.
 	notes: [
@@ -673,10 +664,10 @@ const DOCS: Record<string, string> = {
 	mail: 'TMAIL.md',
 	calendar: 'KALENDER.md',
 	contacts: 'KALENDER.md',
+	agent: 'KYCE-APP.md',
 	notes: 'NOTIZEN.md',
 	appcenter: 'PLUGINS.md',
 	backup: 'REPLICATION.md',
-	agent: 'AGENT.md',
 	monitor: 'MONITORING.md',
 	logs: 'ACTIVITY.md',
 	planner: 'SCRIPTS.md',

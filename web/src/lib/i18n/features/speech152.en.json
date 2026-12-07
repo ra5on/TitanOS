@@ -1,9 +1,9 @@
 {
-	"speech152.intro": "Speech to text and text to speech through apps of the app store – one choice per direction for the whole NAS: KI-Agent, personal agent and Home Assistant. What is spoken does not leave the NAS.",
+	"speech152.intro": "Speech to text and text to speech through apps of the app store – one choice per direction for the whole NAS: Kyce and Home Assistant. What is spoken does not leave the NAS.",
 	"speech152.choiceSTT": "App for speech to text",
 	"speech152.choiceTTS": "App for text to speech",
-	"speech152.sttGroupDesc": "Listens and writes down: the microphone in the KI-Agent and voice input in Home Assistant.",
-	"speech152.ttsGroupDesc": "Reads aloud: in the KI-Agent and as the voice of Home Assistant.",
+	"speech152.sttGroupDesc": "Listens and writes down: the microphone in Kyce and voice input in Home Assistant.",
+	"speech152.ttsGroupDesc": "Reads aloud: in Kyce and as the voice of Home Assistant.",
 	"speech152.none": "None",
 	"speech152.noneDesc": "This direction is off.",
 	"speech152.managed": "Previous service",

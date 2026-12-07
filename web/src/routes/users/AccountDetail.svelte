@@ -7,7 +7,6 @@
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import DesktopIcon from '#lib/desktop/DesktopIcon.svelte';
 	import Expander from '#lib/components/explorer/Expander.svelte';
-	import AgentAccess from '#lib/personal-agent/AgentAccess.svelte';
 	import KyceRights from '#lib/kyce-app/KyceRights.svelte';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 
@@ -387,8 +386,6 @@
 		{/if}
 	</Expander>
 
-	<!-- 1.78: what the Agent of this account may do beyond its own data. -->
-	<AgentAccess name={account.name} />
 	<!-- 1.92: what the Kyce app of this account may do at most. -->
 	<KyceRights name={account.name} />
 

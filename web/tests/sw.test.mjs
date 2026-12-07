@@ -51,17 +51,6 @@ test('an open or freshly opened window receives the same approval anchor', async
 	assert.deepEqual(sw.opened, ['https://nas.local' + url]);
 });
 
-test('agent message goes to the agent window', async () => {
-	const files = win('https://nas.local/files');
-	const agent = win('https://nas.local/agent?app=1');
-	const sw = load([files, agent]);
-	await click(sw, '/agent?chat=abc');
-	assert.deepEqual(JSON.parse(JSON.stringify(agent.sent)), [
-		{ type: 'open', url: '/agent?chat=abc' },
-	]);
-	assert.equal(files.sent.length, 0);
-});
-
 // PLAN 75-16: without an agent window the tap still lands in the chat: an
 // open TitanOS window (the desktop first) opens the agent; an installed app
 // brought forward by openWindow would keep its page (the home screen).

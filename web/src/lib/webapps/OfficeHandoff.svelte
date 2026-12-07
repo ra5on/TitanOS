@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { i18n, apiErrorText } from '#lib/i18n/index.svelte.ts';
 	import Dialog from '#lib/components/Dialog.svelte';
-	import OfficeTools from '#lib/personal-agent/OfficeTools.svelte';
-	import { openPersonalAgent } from '#lib/personal-agent/open.ts';
-	import type { Source } from '#lib/personal-agent/api.ts';
+	import OfficeTools from './OfficeTools.svelte';
+	import { openKyceWith } from '#lib/kyce-app/handoff.ts';
+	import type { Source } from '#lib/kyce-app/sources.ts';
 	import { onDestroy } from 'svelte';
 	import { editorSelection, regionTitle, type EditorSelection } from './office-selection.ts';
 	import { baseName, type DocRef } from './protocol.ts';
@@ -113,7 +113,7 @@
 					...Object.fromEntries(Object.entries(item).map(([k, v]) => [k, String(v)])),
 				},
 			}));
-			await openPersonalAgent({ sources: parts, tool: 'office.inspect' });
+			await openKyceWith({ sources: parts, tool: 'office.inspect' });
 			close();
 		} catch (e) {
 			error = apiErrorText(e);
@@ -123,9 +123,9 @@
 	}
 </script>
 
-<div class="agent-strip"><button class="btn" disabled={!ready} onclick={show}>Agent</button></div>
+<div class="agent-strip"><button class="btn" disabled={!ready} onclick={show}>Kyce</button></div>
 {#if open}
-	<Dialog title={de ? 'Mit Agent bearbeiten' : 'Edit with Agent'} onclose={close}>
+	<Dialog title={de ? 'Mit Kyce bearbeiten' : 'Edit with Kyce'} onclose={close}>
 		<p>{baseName(doc.path)}</p>
 		{#if dirty || editor?.status === 'dirty'}
 			<p role="status">
@@ -197,7 +197,7 @@
 			<button
 				class="btn btn-primary"
 				disabled={blocked || working || (editor?.status !== 'selected' && !valid)}
-				onclick={handoff}>{de ? 'Auswahl im Agent öffnen' : 'Open selection in Agent'}</button
+				onclick={handoff}>{de ? 'Auswahl in Kyce öffnen' : 'Open selection in Kyce'}</button
 			>
 		</div>
 	</Dialog>

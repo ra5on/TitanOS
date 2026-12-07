@@ -8,7 +8,7 @@
 //   opens with something instead of an error when the NAS cannot be
 //   reached. Only an allow-list is kept (host name, the account and its
 //   role, the state of system, volumes and backups, the switched-on
-//   services, the titles of the agent's chats) – never file names, mails,
+//   services) – never file names, mails,
 //   camera pictures, messages or what a chat says. It lives in this
 //   browser's localStorage per account and goes on logout, when the session
 //   ends and when another account logs in. Written by the top window only
@@ -47,7 +47,6 @@ export type OfflineVolume = {
 	mounted: boolean;
 };
 export type OfflineBackup = { name: string; lastRun?: string; lastOk?: boolean; running: boolean };
-export type OfflineChat = { id: string; title: string; updated: string; state: string };
 
 export type OfflineSnapshot = {
 	v: 1;
@@ -64,7 +63,6 @@ export type OfflineSnapshot = {
 	volumes?: { at: number; list: OfflineVolume[] };
 	backups?: { at: number; list: OfflineBackup[] };
 	services?: Record<string, boolean>;
-	chats?: { at: number; list: OfflineChat[] };
 };
 
 function top(): boolean {
@@ -188,7 +186,6 @@ function noteSession(s: SessionAnswer) {
 				delete c.system;
 				delete c.volumes;
 				delete c.backups;
-				delete c.chats;
 			}
 		},
 		true,
@@ -276,25 +273,6 @@ export function noteForOffline(path: string, data: unknown) {
 				) as Record<string, boolean>;
 			});
 			return;
-		case '/agent/chats': {
-			// Titles only: no preview of what a chat says.
-			const list = Array.isArray(d.chats) ? (d.chats as Record<string, unknown>[]) : [];
-			save('chats', (c) => {
-				c.chats = {
-					at,
-					list: list
-						.filter((x) => !x.archived && !x.author)
-						.slice(0, 15)
-						.map((x) => ({
-							id: str(x.id),
-							title: str(x.title),
-							updated: str(x.updated),
-							state: str(x.state),
-						})),
-				};
-			});
-			return;
-		}
 	}
 }
 

@@ -19,7 +19,7 @@
 	import { tick } from 'svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import NasPicker from '#lib/components/agent/NasPicker.svelte';
+	import NasPicker from '#lib/components/NasPicker.svelte';
 	import { thumbnailURL } from '#lib/file-actions.ts';
 	import { i18n, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import { nasFileOf } from '#lib/tmail/api.ts';

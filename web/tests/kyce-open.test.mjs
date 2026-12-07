@@ -10,7 +10,12 @@ const decode = (path) => {
 test('Kyce opens with ids only, as base64url, at most 20 items', () => {
 	assert.equal(kycePath(), '/');
 	assert.equal(kycePath({ from: 'mail', items: [] }), '/');
-	const items = Array.from({ length: 25 }, (_, i) => ({ kind: 'mail', id: 'b/INBOX/' + i, label: 'Größe ü', ref: { uid: String(i) } }));
+	const items = Array.from({ length: 25 }, (_, i) => ({
+		kind: 'mail',
+		id: 'b/INBOX/' + i,
+		label: 'Größe ü',
+		ref: { uid: String(i) },
+	}));
 	const path = kycePath({ from: 'mail', items });
 	assert.match(path, /^\/\?ctx=[A-Za-z0-9_-]+$/);
 	const ctx = decode(path);

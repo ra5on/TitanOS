@@ -1,9 +1,9 @@
 {
-	"speech152.intro": "Sprache zu Text und Text zu Sprache über Apps aus dem App-Center – je Richtung eine Wahl für das ganze NAS: KI-Agent, persönlicher Agent und Home Assistant. Was gesprochen wird, verlässt das NAS nicht.",
+	"speech152.intro": "Sprache zu Text und Text zu Sprache über Apps aus dem App-Center – je Richtung eine Wahl für das ganze NAS: Kyce und Home Assistant. Was gesprochen wird, verlässt das NAS nicht.",
 	"speech152.choiceSTT": "App für Sprache zu Text",
 	"speech152.choiceTTS": "App für Text zu Sprache",
-	"speech152.sttGroupDesc": "Hört zu und schreibt mit: Mikrofon im KI-Agenten und Spracheingabe in Home Assistant.",
-	"speech152.ttsGroupDesc": "Liest vor: im KI-Agenten und als Stimme von Home Assistant.",
+	"speech152.sttGroupDesc": "Hört zu und schreibt mit: Mikrofon in Kyce und Spracheingabe in Home Assistant.",
+	"speech152.ttsGroupDesc": "Liest vor: in Kyce und als Stimme von Home Assistant.",
 	"speech152.none": "Keine",
 	"speech152.noneDesc": "Diese Richtung ist aus.",
 	"speech152.managed": "Bisheriger Dienst",

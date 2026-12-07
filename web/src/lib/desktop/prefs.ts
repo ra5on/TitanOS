@@ -17,8 +17,6 @@ export type WidgetKind =
 	| 'clock'
 	| 'homeassistant'
 	| 'tasks'
-	/** 0.92: the KI-Agent – what waits, what runs, a field to ask. */
-	| 'agent'
 	| 'igpu'
 	| 'npu'
 	| 'gpu'
@@ -37,7 +35,6 @@ export const WIDGET_KINDS: WidgetKind[] = [
 	'clock',
 	'homeassistant',
 	'tasks',
-	'agent',
 	'igpu',
 	'npu',
 	'gpu',
@@ -140,7 +137,6 @@ export const DOCK_DEFAULT_PINNED = [
 	'app:files',
 	'app:docker',
 	'app:vms',
-	'app:agent',
 	'app:monitor',
 	'app:settings',
 ];

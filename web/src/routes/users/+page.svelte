@@ -8,7 +8,7 @@
 	import PasswordDialog from '#lib/components/PasswordDialog.svelte';
 	import { apiErrorText, errorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { agentDataText, sanitizeAgentData, type AgentData } from '#lib/account-agent-data.ts';
+	import { accountDataText, sanitizeAccountData, type AccountData } from '#lib/account-data.ts';
 	import {
 		ACCOUNT_STATUS_FILTERS,
 		filterAccounts,
@@ -101,25 +101,27 @@
 		load();
 	});
 
-	// 1.03: the delete dialog names what goes with the account of the
-	// KI-Agent. Asked when it opens; an answer for another account (a
+	// 1.03: the delete dialog names what goes with the account (mailboxes,
+	// events, contacts, reminders). Asked when it opens; an answer for another account (a
 	// dialog closed and opened again) does not count. A NAS without the
 	// route (404) or any other failure: the dialog without this list.
-	let agentData = $state<{ name: string; data: AgentData | null; loading: boolean } | null>(null);
+	let accountData = $state<{ name: string; data: AccountData | null; loading: boolean } | null>(
+		null,
+	);
 	$effect(() => {
 		const name = dialog?.kind === 'delete' ? dialog.name : '';
 		if (!name) {
-			agentData = null;
+			accountData = null;
 			return;
 		}
 		let gone = false;
-		agentData = { name, data: null, loading: true };
-		api.get<unknown>(`/users/${encodeURIComponent(name)}/agent-data`).then(
+		accountData = { name, data: null, loading: true };
+		api.get<unknown>(`/users/${encodeURIComponent(name)}/account-data`).then(
 			(raw) => {
-				if (!gone) agentData = { name, data: sanitizeAgentData(raw), loading: false };
+				if (!gone) accountData = { name, data: sanitizeAccountData(raw), loading: false };
 			},
 			() => {
-				if (!gone) agentData = { name, data: null, loading: false };
+				if (!gone) accountData = { name, data: null, loading: false };
 			},
 		);
 		return () => {
@@ -503,18 +505,17 @@
 		{#if reached.length}<p class="text">
 				{t('users.deleteShares', { shares: reached.map((entry) => entry.name).join(', ') })}
 			</p>{/if}
-		{#if agentData?.name === name && agentData.loading}
-			<p class="text muted" role="status">{t('users.agentData.loading')}</p>
-		{:else if agentData?.name === name && agentData.data}
-			{@const parts = agentDataText(agentData.data)}
-			<div class="agent-data" data-agent-data>
+		{#if accountData?.name === name && accountData.loading}
+			<p class="text muted" role="status">{t('users.accountData.loading')}</p>
+		{:else if accountData?.name === name && accountData.data}
+			{@const parts = accountDataText(accountData.data)}
+			<div class="account-data" data-account-data>
 				{#if parts.deleted.length}
-					<p class="text">{t('users.agentData.title')}</p>
+					<p class="text">{t('users.accountData.title')}</p>
 					<ul class="text">
 						{#each parts.deleted as line (line)}<li>{line}</li>{/each}
 					</ul>
 				{/if}
-				{#if parts.kept}<p class="text">{parts.kept}</p>{/if}
 				{#if parts.note}<p class="text muted">{parts.note}</p>{/if}
 			</div>
 		{/if}
@@ -741,16 +742,16 @@
 	.text {
 		font-size: var(--text-md);
 	}
-	.agent-data {
+	.account-data {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1-5);
 	}
-	.agent-data p,
-	.agent-data ul {
+	.account-data p,
+	.account-data ul {
 		margin: 0;
 	}
-	.agent-data ul {
+	.account-data ul {
 		padding-left: 1.25rem;
 	}
 	/* 1.81 (mobile review): by touch "Neues Konto" is at least 44 px high. */

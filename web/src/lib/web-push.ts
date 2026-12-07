@@ -2,14 +2,13 @@
 // service worker /sw.js shows what the NAS sends; this module registers it
 // and subscribes the browser with the key of the NAS.
 import { api } from './api.ts';
-import { agentAppMode } from './agent-app.ts';
 
 export type PushDevice = {
 	id: string;
 	name: string;
 	service: string;
 	created: string;
-	/** Kinds switched off: 'nas' (TitanOS), 'agent' (KI-Agent), PLAN 59; 'camera' (the cameras' messages), PLAN 82-3. */
+	/** Kinds switched off: 'nas' (TitanOS), 'agent' (Kyce), PLAN 59; 'camera' (the cameras' messages), PLAN 82-3. */
 	off?: string[];
 	priorityOnly?: boolean;
 	/** 1.07: the app the device subscribed in; older NAS send none (TitanOS). */
@@ -30,18 +29,9 @@ export const PUSH_GROUPS = [
 	'other',
 ] as const;
 
-/** The app a device subscribes in (1.07): on the iPhone the KI-Agent on
- *  the home screen is a container of its own with its own subscription. */
+/** The app a device subscribed in (1.07): until 1.91 the KI-Agent on the
+ *  iPhone's home screen had a subscription of its own ('agent'). */
 export type PushApp = 'titanos' | 'agent';
-
-/** The app this page runs as: the agent's own installed app, else TitanOS. */
-export function pushApp(): PushApp {
-	try {
-		return agentAppMode(new URL(location.href)) ? 'agent' : 'titanos';
-	} catch {
-		return 'titanos';
-	}
-}
 
 /** Registers the service worker where browsers allow one (HTTPS or localhost). */
 export function registerServiceWorker(): void {
@@ -124,11 +114,7 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
 }
 
 /** Asks for permission, subscribes this browser and tells the NAS. */
-export async function subscribe(
-	publicKey: string,
-	name: string,
-	app: PushApp = pushApp(),
-): Promise<PushDevice> {
+export async function subscribe(publicKey: string, name: string): Promise<PushDevice> {
 	if ((await Notification.requestPermission()) !== 'granted') throw new Error('denied');
 	const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
 	await navigator.serviceWorker.ready;
@@ -151,43 +137,8 @@ export async function subscribe(
 		userVisibleOnly: true,
 		applicationServerKey: keyBytes(publicKey),
 	});
-	// The agent's own app says so: the agent's chats then open there (1.07).
 	return api.post<PushDevice>('/notifications/push', {
 		name,
 		subscription: subscription.toJSON(),
-		...(app === 'agent' ? { app } : {}),
 	});
-}
-
-/** The chat of a notification of the KI-Agent ("agent-<chat>"), or ''. */
-export function agentTag(tag: string): string {
-	return /^agent-[a-f0-9]{16}$/.test(tag) ? tag.slice(6) : '';
-}
-
-/**
- * Removes notifications of the KI-Agent for chats that are read by now,
- * here or on another device (PLAN 48). iOS allows no silent push that
- * could do this at once, so it happens when TitanOS or the agent opens.
- * With `chat` only that chat's notifications go, without asking the NAS.
- */
-export async function clearAgentNotifications(chat?: string): Promise<void> {
-	if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-	try {
-		const registration = await navigator.serviceWorker.getRegistration('/');
-		if (!registration?.getNotifications) return;
-		const jobID = (tag: string) => /^personal-agent-([a-zA-Z0-9_-]{8,80})$/.exec(tag)?.[1] ?? '';
-		const shown = (await registration.getNotifications()).filter((n) => jobID(n.tag ?? ''));
-		if (!shown.length) return;
-		let read: (id: string) => boolean = (id) => id === chat;
-		if (!chat) {
-			const list = await api.get<{ jobs: { id: string; seen: boolean }[] }>(
-				'/personal-agent/activity',
-			);
-			const seen = new Set(list.jobs.filter((j) => j.seen).map((j) => j.id));
-			read = (id) => seen.has(id);
-		}
-		for (const n of shown) if (read(jobID(n.tag))) n.close();
-	} catch {
-		// Without the agent or the API the notifications simply stay.
-	}
 }

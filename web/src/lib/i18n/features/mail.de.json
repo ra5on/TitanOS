@@ -247,7 +247,7 @@
 	"error.mail_busy": "Mail ist gerade mit anderen großen Aufträgen beschäftigt (Senden, Anhänge). Versuche es gleich noch einmal.",
 	"error.mail_key_missing": "Der Schlüssel der gespeicherten Mail-Passwörter fehlt auf dem Stick. Stelle ihn aus der Sicherung des Sticks wieder her oder lege die Postfächer neu an.",
 	"error.mail_key_damaged": "Der Schlüssel der gespeicherten Mail-Passwörter ist beschädigt. Stelle ihn aus der Sicherung des Sticks wieder her oder lege die Postfächer neu an.",
-	"users.agentData.mailAccounts": "Mail-Postfächer ({count}) mit Servern, Passwörtern, Signaturen, Regeln und Adressbuch",
+	"users.accountData.mailAccounts": "Mail-Postfächer ({count}) mit Servern, Passwörtern, Signaturen, Regeln und Adressbuch",
 	"mail.limit.wait": "Zu viele Versuche mit neuen Servern oder Verbindungsprüfungen – Mail wartet noch {seconds} s; „Verbindung prüfen“ geht danach wieder.",
 	"mail.list.tooLarge": "Mail zu groß zum Anzeigen",
 	"mail.compose.fromContacts": "Kontakt",

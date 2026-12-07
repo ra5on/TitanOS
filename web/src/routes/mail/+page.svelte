@@ -56,8 +56,8 @@
 	} from '#lib/tmail/store.svelte.ts';
 	import type { ComposeMode, Flags, Message } from '#lib/tmail/types.ts';
 	import AgentPanel from '#lib/kyce-app/KyceSourcesPanel.svelte';
-	import { mailSelection } from '#lib/personal-agent/pim.ts';
-	import AgentSheet from '#lib/components/agent/BottomSheet.svelte';
+	import { mailSelection } from '#lib/kyce-app/sources.ts';
+	import AgentSheet from '#lib/components/BottomSheet.svelte';
 	import { session } from '#lib/session.svelte.ts';
 
 	const WIDE = '(min-width: 900px)';

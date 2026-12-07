@@ -335,10 +335,12 @@
 			onclose={() => (renewing = false)}
 			><p>{t('kyceapp.assist.newKeyConfirm')}</p>
 			<div class="dialog-actions">
-				<button class="btn btn-danger" disabled={busy} onclick={() => void saveAssist(assist, true)}
-					>{t('kyceapp.assist.newKey')}</button
-				><button class="btn" disabled={busy} onclick={() => (renewing = false)}
+				<button class="btn" disabled={busy} onclick={() => (renewing = false)}
 					>{t('common.cancel')}</button
+				><button
+					class="btn btn-danger"
+					disabled={busy}
+					onclick={() => void saveAssist(assist, true)}>{t('kyceapp.assist.newKey')}</button
 				>
 			</div></Dialog
 		>{/if}

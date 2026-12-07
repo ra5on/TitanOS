@@ -140,14 +140,6 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 		if cache.serve(w, r, name) {
 			return
 		}
-		// FileServer redirects index.html to the directory. For the
-		// embedded Kyce frame that would load the NAS shell recursively.
-		if name == "kyce/index.html" {
-			if data, err := fs.ReadFile(ui, name); err == nil {
-				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
-				return
-			}
-		}
 		files.ServeHTTP(w, r)
 	})
 }
