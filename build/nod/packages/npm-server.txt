@@ -128,7 +128,7 @@
 @wasm-audio-decoders/common 9.0.7 MIT
 @wasm-audio-decoders/flac 0.2.11 MIT
 @wasm-audio-decoders/ogg-vorbis 0.1.20 MIT
-@whiskeysockets/baileys 7.0.0-rc14 MIT
+@whiskeysockets/baileys 7.0.0 MIT
 @workflow/serde 4.1.0-beta.2 Apache-2.0
 @xmldom/xmldom 0.9.12 MIT
 abstract-logging 2.0.1 MIT
@@ -556,7 +556,6 @@ toidentifier 1.0.1 MIT
 token-types 6.1.2 MIT
 trough 2.2.0 MIT
 ts-algebra 2.0.0 MIT
-tslib 2.8.1 0BSD
 tslib 2.9.1 0BSD
 tsx 4.23.15 MIT
 turndown 7.2.4 MIT
