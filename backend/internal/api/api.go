@@ -139,7 +139,7 @@ type Options struct {
 	// AppAccess holds which accounts may use which Docker app (PLAN 61);
 	// nil gives every app to owners and administrators only.
 	AppAccess *appaccess.Manager
-	Catalog *catalog.Manager
+	Catalog   *catalog.Manager
 	// Terminal hands out the shell on the NAS and knows whether consoles are allowed.
 	Terminal *terminal.Manager
 	// Viewer runs the remote view of Docker apps (PLAN 63); nil leaves it out.

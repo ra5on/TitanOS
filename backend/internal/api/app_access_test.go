@@ -261,4 +261,3 @@ func TestUserApps(t *testing.T) {
 		t.Fatalf("owner changed: %d %s", res.StatusCode, body)
 	}
 }
-
