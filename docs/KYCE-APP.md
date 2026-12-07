@@ -69,7 +69,8 @@ Zugang nur mit dem Token der Instanz (Bearer), nicht mit einer Browsersitzung un
   - Home Assistant und die NAS-Werkzeuge des Katalogs (nur Admin-Konten)
   - Überwachung (`metrics_*`, `smart_history`, `raid_status`, `container_health`)
   - `ping` und `speedtest`
-- **Im Container selbst:** Websuche und Seitenlesen, Wetter und Fußball, Gedächtnis, Routinen und Pläne. Das Internet erreicht der Container direkt, das Heimnetz nicht (eigenes Netz ohne LAN-Route, nur Ollama und titand).
+- **Websuche und Seitenlesen über titand:** Die Suche des NAS (eigenes SearXNG, sonst DuckDuckGo vom NAS) ist besser als eine eigene. Deshalb sucht die Instanz über titand (`web_search`, `web_read`, `web_research`, Bereich „Internet“, ab Werk Lesen). Seiten liest titand nur im öffentlichen Internet, wie heute.
+- **Im Container selbst:** Wetter und Fußball (eigene Dienste), Gedächtnis, Routinen und Pläne. Ins Internet kommt der Container für diese Dienste direkt, ins Heimnetz nicht (eigenes Netz ohne LAN-Route, nur titand).
 - **Versionierung:** `v1` bleibt kompatibel. Neue Felder kommen nur dazu, Breaking Changes gibt es nur als `v2` neben `v1`.
 
 ## Was aus TitanOS verschwindet
@@ -92,7 +93,7 @@ In derselben Version, in der die Schnittstelle kommt:
 - **Handy:** Das Handy koppelt sich mit der eigenen NAS-Instanz über den App-Namen der Instanz und ein Gerätetoken der Instanz und gleicht Chats, Agenten und Einstellungen ab. Handy-Fähigkeiten (WhatsApp, SMS, Benachrichtigungen, Gerät) bleiben auf dem Handy, und die Instanz ruft sie dort auf.
 - **Zwei Betriebsarten auf dem Handy** (Inhaber 07.12.2026). Man wählt sie beim ersten Start und jederzeit unter Einstellungen.
   - **Über TitanOS:** Das Handy koppelt sich mit der Instanz seines Kontos. Chats, Agenten, Routinen und Einstellungen liegen auf der Instanz, die Modelle bestimmt der Administrator. Das Handy liefert seine Fähigkeiten zu (WhatsApp, SMS, Benachrichtigungen, Kalender, Gerät, Ort) und zeigt dieselben Chats wie das Fenster in TitanOS. Ist das NAS nicht erreichbar, sagt Kyce das. Es fällt nur dann auf das Modell auf dem Gerät zurück, wenn die Person das unter Einstellungen erlaubt.
-  - **Eigenständig:** Kyce läuft wie heute nur auf dem Handy: Modell auf dem Gerät oder ein selbst gewählter Server, Zustand nur auf dem Handy, keine Kopplung nötig.
+  - **Eigenständig:** Kyce läuft wie heute nur auf dem Handy: Modell auf dem Gerät oder ein selbst gewählter Server, Zustand nur auf dem Handy, keine Kopplung nötig. Alles muss ohne TitanOS gehen, auch die Websuche, die Nachrichtenquellen, Wetter und Fußball. Das Handy sucht dann selbst. Ist es gekoppelt, sucht es über TitanOS.
   - Wechselt man die Betriebsart, bleibt der Zustand der anderen Art erhalten. Es wird nichts vermischt.
 - **TitanOS-Look:** Im Fenster lädt die Oberfläche die Theme-Variablen von TitanOS (Glas, Zurück auf jeder Unterseite, Not-Aus als Gefahrknopf). Auf dem Handy bleibt der Kyce-Look.
 

@@ -1,0 +1,327 @@
+package api
+
+// Kyce as an app per account (docs/KYCE-APP.md, owner 07.12.2026): an
+// administrator sets for every account and area what its Kyce may at most
+// (never, read, read and write), and which models of the NAS it uses.
+// titand applies the ceiling on every call of the instance; Kyce itself
+// decides auto/ask/never below it. The file lives on the stick, is read
+// once and kept in RAM, and written only when an administrator saves.
+
+import (
+	"errors"
+	"io/fs"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
+)
+
+const kyceAppFile = "system/kyce-app.json"
+
+// kyceLevel is the ceiling of one area.
+type kyceLevel string
+
+const (
+	kyceNever kyceLevel = "never"
+	kyceRead  kyceLevel = "read"
+	kyceWrite kyceLevel = "write"
+)
+
+func (l kyceLevel) valid() bool { return l == kyceNever || l == kyceRead || l == kyceWrite }
+
+func (l kyceLevel) rank() int {
+	switch l {
+	case kyceRead:
+		return 1
+	case kyceWrite:
+		return 2
+	}
+	return 0
+}
+
+// kyceArea is a group of capabilities with one ceiling.
+type kyceArea struct {
+	ID string `json:"id"`
+	// Admin: only owners and administrators can have the area at all.
+	Admin bool `json:"admin"`
+	// Default is the ceiling without a saved one.
+	Default kyceLevel `json:"default"`
+	// Write: the area has changes; without, read is its highest level.
+	Write bool `json:"write"`
+}
+
+var kyceAreas = []kyceArea{
+	{ID: "files", Default: kyceRead, Write: true},
+	{ID: "mail", Default: kyceRead, Write: true},
+	{ID: "calendar", Default: kyceRead, Write: true},
+	{ID: "contacts", Default: kyceRead, Write: true},
+	{ID: "reminders", Default: kyceRead, Write: true},
+	{ID: "notes", Default: kyceRead, Write: true},
+	// Messages to the devices of the account (no data of the account).
+	{ID: "notify", Default: kyceRead},
+	// Search and pages through the NAS's search (owner 07.12.2026: it is
+	// better than the instance's own); pages only in the public internet.
+	{ID: "web", Default: kyceRead},
+	{ID: "home", Admin: true, Default: kyceNever, Write: true},
+	{ID: "nas.view", Admin: true, Default: kyceNever},
+	{ID: "nas.control", Admin: true, Default: kyceNever, Write: true},
+}
+
+func kyceAreaByID(id string) (kyceArea, bool) {
+	for _, a := range kyceAreas {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return kyceArea{}, false
+}
+
+// kyceAreaOfCap is the area of a capability of the tool layer
+// (personalAgentCaps); "" means the instance never gets it from titand:
+// weather and football run in the container itself, the manual is no
+// data of the account.
+func kyceAreaOfCap(capID string) string {
+	switch {
+	case strings.HasPrefix(capID, "nas.files."):
+		return "files"
+	case strings.HasPrefix(capID, "nas.home."):
+		return "home"
+	case capID == personalNotesRead || capID == personalNotesChange:
+		return "notes"
+	case strings.HasPrefix(capID, "calendar."):
+		return "calendar"
+	case strings.HasPrefix(capID, "contacts."):
+		return "contacts"
+	case strings.HasPrefix(capID, "reminders."):
+		return "reminders"
+	case strings.HasPrefix(capID, "mail."):
+		return "mail"
+	case capID == "web.search" || capID == "web.read":
+		return "web"
+	case strings.HasPrefix(capID, "nas."):
+		for _, c := range personalAgentCaps {
+			if c.ID == capID && c.Change {
+				return "nas.control"
+			}
+		}
+		return "nas.view"
+	}
+	return ""
+}
+
+// kyceModel is one model choice of the administrator.
+type kyceModel struct {
+	// Name is the model in the Ollama app of the NAS ("" none).
+	Name string `json:"name"`
+	// Context is num_ctx (0: the model's own).
+	Context int `json:"context,omitempty"`
+	// Think is the thinking level: "", "off", "low", "medium", "high".
+	Think string `json:"think,omitempty"`
+}
+
+type kyceModels struct {
+	Text  kyceModel `json:"text"`
+	Image kyceModel `json:"image"`
+	// Video stays empty until Ollama offers such models.
+	Video kyceModel `json:"video"`
+}
+
+func (m kyceModel) valid() bool {
+	return len(m.Name) <= 200 && !strings.ContainsAny(m.Name, " \n\"'") &&
+		m.Context >= 0 && m.Context <= 1<<20 &&
+		slices.Contains([]string{"", "off", "low", "medium", "high"}, m.Think)
+}
+
+func (m kyceModels) valid() bool { return m.Text.valid() && m.Image.valid() && m.Video.valid() }
+
+// kyceAccountRights is what an administrator set for one account. It is
+// bound to the creation time: a new account of the same name starts fresh.
+type kyceAccountRights struct {
+	Created time.Time            `json:"created"`
+	Areas   map[string]kyceLevel `json:"areas,omitempty"`
+	// Models overrides those of the NAS (nil: the NAS's).
+	Models *kyceModels `json:"models,omitempty"`
+}
+
+type kyceAppSettings struct {
+	Models   kyceModels                   `json:"models"`
+	Accounts map[string]kyceAccountRights `json:"accounts,omitempty"`
+}
+
+type kyceAppState struct {
+	mu     sync.Mutex
+	loaded bool
+	v      kyceAppSettings
+}
+
+func (s *Server) kyceApp() kyceAppSettings {
+	st := &s.kyceAppSt
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !st.loaded {
+		var v kyceAppSettings
+		if err := s.opts.Store.ReadJSON(kyceAppFile, &v); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			// An unreadable file gives nothing more than the defaults.
+			v = kyceAppSettings{}
+		}
+		st.v, st.loaded = v, true
+	}
+	out := st.v
+	out.Accounts = maps.Clone(st.v.Accounts)
+	return out
+}
+
+func (s *Server) kyceAppSave(change func(*kyceAppSettings)) error {
+	cur := s.kyceApp()
+	change(&cur)
+	if err := s.opts.Store.WriteJSON(kyceAppFile, cur); err != nil {
+		return err
+	}
+	st := &s.kyceAppSt
+	st.mu.Lock()
+	st.v, st.loaded = cur, true
+	st.mu.Unlock()
+	return nil
+}
+
+// kyceCeiling is the ceiling of an area for an account now: the saved one
+// or the default, never more than its role or the area allows.
+func (s *Server) kyceCeiling(u auth.User, areaID string) kyceLevel {
+	a, ok := kyceAreaByID(areaID)
+	if !ok || a.Admin && !u.Role.CanAdminister() {
+		return kyceNever
+	}
+	level := a.Default
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		if l, ok := r.Areas[areaID]; ok && l.valid() {
+			level = l
+		}
+	}
+	if level == kyceWrite && !a.Write {
+		level = kyceRead
+	}
+	return level
+}
+
+// kyceAllows tells whether the instance of an account may use a
+// capability: reading needs read, a change needs write.
+func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
+	area := kyceAreaOfCap(capID)
+	if area == "" {
+		return false
+	}
+	need := kyceRead
+	if change {
+		need = kyceWrite
+	}
+	return s.kyceCeiling(u, area).rank() >= need.rank()
+}
+
+// kyceModelsFor are the models of an account: its own, else the NAS's.
+func (s *Server) kyceModelsFor(u auth.User) kyceModels {
+	v := s.kyceApp()
+	if r, ok := v.Accounts[u.Name]; ok && r.Created.Equal(u.Created) && r.Models != nil {
+		return *r.Models
+	}
+	return v.Models
+}
+
+// --- routes for administrators (browser only, see registerKyceApp) ---
+
+func (s *Server) kyceAppSettingsRoute(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPut {
+		var body struct {
+			Models kyceModels `json:"models"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		if !body.Models.valid() {
+			writeError(w, http.StatusBadRequest, "invalid_kyce_models", "invalid models")
+			return
+		}
+		if err := s.kyceAppSave(func(v *kyceAppSettings) { v.Models = body.Models }); err != nil {
+			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": s.kyceApp().Models, "areas": kyceAreas})
+}
+
+type kyceAccountView struct {
+	Account string               `json:"account"`
+	Areas   map[string]kyceLevel `json:"areas"`
+	// Own: the account has models of its own; Models are those in use.
+	Own    bool       `json:"own"`
+	Models kyceModels `json:"models"`
+}
+
+func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
+	v := kyceAccountView{Account: u.Name, Areas: map[string]kyceLevel{}, Models: s.kyceModelsFor(u)}
+	for _, a := range kyceAreas {
+		v.Areas[a.ID] = s.kyceCeiling(u, a.ID)
+	}
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) && r.Models != nil {
+		v.Own = true
+	}
+	return v
+}
+
+func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
+	account, ok := s.opts.Users.Get(r.PathValue("account"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "user_not_found", "no such account")
+		return
+	}
+	// An administrator does not change the owner's account (as the limits
+	// of the personal agent before).
+	if account.Role == auth.RoleOwner && currentUser(r).Role != auth.RoleOwner {
+		writeError(w, http.StatusForbidden, "forbidden", "only an owner changes an owner")
+		return
+	}
+	if r.Method == http.MethodPut {
+		var body struct {
+			Areas map[string]kyceLevel `json:"areas"`
+			// Models: null keeps those of the NAS.
+			Models *kyceModels `json:"models"`
+		}
+		if !readJSON(w, r, &body) {
+			return
+		}
+		for id, l := range body.Areas {
+			a, ok := kyceAreaByID(id)
+			if !ok || !l.valid() || l == kyceWrite && !a.Write || a.Admin && l != kyceNever && !account.Role.CanAdminister() {
+				writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+id)
+				return
+			}
+		}
+		if body.Models != nil && !body.Models.valid() {
+			writeError(w, http.StatusBadRequest, "invalid_kyce_models", "invalid models")
+			return
+		}
+		err := s.kyceAppSave(func(v *kyceAppSettings) {
+			if v.Accounts == nil {
+				v.Accounts = map[string]kyceAccountRights{}
+			}
+			v.Accounts[account.Name] = kyceAccountRights{Created: account.Created, Areas: body.Areas, Models: body.Models}
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.kyceAccountView(account))
+}
+
+func (s *Server) registerKyceApp(mux *routeMux) {
+	g := s.guards()
+	admin := func(h http.HandlerFunc) http.HandlerFunc { return g.admin(g.clusterLocal(g.browserOnly(h))) }
+	mux.HandleFunc("GET /api/v1/kyce-app/settings", admin(s.kyceAppSettingsRoute))
+	mux.HandleFunc("PUT /api/v1/kyce-app/settings", admin(s.kyceAppSettingsRoute))
+	mux.HandleFunc("GET /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
+	mux.HandleFunc("PUT /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
+}

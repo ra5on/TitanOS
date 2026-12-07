@@ -245,6 +245,7 @@ type Options struct {
 // Server answers all HTTP requests.
 type Server struct {
 	personal         personalRuntime
+	kyceAppSt        kyceAppState
 	opts             Options
 	sessions         *auth.Sessions
 	tokens           *auth.Tokens
@@ -507,6 +508,7 @@ func New(opts Options) *Server {
 	s.registerTerminal(mux)
 	s.registerScripts(mux)
 	s.registerPersonalAgent(mux)
+	s.registerKyceApp(mux)
 	s.registerMail(mux)
 	s.registerPIM(mux)
 	s.registerNotes(mux)
