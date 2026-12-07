@@ -22,6 +22,7 @@
 	"auth.rateLimited": "Zu viele Fehlversuche. Bitte in {seconds} Sekunden erneut versuchen.",
 	"error.kyce_denied": "Diese Kyce-Funktion ist hier nicht freigegeben. Prüfe die Kopplung und die Rechte auf dem Handy.",
 	"error.kyce_model_down": "Ollama auf TitanOS ist gerade nicht verfügbar.",
+	"error.kyce_not_installed": "Für dieses Konto ist Kyce nicht installiert.",
 	"error.kyce_offline": "Handy derzeit nicht erreichbar. Vorgemerkte Aufträge bleiben gespeichert.",
 	"error.kyce_unknown": "Verbindung unterbrochen. Prüfe vor einem erneuten Versuch den Stand auf dem Handy.",
 	"error.personal_model_not_ready": "Lokales Modell noch nicht bereit.",

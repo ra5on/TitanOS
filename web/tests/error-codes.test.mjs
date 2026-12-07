@@ -40,6 +40,7 @@ const NOT_SHOWN = new Map([
 	['kyce_tool', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
 	['kyce_unapproved', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
 	['kyce_mail_limit', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_no_homeassistant', 'interface of a Kyce instance (kyce_app_watch.go), not the UI'],
 	['kyce_answer_too_large', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
 	['kyce_not_running', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
 	['kyce_phone_only', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
