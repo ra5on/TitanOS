@@ -248,6 +248,7 @@ type Options struct {
 type Server struct {
 	personal         personalRuntime
 	kyceAppSt        kyceAppState
+	kyceEv           kyceEvents
 	opts             Options
 	sessions         *auth.Sessions
 	tokens           *auth.Tokens
@@ -461,7 +462,8 @@ func New(opts Options) *Server {
 	}
 	if s.opts.Notify != nil {
 		// 1.76: scheduled tasks of the personal Agent that start on messages.
-		s.opts.Notify.Events = s.personalOnEvent
+		// Kyce instances get them through their event feed.
+		s.opts.Notify.Events = func(m notify.Message) { s.personalOnEvent(m); s.kyceOnMessage(m) }
 		s.opts.Notify.SetPersonalDataDir(s.notifyDir)
 		if home := s.opts.SystemData; home != nil {
 			s.opts.Notify.SetPersonalDataHold(func() (func(), bool) { return home.Hold("notify") })

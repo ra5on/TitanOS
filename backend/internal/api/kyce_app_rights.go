@@ -3,8 +3,11 @@ package api
 // Kyce as an app per account (docs/KYCE-APP.md, owner 07.12.2026): an
 // administrator sets for every account and area what its Kyce may at most
 // (never, read, read and write), and which models of the NAS it uses.
-// titand applies the ceiling on every call of the instance; Kyce itself
-// decides auto/ask/never below it. The file lives on the stick, is read
+// titand applies the ceiling on every call of the instance. Below it the
+// person chooses per area: auto (default: what is allowed runs at once,
+// owner 07.12.2026 "Agent heißt, er macht es, ohne jedes Mal zu fragen"),
+// ask (a change runs only after the person approved it in TitanOS) or
+// never. The file lives on the stick, is read
 // once and kept in RAM, and written only when an administrator saves.
 
 import (
@@ -154,6 +157,9 @@ type kyceAccountRights struct {
 	// none, read (default), create, edit (docs/AGENT-PERSOENLICH.md
 	// "Speicher je Freigabe", now set by the administrator).
 	Shares map[string]string `json:"shares,omitempty"`
+	// Person are the choices of the person per area: auto, ask, never
+	// (missing: auto). Only the person sets them (kyceMineRoute).
+	Person map[string]string `json:"person,omitempty"`
 }
 
 type kyceAppSettings struct {
@@ -239,8 +245,28 @@ func (s *Server) kyceCeiling(u auth.User, areaID string) kyceLevel {
 	return level
 }
 
+// kyceChoice is the person's choice for an area, never above the ceiling.
+func (s *Server) kyceChoice(u auth.User, areaID string) string {
+	if s.kyceCeiling(u, areaID) == kyceNever {
+		return "never"
+	}
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		if c := r.Person[areaID]; c == "ask" || c == "never" {
+			return c
+		}
+	}
+	return "auto"
+}
+
+// kyceAsks tells whether a change through this capability needs the
+// person's approval in TitanOS: only when they chose "ask" for its area.
+func (s *Server) kyceAsks(u auth.User, capID string) bool {
+	return s.kyceChoice(u, kyceAreaOfCap(capID)) == "ask"
+}
+
 // kyceAllows tells whether the instance of an account may use a
-// capability: reading needs read, a change needs write.
+// capability: reading needs read, a change needs write, and the person
+// did not choose never.
 func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
 	area := kyceAreaOfCap(capID)
 	if area == "" {
@@ -250,7 +276,7 @@ func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
 	if change {
 		need = kyceWrite
 	}
-	return s.kyceCeiling(u, area).rank() >= need.rank()
+	return s.kyceCeiling(u, area).rank() >= need.rank() && s.kyceChoice(u, area) != "never"
 }
 
 // kyceSharesFor are the share levels of an account.
@@ -396,6 +422,62 @@ func (s *Server) registerKyceApp(mux *routeMux) {
 	// The person approves in a browser signed in as themselves, never with
 	// a token: an instance cannot approve its own change.
 	person := func(h http.HandlerFunc) http.HandlerFunc { return g.user(g.clusterLocal(g.browserOnly(h))) }
+	mux.HandleFunc("GET /api/v1/kyce-app/mine", person(s.kyceMineRoute))
+	mux.HandleFunc("PUT /api/v1/kyce-app/mine", person(s.kyceMineRoute))
 	mux.HandleFunc("GET /api/v1/kyce-app/approvals", person(s.kyceApprovalsMine))
 	mux.HandleFunc("POST /api/v1/kyce-app/approvals/{id}", person(s.kyceApprovalDecide))
+}
+
+// kyceMineRoute is GET/PUT /api/v1/kyce-app/mine: the person sees what the
+// administrator allows and chooses auto, ask or never per area below it.
+func (s *Server) kyceMineRoute(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	if r.Method == http.MethodPut {
+		var in struct {
+			Choices map[string]string `json:"choices"`
+		}
+		if !readJSONBody(w, r, &in) {
+			return
+		}
+		for id, c := range in.Choices {
+			if _, ok := kyceAreaByID(id); !ok || (c != "auto" && c != "ask" && c != "never") {
+				writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "unknown area or choice")
+				return
+			}
+		}
+		err := s.kyceAppSave(func(v *kyceAppSettings) {
+			if v.Accounts == nil {
+				v.Accounts = map[string]kyceAccountRights{}
+			}
+			a, ok := v.Accounts[u.Name]
+			if !ok || !a.Created.Equal(u.Created) {
+				a = kyceAccountRights{Created: u.Created}
+			}
+			person := map[string]string{}
+			for id, c := range in.Choices {
+				if c != "auto" {
+					person[id] = c
+				}
+			}
+			a.Person = person
+			v.Accounts[u.Name] = a
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "config_write_failed", "could not save")
+			return
+		}
+	}
+	type area struct {
+		ID      string    `json:"id"`
+		Ceiling kyceLevel `json:"ceiling"`
+		Choice  string    `json:"choice"`
+	}
+	out := []area{}
+	for _, a := range kyceAreas {
+		if a.Admin && !u.Role.CanAdminister() {
+			continue
+		}
+		out = append(out, area{a.ID, s.kyceCeiling(u, a.ID), s.kyceChoice(u, a.ID)})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"areas": out})
 }

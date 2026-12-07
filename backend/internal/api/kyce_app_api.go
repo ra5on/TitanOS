@@ -237,15 +237,16 @@ func (s *Server) kycePlan(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	planned, card, err := s.kycePlanned(r.Context(), u, c)
+	planned, _, err := s.kycePlanned(r.Context(), u, c)
 	if err != nil {
 		kyceFail(w, err)
 		return
 	}
-	// always: sensitive (send, delete, the NAS) or a share at "edit": Kyce
-	// asks the person whatever its own level says.
-	out := map[string]any{"summary": planned.Summary, "args": planned.Args, "always": planned.Always || card}
-	if planned.Always || card {
+	// ask: the person chose "ask" for the area; then the change runs only
+	// with their approval in TitanOS. Otherwise what is allowed runs.
+	ask := s.kyceToolAsks(u, c.Tool)
+	out := map[string]any{"summary": planned.Summary, "args": planned.Args, "always": ask}
+	if ask {
 		a, ok := s.kyceApprovalAsk(u, c.Tool, planned.Summary, planned.Args)
 		if !ok {
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many open approvals")
@@ -280,7 +281,7 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	planned, card, err := s.kycePlanned(r.Context(), u, c)
+	planned, _, err := s.kycePlanned(r.Context(), u, c)
 	if err != nil {
 		kyceFail(w, err)
 		return
@@ -289,7 +290,7 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 		writeError(w, http.StatusConflict, "kyce_changed", "the change is no longer the approved one")
 		return
 	}
-	if (planned.Always || card) && !s.kyceApprovalUse(u, c.Approval, c.Tool, planned.Summary, planned.Args) {
+	if s.kyceToolAsks(u, c.Tool) && !s.kyceApprovalUse(u, c.Approval, c.Tool, planned.Summary, planned.Args) {
 		writeError(w, http.StatusForbidden, "kyce_unapproved", "the person has not approved this change in TitanOS")
 		return
 	}
@@ -414,6 +415,13 @@ func (s *Server) registerKyceAppInstance(mux *routeMux) {
 	mux.HandleFunc("POST "+kyceAppPrefix+"plan", k(s.kycePlan))
 	mux.HandleFunc("POST "+kyceAppPrefix+"do", k(s.kyceDo))
 	mux.HandleFunc("GET "+kyceAppPrefix+"approvals/{id}", k(s.kyceApprovalState))
+	mux.HandleFunc("GET "+kyceAppPrefix+"events", k(s.kyceEventsRoute))
 	mux.HandleFunc("POST "+kyceAppPrefix+"model", k(s.kyceModelChat))
 	mux.HandleFunc("POST "+kyceAppPrefix+"notify", k(s.kyceNotify))
+}
+
+// kyceToolAsks: the change of this tool waits for the person's approval.
+func (s *Server) kyceToolAsks(u auth.User, tool string) bool {
+	t, ok := s.personalModelTool(u, tool)
+	return ok && s.kyceAsks(u, t.Cap)
 }

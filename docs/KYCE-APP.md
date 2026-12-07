@@ -26,8 +26,11 @@ Grundlage sind die Entscheidungen des Inhabers vom 07.12.2026: Kyce kommt aus de
   - Bereiche: Dateien, Dokumente, Mail, Kalender, Kontakte, Erinnerungen, Notizen, Suche, Benachrichtigungen, Home Assistant, NAS ansehen, NAS steuern.
   - Die letzten drei (Home Assistant, NAS ansehen, NAS steuern) gibt es nur für Besitzer und Administratoren.
   - Ab Werk: Lesen bei den persönlichen Bereichen, Nie bei Home Assistant und beim NAS.
-- **Die Person** stellt in Kyce je Bereich *Auto / Nachfragen / Nie* ein, aber nie über die Obergrenze hinaus. Es gilt der strengste Wert.
-- **titand setzt das bei jedem Aufruf durch:** Obergrenze, Freigabestufe des Speichers (`personalShareGate`), Kontorechte, Sperre des Kontos und Not-Aus der Instanz. Ein manipulierter Container kann nie mehr als die Obergrenze. Freigabekarten und „Nachfragen“ übernimmt Kyce.
+- **Die Person** wählt je Bereich *Auto / Nachfragen / Nie*, nie über die Obergrenze hinaus (`GET/PUT /api/v1/kyce-app/mine`, in TitanOS und im Kyce-Fenster). Ab Werk gilt **Auto**: Was erlaubt ist, macht Kyce sofort, ohne zu fragen (Besitzer 07.12.2026: „Agent heißt, er macht es automatisch“). Also Notiz schreiben, Word-Dokument anlegen, auf Freigaben zugreifen, Mail schicken, im Internet suchen.
+  - *Nachfragen:* Eine Änderung in diesem Bereich läuft erst, wenn die Person sie in TitanOS bestätigt hat. Der Plan liefert dann eine Freigabe-ID. `do` läuft nur mit einer Freigabe, die die Person angemeldet im Browser gegeben hat (`/api/v1/kyce-app/approvals`), nie per Token. Sie ist an Konto, Werkzeug, Satz und Argumente gebunden, gilt einmal und nur 15 Minuten. Lesen fragt nie nach.
+  - *Nie:* Kyce darf in dem Bereich auch nicht lesen.
+  - Die Wahl liegt in titand, nicht im Container. Die Instanz kann sie lesen, aber nicht ändern. Am Handy „Über TitanOS“ gilt dieselbe Wahl; „Eigenständig“ hat das Handy seine eigene (heutige) Einstellung. WhatsApp und andere Messenger schickt das Handy selbst, nach der Einstellung dort.
+- **titand setzt das bei jedem Aufruf durch:** Obergrenze, Wahl der Person, Freigabestufe des Speichers (`personalShareGate`), Kontorechte, Sperre des Kontos und Not-Aus der Instanz. Ein manipulierter Container kann nie mehr als die Obergrenze und nie an „Nachfragen“ vorbei.
 - **Not-Aus** gibt es in TitanOS je Instanz, für die Person und den Administrator. titand weist dann jeden Aufruf des Tokens ab und hält den Container an.
 
 ## Modelle
@@ -75,7 +78,7 @@ Zugang nur mit dem Token der Instanz (Bearer), nicht mit einer Browsersitzung un
 
 ## Grenzen
 
-- **Freigabe durch den Menschen:** titand sieht nur die Instanz, nicht ob die Person eine Karte bestätigt hat. Hart erzwungen sind die Obergrenzen des Administrators, die Freigabestufen und die Prüfung in `do`, dass der Plan noch derselbe ist. Das Feld `always` im Plan sagt der Instanz, dass sie fragen muss; erzwingen kann titand das erst mit einem Freigabe-Zeichen, das TitanOS selbst ausstellt (später möglich).
+- **Ereignisse:** `GET v1/events?after=<n>&wait=<s>` liefert die Meldungen des NAS (an das Konto gerichtete bei „Benachrichtigungen“, die des ganzen NAS bei „NAS ansehen“), aus einem Ringpuffer im RAM (1000). Darauf baut Kyce Überwachung, Routinen auf Ereignisse, Vorausschau und Rückblick. Weitere Quellen (neue Mail, Kalender, Home Assistant) kommen mit ihren Bereichen dazu.
 - **Netz:** Die Instanz braucht kein Heimnetz. Wetter, Fußball, Suche und Seitenlesen laufen über titand; das Netz des Containers wird beim Verwalter gemessen und so eng wie möglich gesetzt.
 - **Verwalter:** titand schreibt das Compose der Instanz selbst, nimmt nur `image@sha256` aus der eingebauten Quelle `titanos`, legt das Token in eine root-eigene Datei (0600), stellt bei neuem Digest ein neues Token aus und widerruft es beim Abschalten.
 

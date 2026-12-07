@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
+	"github.com/ra5on/TitanOS/backend/internal/notify"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
 )
@@ -140,7 +141,15 @@ func TestKyceAppInstance(t *testing.T) {
 	if plan.Always {
 		t.Fatalf("a new file asks for approval: %s", body)
 	}
-	// Changing an existing file at edit: the person must approve.
+	// Allowed and the person left it at auto: an overwrite runs at once.
+	code, body = call("POST", "plan", tok, map[string]any{"tool": "file_write", "args": map[string]any{"root": "share/Docs", "path": "plan.txt", "content": "auto", "reason": "Agent", "replace": true}})
+	if code != 200 || strings.Contains(string(body), `"approval"`) || !strings.Contains(string(body), `"always":false`) {
+		t.Fatalf("auto asks: %d %s", code, body)
+	}
+	// The person chose "ask" for files: the change waits for them.
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files": "ask"}}); res.StatusCode != 200 || !strings.Contains(string(b), `"choice":"ask"`) {
+		t.Fatalf("choose ask: %d %s", res.StatusCode, b)
+	}
 	over := map[string]any{"root": "share/Docs", "path": "plan.txt", "content": "neu", "reason": "Agent", "replace": true}
 	code, body = call("POST", "plan", tok, map[string]any{"tool": "file_write", "args": over})
 	var ask struct {
@@ -185,6 +194,27 @@ func TestKyceAppInstance(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "plan.txt")); string(b) != "neu" {
 		t.Fatalf("overwritten: %q", b)
+	}
+	// never: not even reading.
+	ts.request("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files": "never"}})
+	if c, _ := call("POST", "read", tok, map[string]any{"tool": "file_read", "args": map[string]string{"root": "share/Docs", "path": "plan.txt"}}); c != 403 {
+		t.Fatalf("never reads: %d", c)
+	}
+	ts.request("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{}})
+
+	// The event feed: a message of the NAS reaches the instance of an
+	// account that may see the NAS, and the wait ends with it.
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"files": "write", "nas.view": "read"}})
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		ts.server.kyceOnMessage(notify.Message{Kind: "disk_hot", Severity: "warning", Title: "Platte heiß"})
+	}()
+	if c, b := call("GET", "events?after=0&wait=5", tok, nil); c != 200 || !strings.Contains(string(b), "disk_hot") {
+		t.Fatalf("events: %d %s", c, b)
+	}
+	ts.server.kyceOnMessage(notify.Message{Kind: "camera", To: []string{"jemand"}})
+	if c, b := call("GET", "events?after=1&wait=0", tok, nil); c != 200 || strings.Contains(string(b), "camera") {
+		t.Fatalf("someone else's event: %d %s", c, b)
 	}
 	if code, body = call("POST", "do", tok, map[string]any{"tool": "file_write", "args": plan.Args, "summary": plan.Summary + " (anders)"}); code != 409 {
 		t.Fatalf("changed plan: %d %s", code, body)
