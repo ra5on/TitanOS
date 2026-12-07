@@ -436,6 +436,8 @@ func (s *Server) registerKyceAppInstance(mux *routeMux) {
 	mux.HandleFunc("POST "+kyceAppPrefix+"do", k(s.kyceDo))
 	mux.HandleFunc("GET "+kyceAppPrefix+"approvals/{id}", k(s.kyceApprovalState))
 	mux.HandleFunc("GET "+kyceAppPrefix+"events", k(s.kyceEventsRoute))
+	mux.HandleFunc("GET "+kyceAppPrefix+"watch", k(s.kyceWatchRoute))
+	mux.HandleFunc("PUT "+kyceAppPrefix+"watch", k(s.kyceWatchRoute))
 	mux.HandleFunc("POST "+kyceAppPrefix+"model", k(s.kyceModelChat))
 	mux.HandleFunc("POST "+kyceAppPrefix+"notify", k(s.kyceNotify))
 }

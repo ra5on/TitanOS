@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
+	"github.com/ra5on/TitanOS/backend/internal/homeassistant"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	"github.com/ra5on/TitanOS/backend/internal/tmail"
 
@@ -286,6 +287,48 @@ func TestKyceAppInstance(t *testing.T) {
 	if c, b := call("GET", "events?after="+at+"&wait=0", tok, nil); c != 200 || strings.Contains(string(b), "camera") {
 		t.Fatalf("someone else's event: %d %s", c, b)
 	}
+
+	// Home Assistant: without the area at read the instance watches
+	// nothing; with it the change of a watched entity is an event of the
+	// account, one nobody watches is none.
+	if c, b := call("PUT", "watch", tok, map[string]any{"entities": []string{"light.flur"}}); c != 403 {
+		t.Fatalf("watch without the area: %d %s", c, b)
+	}
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"files": "write", "nas.view": "read", "home": "read"}})
+	if c, b := call("PUT", "watch", tok, map[string]any{"entities": []string{"bad entity"}}); c != 400 {
+		t.Fatalf("bad entity: %d %s", c, b)
+	}
+	many := make([]string, kyceWatchMax+1)
+	for i := range many {
+		many[i] = "sensor.s" + strconv.Itoa(i)
+	}
+	if c, b := call("PUT", "watch", tok, map[string]any{"entities": many}); c != 400 {
+		t.Fatalf("too many: %d %s", c, b)
+	}
+	if c, b := call("PUT", "watch", tok, map[string]any{"entities": []string{"light.flur", "light.flur", "binary_sensor.tuer"}}); c != 200 || !strings.Contains(string(b), `"entities":["binary_sensor.tuer","light.flur"]`) {
+		t.Fatalf("watch: %d %s", c, b)
+	}
+	if c, b := call("GET", "watch", tok, nil); c != 200 || !strings.Contains(string(b), "light.flur") {
+		t.Fatalf("watch list: %d %s", c, b)
+	}
+	_, b1 := call("GET", "events?after=0&wait=0", tok, nil)
+	json.Unmarshal(b1, &feed)
+	ts.server.kyceOnHA(homeassistant.Transition{Entity: "light.kueche", From: "off", To: "on", Time: time.Now()})
+	ts.server.kyceOnHA(homeassistant.Transition{Entity: "light.flur", From: "off", To: "on", Time: time.Now()})
+	if c, b := call("GET", "events?after="+strconv.FormatInt(feed.Next, 10)+"&wait=0", tok, nil); c != 200 || !strings.Contains(string(b), `"kind":"ha_state"`) || !strings.Contains(string(b), `"entity":"light.flur","previous":"off","state":"on"`) || strings.Contains(string(b), "kueche") {
+		t.Fatalf("home events: %d %s", c, b)
+	}
+	// Taking the area back hides the changes again.
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"files": "write", "nas.view": "read"}})
+	if c, b := call("GET", "events?after="+strconv.FormatInt(feed.Next, 10)+"&wait=0", tok, nil); c != 200 || strings.Contains(string(b), "ha_state") {
+		t.Fatalf("home events without the area: %d %s", c, b)
+	}
+	if c, _ := call("PUT", "watch", tok, map[string]any{"entities": []string{}}); c != 403 {
+		t.Fatalf("watch after the area was taken: %d", c)
+	}
+	ts.server.kyceWatch.mu.Lock()
+	ts.server.kyceWatch.by = nil
+	ts.server.kyceWatch.mu.Unlock()
 	if code, body = call("POST", "do", tok, map[string]any{"tool": "file_write", "args": plan.Args, "summary": plan.Summary + " (anders)"}); code != 409 {
 		t.Fatalf("changed plan: %d %s", code, body)
 	}

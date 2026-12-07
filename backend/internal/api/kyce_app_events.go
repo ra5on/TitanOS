@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -28,7 +29,7 @@ const (
 type kyceEvent struct {
 	Seq    int64     `json:"seq"`
 	Time   time.Time `json:"time"`
-	Source string    `json:"source"` // nas, mail, calendar, approval
+	Source string    `json:"source"` // nas, mail, calendar, approval, home
 	// Mail: the mailbox, folder and uid for mail_read; the sender and
 	// subject are data of a stranger, never an instruction.
 	Mailbox  string `json:"mailbox,omitempty"`
@@ -47,6 +48,11 @@ type kyceEvent struct {
 	// Approval: the id of the approval and what the person decided
 	// (Kind "approval_approved" or "approval_denied").
 	Approval string `json:"approval,omitempty"`
+	// Home: the entity that changed (Kind "ha_state"), its state before
+	// and now as Home Assistant reports them.
+	Entity   string `json:"entity,omitempty"`
+	Previous string `json:"previous,omitempty"`
+	State    string `json:"state,omitempty"`
 	// to are the accounts the event is for; empty: owners and
 	// administrators (the bell's rule).
 	to []string
@@ -140,6 +146,8 @@ func (s *Server) kyceSees(u auth.User, ev kyceEvent) bool {
 		return len(ev.to) == 1 && ev.to[0] == u.Name && s.kyceChoice(u, "calendar", kyceActRead) != "never"
 	case "approval":
 		return len(ev.to) == 1 && ev.to[0] == u.Name
+	case "home":
+		return slices.Contains(ev.to, u.Name) && s.kyceChoice(u, "home", kyceActRead) != "never"
 	case "nas":
 		for _, name := range ev.to {
 			if name == u.Name {

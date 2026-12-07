@@ -59,6 +59,8 @@ type watchState struct {
 	mqttError     string
 	// wake is closed when what is watched changes.
 	wake chan struct{}
+	// onChange hears every recorded change (OnTransition).
+	onChange func(Transition)
 }
 
 func (w *watchState) init() {
@@ -76,14 +78,20 @@ func (w *watchState) changed() {
 	w.wake = make(chan struct{})
 }
 
-// SetWatched sets the entities the agent's automations watch.
-func (m *Manager) SetWatched(entities []string) { m.SetWatchedFor(WatchAgent, entities) }
-
-// Sources of watched entities.
+// Sources of watched entities; a Kyce instance watches under
+// WatchKyce + its account.
 const (
-	WatchAgent = "agent"
-	WatchNVR   = "nvr"
+	WatchNVR  = "nvr"
+	WatchKyce = "kyce:"
 )
+
+// OnTransition calls fn after every recorded change of a watched entity,
+// outside the watcher's lock; nil stops it. fn must not block.
+func (m *Manager) OnTransition(fn func(Transition)) {
+	m.watch.mu.Lock()
+	defer m.watch.mu.Unlock()
+	m.watch.onChange = fn
+}
 
 // SetWatchedFor sets the entities one part of TitanOS watches; the watcher
 // follows all parts' entities together.
@@ -163,7 +171,15 @@ func (m *Manager) WatchStatus() (bool, string) {
 
 func (m *Manager) record(entity, from, to string) {
 	m.watch.mu.Lock()
-	defer m.watch.mu.Unlock()
+	t := m.recordLocked(entity, from, to)
+	fn := m.watch.onChange
+	m.watch.mu.Unlock()
+	if fn != nil {
+		fn(t)
+	}
+}
+
+func (m *Manager) recordLocked(entity, from, to string) Transition {
 	m.watch.counter++
 	t := Transition{Mark: fmt.Sprintf("%020d/%020d", m.watch.boot, m.watch.counter), Entity: entity, From: from, To: to, Time: time.Now()}
 	list := append(m.watch.transitions[entity], t)
@@ -172,6 +188,7 @@ func (m *Manager) record(entity, from, to string) {
 		list = list[len(list)-keepTransitions:]
 	}
 	m.watch.transitions[entity] = list
+	return t
 }
 
 // Run keeps the connection while something is watched, until ctx ends.

@@ -248,6 +248,7 @@ type Server struct {
 	personal  personalRuntime
 	kyceAppSt kyceAppState
 	kyceEv    kyceEvents
+	kyceWatch kyceWatches
 	opts      Options
 	sessions  *auth.Sessions
 	tokens    *auth.Tokens
