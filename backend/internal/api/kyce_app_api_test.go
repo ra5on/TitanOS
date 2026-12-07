@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ra5on/TitanOS/backend/internal/auth"
+
 	"github.com/ra5on/TitanOS/backend/internal/agent"
 )
 
@@ -97,12 +99,29 @@ func TestKyceAppInstance(t *testing.T) {
 	if code, _ = call("POST", "read", tok, map[string]any{"tool": "file_write", "args": map[string]string{}}); code != 404 {
 		t.Fatalf("change via read: %d", code)
 	}
+	// search_all finds it at read …
+	if code, body = call("POST", "read", tok, map[string]any{"tool": "search_all", "args": map[string]string{"query": "plan"}}); code != 200 || !strings.Contains(string(body), "plan.txt") {
+		t.Fatalf("search_all: %d %s", code, body)
+	}
 	// The share switched off: nothing there.
 	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{}, "shares": map[string]string{"share/Docs": "none"}}); res.StatusCode != 200 {
 		t.Fatalf("shares: %d %s", res.StatusCode, b)
 	}
 	if code, body = call("POST", "read", tok, map[string]any{"tool": "file_read", "args": map[string]string{"root": "share/Docs", "path": "plan.txt"}}); code != 403 {
 		t.Fatalf("share none: %d %s", code, body)
+	}
+	// … and nothing of it at none, also not through a search without a root.
+	if code, body = call("POST", "read", tok, map[string]any{"tool": "search_all", "args": map[string]string{"query": "plan"}}); code != 200 || strings.Contains(string(body), "plan.txt") {
+		t.Fatalf("search_all at none: %d %s", code, body)
+	}
+	if code, body = call("POST", "read", tok, map[string]any{"tool": "files_search", "args": map[string]string{"query": "plan"}}); strings.Contains(string(body), "plan.txt") {
+		t.Fatalf("files_search at none: %d %s", code, body)
+	}
+	// Saving only the shares keeps the areas (fields left out stay).
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"mail": "never"}})
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"shares": map[string]string{"share/Docs": "none"}})
+	if v := ts.server.kyceAccountView(owner); v.Areas["mail"] != kyceNever || v.Shares["share/Docs"] != "none" {
+		t.Fatalf("partial save: %+v", v)
 	}
 
 	// Files writable, share editable: plan, then do; a changed plan is refused.
@@ -115,8 +134,16 @@ func TestKyceAppInstance(t *testing.T) {
 	var plan struct {
 		Summary string          `json:"summary"`
 		Args    json.RawMessage `json:"args"`
+		Always  bool            `json:"always"`
 	}
 	json.Unmarshal(body, &plan)
+	if plan.Always {
+		t.Fatalf("a new file asks for approval: %s", body)
+	}
+	// Changing an existing file at edit: the person must approve.
+	if code, b := call("POST", "plan", tok, map[string]any{"tool": "file_write", "args": map[string]any{"root": "share/Docs", "path": "plan.txt", "content": "neu", "reason": "Agent", "replace": true}}); code != 200 || !strings.Contains(string(b), `"always":true`) {
+		t.Fatalf("overwrite without approval: %d %s", code, b)
+	}
 	if code, body = call("POST", "do", tok, map[string]any{"tool": "file_write", "args": plan.Args, "summary": plan.Summary + " (anders)"}); code != 409 {
 		t.Fatalf("changed plan: %d %s", code, body)
 	}
@@ -157,5 +184,38 @@ func TestKyceAppInstance(t *testing.T) {
 	inst.mu.Unlock()
 	if code, _ = call("GET", "account", tok, nil); code != 403 {
 		t.Fatalf("stopped: %d", code)
+	}
+}
+
+// Every tool of the layer is decided for v1: in the contract or excluded
+// with a reason. A new tool fails here until someone decides.
+func TestKyceAppToolsDecided(t *testing.T) {
+	ts := newTestServer(t)
+	ts.setup()
+	owner, _ := ts.server.opts.Users.Get("alex")
+	for _, tool := range ts.server.personalModelTools(owner) {
+		if !kyceV1Tools[tool.Name] && kyceV1Excluded[tool.Name] == "" {
+			t.Errorf("undecided for the Kyce app: %s (%s)", tool.Name, tool.Cap)
+		}
+		if kyceV1Tools[tool.Name] && kyceAreaOfCap(tool.Cap) == "" {
+			t.Errorf("in v1 without an area: %s (%s)", tool.Name, tool.Cap)
+		}
+	}
+}
+
+func TestKyceNotifyDaily(t *testing.T) {
+	s := &Server{}
+	u := auth.User{Name: "anna"}
+	day := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	for i := 0; i < kyceNotifyDaily; i++ {
+		if !s.kyceNotifyAllowed(u, day) {
+			t.Fatalf("refused at %d", i)
+		}
+	}
+	if s.kyceNotifyAllowed(u, day) {
+		t.Fatal("more than the daily limit")
+	}
+	if !s.kyceNotifyAllowed(auth.User{Name: "ben"}, day) || !s.kyceNotifyAllowed(u, day.Add(24*time.Hour)) {
+		t.Fatal("limit leaks to another account or day")
 	}
 }

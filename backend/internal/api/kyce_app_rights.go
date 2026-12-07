@@ -8,6 +8,7 @@ package api
 // once and kept in RAM, and written only when an administrator saves.
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -63,8 +64,8 @@ var kyceAreas = []kyceArea{
 	{ID: "notes", Default: kyceRead, Write: true},
 	// Messages to the devices of the account (no data of the account).
 	{ID: "notify", Default: kyceRead},
-	// Search and pages through the NAS's search (owner 07.12.2026: it is
-	// better than the instance's own); pages only in the public internet.
+	// Search, pages, weather and football through the NAS (owner
+	// 07.12.2026: its search is better); pages only in the public internet.
 	{ID: "web", Default: kyceRead},
 	{ID: "home", Admin: true, Default: kyceNever, Write: true},
 	{ID: "nas.view", Admin: true, Default: kyceNever},
@@ -81,9 +82,9 @@ func kyceAreaByID(id string) (kyceArea, bool) {
 }
 
 // kyceAreaOfCap is the area of a capability of the tool layer
-// (personalAgentCaps); "" means the instance never gets it from titand:
-// weather and football run in the container itself, the manual is no
-// data of the account.
+// (personalAgentCaps); "" means the instance never gets it from titand
+// (the manual, the rules of the old agent). Search, pages, weather and
+// football go through titand: the container has no internet of its own.
 func kyceAreaOfCap(capID string) string {
 	switch {
 	case strings.HasPrefix(capID, "nas.files."):
@@ -100,7 +101,7 @@ func kyceAreaOfCap(capID string) string {
 		return "reminders"
 	case strings.HasPrefix(capID, "mail."):
 		return "mail"
-	case capID == "web.search" || capID == "web.read":
+	case strings.HasPrefix(capID, "web.") && capID != "web.free":
 		return "web"
 	case strings.HasPrefix(capID, "nas."):
 		for _, c := range personalAgentCaps {
@@ -160,6 +161,27 @@ type kyceAppState struct {
 	mu     sync.Mutex
 	loaded bool
 	v      kyceAppSettings
+	// sent counts the messages of an instance per account and day (RAM).
+	sent map[string]int
+}
+
+// kyceNotifyDaily is how many messages an instance sends a day at most: a
+// container gone wrong cannot flood the devices.
+const kyceNotifyDaily = 30
+
+func (s *Server) kyceNotifyAllowed(u auth.User, now time.Time) bool {
+	st := &s.kyceAppSt
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	key := u.Name + "\x00" + now.Format("2006-01-02")
+	if st.sent == nil || len(st.sent) > 1000 {
+		st.sent = map[string]int{}
+	}
+	if st.sent[key] >= kyceNotifyDaily {
+		return false
+	}
+	st.sent[key]++
+	return true
 }
 
 func (s *Server) kyceApp() kyceAppSettings {
@@ -297,37 +319,58 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPut {
+		// Fields left out stay as they are; {} or null resets one.
 		var body struct {
-			Areas map[string]kyceLevel `json:"areas"`
-			// Models: null keeps those of the NAS.
-			Models *kyceModels       `json:"models"`
-			Shares map[string]string `json:"shares"`
+			Areas  *map[string]kyceLevel `json:"areas"`
+			Models json.RawMessage       `json:"models"`
+			Shares *map[string]string    `json:"shares"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
-		for id, l := range body.Areas {
-			a, ok := kyceAreaByID(id)
-			if !ok || !l.valid() || l == kyceWrite && !a.Write || a.Admin && l != kyceNever && !account.Role.CanAdminister() {
-				writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+id)
-				return
+		if body.Areas != nil {
+			for id, l := range *body.Areas {
+				a, ok := kyceAreaByID(id)
+				if !ok || !l.valid() || l == kyceWrite && !a.Write || a.Admin && l != kyceNever && !account.Role.CanAdminister() {
+					writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+id)
+					return
+				}
 			}
 		}
-		for root, l := range body.Shares {
-			if _, ok := shareLevels[l]; !ok || !strings.HasPrefix(root, "share/") && !strings.HasPrefix(root, "volume/") {
-				writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+root)
-				return
+		if body.Shares != nil {
+			for root, l := range *body.Shares {
+				if _, ok := shareLevels[l]; !ok || !strings.HasPrefix(root, "share/") && !strings.HasPrefix(root, "volume/") {
+					writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+root)
+					return
+				}
 			}
 		}
-		if body.Models != nil && !body.Models.valid() {
-			writeError(w, http.StatusBadRequest, "invalid_kyce_models", "invalid models")
-			return
+		var models *kyceModels
+		if len(body.Models) > 0 && string(body.Models) != "null" {
+			models = new(kyceModels)
+			if json.Unmarshal(body.Models, models) != nil || !models.valid() {
+				writeError(w, http.StatusBadRequest, "invalid_kyce_models", "invalid models")
+				return
+			}
 		}
 		err := s.kyceAppSave(func(v *kyceAppSettings) {
 			if v.Accounts == nil {
 				v.Accounts = map[string]kyceAccountRights{}
 			}
-			v.Accounts[account.Name] = kyceAccountRights{Created: account.Created, Areas: body.Areas, Models: body.Models, Shares: body.Shares}
+			cur, ok := v.Accounts[account.Name]
+			if !ok || !cur.Created.Equal(account.Created) {
+				cur = kyceAccountRights{Created: account.Created}
+			}
+			if body.Areas != nil {
+				cur.Areas = *body.Areas
+			}
+			if body.Shares != nil {
+				cur.Shares = *body.Shares
+			}
+			if len(body.Models) > 0 {
+				cur.Models = models
+			}
+			v.Accounts[account.Name] = cur
 		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())

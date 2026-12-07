@@ -85,13 +85,58 @@ type kyceToolView struct {
 // kyceTool is a tool of the layer the instance may use now, or an error.
 func (s *Server) kyceTool(u auth.User, name string, change bool) (*personalModelTool, error) {
 	t, ok := s.personalModelTool(u, name)
-	if !ok || t.Change != change {
+	if !ok || t.Change != change || !kyceV1Tools[name] {
 		return nil, errKyceTool
 	}
 	if !s.kyceAllows(u, t.Cap, t.Change) {
 		return nil, errKyceDenied
 	}
 	return t, nil
+}
+
+// kyceV1Tools is the contract of version 1: only these tools of the layer
+// reach an instance. A new tool is decided here or in kyceV1Excluded
+// (TestKyceAppToolsDecided), never part of v1 by itself.
+var kyceV1Tools = setOf(
+	"files_list", "file_read", "files_search", "file_jobs", "my_shares", "search_all", "document_read",
+	"folder_create", "file_rename", "file_delete", "file_write", "document_edit", "files_move", "files_organize", "file_copy",
+	"mail_folders", "mail_list", "mail_search", "mail_read", "mail_digest", "mail_summarize",
+	"mail_draft", "mail_send", "mail_move", "mail_delete",
+	"calendar_list", "calendar_search", "calendar_free", "calendar_create", "calendar_update", "calendar_delete",
+	"contacts_search", "contacts_duplicates", "contacts_create", "contacts_update", "contacts_delete",
+	"tasks_list", "tasks_create", "tasks_update", "tasks_complete", "tasks_delete",
+	"notes_search", "notes_read", "notes_create", "notes_update",
+	"web_search", "web_read", "web_research", "weather", "football",
+	"system_status", "notifications", "nas_info", "network_status", "hardware_status", "logs_search", "ups_status",
+	"update_status", "storage_overview", "disk_tests", "shares_list", "backup_status", "backup_snapshots", "backup_files",
+	"network_diagnostics", "firewall_status", "ping", "speedtest", "accounts_list", "plugins_list",
+	"metrics_now", "metrics_history", "smart_history", "raid_status", "container_health",
+	"docker_list", "container_logs", "docker_auto_updates", "vm_list", "lxc_list",
+	"update_action", "power_action", "volume_action", "disk_test", "share_create",
+	"container_action", "app_action", "apps_update_all", "docker_check_updates", "docker_auto_update",
+	"vm_action", "lxc_action", "backup_action", "backup_check", "backup_restore_files", "backup_schedule", "stick_backup",
+	"ha_diagnostics", "ha_capabilities", "ha_entities", "ha_state", "ha_history", "ha_call", "ha_undo",
+)
+
+// kyceV1Excluded are tools of the layer an instance never gets, and why.
+var kyceV1Excluded = map[string]string{
+	"docs_search": "the manual: Kyce brings its own knowledge",
+	"docs_read":   "the manual: Kyce brings its own knowledge",
+	// Routines and the monitoring rules of 1.83 belong to the old agent's
+	// state; Kyce keeps its own routines.
+	"schedule_create": "routines live in Kyce", "schedule_from_template": "routines live in Kyce",
+	"schedule_list": "routines live in Kyce", "schedule_update": "routines live in Kyce",
+	"schedule_delete": "routines live in Kyce", "schedule_run": "routines live in Kyce",
+	"monitor_rule_list": "monitoring rules of the old agent", "monitor_rule_create": "monitoring rules of the old agent",
+	"monitor_rule_update": "monitoring rules of the old agent", "monitor_rule_delete": "monitoring rules of the old agent",
+}
+
+func setOf(names ...string) map[string]bool {
+	m := make(map[string]bool, len(names))
+	for _, n := range names {
+		m[n] = true
+	}
+	return m
 }
 
 var (
@@ -111,12 +156,29 @@ func kyceFail(w http.ResponseWriter, err error) {
 	}
 }
 
-// kyceShareGate applies the level of the share the administrator set for
-// the account (default: read, as 1.91).
-func (s *Server) kyceShareGate(u auth.User, tool string, args json.RawMessage) error {
-	_, _, err := s.personalShareGate(u, pa.Settings{Shares: s.kyceSharesFor(u)}, tool, args)
-	return err
+// kyceSettings carries the share levels the administrator set for the
+// account (default: read, as 1.91) into the checks of the tool layer.
+func (s *Server) kyceSettings(u auth.User) pa.Settings {
+	return pa.Settings{Shares: s.kyceSharesFor(u)}
 }
+
+// kyceShareGate applies the level of the share; card: the change always
+// needs the person's approval (a share at "edit").
+func (s *Server) kyceShareGate(u auth.User, tool string, args json.RawMessage) (card bool, err error) {
+	_, card, err = s.personalShareGate(u, s.kyceSettings(u), tool, args)
+	return card, err
+}
+
+type kyceCallKey struct{}
+
+// kyceCtx marks a call of an instance (search_all applies the ceilings of
+// the administrator then) and hides the shares at "none" in listings and
+// searches.
+func (s *Server) kyceCtx(ctx context.Context, u auth.User) context.Context {
+	return s.personalShareLock(context.WithValue(ctx, kyceCallKey{}, true), u, s.kyceSettings(u))
+}
+
+func kyceInstanceCall(ctx context.Context) bool { v, _ := ctx.Value(kyceCallKey{}).(bool); return v }
 
 func (s *Server) kyceAccountInfo(w http.ResponseWriter, _ *http.Request, u auth.User) {
 	v := s.kyceAccountView(u)
@@ -130,7 +192,7 @@ func (s *Server) kyceTools(w http.ResponseWriter, _ *http.Request, u auth.User) 
 	out := []kyceToolView{}
 	for _, t := range s.personalModelTools(u) {
 		area := kyceAreaOfCap(t.Cap)
-		if area == "" || !s.kyceAllows(u, t.Cap, t.Change) {
+		if !kyceV1Tools[t.Name] || area == "" || !s.kyceAllows(u, t.Cap, t.Change) {
 			continue
 		}
 		out = append(out, kyceToolView{Name: t.Name, Area: area, Change: t.Change, Description: personalDescription(t.Name, t.Description), Params: t.Params})
@@ -152,13 +214,13 @@ func (s *Server) kyceRead(w http.ResponseWriter, r *http.Request, u auth.User) {
 	}
 	t, err := s.kyceTool(u, c.Tool, false)
 	if err == nil {
-		err = s.kyceShareGate(u, c.Tool, c.Args)
+		_, err = s.kyceShareGate(u, c.Tool, c.Args)
 	}
 	if err != nil {
 		kyceFail(w, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(s.kyceCtx(r.Context(), u), 2*time.Minute)
 	defer cancel()
 	result, err := t.read(ctx, u, c.Args)
 	if err != nil {
@@ -173,25 +235,29 @@ func (s *Server) kycePlan(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	planned, err := s.kycePlanned(r.Context(), u, c)
+	planned, card, err := s.kycePlanned(r.Context(), u, c)
 	if err != nil {
 		kyceFail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"summary": planned.Summary, "args": planned.Args})
+	// always: sensitive (send, delete, the NAS) or a share at "edit": Kyce
+	// asks the person whatever its own level says.
+	writeJSON(w, http.StatusOK, map[string]any{"summary": planned.Summary, "args": planned.Args, "always": planned.Always || card})
 }
 
-func (s *Server) kycePlanned(ctx context.Context, u auth.User, c kyceAppCall) (personalPlanned, error) {
+func (s *Server) kycePlanned(ctx context.Context, u auth.User, c kyceAppCall) (personalPlanned, bool, error) {
 	t, err := s.kyceTool(u, c.Tool, true)
+	card := false
 	if err == nil {
-		err = s.kyceShareGate(u, c.Tool, c.Args)
+		card, err = s.kyceShareGate(u, c.Tool, c.Args)
 	}
 	if err != nil {
-		return personalPlanned{}, err
+		return personalPlanned{}, false, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(s.kyceCtx(ctx, u), time.Minute)
 	defer cancel()
-	return t.plan(ctx, u, "", c.Args)
+	planned, err := t.plan(ctx, u, "", c.Args)
+	return planned, card, err
 }
 
 // kyceDo plans the change again from the current data and runs it only
@@ -202,7 +268,7 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	planned, err := s.kycePlanned(r.Context(), u, c)
+	planned, _, err := s.kycePlanned(r.Context(), u, c)
 	if err != nil {
 		kyceFail(w, err)
 		return
@@ -212,7 +278,7 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 		return
 	}
 	t, _ := s.personalModelTool(u, c.Tool)
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(s.kyceCtx(r.Context(), u), 2*time.Minute)
 	defer cancel()
 	result, err := t.do(ctx, u, planned)
 	if err != nil {
@@ -313,12 +379,19 @@ func (s *Server) kyceNotify(w http.ResponseWriter, r *http.Request, u auth.User)
 		writeError(w, http.StatusBadRequest, "kyce_failed", "text")
 		return
 	}
+	if !s.kyceNotifyAllowed(u, time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "rate_limited", "daily limit of messages reached")
+		return
+	}
 	s.opts.Notify.NotifyTo(notify.Info, "kyce", "Kyce: "+text, []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "kyce", Link: "/kyce"})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) registerKyceAppInstance(mux *routeMux) {
-	k := s.kyceInstanceRoute
+	g := s.guards()
+	k := func(h func(http.ResponseWriter, *http.Request, auth.User)) http.HandlerFunc {
+		return g.clusterLocal(s.kyceInstanceRoute(h))
+	}
 	mux.HandleFunc("GET "+kyceAppPrefix+"account", k(s.kyceAccountInfo))
 	mux.HandleFunc("GET "+kyceAppPrefix+"tools", k(s.kyceTools))
 	mux.HandleFunc("POST "+kyceAppPrefix+"read", k(s.kyceRead))
