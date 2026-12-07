@@ -66,11 +66,19 @@
 		key = $state(''),
 		forget = $state(false),
 		busy = $state(false);
+	// The installed models plus the saved choice, even if Ollama does not list it right now.
+	const localChoices = $derived([...new Set([...models, profile?.local || ''].filter(Boolean))]);
 	onMount(async () => {
 		try {
 			profile = await api.get<Profile>('/personal-agent/model');
 			savedLocal = profile.local;
-			if (localAllowed) void loadHealth(false);
+			if (localAllowed) {
+				void loadHealth(false);
+				api
+					.get<string[]>('/personal-agent/models')
+					.then((m) => (models = m))
+					.catch(() => {});
+			}
 		} catch (e) {
 			problem = apiErrorText(e);
 		}
@@ -148,16 +156,12 @@
 			<p role="status">{modelStatus(model)}</p>
 			{#if model.state === 'offline'}<p>{t('papim.model.startLocal')}</p>
 			{:else if model.state === 'missing'}<p>{t('papim.model.chooseLocal')}</p>{/if}
+			<!-- A select, not a datalist: the datalist popup crashes the Android WebView of the Kyce app. -->
 			<label
-				>{t('papim.model.local')}<input
-					list="personal-ollama-models"
-					bind:value={profile.local}
-					placeholder={t('papim.model.auto')}
-					maxlength="128"
-				/></label
-			>
-			<datalist id="personal-ollama-models"
-				>{#each models as model (model)}<option value={model}></option>{/each}</datalist
+				>{t('papim.model.local')}<select bind:value={profile.local}>
+					<option value="">{t('papim.model.auto')}</option>
+					{#each localChoices as name (name)}<option value={name}>{name}</option>{/each}
+				</select></label
 			>
 			<button class="btn" disabled={busy} onclick={scan}>{t('papim.model.scan')}</button>
 
