@@ -30,12 +30,12 @@ import (
 // formats are what file_write makes, by file extension.
 var formats = map[string]string{
 	".txt": "text", ".md": "markdown", ".markdown": "markdown", ".csv": "csv", ".json": "json",
-	".docx": "docx", ".xlsx": "xlsx", ".pdf": "pdf",
+	".docx": "docx", ".xlsx": "xlsx", ".pdf": "pdf", ".pptx": "pptx",
 	".yaml": "text", ".yml": "text", ".conf": "text", ".ini": "text", ".toml": "text", ".xml": "text",
 	".html": "text", ".css": "text", ".js": "text", ".sh": "text", ".py": "text", ".log": "text", ".tsv": "text",
 }
 
-var formatExtension = map[string]string{"text": ".txt", "markdown": ".md", "csv": ".csv", "json": ".json", "docx": ".docx", "xlsx": ".xlsx", "pdf": ".pdf"}
+var formatExtension = map[string]string{"text": ".txt", "markdown": ".md", "csv": ".csv", "json": ".json", "docx": ".docx", "xlsx": ".xlsx", "pdf": ".pdf", "pptx": ".pptx"}
 
 // maxDocument is the largest content the model may hand over for a file.
 const maxDocument = 4 << 20
@@ -57,6 +57,9 @@ func (req writeRequest) render() ([]byte, error) {
 		return office.DOCX(req.Content, title)
 	case "pdf":
 		return office.PDF(req.Content, title)
+	case "pptx":
+		// 1.91: one slide per block; Markdown marks become plain text.
+		return office.OutlineDeck(deckOutline(req.Content))
 	case "xlsx":
 		sheets := req.Sheets
 		if len(sheets) == 0 {
@@ -78,6 +81,28 @@ func (req writeRequest) render() ([]byte, error) {
 	return []byte(req.Content), nil
 }
 
+// deckOutline turns Markdown into the outline of OutlineDeck: headings and
+// emphasis lose their marks, list items become bullets.
+func deckOutline(md string) string {
+	var out []string
+	for _, line := range strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		t = strings.TrimLeft(t, "#")
+		t = strings.TrimSpace(t)
+		if rest, ok := strings.CutPrefix(t, "- "); ok {
+			t = "• " + rest
+		} else if rest, ok := strings.CutPrefix(t, "* "); ok {
+			t = "• " + rest
+		}
+		t = strings.NewReplacer("**", "", "__", "", "`", "").Replace(t)
+		if t == "---" {
+			t = ""
+		}
+		out = append(out, t)
+	}
+	return strings.Join(out, "\n")
+}
+
 // normalize checks a write request and fills in the format from the name.
 func normalizeWrite(req *writeRequest) error {
 	ext := strings.ToLower(path.Ext(req.Path))
@@ -86,7 +111,7 @@ func normalizeWrite(req *writeRequest) error {
 	}
 	want, known := formatExtension[req.Format]
 	if !known {
-		return toolcatalog.Errorf("format must be text, markdown, csv, json, docx, xlsx or pdf")
+		return toolcatalog.Errorf("format must be text, markdown, csv, json, docx, xlsx, pdf or pptx")
 	}
 	if ext == "" {
 		req.Path += want
@@ -134,9 +159,9 @@ func (s *Server) fileTools(user auth.User) []toolcatalog.Tool {
 				"minSize": map[string]any{"type": "number", "minimum": 0, "description": "Only files of at least this many MB."},
 				"sort":    enum("Order: size (biggest first), modified (newest first) or name.", "size", "modified", "name")}, "root"),
 			s.catalogFilesSearch(user)),
-		actionTool("file_write", "Propose to write a file: plain text, Markdown, CSV, JSON, or a Word (.docx), Excel (.xlsx) or PDF document. For docx and pdf, write the content as Markdown. For xlsx, give sheets or CSV content.",
+		actionTool("file_write", "Propose to write a file: plain text, Markdown, CSV, JSON, or a Word (.docx), Excel (.xlsx), PDF or PowerPoint (.pptx) document. For docx, pdf and pptx, write Markdown (pptx: a blank line starts a slide). For xlsx, give sheets or CSV content.",
 			map[string]any{"root": str("Root ID such as share/Documents."), "path": str("Path of the file inside the root; missing folders are created."),
-				"format":  enum("Format; taken from the extension if left out.", "text", "markdown", "csv", "json", "docx", "xlsx", "pdf"),
+				"format":  enum("Format; taken from the extension if left out.", "text", "markdown", "csv", "json", "docx", "xlsx", "pdf", "pptx"),
 				"content": str("The content (Markdown for docx and pdf)."), "sheets": sheets,
 				"replace": map[string]any{"type": "boolean", "description": "Replace an existing file; its old version is kept as .prev."}},
 			[]string{"root", "path"}, s.planWrite(user)),

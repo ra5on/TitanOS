@@ -199,5 +199,19 @@
 	"papim.another": "Weiteren Auftrag starten",
 	"papim.docFlow": "Termin als Word-Entwurf",
 	"papim.filename": "Dateiname",
-	"papim.pickTarget": "Zielordner auswählen"
+	"papim.pickTarget": "Zielordner auswählen",
+	"papim.shares.title": "Speicher",
+	"papim.shares.lead": "Was Kyce in jeder Freigabe darf. Mehr als dein Konto selbst darf Kyce nie. Löschen und Verschieben fragen immer nach.",
+	"papim.shares.none": "Kein Zugriff",
+	"papim.shares.read": "Lesen",
+	"papim.shares.create": "Lesen und neue Dateien anlegen",
+	"papim.shares.edit": "Ändern (mit Freigabe)",
+	"papim.shares.readonly": "Nur lesbar für dein Konto",
+	"papim.shares.docs": "Ordner für neue Dokumente",
+	"papim.shares.docsLead": "Hier legt Kyce Briefe, Tabellen, PDFs und Präsentationen ohne Rückfrage an.",
+	"papim.shares.docsShare": "Freigabe",
+	"papim.shares.docsPath": "Ordner",
+	"papim.shares.save": "Ordner speichern",
+	"papim.shares.saved": "Gespeichert",
+	"papim.shares.empty": "Dein Konto hat noch keine Freigabe."
 }

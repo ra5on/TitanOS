@@ -12,7 +12,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import Icon from '#lib/components/Icon.svelte';
-	import { apiErrorText } from '#lib/i18n/index.svelte.ts';
+	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
 	import { levels, type Settings, type State, type Job, type Source, type Level } from './api.ts';
 	import { reason, msg, capTitle, appTitle, preferredLevel } from './labels.ts';
 	import Appearance from './Appearance.svelte';
@@ -26,6 +26,7 @@
 	import NoticeSettings from './NoticeSettings.svelte';
 	import { isRead } from './reading.ts';
 	import ModelSettings from './ModelSettings.svelte';
+	import SharesSettings from './SharesSettings.svelte';
 	import AnswerSettings from './AnswerSettings.svelte';
 	import type { LocalModel } from './model.ts';
 	let {
@@ -41,7 +42,7 @@
 		pending,
 	}: {
 		snapshot: State;
-		settingsFocus: '' | 'permissions' | 'model';
+		settingsFocus: '' | 'permissions' | 'model' | 'storage';
 		model: LocalModel;
 		localAllowed: boolean;
 		onmodelchange: () => void;
@@ -153,6 +154,11 @@
 			{localAllowed}
 			{onmodelchange}
 		/>
+	</details>
+	<!-- 1.91: what Kyce may do in each share, and the folder of new documents. -->
+	<details class="pa-settings-card" data-section="storage" bind:open={opened.storage}>
+		<summary><Icon name="folder" />{t('papim.shares.title')}</summary>
+		{#if opened.storage}<SharesSettings />{/if}
 	</details>
 	<!-- 1.54 (PLAN §142/§143): sources, what the Agent knows, Abläufe. -->
 	<details class="pa-settings-card" data-section="answers" bind:open={opened.answers}>

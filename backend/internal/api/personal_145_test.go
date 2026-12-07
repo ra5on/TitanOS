@@ -512,6 +512,8 @@ func TestPersonalAgentCatalogDecided(t *testing.T) {
 func TestPersonalAgentNASReadAndFileAction(t *testing.T) {
 	ts, _ := personalAgentFixture(t)
 	dir := ts.withShare()
+	// Kyce only reads shares by default (1.91): changing in Docs needs "edit" there.
+	personalHTTP[personalSharesView](t, ts, ts.client, "PUT", "/shares", map[string]any{"shares": map[string]string{"share/Docs": shareEdit}})
 	model := personalModelServer(t, ts)
 	model.add(personalCallReply("system_status", `{}`),
 		personalCallReply("folder_create", `{"root":"share/Docs","path":"Steuer","reason":"Ordner für die Steuer"}`),

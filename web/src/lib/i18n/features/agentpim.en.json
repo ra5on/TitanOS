@@ -199,5 +199,19 @@
 	"papim.another": "Start another task",
 	"papim.docFlow": "Draft appointment in Word",
 	"papim.filename": "File name",
-	"papim.pickTarget": "Choose destination folder"
+	"papim.pickTarget": "Choose destination folder",
+	"papim.shares.title": "Storage",
+	"papim.shares.lead": "What Kyce may do in each share. Kyce never gets more than your account. Deleting and moving always ask.",
+	"papim.shares.none": "No access",
+	"papim.shares.read": "Read",
+	"papim.shares.create": "Read and add new files",
+	"papim.shares.edit": "Change (with approval)",
+	"papim.shares.readonly": "Read-only for your account",
+	"papim.shares.docs": "Folder for new documents",
+	"papim.shares.docsLead": "Kyce creates letters, sheets, PDFs and presentations here without asking.",
+	"papim.shares.docsShare": "Share",
+	"papim.shares.docsPath": "Folder",
+	"papim.shares.save": "Save folder",
+	"papim.shares.saved": "Saved",
+	"papim.shares.empty": "Your account has no share yet."
 }

@@ -27,6 +27,9 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/personal-agent/activity", p(s.personalActivity))
 	mux.HandleFunc("GET /api/v1/personal-agent/state", p(s.personalState))
 	mux.HandleFunc("PUT /api/v1/personal-agent/settings", p(s.personalSettings))
+	// 1.91: what the Agent may do in each file root, and where new documents go.
+	mux.HandleFunc("GET /api/v1/personal-agent/shares", p(s.personalShares))
+	mux.HandleFunc("PUT /api/v1/personal-agent/shares", p(s.personalSharesSet))
 	mux.HandleFunc("GET /api/v1/personal-agent/memory", p(s.personalMemory))
 	mux.HandleFunc("GET /api/v1/personal-agent/routines", p(s.personalRoutinesPage))
 	mux.HandleFunc("GET /api/v1/personal-agent/tasks", p(s.personalTasks))
@@ -69,6 +72,7 @@ func (s *Server) registerPersonalAgent(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/personal-agent/cloud-tools", admin(s.personalCloudToolsPage))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs", p(s.personalCreate))
 	mux.HandleFunc("GET /api/v1/personal-agent/jobs/{id}", p(s.personalGetJob))
+	mux.HandleFunc("GET /api/v1/personal-agent/jobs/{id}/children", p(s.personalJobChildren))
 	mux.HandleFunc("POST /api/v1/personal-agent/jobs/{id}/{action}", p(s.personalAct))
 	mux.HandleFunc("GET /api/v1/personal-agent/skills", p(s.personalSkills))
 	mux.HandleFunc("POST /api/v1/personal-agent/skills", p(s.personalSkills))
