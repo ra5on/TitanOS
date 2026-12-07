@@ -20,3 +20,33 @@ export const emptyModels = (): Models => ({
 	image: { name: '' },
 	video: { name: '' },
 });
+
+/** A Kyce instance as the manager reports it (kyceapp.Status). */
+export type Instance = {
+	account: string;
+	state: string;
+	error?: string;
+	stopped?: '' | 'admin' | 'person';
+	update: boolean;
+	url?: string;
+	memoryMiB: number;
+};
+
+const states = [
+	'installing',
+	'updating',
+	'starting',
+	'running',
+	'stopped',
+	'locked',
+	'removing',
+	'failed',
+];
+
+/** The state in words; a stop names who set it. */
+export function stateLabel(i: Instance): string {
+	if (i.stopped)
+		return t(('kyceapp.instance.stoppedBy.' + i.stopped) as 'kyceapp.instance.stoppedBy.admin');
+	const s = states.includes(i.state) ? i.state : 'failed';
+	return t(('kyceapp.instance.state.' + s) as 'kyceapp.instance.state.running');
+}

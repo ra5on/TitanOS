@@ -11,6 +11,8 @@
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
+	import KyceInstance from '#lib/kyce-app/KyceInstance.svelte';
+	import KyceInstances from '#lib/kyce-app/KyceInstances.svelte';
 	import KyceModels from '#lib/kyce-app/KyceModels.svelte';
 	import {
 		areaLabel,
@@ -134,6 +136,10 @@
 </PageHead>
 {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 
+<SettingGroup id="kyce-instance" title={t('kyceapp.instance.mine')}>
+	<KyceInstance onerror={(text) => (error = text)} />
+</SettingGroup>
+
 <SettingGroup id="kyce-approvals" title={t('kyceapp.approvals')}>
 	{#if approvals.length === 0}
 		<p class="muted empty">{t('kyceapp.approvals.none')}</p>
@@ -207,6 +213,16 @@
 		</div>
 	{/each}
 </SettingGroup>
+
+{#if admin}
+	<SettingGroup
+		id="kyce-instances"
+		title={t('kyceapp.instances')}
+		desc={t('kyceapp.instances.intro')}
+	>
+		<KyceInstances onerror={(text) => (error = text)} />
+	</SettingGroup>
+{/if}
 
 {#if admin && models}
 	<SettingGroup id="kyce-models" title={t('kyceapp.models')} desc={t('kyceapp.models.intro')}>
