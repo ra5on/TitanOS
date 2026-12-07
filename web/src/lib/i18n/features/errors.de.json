@@ -160,6 +160,7 @@
 	"error.nvr_unavailable": "Auf diesem NAS gibt es keinen NVR.",
 	"error.nvr_volume_sleeps": "Die Platten dieses Volumes dürfen schlafen. Aufnahmen halten sie dauerhaft wach; bestätige das oder wähle ein anderes Volume.",
 	"error.operation_failed": "Das geht gerade nicht.",
+	"error.origin_refused": "Das geht nur aus TitanOS selbst heraus, nicht aus einer App-Seite.",
 	"error.paper_failed": "Die Änderung an diesem Eintrag hat nicht geklappt.",
 	"error.paper_off": "Der Papierkram-Autopilot ist für dieses Konto ausgeschaltet.",
 	"error.paper_running": "Der Eingang wird gerade schon durchgesehen.",

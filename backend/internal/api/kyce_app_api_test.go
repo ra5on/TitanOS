@@ -70,6 +70,23 @@ func TestKyceAppInstance(t *testing.T) {
 		return res.StatusCode, out
 	}
 	const tok = "kyce-instance-token"
+	// person sends what a page of TitanOS sends (its own Origin), or one of
+	// another origin when origin is given.
+	person := func(method, path string, body any, headers ...string) (int, []byte) {
+		data, _ := json.Marshal(body)
+		req, _ := http.NewRequest(method, ts.url+path, bytes.NewReader(data))
+		req.Header.Set("Origin", ts.url)
+		for i := 0; i+1 < len(headers); i += 2 {
+			req.Header.Set(headers[i], headers[i+1])
+		}
+		res, err := ts.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		out, _ := io.ReadAll(res.Body)
+		return res.StatusCode, out
+	}
 
 	// No token, a wrong one, a browser session: refused.
 	if code, _ := call("GET", "account", "", nil); code != 401 {
@@ -148,8 +165,15 @@ func TestKyceAppInstance(t *testing.T) {
 		t.Fatalf("auto asks: %d %s", code, body)
 	}
 	// The person chose "ask" for files: the change waits for them.
-	if res, b := ts.request("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files": "ask"}}); res.StatusCode != 200 || !strings.Contains(string(b), `"choice":"ask"`) {
-		t.Fatalf("choose ask: %d %s", res.StatusCode, b)
+	// Not from the instance's own pages (same site, other origin).
+	if c, _ := ts.do(ts.client, "PUT", "/api/v1/kyce-app/mine", nil); c.StatusCode != 403 {
+		t.Fatalf("choice without Origin: %d", c.StatusCode)
+	}
+	if c, _ := person("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files": "auto"}}, "Origin", "http://kyce-alex.titanos.local"); c != 403 {
+		t.Fatalf("choice from the instance's origin: %d", c)
+	}
+	if c, b := person("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files": "ask"}}); c != 200 || !strings.Contains(string(b), `"choice":"ask"`) {
+		t.Fatalf("choose ask: %d %s", c, b)
 	}
 	over := map[string]any{"root": "share/Docs", "path": "plan.txt", "content": "neu", "reason": "Agent", "replace": true}
 	code, body = call("POST", "plan", tok, map[string]any{"tool": "file_write", "args": over})
@@ -171,8 +195,24 @@ func TestKyceAppInstance(t *testing.T) {
 	if c := doOver(ask.Approval); c != 403 {
 		t.Fatalf("unapproved do: %d", c)
 	}
-	if c, _ := call("POST", "../approvals/"+ask.Approval, tok, map[string]bool{"approve": true}); c == 200 {
-		t.Fatal("the instance approved itself")
+	{
+		req, _ := http.NewRequest("POST", ts.url+"/api/v1/kyce-app/approvals/"+ask.Approval, strings.NewReader(`{"approve":true}`))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 401 && res.StatusCode != 403 {
+			t.Fatalf("the instance approved itself: %d", res.StatusCode)
+		}
+	}
+	// Nor through a script on its own pages with the person's cookie.
+	if c, _ := person("POST", "/api/v1/kyce-app/approvals/"+ask.Approval, map[string]bool{"approve": true}, "Sec-Fetch-Site", "same-site"); c != 403 {
+		t.Fatalf("approved from a same-site page: %d", c)
+	}
+	if c, _ := person("POST", "/api/v1/kyce-app/approvals/"+ask.Approval, map[string]bool{"approve": true}, "Origin", "http://kyce-alex.titanos.local"); c != 403 {
+		t.Fatalf("approved from the instance's origin: %d", c)
 	}
 	if c, b := call("GET", "approvals/"+ask.Approval, tok, nil); c != 200 || !strings.Contains(string(b), `"pending"`) {
 		t.Fatalf("approval state: %d %s", c, b)
@@ -181,8 +221,8 @@ func TestKyceAppInstance(t *testing.T) {
 	if res, b := ts.request("GET", "/api/v1/kyce-app/approvals", nil); res.StatusCode != 200 || !strings.Contains(string(b), ask.Approval) {
 		t.Fatalf("approvals: %d %s", res.StatusCode, b)
 	}
-	if res, _ := ts.request("POST", "/api/v1/kyce-app/approvals/"+ask.Approval, map[string]bool{"approve": true}); res.StatusCode != 200 {
-		t.Fatalf("approve: %d", res.StatusCode)
+	if c, b := person("POST", "/api/v1/kyce-app/approvals/"+ask.Approval, map[string]bool{"approve": true}); c != 200 {
+		t.Fatalf("approve: %d %s", c, b)
 	}
 	if c := doOver("falsch"); c != 403 {
 		t.Fatalf("other id: %d", c)
@@ -197,11 +237,11 @@ func TestKyceAppInstance(t *testing.T) {
 		t.Fatalf("overwritten: %q", b)
 	}
 	// never: not even reading.
-	ts.request("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files": "never"}})
+	person("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files": "never"}})
 	if c, _ := call("POST", "read", tok, map[string]any{"tool": "file_read", "args": map[string]string{"root": "share/Docs", "path": "plan.txt"}}); c != 403 {
 		t.Fatalf("never reads: %d", c)
 	}
-	ts.request("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{}})
+	person("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{}})
 
 	// The event feed: a message of the NAS reaches the instance of an
 	// account that may see the NAS, and the wait ends with it.

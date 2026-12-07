@@ -427,7 +427,9 @@ func (s *Server) registerKyceApp(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
 	// The person approves in a browser signed in as themselves, never with
 	// a token: an instance cannot approve its own change.
-	person := func(h http.HandlerFunc) http.HandlerFunc { return g.user(g.clusterLocal(g.browserOnly(h))) }
+	person := func(h http.HandlerFunc) http.HandlerFunc {
+		return g.user(g.clusterLocal(g.browserOnly(kyceFromTitanOS(h))))
+	}
 	mux.HandleFunc("GET /api/v1/kyce-app/mine", person(s.kyceMineRoute))
 	mux.HandleFunc("PUT /api/v1/kyce-app/mine", person(s.kyceMineRoute))
 	mux.HandleFunc("GET /api/v1/kyce-app/approvals", person(s.kyceApprovalsMine))
@@ -501,4 +503,24 @@ func (s *Server) kyceOllamaModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"models": out, "ollama": s.personal.localModel != nil})
+}
+
+// kyceFromTitanOS lets a change of the person's choices or approvals through
+// only from a page of TitanOS itself. The instance's own UI runs on
+// kyce-<id>.<nas>: same site as TitanOS, so the session cookie (SameSite)
+// would go along with a request its script sends, and a container could
+// approve its own change or turn "ask" back into "auto". Browsers send
+// Origin with every POST and PUT; it must name the host the request went
+// to, and Sec-Fetch-Site, where sent, must say same-origin.
+func kyceFromTitanOS(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			site := r.Header.Get("Sec-Fetch-Site")
+			if !sameOrigin(r) || site != "" && site != "same-origin" {
+				writeError(w, http.StatusForbidden, "origin_refused", "only from a page of TitanOS itself")
+				return
+			}
+		}
+		next(w, r)
+	}
 }

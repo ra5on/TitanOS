@@ -76,7 +76,7 @@ func (s *Server) kyceApprovalAsk(u auth.User, tool, summary string, args json.Ra
 	v := *a
 	st.mu.Unlock()
 	if s.opts.Notify != nil {
-		s.opts.Notify.NotifyTo(notify.Info, "kyce", "Kyce: "+personalLimitText(summary, 300), []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "kyce-approval-" + v.ID, Link: "/kyce?approval=" + v.ID})
+		s.opts.Notify.NotifyTo(notify.Info, "kyce", "Kyce: "+personalLimitText(summary, 300), []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "kyce-approval-" + v.ID, Link: "/settings/kyce?approval=" + v.ID})
 	}
 	return v, true
 }

@@ -402,7 +402,7 @@ func (s *Server) kyceNotify(w http.ResponseWriter, r *http.Request, u auth.User)
 		writeError(w, http.StatusTooManyRequests, "rate_limited", "daily limit of messages reached")
 		return
 	}
-	s.opts.Notify.NotifyTo(notify.Info, "kyce", "Kyce: "+text, []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "kyce", Link: "/kyce"})
+	s.opts.Notify.NotifyTo(notify.Info, "kyce", "Kyce: "+text, []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "kyce", Link: "/settings/kyce"})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
