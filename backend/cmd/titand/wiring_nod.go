@@ -51,7 +51,7 @@ func (w *titand) wireNod() error {
 			for _, p := range list {
 				names[p.App] = appproxy.Personal{Port: p.Port, Bearer: p.Bearer, Owner: p.Owner}
 			}
-			w.routes.SetPersonal(names)
+			w.publishPersonal("nod", names)
 		},
 		CA: func() []byte {
 			if w.certs == nil {

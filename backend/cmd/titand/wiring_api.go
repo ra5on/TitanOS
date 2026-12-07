@@ -63,6 +63,8 @@ func (w *titand) wireAPI() error {
 		AppProxy:           w.routes,
 		AppAccess:          w.appRights,
 		Nod:                w.nods,
+		KyceInstances:      w.kyceInstances(),
+		KyceManage:         w.kyceManage(),
 		Catalog:            w.appCatalog,
 		Terminal:           w.shells,
 		Viewer:             w.remoteView,

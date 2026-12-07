@@ -29,10 +29,10 @@ var accountRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 // titanos-kyce- (docker refuses that prefix for apps); titand touches
 // only objects with the label titanos.kyce=<id> and one of these names.
 // App is the instance's name in the app proxy: kyce-<id>.<nas>.
-func App(id string) string       { return "kyce-" + id }
-func Project(id string) string   { return "titanos-kyce-" + id }
+func App(id string) string           { return "kyce-" + id }
+func Project(id string) string       { return "titanos-kyce-" + id }
 func ContainerName(id string) string { return "titanos-kyce-" + id }
-func Network(id string) string   { return "titanos-kyce-" + id }
+func Network(id string) string       { return "titanos-kyce-" + id }
 
 // Bridge is the Linux name of the instance's network; the host rule of
 // titand (guard.go) knows the instances' networks by its prefix.
