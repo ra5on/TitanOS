@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // memAvailable is MemAvailable of /proc/meminfo in bytes, 0 if unknown.
@@ -25,4 +26,14 @@ func memAvailable() int64 {
 		}
 	}
 	return 0
+}
+
+// diskFree is the space free for root on the file system of path in
+// bytes, 0 if unknown.
+func diskFree(path string) int64 {
+	var st syscall.Statfs_t
+	if syscall.Statfs(path, &st) != nil {
+		return 0
+	}
+	return int64(st.Bfree) * st.Bsize
 }

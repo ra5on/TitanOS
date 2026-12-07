@@ -54,6 +54,7 @@
 	"error.kyce_busy": "The Kyce instance is being changed. Please wait until that is done.",
 	"error.kyce_confirm": "Removing deletes Kyce's data. Please confirm it in the dialog.",
 	"error.kyce_memory": "The NAS does not have enough free memory for another Kyce instance (about 1.25 GB free needed).",
+	"error.kyce_disk": "The Docker volume does not have enough free space for another Kyce instance (about 2 GB free needed).",
 	"error.kyce_no_docker": "Kyce needs Docker. Switch Docker on first.",
 	"error.kyce_no_instance": "Kyce is not installed for this account.",
 	"error.kyce_no_proxy": "Kyce needs the HTTPS names for apps. Switch them on under Settings › HTTPS names for apps.",

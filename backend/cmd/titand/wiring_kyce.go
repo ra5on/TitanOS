@@ -58,6 +58,7 @@ func (w *titand) wireKyce() error {
 		},
 		Guard:        kyceapp.HostGuard(command.Exec{}, port),
 		MemAvailable: memAvailable,
+		DiskFree:     diskFree,
 		CA: func() []byte {
 			if w.certs == nil {
 				return nil

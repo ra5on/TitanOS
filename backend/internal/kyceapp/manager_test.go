@@ -686,6 +686,15 @@ func TestKyceInstallChecks(t *testing.T) {
 		t.Errorf("little RAM: %v", err)
 	}
 	f.m.MemAvailable = nil
+	f.m.DiskFree = func(string) int64 { return 1 << 30 }
+	if err := f.m.Install("anna"); !errors.Is(err, ErrDisk) {
+		t.Errorf("little disk: %v", err)
+	}
+	f.m.DiskFree = func(string) int64 { return 0 }
+	if err := f.m.diskFor(); err != nil {
+		t.Errorf("unknown free space refused: %v", err)
+	}
+	f.m.DiskFree = nil
 	f.m.ProxyOn = func() bool { return false }
 	if err := f.m.Install("anna"); !errors.Is(err, ErrNoProxy) {
 		t.Errorf("proxy off: %v", err)

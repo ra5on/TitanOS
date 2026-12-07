@@ -54,6 +54,7 @@
 	"error.kyce_busy": "Die Kyce-Instanz wird gerade geändert. Bitte warte, bis das fertig ist.",
 	"error.kyce_confirm": "Das Entfernen löscht die Daten von Kyce. Bitte bestätige es im Dialog.",
 	"error.kyce_memory": "Das NAS hat zu wenig freien Arbeitsspeicher für eine weitere Kyce-Instanz (etwa 1,25 GB frei nötig).",
+	"error.kyce_disk": "Auf dem Docker-Volume ist zu wenig Platz für eine weitere Kyce-Instanz (etwa 2 GB frei nötig).",
 	"error.kyce_no_docker": "Kyce braucht Docker. Schalte Docker zuerst ein.",
 	"error.kyce_no_instance": "Für dieses Konto ist Kyce nicht installiert.",
 	"error.kyce_no_proxy": "Kyce braucht die HTTPS-Namen für Apps. Schalte sie unter Einstellungen › HTTPS-Namen für Apps ein.",

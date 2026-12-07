@@ -139,6 +139,9 @@ type Manager struct {
 	Guard func(context.Context) error
 	// MemAvailable is the RAM free for new work in bytes; nil: not checked.
 	MemAvailable func() int64
+	// DiskFree is the space free for root in bytes on the volume of a
+	// path (0 unknown); nil: not checked.
+	DiskFree func(path string) int64
 	// CA is the TitanOS certificate authority (PEM), nil if there is none.
 	CA func() []byte
 	// MemoryMiB is each instance's memory limit (default 1024), UID the
@@ -175,6 +178,7 @@ var (
 	ErrUnknown     = errors.New("kyce: no instance for this account")
 	ErrBusy        = errors.New("kyce: busy")
 	ErrMemory      = errors.New("kyce: not enough free memory")
+	ErrDisk        = errors.New("kyce: not enough free disk space")
 	ErrAdminStop   = errors.New("kyce: an administrator stopped the instance")
 	ErrUnavailable = errors.New("kyce: list of instances unavailable")
 )
@@ -374,6 +378,23 @@ func (m *Manager) roomFor() error {
 	return nil
 }
 
+// DiskNeed is the free space a new instance needs on the Docker volume:
+// the image if it is not there yet, the data of the instance and room to
+// grow.
+const DiskNeed = 2 << 30
+
+// diskFor tells whether the Docker volume has the room for one more
+// instance.
+func (m *Manager) diskFor() error {
+	if m.DiskFree == nil {
+		return nil
+	}
+	if free := m.DiskFree(filepath.Dir(m.root())); free > 0 && free < DiskNeed {
+		return ErrDisk
+	}
+	return nil
+}
+
 // Ready tells whether instances can be installed at all.
 func (m *Manager) Ready() error {
 	if _, err := m.pinned(); err != nil {
@@ -407,6 +428,9 @@ func (m *Manager) Install(account string) error {
 		return ErrLocked
 	}
 	if err := m.roomFor(); err != nil {
+		return err
+	}
+	if err := m.diskFor(); err != nil {
 		return err
 	}
 	m.mu.Lock()

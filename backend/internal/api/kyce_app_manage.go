@@ -70,6 +70,8 @@ func kyceManageError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "kyce_busy", "the instance is being changed")
 	case errors.Is(err, kyceapp.ErrMemory):
 		writeError(w, http.StatusConflict, "kyce_memory", "not enough free memory for one more Kyce instance")
+	case errors.Is(err, kyceapp.ErrDisk):
+		writeError(w, http.StatusConflict, "kyce_disk", "not enough free disk space on the Docker volume for one more Kyce instance")
 	case errors.Is(err, kyceapp.ErrLocked):
 		writeError(w, http.StatusConflict, "account_locked", "the account is locked")
 	case errors.Is(err, kyceapp.ErrAdminStop):
