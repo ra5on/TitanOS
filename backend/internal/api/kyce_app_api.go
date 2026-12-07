@@ -22,6 +22,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
 const (
@@ -88,7 +89,7 @@ func (s *Server) kyceTool(u auth.User, name string, change bool) (*personalModel
 	if !ok || t.Change != change || !kyceV1Tools[name] {
 		return nil, errKyceTool
 	}
-	if !s.kyceAllows(u, t.Cap, t.Change) {
+	if !s.kyceToolAllowed(u, t) {
 		return nil, errKyceDenied
 	}
 	return t, nil
@@ -193,7 +194,7 @@ func (s *Server) kyceTools(w http.ResponseWriter, _ *http.Request, u auth.User) 
 	out := []kyceToolView{}
 	for _, t := range s.personalModelTools(u) {
 		area := kyceAreaOfCap(t.Cap)
-		if !kyceV1Tools[t.Name] || area == "" || !s.kyceAllows(u, t.Cap, t.Change) {
+		if !kyceV1Tools[t.Name] || area == "" || !s.kyceToolAllowed(u, t) {
 			continue
 		}
 		out = append(out, kyceToolView{Name: t.Name, Area: area, Change: t.Change, Description: personalDescription(t.Name, t.Description), Params: t.Params})
@@ -246,7 +247,7 @@ func (s *Server) kycePlan(w http.ResponseWriter, r *http.Request, u auth.User) {
 	}
 	// ask: the person chose "ask" for the area; then the change runs only
 	// with their approval in TitanOS. Otherwise what is allowed runs.
-	ask := s.kyceToolAsks(u, c.Tool)
+	ask := s.kyceToolAsks(u, c.Tool, planned)
 	out := map[string]any{"summary": planned.Summary, "args": planned.Args, "always": ask}
 	if ask {
 		a, ok := s.kyceApprovalAsk(u, c.Tool, planned.Summary, planned.Args)
@@ -272,6 +273,10 @@ func (s *Server) kycePlanned(ctx context.Context, u auth.User, c kyceAppCall) (p
 	ctx, cancel := context.WithTimeout(s.kyceCtx(ctx, u), time.Minute)
 	defer cancel()
 	planned, err := t.plan(ctx, u, "", c.Args)
+	if err == nil && planned.Destroy {
+		// Only into the trash (owner 07.12.2026): out of it never.
+		err = toolcatalog.Errorf("this would erase data for good; Kyce only moves into the trash – the person can empty it in TitanOS")
+	}
 	return planned, card, err
 }
 
@@ -292,7 +297,7 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 		writeError(w, http.StatusConflict, "kyce_changed", "the change is no longer the approved one")
 		return
 	}
-	if s.kyceToolAsks(u, c.Tool) && !s.kyceApprovalUse(u, c.Approval, c.Tool, planned.Summary, planned.Args) {
+	if s.kyceToolAsks(u, c.Tool, planned) && !s.kyceApprovalUse(u, c.Approval, c.Tool, planned.Summary, planned.Args) {
 		writeError(w, http.StatusForbidden, "kyce_unapproved", "the person has not approved this change in TitanOS")
 		return
 	}
@@ -423,7 +428,20 @@ func (s *Server) registerKyceAppInstance(mux *routeMux) {
 }
 
 // kyceToolAsks: the change of this tool waits for the person's approval.
-func (s *Server) kyceToolAsks(u auth.User, tool string) bool {
+func (s *Server) kyceToolAsks(u auth.User, tool string, planned personalPlanned) bool {
 	t, ok := s.personalModelTool(u, tool)
-	return ok && s.kyceAsks(u, t.Cap)
+	if !ok {
+		return false
+	}
+	// A mail to someone neither the sender of the answered mail nor in the
+	// contacts always waits for the person (owner 07.12.2026), as a mail
+	// the model was talked into writing would.
+	if t.Name == "mail_send" && len(planned.Warn) > 0 {
+		return true
+	}
+	// An invitation is a mail too: "ask" for sending mail asks for it.
+	if t.Name == "calendar_invite" && s.kyceChoice(u, "mail", kyceActSend) == "ask" {
+		return true
+	}
+	return s.kyceChoice(u, kyceAreaOfCap(t.Cap), kyceToolAction(t)) == "ask"
 }

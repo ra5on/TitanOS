@@ -1,4 +1,8 @@
 {
+	"kyceapp.action.delete": "Delete (trash)",
+	"kyceapp.action.read": "Read",
+	"kyceapp.action.send": "Send",
+	"kyceapp.action.write": "Change",
 	"kyceapp.approvals": "Open approvals",
 	"kyceapp.approvals.none": "Nothing is waiting for you.",
 	"kyceapp.approve": "Run",
@@ -19,7 +23,7 @@
 	"kyceapp.ceiling.write": "Allowed: read and change",
 	"kyceapp.choice.ask": "Ask",
 	"kyceapp.choice.auto": "Auto",
-	"kyceapp.choice.hint": "Auto: Kyce does it right away. Ask: changes wait for your approval here. Never: Kyce may not even read the area.",
+	"kyceapp.choice.hint": "Auto: Kyce does it right away. Ask: Kyce waits for your approval here. Never: Kyce may not. By default Kyce asks before sending and deleting; mails to strangers always ask.",
 	"kyceapp.choice.never": "Never",
 	"kyceapp.deny": "Decline",
 	"kyceapp.expires": "Valid until {time}",

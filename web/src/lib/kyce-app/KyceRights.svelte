@@ -13,7 +13,7 @@
 
 	type View = {
 		account: string;
-		areas: Record<string, Level>;
+		areas: Record<string, Level | string>;
 		own: boolean;
 		models: Models;
 		shares: Record<string, string>;
@@ -72,6 +72,9 @@
 			...(a.write ? [{ value: 'write' as Level, label: t('kyceapp.level.write') }] : []),
 		] as { value: Level; label: string }[];
 	const shareLevels = ['none', 'read', 'create', 'edit'] as const;
+	// The kinds of change the administrator can switch off one by one.
+	const actionsOf = (a: AreaInfo) =>
+		a.id === 'mail' || a.id === 'calendar' ? ['send', 'delete'] : ['delete'];
 </script>
 
 {#if view}
@@ -90,6 +93,26 @@
 						onchange={(l) => void save({ areas: { ...view!.areas, [a.id]: l } })}
 					/>
 				</div>
+				{#if a.write && view.areas[a.id] === 'write'}
+					{#each actionsOf(a) as act (act)}
+						<label class="line sub">
+							<input
+								type="checkbox"
+								class="switch"
+								role="switch"
+								checked={view.areas[a.id + ':' + act] !== 'never'}
+								disabled={busy}
+								onchange={(e) => {
+									const next = { ...view!.areas };
+									if (e.currentTarget.checked) delete next[a.id + ':' + act];
+									else next[a.id + ':' + act] = 'never';
+									void save({ areas: next });
+								}}
+							/>
+							<span>{t(('kyceapp.action.' + act) as 'kyceapp.action.read')}</span>
+						</label>
+					{/each}
+				{/if}
 			{/each}
 
 			{#if shareNames.length}
@@ -157,6 +180,11 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-2) var(--space-3);
+	}
+	.sub {
+		justify-content: flex-start;
+		padding-left: var(--space-4);
+		cursor: pointer;
 	}
 	.own {
 		justify-content: flex-start;

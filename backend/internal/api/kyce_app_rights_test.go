@@ -87,3 +87,39 @@ func TestKyceAppRights(t *testing.T) {
 		t.Fatalf("missing account: %d", res.StatusCode)
 	}
 }
+
+func TestKyceChoicesPerAction(t *testing.T) {
+	ts := newTestServer(t)
+	ts.setup()
+	owner, _ := ts.server.opts.Users.Get("alex")
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"mail": "write"}})
+	s := ts.server
+	// Ab Werk: reading and changing auto, sending and deleting ask.
+	for action, want := range map[string]string{kyceActRead: "auto", kyceActWrite: "auto", kyceActSend: "ask", kyceActDelete: "ask"} {
+		if got := s.kyceChoice(owner, "mail", action); got != want {
+			t.Errorf("mail %s: %s, want %s", action, got, want)
+		}
+	}
+	// The administrator switches sending off; the area stays changeable.
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"mail": "write", "mail:send": "never"}}); res.StatusCode != 200 {
+		t.Fatalf("deny send: %d %s", res.StatusCode, b)
+	}
+	if s.kyceChoice(owner, "mail", kyceActSend) != "never" || s.kyceChoice(owner, "mail", kyceActWrite) != "auto" {
+		t.Fatal("per-action ceiling")
+	}
+	for _, bad := range []map[string]string{{"mail:read": "never"}, {"mail:send": "write"}, {"files:send": "never"}} {
+		if res, _ := ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": bad}); res.StatusCode != 400 {
+			t.Errorf("accepted %v: %d", bad, res.StatusCode)
+		}
+	}
+	// Reading at never: nothing else either.
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"mail": "write"}})
+	s.kyceAppSave(func(v *kyceAppSettings) {
+		a := v.Accounts[owner.Name]
+		a.Person = map[string]string{"mail:read": "never"}
+		v.Accounts[owner.Name] = a
+	})
+	if s.kyceChoice(owner, "mail", kyceActWrite) != "never" {
+		t.Fatal("writing without reading")
+	}
+}

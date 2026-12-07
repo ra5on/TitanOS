@@ -1,4 +1,8 @@
 {
+	"kyceapp.action.delete": "Löschen (Papierkorb)",
+	"kyceapp.action.read": "Lesen",
+	"kyceapp.action.send": "Senden",
+	"kyceapp.action.write": "Ändern",
 	"kyceapp.approvals": "Offene Freigaben",
 	"kyceapp.approvals.none": "Nichts wartet auf dich.",
 	"kyceapp.approve": "Ausführen",
@@ -19,7 +23,7 @@
 	"kyceapp.ceiling.write": "Erlaubt: lesen und ändern",
 	"kyceapp.choice.ask": "Nachfragen",
 	"kyceapp.choice.auto": "Auto",
-	"kyceapp.choice.hint": "Auto: Kyce macht es sofort. Nachfragen: Änderungen warten auf deine Bestätigung hier. Nie: Kyce darf den Bereich auch nicht lesen.",
+	"kyceapp.choice.hint": "Auto: Kyce macht es sofort. Nachfragen: Kyce wartet auf deine Bestätigung hier. Nie: Kyce darf es nicht. Ab Werk fragt Kyce vor dem Senden und Löschen; Mails an Unbekannte fragen immer.",
 	"kyceapp.choice.never": "Nie",
 	"kyceapp.deny": "Ablehnen",
 	"kyceapp.expires": "Gilt bis {time}",

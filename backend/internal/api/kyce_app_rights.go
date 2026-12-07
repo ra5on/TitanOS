@@ -247,38 +247,110 @@ func (s *Server) kyceCeiling(u auth.User, areaID string) kyceLevel {
 	return level
 }
 
-// kyceChoice is the person's choice for an area, never above the ceiling.
-func (s *Server) kyceChoice(u auth.User, areaID string) string {
-	if s.kyceCeiling(u, areaID) == kyceNever {
+// The person chooses per area and per kind of action (owner 07.12.2026:
+// "senden will ich einstellen und lesen … bearbeiten … bei Senden mache
+// ich nicht den Automodus"): read, write (create, change, move), send
+// (mail, invitations) and delete, each auto, ask or never.
+const (
+	kyceActRead   = "read"
+	kyceActWrite  = "write"
+	kyceActSend   = "send"
+	kyceActDelete = "delete"
+)
+
+// kyceAreaActions are the kinds of action an area has.
+func kyceAreaActions(a kyceArea) []string {
+	out := []string{kyceActRead}
+	if !a.Write {
+		return out
+	}
+	out = append(out, kyceActWrite)
+	if a.ID == "mail" || a.ID == "calendar" {
+		out = append(out, kyceActSend)
+	}
+	return append(out, kyceActDelete)
+}
+
+// kyceSendTools reach other people.
+var kyceSendTools = setOf("mail_send", "calendar_invite")
+
+// kyceToolAction is the kind of action a tool does.
+func kyceToolAction(t *personalModelTool) string {
+	switch {
+	case !t.Change:
+		return kyceActRead
+	case kyceSendTools[t.Name]:
+		return kyceActSend
+	case strings.HasSuffix(t.Name, "_delete") || strings.HasSuffix(t.Cap, ".delete"):
+		return kyceActDelete
+	}
+	return kyceActWrite
+}
+
+// kyceChoice is the person's choice for an action in an area, never above
+// the ceiling: a change needs the ceiling write, and never reading means
+// nothing else either. Without a choice of its own an action takes the
+// area's (older saved form), else auto.
+func (s *Server) kyceChoice(u auth.User, areaID, action string) string {
+	ceiling := s.kyceCeiling(u, areaID)
+	if ceiling == kyceNever || action != kyceActRead && ceiling != kyceWrite {
 		return "never"
 	}
+	var person map[string]string
 	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
-		if c := r.Person[areaID]; c == "ask" || c == "never" {
+		person = r.Person
+	}
+	if s.kyceAdminDenies(u, areaID, action) {
+		return "never"
+	}
+	pick := func(action string) string {
+		if c := person[areaID+":"+action]; c == "ask" || c == "never" || c == "auto" {
 			return c
 		}
+		if c := person[areaID]; c == "ask" || c == "never" {
+			return c
+		}
+		// Ab Werk (owner 07.12.2026): reading and changing at once, sending
+		// and deleting only after the person approved.
+		if action == kyceActSend || action == kyceActDelete {
+			return "ask"
+		}
+		return "auto"
 	}
-	return "auto"
+	if action != kyceActRead && pick(kyceActRead) == "never" {
+		return "never"
+	}
+	return pick(action)
 }
 
-// kyceAsks tells whether a change through this capability needs the
-// person's approval in TitanOS: only when they chose "ask" for its area.
-func (s *Server) kyceAsks(u auth.User, capID string) bool {
-	return s.kyceChoice(u, kyceAreaOfCap(capID)) == "ask"
+// kyceAdminDenies: the administrator switched one kind of action of an
+// area off for the account (Areas["mail:send"] = "never") while the area
+// itself may be changed.
+func (s *Server) kyceAdminDenies(u auth.User, areaID, action string) bool {
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		return r.Areas[areaID+":"+action] == kyceNever
+	}
+	return false
 }
 
-// kyceAllows tells whether the instance of an account may use a
-// capability: reading needs read, a change needs write, and the person
-// did not choose never.
+// kyceToolAllowed tells whether the instance may use the tool at all.
+func (s *Server) kyceToolAllowed(u auth.User, t *personalModelTool) bool {
+	area := kyceAreaOfCap(t.Cap)
+	return area != "" && s.kyceChoice(u, area, kyceToolAction(t)) != "never"
+}
+
+// kyceAllows tells whether the instance of an account may read through a
+// capability (change: write in its area).
 func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
 	area := kyceAreaOfCap(capID)
 	if area == "" {
 		return false
 	}
-	need := kyceRead
+	action := kyceActRead
 	if change {
-		need = kyceWrite
+		action = kyceActWrite
 	}
-	return s.kyceCeiling(u, area).rank() >= need.rank() && s.kyceChoice(u, area) != "never"
+	return s.kyceChoice(u, area, action) != "never"
 }
 
 // kyceSharesFor are the share levels of an account.
@@ -366,10 +438,16 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if body.Areas != nil {
-			for id, l := range *body.Areas {
+			for key, l := range *body.Areas {
+				id, action, perAction := strings.Cut(key, ":")
 				a, ok := kyceAreaByID(id)
+				// "area:action" only switches a kind of action off.
+				if perAction && (!ok || action == kyceActRead || !slices.Contains(kyceAreaActions(a), action) || l != kyceNever) {
+					writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+key)
+					return
+				}
 				if !ok || !l.valid() || l == kyceWrite && !a.Write || a.Admin && l != kyceNever && !account.Role.CanAdminister() {
-					writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+id)
+					writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+key)
 					return
 				}
 			}
@@ -447,9 +525,11 @@ func (s *Server) kyceMineRoute(w http.ResponseWriter, r *http.Request) {
 		if !readJSONBody(w, r, &in) {
 			return
 		}
-		for id, c := range in.Choices {
-			if _, ok := kyceAreaByID(id); !ok || (c != "auto" && c != "ask" && c != "never") {
-				writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "unknown area or choice")
+		for key, c := range in.Choices {
+			areaID, action, _ := strings.Cut(key, ":")
+			a, ok := kyceAreaByID(areaID)
+			if !ok || action != "" && !slices.Contains(kyceAreaActions(a), action) || c != "auto" && c != "ask" && c != "never" {
+				writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "unknown area, action or choice")
 				return
 			}
 		}
@@ -475,17 +555,25 @@ func (s *Server) kyceMineRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	type action struct {
+		ID     string `json:"id"`
+		Choice string `json:"choice"`
+	}
 	type area struct {
 		ID      string    `json:"id"`
 		Ceiling kyceLevel `json:"ceiling"`
-		Choice  string    `json:"choice"`
+		Actions []action  `json:"actions"`
 	}
 	out := []area{}
 	for _, a := range kyceAreas {
 		if a.Admin && !u.Role.CanAdminister() {
 			continue
 		}
-		out = append(out, area{a.ID, s.kyceCeiling(u, a.ID), s.kyceChoice(u, a.ID)})
+		v := area{ID: a.ID, Ceiling: s.kyceCeiling(u, a.ID)}
+		for _, act := range kyceAreaActions(a) {
+			v.Actions = append(v.Actions, action{act, s.kyceChoice(u, a.ID, act)})
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"areas": out})
 }

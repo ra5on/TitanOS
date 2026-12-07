@@ -112,7 +112,7 @@ func (s *Server) kyceOnMail(user, mailbox string, m tmail.Summary) {
 func (s *Server) kyceSees(u auth.User, ev kyceEvent) bool {
 	switch ev.Source {
 	case "mail":
-		return len(ev.to) == 1 && ev.to[0] == u.Name && s.kyceCeiling(u, "mail") != kyceNever && s.kyceChoice(u, "mail") != "never"
+		return len(ev.to) == 1 && ev.to[0] == u.Name && s.kyceChoice(u, "mail", kyceActRead) != "never"
 	case "nas":
 		for _, name := range ev.to {
 			if name == u.Name {

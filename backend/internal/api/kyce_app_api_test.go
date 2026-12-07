@@ -164,6 +164,21 @@ func TestKyceAppInstance(t *testing.T) {
 	if code != 200 || strings.Contains(string(body), `"approval"`) || !strings.Contains(string(body), `"always":false`) {
 		t.Fatalf("auto asks: %d %s", code, body)
 	}
+	// Per kind of action: deleting asks, writing still runs at once.
+	if c, b := person("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files:delete": "ask"}}); c != 200 || !strings.Contains(string(b), `{"id":"delete","choice":"ask"}`) || !strings.Contains(string(b), `{"id":"write","choice":"auto"}`) {
+		t.Fatalf("choose per action: %d %s", c, b)
+	}
+	// A share without a recycle bin: deleting would erase for good, so
+	// Kyce may not (only into the trash).
+	if c, b := call("POST", "plan", tok, map[string]any{"tool": "file_delete", "args": map[string]string{"root": "share/Docs", "path": "neu.txt", "reason": "Agent"}}); c != 400 || !strings.Contains(string(b), "for good") {
+		t.Fatalf("delete for good: %d %s", c, b)
+	}
+	if c, b := call("POST", "plan", tok, map[string]any{"tool": "file_write", "args": map[string]any{"root": "share/Docs", "path": "plan.txt", "content": "x", "reason": "Agent", "replace": true}}); c != 200 || strings.Contains(string(b), `"approval"`) {
+		t.Fatalf("write asks: %d %s", c, b)
+	}
+	if c, _ := person("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files:send": "ask"}}); c != 400 {
+		t.Fatalf("files have no sending: %d", c)
+	}
 	// The person chose "ask" for files: the change waits for them.
 	// Not from the instance's own pages (same site, other origin).
 	if c, _ := ts.do(ts.client, "PUT", "/api/v1/kyce-app/mine", nil); c.StatusCode != 403 {

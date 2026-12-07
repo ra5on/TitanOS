@@ -21,7 +21,7 @@
 	} from '#lib/kyce-app/kyce-app.ts';
 	import { session } from '#lib/session.svelte.ts';
 
-	type Area = { id: string; ceiling: Level; choice: Choice };
+	type Area = { id: string; ceiling: Level; actions: { id: string; choice: Choice }[] };
 	type Approval = { id: string; tool: string; summary: string; created: string; expires: string };
 	const admin = $derived(['owner', 'admin'].includes(session.data?.user?.role ?? ''));
 	let areas = $state<Area[] | null>(null),
@@ -61,13 +61,15 @@
 			busy = false;
 		}
 	}
-	async function choose(id: string, choice: Choice) {
+	async function choose(area: string, action: string, choice: Choice) {
 		if (!areas) return;
 		busy = true;
 		error = '';
-		const choices = Object.fromEntries(
-			areas.map((a) => [a.id, a.id === id ? choice : a.choice] as const),
-		);
+		// Every action is sent with its own choice ("mail:send").
+		const choices: Record<string, Choice> = {};
+		for (const a of areas)
+			for (const act of a.actions)
+				choices[a.id + ':' + act.id] = a.id === area && act.id === action ? choice : act.choice;
 		try {
 			areas = (await api.put<{ areas: Area[] }>('/kyce-app/mine', { choices })).areas;
 		} catch (e) {
@@ -131,16 +133,21 @@
 			<SettingRow icon="sparkle" title={areaLabel(a.id)}>
 				{#snippet description()}
 					<p>{t(('kyceapp.ceiling.' + a.ceiling) as 'kyceapp.ceiling.read')}</p>
-				{/snippet}
-				{#snippet control()}
-					<Segments
-						compact
-						label={areaLabel(a.id)}
-						options={choices}
-						value={a.choice}
-						disabled={busy || a.ceiling === 'never'}
-						onchange={(c) => void choose(a.id, c)}
-					/>
+					<div class="actions-grid">
+						{#each a.actions as act (act.id)}
+							<span class="act">{t(('kyceapp.action.' + act.id) as 'kyceapp.action.read')}</span>
+							<Segments
+								compact
+								label={areaLabel(a.id) +
+									': ' +
+									t(('kyceapp.action.' + act.id) as 'kyceapp.action.read')}
+								options={choices}
+								value={act.choice}
+								disabled={busy || a.ceiling === 'never'}
+								onchange={(c) => void choose(a.id, act.id, c)}
+							/>
+						{/each}
+					</div>
 				{/snippet}
 			</SettingRow>
 		{/each}
@@ -176,6 +183,16 @@
 	}
 	.approval .muted {
 		margin: 0;
+	}
+	.actions-grid {
+		display: grid;
+		grid-template-columns: minmax(6rem, max-content) auto;
+		align-items: center;
+		gap: var(--space-2) var(--space-3);
+		margin-top: var(--space-2);
+	}
+	.act {
+		font-size: var(--text-sm);
 	}
 	.actions {
 		display: flex;

@@ -69,6 +69,9 @@ type personalPlanned struct {
 	Action  *toolcatalog.Action
 	Always  bool
 	English bool
+	// Destroy: the change erases for good (a mail out of the trash); the
+	// Kyce app never runs it (owner 07.12.2026: only into the trash).
+	Destroy bool
 	// Warn (1.83, AP F.5) are recipients of a mail to send that are neither
 	// the sender of the answered mail nor in the person's contacts.
 	Warn []string
@@ -489,7 +492,7 @@ func (s *Server) personalPIMModelTools(u auth.User) []*personalModelTool {
 				if err != nil {
 					return personalPlanned{}, err
 				}
-				planned := personalPlanned{Summary: p.Summary, Args: p.Args, Always: mode == agent.ModeAsk, English: en}
+				planned := personalPlanned{Summary: p.Summary, Args: p.Args, Always: mode == agent.ModeAsk, English: en, Destroy: p.Level == toolcatalog.LevelDestroy}
 				if lt.name == "mail_send" {
 					planned.Warn = s.personalMailRecipientWarn(ctx, u, args)
 				}

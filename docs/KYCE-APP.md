@@ -76,6 +76,18 @@ Zugang nur mit dem Token der Instanz (Bearer), nicht mit einer Browsersitzung un
 - **Im Container selbst:** Wetter und Fußball (eigene Dienste), Gedächtnis, Routinen und Pläne. Ins Internet kommt der Container für diese Dienste direkt, ins Heimnetz nicht (eigenes Netz ohne LAN-Route, nur titand).
 - **Versionierung:** `v1` bleibt kompatibel. Neue Felder kommen nur dazu, Breaking Changes gibt es nur als `v2` neben `v1`.
 
+## Entscheidungen vom 07.12.2026
+
+- **Wahl je Tätigkeit:** Die Person stellt je Bereich *Lesen, Ändern, Senden* (Mail, Einladungen) und *Löschen* einzeln auf Auto, Nachfragen oder Nie. Ab Werk gilt Auto für Lesen und Ändern, Nachfragen für Senden und Löschen.
+- **Admin je Tätigkeit:** Die Obergrenze des Administrators gibt es auch je Tätigkeit. So lässt sich zum Beispiel „Senden: nie“ setzen, obwohl Ändern erlaubt ist.
+- **Löschen** nur in den Papierkorb, nie endgültig. Mails und Dateien in Freigaben mit Papierkorb gehen dorthin. Was endgültig löschen würde (Mail aus dem Papierkorb, Freigabe ohne Papierkorb), lehnt titand ab. Offen: Termine, Kontakte, Erinnerungen und Notizen haben keinen Papierkorb. Für Löschungen durch Kyce behält titand eine Kopie, 30 Tage wiederherstellbar.
+- **Fremde Empfänger:** Eine Mail an jemanden, der weder Absender der beantworteten Mail ist noch in den Kontakten steht, wartet immer auf die Freigabe, auch bei Senden=Auto.
+- **Nachrichten am Handy** (WhatsApp, SMS, Anrufe): Im Modus „Über TitanOS“ ist das ein eigener Bereich in TitanOS mit Lesen und Senden. Eigenständig regelt es die App.
+- **Rechte am Handy:** Die Kyce-App hat dasselbe Rechtemodell: Bereich mal Tätigkeit, jeweils Auto, Nachfragen oder Nie. Gekoppelt kommt es aus TitanOS (`GET v1/account` und die eigene Wahl). Die App zeigt es dann nur an und führt zu Einstellungen › Kyce in TitanOS. Eigenständig stellt man es in der App selbst ein, mit denselben Werten ab Werk.
+- **Cloud-KI** mit NAS-Daten gibt es nur per Admin-Schalter je Konto, ab Werk aus.
+- **HA Assist:** TitanOS bietet Home Assistant eine Assist-Schnittstelle und gibt die Sprachbefehle an die Kyce-Instanz des gewählten Kontos weiter.
+- **Ein Release:** Alles kommt auf einmal: Kyce-App, Server-Image, Entfernen von altem Agent, Nod und Altdaten, dazu der allgemeine Schutz gegen ändernde Anfragen von App-Subdomains.
+
 ## Grenzen
 
 - **Ereignisse:** `GET v1/events?after=<n>&wait=<s>` liefert die Meldungen des NAS (an das Konto gerichtete bei „Benachrichtigungen“, die des ganzen NAS bei „NAS ansehen“), aus einem Ringpuffer im RAM (1000). Darauf baut Kyce Überwachung, Routinen auf Ereignisse, Vorausschau und Rückblick. Weitere Quellen (neue Mail, Kalender, Home Assistant) kommen mit ihren Bereichen dazu.
