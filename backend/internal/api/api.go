@@ -460,6 +460,10 @@ func New(opts Options) *Server {
 			s.manual = toolcatalog.NewManual(manual)
 		}
 	}
+	if s.opts.Mail != nil {
+		// New mail reaches the Kyce instances through their event feed.
+		s.opts.Mail.Arrived = s.kyceOnMail
+	}
 	if s.opts.Notify != nil {
 		// 1.76: scheduled tasks of the personal Agent that start on messages.
 		// Kyce instances get them through their event feed.

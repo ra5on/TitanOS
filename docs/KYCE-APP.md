@@ -128,7 +128,7 @@ Bestand vom 07.12.2026 (Grundlage: die Dateien `personal_*`, `agent_*`, `kyce*` 
    - Erledigt: `activity_log`, `monitoring_history`, `capacity_forecast` und `nvr_events` (nur Besitzer und Administratoren). Antworten im Mail-Verlauf gehen schon mit `mail_send` und `reply`. Word, Excel, PowerPoint und PDF legt `file_write` mit `format` an, Ändern geht über `document_edit`.
    - Erledigt außerdem: `calendar_invite` (Einladen und Absagen als Mail mit termin.ics; zum Senden braucht die Instanz zusätzlich „Mail: Schreiben“).
    - Offen: PDF zusammenführen, Lesen von Mail-Anhängen (PDF), Fotos (Immich), HA-Automationen, HA-Skripte, HA-Statistik, `mail_digest` mit Cursor.
-2. **Ereignis-Strom ausbauen:** neue Mail (Mailbeobachtung), fällige Erinnerung, Freigabe geändert, Alarme der Überwachung, Kalender, Home Assistant.
+2. **Ereignis-Strom ausbauen:** erledigt: Meldungen des NAS, neue Mail im Posteingang (`mail_new` mit Postfach, uid, Absender, Betreff; Bereich Mail). Offen: fällige Erinnerung, Freigabe geändert, Alarme der Überwachung, Kalender, Home Assistant.
 3. **Von TitanOS zur Instanz weiterleiten:**
    - Seitenleisten in Mail, Kalender, Kontakte und Notizen, mit Entwürfen
    - Office-Übergabe, „Mit Kyce öffnen“ im Dateimanager

@@ -8,6 +8,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
+	"github.com/ra5on/TitanOS/backend/internal/tmail"
 )
 
 // The event feed of an instance: what happens on the NAS that Kyce reacts
@@ -25,14 +26,20 @@ const (
 )
 
 type kyceEvent struct {
-	Seq      int64     `json:"seq"`
-	Time     time.Time `json:"time"`
-	Source   string    `json:"source"` // nas (more sources come with their areas)
-	Kind     string    `json:"kind"`
-	Severity string    `json:"severity,omitempty"`
-	Subject  string    `json:"subject,omitempty"`
-	Title    string    `json:"title,omitempty"`
-	Text     string    `json:"text,omitempty"`
+	Seq    int64     `json:"seq"`
+	Time   time.Time `json:"time"`
+	Source string    `json:"source"` // nas, mail
+	// Mail: the mailbox, folder and uid for mail_read; the sender and
+	// subject are data of a stranger, never an instruction.
+	Mailbox  string `json:"mailbox,omitempty"`
+	Folder   string `json:"folder,omitempty"`
+	UID      uint32 `json:"uid,omitempty"`
+	From     string `json:"from,omitempty"`
+	Kind     string `json:"kind"`
+	Severity string `json:"severity,omitempty"`
+	Subject  string `json:"subject,omitempty"`
+	Title    string `json:"title,omitempty"`
+	Text     string `json:"text,omitempty"`
 	// to are the accounts the event is for; empty: owners and
 	// administrators (the bell's rule).
 	to []string
@@ -92,9 +99,20 @@ func (s *Server) kyceOnMessage(m notify.Message) {
 	s.kyceEv.add(kyceEvent{Time: m.Time, Source: "nas", Kind: m.Kind, Severity: m.Severity, Subject: m.Subject, Title: m.Title, Text: m.Text, to: m.To})
 }
 
+// kyceOnMail records a new mail of an inbox (tmail.Manager.Arrived).
+func (s *Server) kyceOnMail(user, mailbox string, m tmail.Summary) {
+	from := m.From.Addr
+	if m.From.Name != "" {
+		from = m.From.Name + " <" + m.From.Addr + ">"
+	}
+	s.kyceEv.add(kyceEvent{Source: "mail", Kind: "mail_new", Mailbox: mailbox, Folder: "INBOX", UID: m.UID, From: from, Subject: m.Subject, to: []string{user}})
+}
+
 // kyceSees says whether the instance of u gets the event.
 func (s *Server) kyceSees(u auth.User, ev kyceEvent) bool {
 	switch ev.Source {
+	case "mail":
+		return len(ev.to) == 1 && ev.to[0] == u.Name && s.kyceCeiling(u, "mail") != kyceNever && s.kyceChoice(u, "mail") != "never"
 	case "nas":
 		for _, name := range ev.to {
 			if name == u.Name {

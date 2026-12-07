@@ -41,7 +41,9 @@ func (s *Server) kyceInviteModelTool(u auth.User) *personalModelTool {
 	if s.opts.Mail == nil || !s.agentMailFor(u.Name) {
 		return nil
 	}
-	str := func(d string) map[string]any { return map[string]any{"type": "string", "maxLength": 512, "description": d} }
+	str := func(d string) map[string]any {
+		return map[string]any{"type": "string", "maxLength": 512, "description": d}
+	}
 	parse := func(raw json.RawMessage) (kyceInviteArgs, error) {
 		var a kyceInviteArgs
 		if json.Unmarshal(raw, &a) != nil || a.Account == "" || a.To == "" || a.Collection == "" || a.Object == "" {

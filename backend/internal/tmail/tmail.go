@@ -196,6 +196,10 @@ type Manager struct {
 	// Notify tells an account about new mail (bell and push); nil tells
 	// nobody.
 	Notify func(Notice)
+	// Arrived is told about every new mail in an inbox that no rule moved
+	// (the event feed of the Kyce instances); nil tells nobody. It must not
+	// block.
+	Arrived func(user, mailbox string, s Summary)
 	// Volume opens .titanos/mail on the system data volume for the
 	// address book; release ends the use. create makes the folder (only
 	// to write); without it a missing folder is fs.ErrNotExist. Another

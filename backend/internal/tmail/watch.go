@@ -383,6 +383,9 @@ func (m *Manager) checkNew(c *imapclient.Client, user string, mb Mailbox) (more 
 				m.events.publish(user, Event{Type: "mail", Data: map[string]any{"account": mb.ID, "folder": folder, "uid": uid}})
 			} else {
 				m.events.publish(user, Event{Type: "mail", Data: map[string]any{"account": mb.ID, "folder": "INBOX", "uid": s.UID}})
+				if m.Arrived != nil {
+					m.Arrived(user, mb.ID, s)
+				}
 				if !s.Flags.Seen {
 					told = append(told, s)
 				}

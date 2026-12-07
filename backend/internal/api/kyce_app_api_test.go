@@ -15,6 +15,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
+	"github.com/ra5on/TitanOS/backend/internal/tmail"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
 )
@@ -211,6 +212,12 @@ func TestKyceAppInstance(t *testing.T) {
 	}()
 	if c, b := call("GET", "events?after=0&wait=5", tok, nil); c != 200 || !strings.Contains(string(b), "disk_hot") {
 		t.Fatalf("events: %d %s", c, b)
+	}
+	// A new mail of the account (mail at read), not one of someone else.
+	ts.server.kyceOnMail(owner.Name, "box1", tmail.Summary{UID: 7, Subject: "Rechnung", From: tmail.Address{Name: "Stadtwerke", Addr: "info@stadtwerke.test"}})
+	ts.server.kyceOnMail("jemand", "box9", tmail.Summary{UID: 8, Subject: "Geheim"})
+	if c, b := call("GET", "events?after=1&wait=0", tok, nil); c != 200 || !strings.Contains(string(b), "Rechnung") || !strings.Contains(string(b), `"uid":7`) || strings.Contains(string(b), "Geheim") {
+		t.Fatalf("mail events: %d %s", c, b)
 	}
 	ts.server.kyceOnMessage(notify.Message{Kind: "camera", To: []string{"jemand"}})
 	if c, b := call("GET", "events?after=1&wait=0", tok, nil); c != 200 || strings.Contains(string(b), "camera") {
