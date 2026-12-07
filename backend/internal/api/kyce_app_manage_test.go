@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ra5on/TitanOS/backend/internal/activity"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/kyceapp"
 )
@@ -114,7 +115,12 @@ func (f *fakeKyce) count(prefix string) int {
 // from another origin (an instance's kyce-<id> name) or with a token.
 func TestKyceAppManage(t *testing.T) {
 	fake := &fakeKyce{installed: map[string]string{}}
-	ts := newTestServerWith(t, func(o *Options) { o.KyceManage = fake })
+	var log *activity.Manager
+	ts := newTestServerWith(t, func(o *Options) {
+		o.KyceManage = fake
+		log = activity.New(o.Store)
+		o.Activity = log
+	})
 	ts.setup()
 	admin := ts.signIn("admina", auth.RoleAdmin)
 	gast := ts.signIn("gast", auth.RoleUser)
@@ -154,6 +160,10 @@ func TestKyceAppManage(t *testing.T) {
 	}
 	if c, b := call(admin, "GET", "/api/v1/kyce-app/instances", nil, "-"); c != 200 || !strings.Contains(string(b), `"gast"`) || !strings.Contains(string(b), `"ready":true`) {
 		t.Fatalf("list: %d %s", c, b)
+	}
+	// The activity log names the account and what was done to its instance.
+	if e, ok := findActivity(activityEntries(t, log), "POST /api/v1/kyce-app/instances/{account}"); !ok || e.Target != "gast, kyce install" || e.User != "admina" || !e.OK {
+		t.Errorf("activity: %+v %v", e, ok)
 	}
 	// Users do not manage instances, not even their own this way.
 	if c, _ := act(gast, "gast", "install"); c != 403 {

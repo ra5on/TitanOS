@@ -146,6 +146,11 @@ func (a kyceManageArea) action(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "only an owner changes an owner")
 		return
 	}
+	// The log names what was done to the instance, not only the account.
+	switch in.Action {
+	case "install", "start", "stop", "remove":
+		noteTarget(r, "kyce "+in.Action)
+	}
 	var err error
 	switch in.Action {
 	case "install":
