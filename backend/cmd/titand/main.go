@@ -60,8 +60,12 @@ func main() {
 	flag.BoolVar(&opts.dev, "dev", false, "development mode: plain HTTP on -dev-listen, no reboot or poweroff")
 	flag.StringVar(&opts.devAddr, "dev-listen", "127.0.0.1:8080", "address in development mode")
 	flag.StringVar(&opts.webappsDir, "webapps-dir", "", "development mode: folder with web app archives (titanos-webapp-<id>-<version>.zip or the upstream <id>-web-<version>.zip)")
-	personalWorker := flag.Bool("personal-agent-worker", false, "run the unprivileged personal Agent worker")
-	personalSocket := flag.String("personal-agent-socket", "/run/titanos-personal-agent/broker.sock", "private Agent socket")
+	// 1.92: the personal Agent is gone (Kyce runs per account as an app).
+	// titanos-agent.service of the system image still starts the worker
+	// until a system release takes the unit out: it only waits, so that
+	// Restart=always does not turn into a loop.
+	personalWorker := flag.Bool("personal-agent-worker", false, "retired: waits until stopped")
+	_ = flag.String("personal-agent-socket", "", "retired")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	checkBoot := flag.Bool("check-boot", false, "wait until the running titand is ready, for the boot check after an update")
 	trialWatchdog := flag.Bool("trial-watchdog", false, "fail if the boot loader still has this system on trial, for the watchdog of a trial start that hangs")
@@ -80,9 +84,9 @@ func main() {
 	}
 	if *personalWorker {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		code := runPersonalWorker(ctx, *personalSocket)
+		<-ctx.Done()
 		stop()
-		os.Exit(code)
+		return
 	}
 	if *recovery {
 		if err := networkRecovery(opts.configDir); err != nil {

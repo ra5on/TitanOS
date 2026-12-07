@@ -36,11 +36,6 @@ const (
 	ProviderClaude = "claude"
 )
 
-// ValidProvider reports whether kind is one of the provider kinds.
-func ValidProvider(kind string) bool {
-	return kind == ProviderOllama || kind == ProviderOpenAI || kind == ProviderClaude
-}
-
 // remote is a provider other than Ollama.
 type remote interface {
 	kind() string

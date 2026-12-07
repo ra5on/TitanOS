@@ -45,9 +45,13 @@ func (s Spec) Check() error {
 		return errors.New("kyce: invalid id")
 	case !Pinned(s.Image):
 		return errors.New("kyce: image not pinned by digest")
-	case !clean(s.DataDir) || !clean(s.EnvFile) || s.CAFile != "" && !clean(s.CAFile):
+	case s.CAFile == "":
+		// The instance trusts only this authority (KYCE_TITAN_CA): without
+		// it, it would never reach titand.
+		return errors.New("kyce: no certificate authority of TitanOS")
+	case !clean(s.DataDir) || !clean(s.EnvFile) || !clean(s.CAFile):
 		return errors.New("kyce: invalid path")
-	case strings.HasPrefix(s.EnvFile, s.DataDir+"/") || s.CAFile != "" && strings.HasPrefix(s.CAFile, s.DataDir+"/"):
+	case strings.HasPrefix(s.EnvFile, s.DataDir+"/") || strings.HasPrefix(s.CAFile, s.DataDir+"/"):
 		return errors.New("kyce: secrets inside the data folder")
 	case !hostRE.MatchString(s.TitanHost):
 		return errors.New("kyce: invalid name of titand")
@@ -78,11 +82,8 @@ func Render(s Spec) (string, error) {
 	mem := strconv.Itoa(s.MemoryMiB) + "m"
 	user := strconv.Itoa(s.UID) + ":" + strconv.Itoa(s.UID)
 	env := obj{"KYCE_DATA": "/data", "KYCE_PORT": strconv.Itoa(UIPort)}
-	volumes := []string{s.DataDir + ":/data"}
-	if s.CAFile != "" {
-		env["KYCE_TITAN_CA"] = "/etc/titanos/ca.pem"
-		volumes = append(volumes, s.CAFile+":/etc/titanos/ca.pem:ro")
-	}
+	volumes := []string{s.DataDir + ":/data", s.CAFile + ":/etc/titanos/ca.pem:ro"}
+	env["KYCE_TITAN_CA"] = "/etc/titanos/ca.pem"
 	service := obj{
 		"image":          s.Image,
 		"pull_policy":    "never", // titand pulls by digest before

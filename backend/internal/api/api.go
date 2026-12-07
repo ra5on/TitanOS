@@ -7,9 +7,6 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
-	"github.com/ra5on/TitanOS/backend/internal/appdevices"
-	"github.com/ra5on/TitanOS/backend/internal/appnotify"
-	"github.com/ra5on/TitanOS/backend/internal/appphotos"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -18,9 +15,12 @@ import (
 	"os"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/appdevices"
+	"github.com/ra5on/TitanOS/backend/internal/appnotify"
+	"github.com/ra5on/TitanOS/backend/internal/appphotos"
 
 	"github.com/ra5on/TitanOS/backend/internal/startup"
 
@@ -245,16 +245,15 @@ type Options struct {
 
 // Server answers all HTTP requests.
 type Server struct {
-	personal         personalRuntime
-	kyceAppSt        kyceAppState
-	kyceEv           kyceEvents
-	opts             Options
-	sessions         *auth.Sessions
-	tokens           *auth.Tokens
-	limiter          *auth.Limiter
-	prefs            *preferences
-	loginLook        loginLook
-	personalContexts personalContextStore
+	personal  personalRuntime
+	kyceAppSt kyceAppState
+	kyceEv    kyceEvents
+	opts      Options
+	sessions  *auth.Sessions
+	tokens    *auth.Tokens
+	limiter   *auth.Limiter
+	prefs     *preferences
+	loginLook loginLook
 	// loginAccounts limits and checks the account list of the login page.
 	loginAccounts loginAccountsState
 	// accountPictures: the picture each account chose (account_picture.go).
@@ -293,35 +292,16 @@ type Server struct {
 	// The KI-Agent (agent*.go): settings, the Ollama client, running
 	// chats and open pages. agentOpen and agentWebFactory replace the data
 	// volume and the web in tests.
-	agentConf agentSettingsState
-	// assistConsent: the consent of accounts to Assist reading their
-	// calendar and contacts (agent_assist_consent.go, S-23).
-	assistConsent assistConsents
-	agentClient   atomic.Pointer[agent.Ollama]
-	agentRT       agentRuntime
-	agentWatch    agentWatchers
-	agentMirror   agentMirror
-	agentSnaps    agentSnapState
-	agentOpen     func() (*os.Root, error)
+	agentConf  agentSettingsState
+	agentSnaps agentSnapState
+	agentOpen  func() (*os.Root, error)
 	// viewerOpen replaces viewer.Manager.Open in tests.
 	viewerOpen viewerOpener
-	// agentMCP holds the clients of the agent's MCP connections.
-	agentMCP agentMCPState
 	// agentSearx replaces the request to the SearXNG in tests.
 	agentSearx func(ctx context.Context, address, query string) ([]agent.SearchResult, error)
 	// agentSandbox replaces the Docker sandbox of code_run in tests.
 	agentSandbox    func(context.Context, docker.SandboxRequest) (docker.SandboxResult, error)
 	agentWebFactory func() *agent.Web
-	agentInit       agentInitState
-	agentReact      agentReactState
-	agentStoreOnce  sync.Once
-	agentStoreOne   *agent.Store
-	agentPull       agentPull
-	agentMove       agentMoveState
-	// agentPhotos: the accounts' Immich keys and the Immich app (1.07).
-	agentPhotos agentPhotosState
-	// agentTitles: chats whose title the model is writing (1.07).
-	agentTitles agentTitles
 
 	// devices: the device passwords of T-Kalender and Kontakte (RAM of
 	// what the stick holds, "last synced"; devices.go).
@@ -465,7 +445,7 @@ func New(opts Options) *Server {
 	if s.opts.Notify != nil {
 		// 1.76: scheduled tasks of the personal Agent that start on messages.
 		// Kyce instances get them through their event feed.
-		s.opts.Notify.Events = func(m notify.Message) { s.personalOnEvent(m); s.kyceOnMessage(m) }
+		s.opts.Notify.Events = s.kyceOnMessage
 		s.opts.Notify.SetPersonalDataDir(s.notifyDir)
 		if home := s.opts.SystemData; home != nil {
 			s.opts.Notify.SetPersonalDataHold(func() (func(), bool) { return home.Hold("notify") })
@@ -513,7 +493,6 @@ func New(opts Options) *Server {
 	s.registerPlugins(mux)
 	s.registerTerminal(mux)
 	s.registerScripts(mux)
-	s.registerPersonalAgent(mux)
 	s.registerKyceApp(mux)
 	s.registerKyceAppInstance(mux)
 	s.kyceManageArea().register(mux, s.guards())

@@ -657,10 +657,6 @@ func TestDeviceAccountDeleteTakesCalendarAlong(t *testing.T) {
 	}
 }
 
-// Deleted while the data volume is missing: the folder stays where it is,
-// pim.json goes with users/<name>, and a new account of the same name sees
-// none of it – the dialog said "nicht zu zählen", not 0 – and its first
-// write replaces the old folder.
 func TestDeviceAccountDeleteWithoutTheVolume(t *testing.T) {
 	ts, pim, dir, setVolume := pimServer(t)
 	ts.guest("bea")
@@ -679,14 +675,6 @@ func TestDeviceAccountDeleteWithoutTheVolume(t *testing.T) {
 	}
 
 	setVolume("")
-	var data agentAccountData
-	_, body := ts.request("GET", "/api/v1/users/bea/agent-data", nil)
-	if err := json.Unmarshal(body, &data); err != nil || !data.CalendarUnknown || data.CalendarEvents != nil || data.Contacts != nil {
-		t.Fatalf("agent-data without the volume: %s", body)
-	}
-	if strings.Contains(string(body), "calendarEvents") || strings.Contains(string(body), `"contacts"`) {
-		t.Fatalf("a count without the volume: %s", body)
-	}
 	if res, _ := ts.request("DELETE", "/api/v1/users/bea", nil); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete: %d", res.StatusCode)
 	}
@@ -714,11 +702,6 @@ func TestDeviceAccountDeleteWithoutTheVolume(t *testing.T) {
 	}
 	if _, err := pim.Get(pimstore.Calendar, "bea", pimstore.DefaultCalendar, "old.ics"); !errors.Is(err, pimstore.ErrNotFound) {
 		t.Fatalf("the old event for the new account: %v", err)
-	}
-	data = agentAccountData{}
-	_, body = ts.request("GET", "/api/v1/users/bea/agent-data", nil)
-	if err := json.Unmarshal(body, &data); err != nil || data.CalendarUnknown || data.CalendarEvents == nil || *data.CalendarEvents != 0 || data.Contacts == nil || *data.Contacts != 0 {
-		t.Fatalf("agent-data of the new bea: %s", body)
 	}
 	// Its first write replaces the old folder.
 	if _, err := pim.Put(pimstore.Calendar, "bea", pimstore.DefaultCalendar, "new.ics", pimEvent("new"), pimstore.PutOptions{}); err != nil {

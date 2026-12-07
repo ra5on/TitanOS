@@ -20,6 +20,14 @@ func (w *titand) startRetire() {
 		},
 		Steps: []retire.Step{
 			retire.Nod(w.store, command.Exec{}, w.containers.DataRoot, w.handler.RevokeToken),
+			retire.Agent(w.store, func() ([]string, int) {
+				mounted := w.volumes.Mounted()
+				points := make([]string, 0, len(mounted))
+				for _, v := range mounted {
+					points = append(points, w.volumes.MountPoint(v))
+				}
+				return points, len(w.volumes.Names()) - len(mounted)
+			}),
 		},
 	}
 	ctx := w.ctx

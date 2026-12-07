@@ -45,6 +45,11 @@ type Runner struct {
 	Now func() time.Time
 	// Every is how often Run looks again (an hour unless a test sets it).
 	Every time.Duration
+
+	// st is the state as read once from the stick, then kept in RAM: the
+	// hourly look reads no /config.
+	st     state
+	loaded bool
 }
 
 type state struct {
@@ -81,11 +86,15 @@ func (r *Runner) Run(ctx context.Context) {
 
 // Once does what is due now and reports whether nothing is left.
 func (r *Runner) Once(ctx context.Context) bool {
-	var s state
-	if err := r.Store.ReadJSON(stateFile, &s); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		slog.Warn("retire: state not readable; nothing is taken away", "err", err)
-		return false
+	if !r.loaded {
+		var st state
+		if err := r.Store.ReadJSON(stateFile, &st); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("retire: state not readable; nothing is taken away", "err", err)
+			return false
+		}
+		r.st, r.loaded = st, true
 	}
+	s := &r.st
 	open := false
 	for _, step := range r.Steps {
 		if !slices.Contains(s.Done, step.Name) {

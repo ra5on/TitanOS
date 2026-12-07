@@ -29,33 +29,26 @@ var watchRoutes = map[string]bool{
 	"GET /api/v1/nvr/events":                    true,
 	"GET /api/v1/nvr/events/{id}/thumbnail.jpg": true,
 	"GET /api/v1/nvr/events/{id}/snapshot.jpg":  true,
-	// The personal agent (1.68, PLAN 148 E): its state with the chats and
-	// jobs, one job with its answer, a new message and the decision on an
-	// approval. The old /agent/chats routes are gone since 27.11.2026.
-	"GET /api/v1/personal-agent/state":               true,
-	"GET /api/v1/personal-agent/jobs/{id}":           true,
-	"POST /api/v1/personal-agent/jobs":               true,
-	"POST /api/v1/personal-agent/jobs/{id}/{action}": true,
-	"POST /api/v1/agent/speech/say":                  true,
-	"POST /api/v1/agent/speech/hear":                 true,
-	"GET /api/v1/homeassistant/entities":             true,
-	"POST /api/v1/homeassistant/call":                true,
-	"GET /api/v1/docker":                             true,
-	"POST /api/v1/docker/containers/{id}/{action}":   true,
-	"GET /api/v1/vms":                                true,
-	"POST /api/v1/vms/{name}/{action}":               true,
+	// The personal agent's routes (1.68) are gone with it in 1.92; Kyce
+	// talks to the watch through the phone.
+	"POST /api/v1/agent/speech/say":                true,
+	"POST /api/v1/agent/speech/hear":               true,
+	"GET /api/v1/homeassistant/entities":           true,
+	"POST /api/v1/homeassistant/call":              true,
+	"GET /api/v1/docker":                           true,
+	"POST /api/v1/docker/containers/{id}/{action}": true,
+	"GET /api/v1/vms":                              true,
+	"POST /api/v1/vms/{name}/{action}":             true,
 }
 
 // Within those routes, the watch only starts and stops; in Home Assistant
 // it only switches lights, switches, fans and helpers and runs scenes and
-// scripts; a job of the personal agent it only approves or cancels.
+// scripts.
 var (
 	watchContainerActions = []string{"start", "stop", "restart"}
 	watchVMActions        = []string{"start", "shutdown"}
-	// A job of the personal agent: allow what waits (approve) or say no (cancel).
-	watchJobActions = []string{"approve", "cancel"}
-	watchHADomains  = []string{"light", "switch", "fan", "input_boolean", "scene", "script"}
-	watchHAServices = []string{"turn_on", "turn_off", "toggle"}
+	watchHADomains        = []string{"light", "switch", "fan", "input_boolean", "scene", "script"}
+	watchHAServices       = []string{"turn_on", "turn_off", "toggle"}
 )
 
 // watchSession tells whether the request's session belongs to a paired
@@ -83,8 +76,6 @@ func watchAllows(r *http.Request) bool {
 		return slices.Contains(watchContainerActions, r.PathValue("action"))
 	case "POST /api/v1/vms/{name}/{action}":
 		return slices.Contains(watchVMActions, r.PathValue("action"))
-	case "POST /api/v1/personal-agent/jobs/{id}/{action}":
-		return slices.Contains(watchJobActions, r.PathValue("action"))
 	case "POST /api/v1/homeassistant/call":
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody+1))
 		r.Body = io.NopCloser(bytes.NewReader(body))

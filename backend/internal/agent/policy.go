@@ -86,23 +86,6 @@ type DataRight struct {
 	Write string `json:"write"`
 }
 
-// createTools only add something new; the standard preset runs them
-// without asking ("neue Dateien legt er frei an").
-var createTools = map[string]bool{
-	"folder_create": true, "files_mkdir": true, "files_create": true, "file_copy": true, "files_copy": true,
-}
-
-// KindOf says what a tool does from what the catalog knows.
-func KindOf(name string, reads bool) string {
-	switch {
-	case reads:
-		return KindRead
-	case createTools[name]:
-		return KindCreate
-	}
-	return KindChange
-}
-
 // FolderRule sets a mode for a folder of a root of the file manager.
 type FolderRule struct {
 	Root string `json:"root"`
@@ -382,6 +365,3 @@ func (p *Policy) UnmarshalJSON(data []byte) error {
 	}
 	return nil
 }
-
-// ValidArea reports whether a is one of the areas.
-func ValidArea(a string) bool { return slices.Contains(AgentAreas, a) }

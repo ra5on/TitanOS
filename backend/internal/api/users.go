@@ -97,9 +97,7 @@ type usersArea struct {
 	// nvrForgetUser takes the account off the cameras of the NVR.
 	nvrForgetUser func(name string)
 	// goJob runs the clearing in the background; Close waits for it.
-	goJob       jobFunc
-	forgetAgent func(auth.User)
-	agentDataOf func(auth.User) agentAccountData
+	goJob jobFunc
 	// mailForgetUser removes what T-Mail keeps of an account: when it is
 	// deleted, and when one is made (nothing of an earlier account of the
 	// same name goes to it).
@@ -112,6 +110,7 @@ type usersArea struct {
 	// what an earlier account of the name left when one is made.
 	devicesRevokeAll func(name string)
 	pimForgetUser    func(name string)
+	accountData      http.HandlerFunc
 	// appVPNPrune takes WireGuard devices of apps out whose account is
 	// locked, deleted or no administrator any more (appvpn.go).
 	appVPNPrune func()
@@ -122,8 +121,8 @@ func (s *Server) usersArea() usersArea {
 	return usersArea{users: s.opts.Users, shares: s.opts.Shares, ssh: s.opts.SSH, notify: s.opts.Notify,
 		sessions: s.sessionStore, limiter: s.rateLimiter, tokens: s.tokens, prefs: s.prefs,
 		reconfirmProof: s.authArea().reconfirmProof, cookieName: s.authArea().cookieName, forgetWebDAV: s.davArea().forgetWebDAV, viewerForgetUser: s.viewerArea().viewerForgetUser, nvrForgetUser: s.nvrArea().nvrForgetUser, goJob: s.goJob,
-		forgetAgent: s.forgetPersonalAccount, agentDataOf: s.personalDataOf, mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged,
-		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, kyceForgetUser: s.kyceForgetUser}
+		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged,
+		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, kyceForgetUser: s.kyceForgetUser, accountData: s.handleAccountData}
 }
 
 func (a usersArea) register(mux *routeMux, admin, user func(http.HandlerFunc) http.HandlerFunc) {
@@ -131,8 +130,8 @@ func (a usersArea) register(mux *routeMux, admin, user func(http.HandlerFunc) ht
 	mux.HandleFunc("POST /api/v1/users", admin(a.handleCreateUser))
 	mux.HandleFunc("PUT /api/v1/users/{name}", admin(a.handleUpdateUser))
 	mux.HandleFunc("DELETE /api/v1/users/{name}", admin(a.handleDeleteUser))
+	mux.HandleFunc("GET /api/v1/users/{name}/account-data", admin(a.accountData))
 	// What the KI-Agent deletes with the account, for the question before.
-	mux.HandleFunc("GET /api/v1/users/{name}/agent-data", admin(a.handleUserAgentData))
 	mux.HandleFunc("POST /api/v1/users/{name}/lock", admin(a.handleLockUser(true)))
 	mux.HandleFunc("POST /api/v1/users/{name}/unlock", admin(a.handleLockUser(false)))
 	// Everyone may change their own password.
@@ -315,22 +314,6 @@ func (a usersArea) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleUserAgentData counts what the KI-Agent deletes with an account
-// (1.03): the page names it in the question before the deletion.
-func (a usersArea) handleUserAgentData(w http.ResponseWriter, r *http.Request) {
-	actor := currentUser(r)
-	target, ok := a.users.Get(r.PathValue("name"))
-	if !ok {
-		writeAccountError(w, auth.ErrNotFound)
-		return
-	}
-	if !mayManage(actor, target.Role) {
-		writeError(w, http.StatusForbidden, "forbidden", "owners are only managed by owners")
-		return
-	}
-	writeJSON(w, http.StatusOK, a.agentDataOf(target))
-}
-
 func (a usersArea) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	actor := currentUser(r)
 	target, ok := a.users.Get(r.PathValue("name"))
@@ -355,7 +338,6 @@ func (a usersArea) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		slog.Error("remove API tokens of the deleted account", "user", target.Name, "err", err)
 	}
 	a.goJob(func(context.Context) { a.viewerForgetUser(target.Name) })
-	a.forgetAgent(target)
 	a.nvrForgetUser(target.Name)
 	if a.kyceForgetUser != nil {
 		a.kyceForgetUser(target.Name)

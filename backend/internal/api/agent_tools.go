@@ -75,7 +75,6 @@ type agentToolbox struct {
 	tools    map[string]*agentTool
 	ordered  []*agentTool
 	session  *mcpSession
-	web      *agent.Web
 	version  string
 	dirs     map[string]string
 	// areas maps Home Assistant entities to their room, for area: rules.
@@ -87,134 +86,6 @@ type agentToolbox struct {
 	// assistActing, the account the profile acts as (S-23).
 	assistWaiting []string
 	assistActing  string
-}
-
-// newAgentToolbox collects the tools of an account.
-func (s *Server) newAgentToolbox(user auth.User, settings agentSettings) *agentToolbox {
-	env := s.agentEnv()
-	b := &agentToolbox{s: s, user: user, settings: settings, tools: map[string]*agentTool{}, version: env.version}
-	// Requests of the tools come from titand itself.
-	r, _ := http.NewRequest(http.MethodPost, "/agent", nil)
-	r.RemoteAddr = "127.0.0.1:0"
-	// The profile of Home Assistant is no account: its tools ask titand in
-	// the name of the acting account (PLAN 91).
-	acting := user
-	if user.Name == agent.AssistProfile {
-		acting, _ = s.assistActor()
-		// Calendar and contacts only with the consent of that account,
-		// given in its own session (S-23); the map is the toolbox's own.
-		b.settings.HA.AssistData, b.assistWaiting = s.assistDataWithConsent(settings.HA, acting)
-		b.assistActing = acting.Name
-	}
-	b.session = &mcpSession{user: acting, token: auth.APIToken{Name: "KI-Agent"}, version: mcpVersions[0], r: r}
-	b.own = s.agentOwnActions(user.Name)
-	on := env.servicesOn()
-	// A switched-off service has no tools; agent_access and tools_load say
-	// why (1.10). System containers have a switch of their own.
-	off := func(name, area string) bool {
-		if strings.HasPrefix(name, "lxc_") {
-			return !on["lxc"]
-		}
-		return area == toolcatalog.AreaDocker && !on["docker"] || area == toolcatalog.AreaVMs && !on["vms"]
-	}
-	add := func(t *agentTool) {
-		if _, dup := b.tools[t.name]; dup {
-			return
-		}
-		b.tools[t.name] = t
-		b.ordered = append(b.ordered, t)
-	}
-	for _, tool := range s.catalogTools(user) {
-		if mcpSkip[tool.Name] || off(tool.Name, tool.Area) {
-			continue
-		}
-		params := tool.Parameters
-		if tool.Plan != nil {
-			// The reason is filled in by the agent; confirm never exists.
-			params = withoutProps(params, "reason", "confirm")
-		}
-		t := &agentTool{name: tool.Name, area: tool.Area, untrusted: tool.Untrusted, description: tool.Description, params: params, read: tool.Read, plan: tool.Plan}
-		if t.area == "" {
-			t.area = toolcatalog.AreaSystem
-		}
-		t.kind = agent.KindOf(tool.Name, tool.Read != nil)
-		// V12 (owner 17 Nov 2026): looking for updates changes nothing on
-		// the NAS; installing still asks.
-		switch tool.Name {
-		case "docker_check_updates":
-			t.kind = agent.KindRead
-		case "update_action":
-			t.kindOf = func(args json.RawMessage) string {
-				if argString(args, "action") == "check" {
-					return agent.KindRead
-				}
-				return agent.KindChange
-			}
-		}
-		if t.params == nil {
-			t.params = schema(nil)
-		}
-		add(t)
-	}
-	allowed := func(scope string) bool { return !auth.AdminScope(scope) || user.Role.CanAdminister() }
-	for i := range publicRoutes {
-		route := &publicRoutes[i]
-		if route.Tool == "" || !allowed(route.Scope) || off(route.Tool, routeArea(route.Scope)) || agentRetired[route.Tool].survivor != "" {
-			continue
-		}
-		mt := s.routeTool(*route)
-		params := withoutProps(mt.Schema, "confirm")
-		area := routeArea(route.Scope)
-		add(&agentTool{name: route.Tool, area: area, kind: agent.KindOf(route.Tool, route.Method == http.MethodGet), untrusted: route.Method == http.MethodGet, description: mt.Description, params: params, route: route})
-	}
-	for _, t := range b.ownTools() {
-		add(t)
-	}
-	for _, t := range b.haTools() {
-		add(t)
-	}
-	for _, t := range b.mapTools() {
-		add(t)
-	}
-	for _, t := range b.clusterTools() {
-		add(t)
-	}
-	for _, t := range b.remoteTools() {
-		add(t)
-	}
-	add(b.attachmentTool())
-	add(b.imageTool())
-	if t := b.codeTool(); t != nil {
-		add(t)
-	}
-	for _, t := range b.noteTools() {
-		add(t)
-	}
-	// 1.11: calendar and contacts (agent_pim.go), never in the catalog.
-	for _, t := range b.pimTools() {
-		add(t)
-	}
-	// 1.13: mail, reminders, free time, duplicates (agent_mail.go,
-	// agent_tasks.go, agent_pim_more.go), never in the catalog.
-	for _, t := range b.mailTools() {
-		add(t)
-	}
-	for _, t := range b.pimMoreTools() {
-		add(t)
-	}
-	for _, t := range b.featureTools() {
-		add(t)
-	}
-	if t := b.photosTool(); t != nil {
-		add(t)
-	}
-	// 1.10: what the agent may see, and reading what happened.
-	add(b.accessTool())
-	add(b.scheduleDeleteTool())
-	for _, t := range b.insightTools() {
-		add(t)
-	}
-	return b
 }
 
 // withoutProps returns a schema without some properties.
@@ -544,16 +415,6 @@ func (b *agentToolbox) Prepare(ctx context.Context, chat *agent.Chat, name strin
 	// outside content keeps file writes as the rights say.
 	if chat != nil && chat.PIMRead && pimExfiltrates(t.name, area, kind) {
 		mode = agent.Stricter(mode, agent.ModeAsk)
-	}
-	if t.name == "schedule_delete" {
-		// The card names the task, not only its id.
-		if list, err := b.s.agentStore().Schedules(b.user.Name); err == nil {
-			for _, sc := range list {
-				if sc.ID == argString(args, "id") {
-					p.Summary = "schedule_delete: " + scheduleLine(sc)
-				}
-			}
-		}
 	}
 	if t.name == "code_run" {
 		if _, err := parseCode(args); err != nil {

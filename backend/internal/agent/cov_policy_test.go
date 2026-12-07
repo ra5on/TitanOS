@@ -47,32 +47,6 @@ func TestCovPolicyModePrecedence(t *testing.T) {
 	}
 }
 
-func TestCovKindOf(t *testing.T) {
-	cases := []struct {
-		name  string
-		reads bool
-		want  string
-	}{
-		{"files_list", true, KindRead},
-		// Reading wins over the create list.
-		{"folder_create", true, KindRead},
-		{"folder_create", false, KindCreate},
-		{"files_mkdir", false, KindCreate},
-		{"files_create", false, KindCreate},
-		{"file_copy", false, KindCreate},
-		{"files_copy", false, KindCreate},
-		// Writing a file may replace one: a change, decided later by its plan.
-		{"file_write", false, KindChange},
-		{"files_delete", false, KindChange},
-		{"unknown_tool", false, KindChange},
-	}
-	for _, c := range cases {
-		if got := KindOf(c.name, c.reads); got != c.want {
-			t.Errorf("KindOf(%s, %v) = %s, want %s", c.name, c.reads, got, c.want)
-		}
-	}
-}
-
 // Stricter never loosens: the result is at least as strict as each input,
 // and the order of the inputs does not matter.
 func TestCovStricterNeverLoosens(t *testing.T) {
@@ -195,29 +169,5 @@ func TestCovPolicyCheck(t *testing.T) {
 		if err := c.p.Check(); (err == nil) != c.ok {
 			t.Errorf("%s: Check() = %v, want ok=%v", c.name, err, c.ok)
 		}
-	}
-}
-
-// AreaMode reports the area's own setting only ("" otherwise); the comment
-// in policy.go also promises "mixed" and a preset-derived mode, which the
-// code does not do.
-func TestCovAreaMode(t *testing.T) {
-	p := Policy{Preset: PresetAll, Areas: map[string]string{"files": ModeAsk, "docker": "x"}}
-	if got := p.AreaMode("files"); got != ModeAsk {
-		t.Fatalf("own setting: %q", got)
-	}
-	if got := p.AreaMode("docker"); got != "" {
-		t.Fatalf("invalid setting shown: %q", got)
-	}
-	if got := p.AreaMode("vms"); got != "" {
-		t.Fatalf("unset area: %q", got)
-	}
-	for _, a := range []string{"files", AreaWeb, AreaCode, "home"} {
-		if !ValidArea(a) {
-			t.Errorf("%s not an area", a)
-		}
-	}
-	if ValidArea(AreaAgent) || ValidArea("nowhere") {
-		t.Fatal("agent's own area or unknown area offered in the settings")
 	}
 }

@@ -9,13 +9,14 @@ import (
 	"strings"
 	"syscall"
 
+	"io"
+	"time"
+
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/files"
 	"github.com/ra5on/TitanOS/backend/internal/office"
 	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 	"github.com/ra5on/TitanOS/backend/internal/version"
-	"io"
-	"time"
 )
 
 // Which tools the model gets is decided for every question from the role

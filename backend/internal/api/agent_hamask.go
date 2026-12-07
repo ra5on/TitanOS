@@ -155,29 +155,3 @@ func (m *haMasker) why() string {
 	}
 	return strings.Join(parts, " ")
 }
-
-// haHasMarks reports whether a config holds stand-ins of a masked or cut
-// result anywhere (keys or values): it cannot be saved like that.
-func haHasMarks(v any, marks ...string) bool {
-	switch x := v.(type) {
-	case map[string]any:
-		for k, vv := range x {
-			if haHasMarks(k, marks...) || haHasMarks(vv, marks...) {
-				return true
-			}
-		}
-	case []any:
-		for _, vv := range x {
-			if haHasMarks(vv, marks...) {
-				return true
-			}
-		}
-	case string:
-		for _, mark := range marks {
-			if strings.Contains(x, mark) {
-				return true
-			}
-		}
-	}
-	return false
-}

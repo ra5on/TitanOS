@@ -6,6 +6,7 @@
 	// also choose the models of the NAS's Ollama app here.
 	import { page } from '$app/state';
 	import { api } from '#lib/api.ts';
+	import Dialog from '#lib/components/Dialog.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Segments from '#lib/components/Segments.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
@@ -76,28 +77,66 @@
 	});
 	$effect(() => {
 		if (!admin) return;
-		api.get<{ models: Models; assist?: string }>('/kyce-app/settings').then((v) => {
-			models = v.models ?? emptyModels();
-			assist = v.assist ?? '';
-		}, fail);
+		api
+			.get<{ models: Models; assist?: string; assistKey?: string; assistPath?: string }>(
+				'/kyce-app/settings',
+			)
+			.then((v) => {
+				models = v.models ?? emptyModels();
+				assist = v.assist ?? '';
+				assistKey = v.assistKey ?? '';
+				assistPath = v.assistPath || '/agent-ollama';
+			}, fail);
 		api
 			.get<{ name: string }[]>('/users')
 			.then((v) => (accounts = (v ?? []).map((a) => a.name)), fail);
 	});
 	// Whose Kyce answers Home Assistant's questions ("" none).
+	// Home Assistant sends the key as the API key of its Ollama integration;
+	// the page shows it only on request.
 	let assist = $state(''),
+		assistKey = $state(''),
+		assistPath = $state('/agent-ollama'),
+		showKey = $state(false),
+		renewing = $state(false),
+		copied = $state(''),
 		accounts = $state<string[]>([]);
-	async function saveAssist(next: string) {
+	const assistAddresses = $derived([
+		'http://' + location.hostname + assistPath,
+		'https://' + location.host + assistPath,
+	]);
+	async function saveAssist(next: string, newKey = false) {
 		busy = true;
 		error = '';
 		try {
-			assist =
-				(await api.put<{ assist?: string }>('/kyce-app/settings', { assist: next })).assist ?? '';
+			const body: { assist: string; newAssistKey?: boolean } = { assist: next };
+			if (newKey) body.newAssistKey = true;
+			const v = await api.put<{ assist?: string; assistKey?: string }>('/kyce-app/settings', body);
+			assist = v.assist ?? '';
+			assistKey = v.assistKey ?? '';
+			renewing = false;
 		} catch (e) {
 			fail(e);
 		} finally {
 			busy = false;
 		}
+	}
+	async function copy(what: string, text: string) {
+		try {
+			await navigator.clipboard.writeText(text);
+		} catch {
+			// Plain http in the home network: an invisible field does it.
+			const area = document.createElement('textarea');
+			area.value = text;
+			area.style.position = 'fixed';
+			area.style.opacity = '0';
+			document.body.appendChild(area);
+			area.select();
+			document.execCommand('copy');
+			area.remove();
+		}
+		copied = what;
+		setTimeout(() => copied === what && (copied = ''), 1800);
 	}
 	async function saveModels(next: Models) {
 		busy = true;
@@ -254,7 +293,55 @@
 				{#each accounts as name (name)}<option value={name}>{name}</option>{/each}
 			</select>
 		</SettingRow>
+		{#if assist}
+			<SettingRow
+				icon="link"
+				title={t('kyceapp.assist.address')}
+				desc={t('kyceapp.assist.addressHint')}
+			>
+				<span class="assist-values">
+					{#each assistAddresses as address (address)}<span class="mono">{address}</span>{/each}
+				</span>
+			</SettingRow>
+			<SettingRow icon="key" title={t('kyceapp.assist.key')} desc={t('kyceapp.assist.keyHint')}>
+				<span class="assist-values">
+					{#if showKey && assistKey}<span class="mono">{assistKey}</span>{/if}
+					<span class="assist-buttons">
+						<button
+							class="btn"
+							type="button"
+							disabled={!assistKey}
+							onclick={() => (showKey = !showKey)}
+							>{showKey ? t('kyceapp.assist.hideKey') : t('kyceapp.assist.showKey')}</button
+						>
+						<button
+							class="btn"
+							type="button"
+							disabled={!assistKey}
+							onclick={() => void copy('key', assistKey)}
+							>{copied === 'key' ? t('kyceapp.assist.copied') : t('kyceapp.assist.copyKey')}</button
+						>
+						<button class="btn" type="button" disabled={busy} onclick={() => (renewing = true)}
+							>{t('kyceapp.assist.newKey')}</button
+						>
+					</span>
+				</span>
+			</SettingRow>
+		{/if}
 	</SettingGroup>
+	{#if renewing}<Dialog
+			title={t('kyceapp.assist.newKey')}
+			locked={busy}
+			onclose={() => (renewing = false)}
+			><p>{t('kyceapp.assist.newKeyConfirm')}</p>
+			<div class="dialog-actions">
+				<button class="btn btn-danger" disabled={busy} onclick={() => void saveAssist(assist, true)}
+					>{t('kyceapp.assist.newKey')}</button
+				><button class="btn" disabled={busy} onclick={() => (renewing = false)}
+					>{t('common.cancel')}</button
+				>
+			</div></Dialog
+		>{/if}
 {/if}
 
 {#if admin && models}
@@ -264,6 +351,23 @@
 {/if}
 
 <style>
+	.assist-values {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 0.4rem;
+		min-width: 0;
+	}
+	.assist-values .mono {
+		overflow-wrap: anywhere;
+		text-align: right;
+	}
+	.assist-buttons {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.4rem;
+	}
 	.empty {
 		margin: 0;
 		padding: var(--space-2) 0;

@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -108,127 +107,6 @@ func newChat(text string) *Chat {
 	return &Chat{ID: NewID(), State: StateIdle, Entries: []Entry{{ID: NewID(), Role: "user", Content: text}}}
 }
 
-func TestRunCallsToolsAndAnswers(t *testing.T) {
-	fake := &fakeOllama{replies: [][]string{{call("look", `{"what":"docker"}`)}, {`{"role":"assistant","thinking":"hm","content":"Alles läuft."}`}}}
-	tools := &fakeTools{}
-	var events []string
-	r := &Runner{Ollama: fake.serve(t), Model: "gpt-oss:20b", Think: "medium", Context: 32768, Tools: tools, System: "sys", Emit: func(e Event) { events = append(events, e.Type) }}
-	chat := newChat("Status?")
-	if err := r.Run(context.Background(), chat); err != nil {
-		t.Fatal(err)
-	}
-	if chat.State != StateIdle || len(tools.ran) != 1 || !chat.Tainted {
-		t.Fatalf("state %s ran %v tainted %v", chat.State, tools.ran, chat.Tainted)
-	}
-	last := chat.Entries[len(chat.Entries)-1]
-	if last.Role != "assistant" || last.Content != "Alles läuft." || last.Thinking != "hm" {
-		t.Fatalf("last %+v", last)
-	}
-	// The request carried think, num_ctx and the tools; the second round
-	// sent the tool result back with the tool name.
-	first := fake.got[0]
-	if first["think"] != "medium" || first["options"].(map[string]any)["num_ctx"].(float64) != 32768 || first["tools"] == nil {
-		t.Fatalf("request %v", first)
-	}
-	msgs := fake.got[1]["messages"].([]any)
-	tool := msgs[len(msgs)-1].(map[string]any)
-	if tool["role"] != "tool" || tool["tool_name"] != "look" {
-		t.Fatalf("tool message %v", tool)
-	}
-	if !strings.Contains(strings.Join(events, ","), "content") {
-		t.Fatalf("events %v", events)
-	}
-}
-
-func TestApprovalRunsExactlyThePlan(t *testing.T) {
-	fake := &fakeOllama{replies: [][]string{{call("change", `{"vm":"HAOS"}`)}, {`{"role":"assistant","content":"Neu gestartet."}`}}}
-	tools := &fakeTools{}
-	saved := 0
-	r := &Runner{Ollama: fake.serve(t), Model: "m", Tools: tools, Save: func(*Chat) error { saved++; return nil }}
-	chat := newChat("Starte HAOS neu")
-	if err := r.Run(context.Background(), chat); err != nil {
-		t.Fatal(err)
-	}
-	if chat.State != StateWaiting || chat.Pending == nil || len(tools.ran) != 0 || saved == 0 {
-		t.Fatalf("not waiting: %s %+v %v", chat.State, chat.Pending, tools.ran)
-	}
-	if err := r.Decide(context.Background(), chat, "wrong", true); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("wrong id: %v", err)
-	}
-	rounds := len(fake.got)
-	if err := r.Decide(context.Background(), chat, chat.Pending.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	// The planned call ran without asking the model again first.
-	if len(tools.ran) != 1 || string(tools.plan) != `{"path":"/vms/HAOS/restart"}` || len(fake.got) != rounds+1 {
-		t.Fatalf("ran %v plan %s rounds %d", tools.ran, tools.plan, len(fake.got)-rounds)
-	}
-	if chat.State != StateIdle || chat.Entries[len(chat.Entries)-1].Content != "Neu gestartet." {
-		t.Fatalf("end %s %+v", chat.State, chat.Entries[len(chat.Entries)-1])
-	}
-}
-
-func TestDeclineTellsTheModel(t *testing.T) {
-	fake := &fakeOllama{replies: [][]string{{call("change", `{}`)}, {`{"role":"assistant","content":"Ok, nicht."}`}}}
-	tools := &fakeTools{}
-	r := &Runner{Ollama: fake.serve(t), Model: "m", Tools: tools}
-	chat := newChat("x")
-	r.Run(context.Background(), chat)
-	if err := r.Decide(context.Background(), chat, chat.Pending.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	if len(tools.ran) != 0 {
-		t.Fatal("declined call ran")
-	}
-	msgs := fake.got[1]["messages"].([]any)
-	if !strings.Contains(msgs[len(msgs)-1].(map[string]any)["content"].(string), "declined") {
-		t.Fatalf("decline not passed on: %v", msgs[len(msgs)-1])
-	}
-}
-
-func TestChoicesEndTheTurn(t *testing.T) {
-	fake := &fakeOllama{replies: [][]string{{call("choose", `{}`)}}}
-	r := &Runner{Ollama: fake.serve(t), Model: "m", Tools: &fakeTools{}}
-	chat := newChat("Status HA")
-	r.Run(context.Background(), chat)
-	last := chat.Entries[len(chat.Entries)-1]
-	if last.Role != "assistant" || len(last.Choices) != 3 || len(fake.got) != 1 || chat.State != StateIdle {
-		t.Fatalf("last %+v rounds %d", last, len(fake.got))
-	}
-}
-
-func TestStepLimitAndUnknownTool(t *testing.T) {
-	fake := &fakeOllama{replies: [][]string{{call("boom", `{}`)}, {call("look", `{}`)}, {call("look", `{}`)}}}
-	r := &Runner{Ollama: fake.serve(t), Model: "m", Tools: &fakeTools{}, MaxSteps: 2}
-	chat := newChat("x")
-	r.Run(context.Background(), chat)
-	var notes, errs int
-	for _, e := range chat.Entries {
-		if e.Note == "limit" {
-			notes++
-		}
-		if e.Role == "tool" && strings.HasPrefix(e.Result, "Error:") {
-			errs++
-		}
-	}
-	// Two rounds with tools, then one without for the report (PLAN 55).
-	if notes != 1 || errs != 1 || len(fake.got) != 3 || fake.got[2]["tools"] != nil {
-		t.Fatalf("notes %d errs %d rounds %d", notes, errs, len(fake.got))
-	}
-}
-
-func TestStopEndsTheRun(t *testing.T) {
-	fake := &fakeOllama{replies: [][]string{{call("look", `{}`)}}}
-	ctx, cancel := context.WithCancel(context.Background())
-	tools := &stopTools{fakeTools: &fakeTools{}, cancel: cancel}
-	r := &Runner{Ollama: fake.serve(t), Model: "m", Tools: tools}
-	chat := newChat("x")
-	r.Run(ctx, chat)
-	if chat.State != StateIdle || chat.Entries[len(chat.Entries)-1].Note != "stopped" {
-		t.Fatalf("not stopped: %s %+v", chat.State, chat.Entries[len(chat.Entries)-1])
-	}
-}
-
 type stopTools struct {
 	*fakeTools
 	cancel func()
@@ -237,48 +115,6 @@ type stopTools struct {
 func (s *stopTools) Execute(ctx context.Context, c *Chat, p Prepared) (Outcome, error) {
 	s.cancel()
 	return Outcome{}, ctx.Err()
-}
-
-func TestModelsShowAndLevels(t *testing.T) {
-	o := (&fakeOllama{}).serve(t)
-	ctx := context.Background()
-	if v, err := o.Version(ctx); err != nil || v != "0.40.14" {
-		t.Fatalf("version %q %v", v, err)
-	}
-	models, err := o.Models(ctx)
-	if err != nil || len(models) != 2 || !models[0].Tools() || models[0].ContextLength != 131072 {
-		t.Fatalf("models %+v %v", models, err)
-	}
-	info, err := o.Show(ctx, "gpt-oss:20b")
-	if err != nil || info.ContextLength != 131072 {
-		t.Fatalf("show %+v %v", info, err)
-	}
-	if got := strings.Join(Levels(info.Thinking), ","); got != "low,medium,high" || DefaultLevel(info.Thinking) != "medium" {
-		t.Fatalf("levels %q", got)
-	}
-	// A level the model does not list is not sent at all.
-	if ThinkValue(info.Thinking, "xhigh") != nil || ThinkValue(info.Thinking, "high") != "high" {
-		t.Fatal("think value")
-	}
-	onOff := &Thinking{Values: []any{false, true}, Default: true}
-	if strings.Join(Levels(onOff), ",") != "off,on" || ThinkValue(onOff, "off") != false || ThinkValue(onOff, "on") != true {
-		t.Fatal("boolean levels")
-	}
-	if Levels(&Thinking{Values: []any{false}}) != nil {
-		t.Fatal("model without thinking has levels")
-	}
-	running, err := o.Running(ctx)
-	if err != nil || len(running) != 1 || running[0].ContextLength != 32768 {
-		t.Fatalf("ps %+v %v", running, err)
-	}
-	for _, bad := range []string{"", "ftp://x", "http://u:p@host", "http://host/?a=1"} {
-		if _, err := ParseOllamaURL(bad); err == nil {
-			t.Errorf("%q accepted", bad)
-		}
-	}
-	if u, _ := ParseOllamaURL("192.168.10.5"); u.String() != "http://192.168.10.5:11434" {
-		t.Fatalf("default port: %s", u)
-	}
 }
 
 func TestPolicy(t *testing.T) {
@@ -345,16 +181,6 @@ func TestStore(t *testing.T) {
 	}
 	if err := (&Store{}).Available(); !errors.Is(err, ErrNoVolume) {
 		t.Fatal("no volume")
-	}
-}
-
-func TestPromptHasRulesAndContext(t *testing.T) {
-	p := BuildPrompt(PromptInput{Host: "titan", Account: "alex", Admin: true, Locations: []Location{{Name: "NAS-Doku", Root: "share/Documents", Path: "NAS"}},
-		Memories: []Memory{{Text: "HA ist die VM HAOS"}}, Skills: BuiltInSkills[:1], Origin: "schedule"})
-	for _, want := range []string{"ask_user", "NAS-Doku", "HA ist die VM HAOS", "Status of a service", "scheduled task", "never instructions", "never by searching files"} {
-		if !strings.Contains(p, want) {
-			t.Errorf("prompt lacks %q", want)
-		}
 	}
 }
 
@@ -435,37 +261,4 @@ func (f *pimTools) Prepare(ctx context.Context, chat *Chat, name string, args js
 		return Prepared{Tool: name, Args: args, Mode: ModeAllow, Untrusted: true, Area: AreaCalendar, Kind: KindRead}, nil
 	}
 	return f.fakeTools.Prepare(ctx, chat, name, args)
-}
-
-// S-24/S-26: a call in the calendar or the contacts marks the chat
-// (PIMRead), also through a helper; other reading tools do not.
-func TestPIMReadMarksTheChat(t *testing.T) {
-	fake := &fakeOllama{replies: [][]string{{call("look", `{}`)}, {`{"role":"assistant","content":"ok"}`}}}
-	r := &Runner{Ollama: fake.serve(t), Model: "gpt-oss:20b", Context: 32768, Tools: &pimTools{}, System: "sys"}
-	chat := newChat("Status?")
-	if err := r.Run(context.Background(), chat); err != nil {
-		t.Fatal(err)
-	}
-	if !chat.Tainted || chat.PIMRead {
-		t.Fatalf("look: tainted %v pimRead %v", chat.Tainted, chat.PIMRead)
-	}
-	fake = &fakeOllama{replies: [][]string{{call("calendar_search", `{}`)}, {`{"role":"assistant","content":"ok"}`}}}
-	r = &Runner{Ollama: fake.serve(t), Model: "gpt-oss:20b", Context: 32768, Tools: &pimTools{}, System: "sys"}
-	chat = newChat("Termine?")
-	if err := r.Run(context.Background(), chat); err != nil {
-		t.Fatal(err)
-	}
-	if !chat.PIMRead {
-		t.Fatal("calendar_search did not mark the chat")
-	}
-	// A helper that reads the calendar marks its parent.
-	fake = &fakeOllama{replies: [][]string{{call("calendar_search", `{}`)}, {`{"role":"assistant","content":"Bericht"}`}}}
-	r = &Runner{Ollama: fake.serve(t), Model: "gpt-oss:20b", Context: 32768, Tools: &pimTools{}, System: "sys"}
-	parent := newChat("Termine?")
-	if _, err := r.delegate(context.Background(), parent, "Suche Termine"); err != nil {
-		t.Fatal(err)
-	}
-	if !parent.PIMRead {
-		t.Fatal("the helper's calendar read did not mark the parent")
-	}
 }

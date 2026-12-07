@@ -42,18 +42,6 @@ func (s *Server) agentMailFor(user string) bool {
 	return m != nil && user != "" && user != agent.AssistProfile && m.Allowed(user)
 }
 
-// agentMailboxes are the ids of the account's mailboxes.
-func (s *Server) agentMailboxes(user string) []string {
-	if s.opts.Mail == nil {
-		return nil
-	}
-	var ids []string
-	for _, mb := range s.opts.Mail.Mailboxes(user) {
-		ids = append(ids, mb.ID)
-	}
-	return ids
-}
-
 func (b *agentToolbox) mail() *tmail.Manager { return b.s.opts.Mail }
 
 // mailUser is the account whose mail the tools use: the chat's.

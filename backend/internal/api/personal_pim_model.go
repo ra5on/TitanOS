@@ -1,9 +1,7 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,7 +31,7 @@ type personalModelProfile struct {
 	Tools    bool   `json:"tools,omitempty"`
 }
 
-var profileMu sync.Mutex // preserve an existing key during concurrent partial updates
+// preserve an existing key during concurrent partial updates
 var personalModelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$`)
 
 func modelProfilePath(u auth.User) string {
@@ -47,99 +45,6 @@ func (s *Server) personalModel(u auth.User) (personalModelProfile, error) {
 		return p, nil
 	}
 	return p, err
-}
-
-func (s *Server) registerPersonalPIMRoutes(mux *routeMux) {
-	s.personal.localModel, _ = agent.NewOllama("http://127.0.0.1:11434")
-	mux.HandleFunc("GET /api/v1/personal-agent/model/readiness", s.personalBrowser(s.personalReadiness))
-	mux.HandleFunc("GET /api/v1/personal-agent/model-health", s.personalBrowser(s.personalModelHealth))
-	mux.HandleFunc("POST /api/v1/personal-agent/model-health/selftest", s.personalBrowser(s.personalModelHealth))
-	mux.HandleFunc("PUT /api/v1/personal-agent/model-health/unattended", s.personalBrowser(s.personalModelUnattended))
-	mux.HandleFunc("POST /api/v1/personal-agent/jobs/{id}/speech", s.personalBrowser(s.personalReplyVoice(s.sayPersonalReply)))
-	mux.HandleFunc("GET /api/v1/personal-agent/presentation", s.personalBrowser(func(w http.ResponseWriter, r *http.Request) {
-		var out map[string]any
-		err := s.personalTxn(currentUser(r), false, func(a *personalAccount) error {
-			out = map[string]any{"motion": a.Settings.Motion, "colors": a.Settings.Colors, "dotSize": a.Settings.DotSize}
-			return nil
-		})
-		personalRespond(w, out, err)
-	}))
-	mux.HandleFunc("GET /api/v1/personal-agent/model", s.personalBrowser(s.personalModelSettings))
-	mux.HandleFunc("PUT /api/v1/personal-agent/model", s.personalBrowser(s.personalModelSettings))
-	mux.HandleFunc("GET /api/v1/personal-agent/models", s.personalBrowser(s.personalLocalModels))
-}
-
-func (s *Server) personalModelSettings(w http.ResponseWriter, r *http.Request) {
-	u := currentUser(r)
-	profileMu.Lock()
-	defer profileMu.Unlock()
-	p, err := s.personalModel(u)
-	if err != nil {
-		writeError(w, 503, "personal_agent_model_unavailable", "model settings could not be read")
-		return
-	}
-	if r.Method == http.MethodPut {
-		var in struct {
-			Local     string  `json:"local"`
-			Cloud     string  `json:"cloud"`
-			Key       string  `json:"key"`
-			ForgetKey bool    `json:"forgetKey"`
-			Provider  *string `json:"provider"`
-			Tools     *bool   `json:"tools"`
-		}
-		if !readJSON(w, r, &in) {
-			return
-		}
-		if (in.Local != "" && (!personalModelName.MatchString(in.Local) || strings.Contains(strings.ToLower(in.Local), "cloud"))) || (in.Cloud != "" && !personalModelName.MatchString(in.Cloud)) || len(in.Key) > 2048 || strings.ContainsAny(in.Key, "\r\n\x00") {
-			writeError(w, 400, "personal_agent_model_invalid", "invalid model settings")
-			return
-		}
-		if in.Local != p.Local && in.Local != "" && !s.canUsePersonalLocal(u) ||
-			in.Cloud != "" && (in.Cloud != p.Cloud || in.Key != "") && !s.canUsePersonalModel(u, "chat.cloud") {
-			writeError(w, 403, "personal_agent_denied", "permission for this model connection is required")
-			return
-		}
-		if in.Provider != nil {
-			switch *in.Provider {
-			case "", "openai":
-				p.Provider = ""
-			case "claude":
-				p.Provider = "claude"
-			default:
-				writeError(w, 400, "personal_agent_model_invalid", "invalid model settings")
-				return
-			}
-		}
-		if in.Tools != nil {
-			if *in.Tools && !s.personalCloudToolsAllowed(u) {
-				writeError(w, 403, "personal_agent_denied", "an administrator has to allow a provider with tools for this account")
-				return
-			}
-			p.Tools = *in.Tools
-		}
-		p.Local, p.Cloud = in.Local, in.Cloud
-		switch {
-		case in.ForgetKey || in.Cloud == "":
-			p.Key = ""
-		case in.Key != "":
-			sealed, sealErr := s.sealModelKey(u, in.Key, p.Key == "")
-			if sealErr != nil {
-				writeError(w, 503, "personal_agent_model_unavailable", "model key unavailable")
-				return
-			}
-			p.Key = sealed
-		}
-		if err = s.opts.Store.WriteJSON(modelProfilePath(u), p); err != nil {
-			writeError(w, 503, "personal_agent_model_unavailable", "model settings could not be saved")
-			return
-		}
-	}
-	provider := p.Provider
-	if provider == "" {
-		provider = "openai"
-	}
-	writeJSON(w, 200, map[string]any{"local": p.Local, "cloud": p.Cloud, "keySet": p.Key != "", "provider": provider,
-		"tools": p.Tools && p.Cloud != "" && p.Key != "", "toolsAllowed": s.personalCloudToolsAllowed(u)})
 }
 
 type personalLocalStatus struct {
@@ -177,79 +82,6 @@ func resolvePersonalLocal(ctx context.Context, client *agent.Ollama, preferred s
 		return personalLocalStatus{State: "offline"}
 	}
 	return personalLocalStatus{State: "missing", Model: preferred}
-}
-
-func (s *Server) personalReadiness(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "private, no-store")
-	u := currentUser(r)
-	if !s.canUsePersonalLocal(u) {
-		personalRespond(w, nil, errPersonalDenied)
-		return
-	}
-	p, err := s.personalModel(u)
-	if err != nil {
-		personalRespond(w, nil, err)
-		return
-	}
-	ctx, stop := context.WithTimeout(r.Context(), 6*time.Second)
-	defer stop()
-	status := resolvePersonalLocal(ctx, s.personal.localModel, p.Local)
-	if !s.canUsePersonalLocal(u) {
-		personalRespond(w, nil, errPersonalDenied)
-		return
-	}
-	writeJSON(w, 200, status)
-}
-
-func (s *Server) canUsePersonalLocal(u auth.User) bool {
-	return s.canUsePersonalModel(u, "chat.ask", "mail.summarize", "mail.reply", "mail.event")
-}
-
-func (s *Server) canUsePersonalModel(u auth.User, tools ...string) bool {
-	current, ok := s.opts.Users.Get(u.Name)
-	if !ok || current.Disabled || personalKey(current) != personalKey(u) {
-		return false
-	}
-	for _, id := range tools {
-		if c, err := s.personalEffective(u, id); err == nil && c.Effective != pa.Never {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Server) personalLocalModels(w http.ResponseWriter, r *http.Request) {
-	if !s.canUsePersonalLocal(currentUser(r)) {
-		writeError(w, 403, "personal_agent_denied", "local model access unavailable")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-	defer cancel()
-	client := s.personal.localModel
-	models, err := client.InstalledModels(ctx)
-	if err != nil {
-		writeError(w, 503, "personal_agent_local_offline", "local Ollama unavailable")
-		return
-	}
-	names := []string{}
-	for _, m := range models {
-		if m.Name == "" {
-			continue
-		}
-		candidate := resolvePersonalLocal(ctx, client, m.Name)
-		if candidate.State == "offline" {
-			writeError(w, 503, "personal_agent_local_offline", "local Ollama unavailable")
-			return
-		}
-		if candidate.State == "ready" {
-			names = append(names, candidate.Model)
-		}
-	}
-	if !s.canUsePersonalLocal(currentUser(r)) {
-		personalRespond(w, nil, errPersonalDenied)
-		return
-	}
-	writeJSON(w, 200, names)
 }
 
 type personalInference func(context.Context, auth.User, bool, string, string, any) (string, error)
@@ -330,48 +162,6 @@ func (s *Server) inferUsing(ctx context.Context, u auth.User, p personalModelPro
 	return out, nil
 }
 
-func sourceFreePrompt(_ context.Context, _ auth.User, r pa.Request) error {
-	if len(r.Sources) != 0 || (strings.TrimSpace(r.Prompt) == "" && (r.Tool != "chat.ask" || r.PreviousText == "")) || len(r.Prompt) > 12000 || (r.PreviousText != "" && r.Tool != "chat.ask") {
-		return errors.New("enter a prompt without sources")
-	}
-	return nil
-}
-
-func (s *Server) cloudPrompt(ctx context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
-	if err := sourceFreePrompt(ctx, u, r); err != nil {
-		return pa.Preview{}, err
-	}
-	p, err := s.personalModel(u)
-	if err != nil || p.Key == "" || p.Cloud == "" {
-		return pa.Preview{}, errors.New("configure a personal OpenAI model and API key")
-	}
-	return cloudPreview(r, p), nil
-}
-
-func cloudPreview(r pa.Request, p personalModelProfile) pa.Preview {
-	return pa.Preview{Title: "Text an " + personalProviderName(p) + " übermitteln", Text: r.Prompt, Data: jsonPIM(map[string]string{"provider": personalProviderName(p), "model": p.Cloud, "text": r.Prompt, "credentialRevision": fmt.Sprintf("%x", sha256.Sum256([]byte(p.Key)))})}
-}
-
-func init() {
-	registerPersonalTools(func(s *Server) []personalTool {
-		return []personalTool{
-			// 1.45: with the tools of its capabilities (personal_agent_loop.go).
-			{ID: "chat.ask", Title: "Lokales Modell fragen", App: "agent", Default: pa.Auto, Check: sourceFreePrompt, Prepare: s.personalAgentAnswer},
-			{ID: "chat.cloud", Title: "Nur diesen Text an OpenAI senden", App: "agent", Sensitive: true, Answer: true, Check: sourceFreePrompt, Prepare: s.cloudPrompt, Apply: func(ctx context.Context, u auth.User, r pa.Request, approved pa.Preview) (pa.Result, error) {
-				p, err := s.personalModel(u)
-				current := cloudPreview(r, p)
-				if err != nil {
-					return pa.Result{}, err
-				}
-				if !bytes.Equal(current.Data, approved.Data) {
-					return pa.Result{}, errors.New("cloud destination or text changed since approval")
-				}
-				text, err := s.inferUsing(ctx, u, p, true, "Answer the user's question.", r.Prompt, nil)
-				return pa.Result{Title: "Antwort von OpenAI", Text: text}, err
-			}}}
-	})
-}
-
 // personalFailure is a failure the account can act on itself (1.38): its code
 // reaches the job instead of the general "tool_failed", and the page names it.
 type personalFailure string
@@ -385,18 +175,7 @@ const (
 	errModelEmpty   personalFailure = "model_empty"
 	errModelTimeout personalFailure = "model_timeout"
 	errModelTools   personalFailure = "model_tools_unavailable"
-	// errPersonalTimePassed (1.83, Fehler 1): a one-time schedule whose
-	// moment went by while it waited for the person's approval.
-	errPersonalTimePassed personalFailure = "task_time_passed"
 )
-
-// personalFailures are the codes a job may carry from a personalFailure.
-var personalFailures = map[string]bool{
-	string(errModelOffline): true, string(errModelMissing): true, string(errModelFailed): true,
-	string(errModelEmpty): true, string(errModelTimeout): true, string(errModelTools): true,
-	string(errModelUnconfirmed): true, string(errPersonalTimePassed): true, string(errUnattendedOff): true,
-	string(errPersonalDayLimit): true, // 1.83 (AP K.3)
-}
 
 // personalKeepAlive keeps the local model loaded between the questions of a
 // conversation; Ollama's own default unloads it after five minutes.

@@ -16,7 +16,6 @@ func TestKyceCalendarInvite(t *testing.T) {
 	pim, _, _ := pimTestStore(t)
 	s.opts.PIM = pim
 	s.opts.PersonalDataDir = t.TempDir()
-	s.initPersonalTools()
 	ts.grantMail("alex")
 	box := ts.addMailbox(ts.client, provider)
 	owner, _ := ts.users.Get("alex")

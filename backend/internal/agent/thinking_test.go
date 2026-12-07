@@ -168,31 +168,3 @@ func TestRealAnswersAreNotCut(t *testing.T) {
 		t.Errorf("tool call as text: %q / %q", thinking, answer)
 	}
 }
-
-// Answers saved before 1.09 with the reasoning in them are clean when read.
-func TestStoredAnswerWithReasoningIsCleanWhenRead(t *testing.T) {
-	data, _ := os.ReadFile("testdata/thinking/unmarked-export-2026-11-17.txt")
-	dir := t.TempDir()
-	s := &Store{Open: func() (*os.Root, error) { return os.OpenRoot(dir) }}
-	chat := &Chat{ID: NewID(), Title: "Automationen", Entries: []Entry{
-		{ID: "u", Role: "user", Content: "automationen ist was anderes wie entitäten"},
-		{ID: "a", Role: "assistant", Content: string(data)},
-	}}
-	if err := s.write("alex", "chats/"+chat.ID+".json", chat); err != nil {
-		t.Fatal(err)
-	}
-	read, err := s.Chat("alex", chat.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := read.Entries[1]
-	if !strings.HasPrefix(a.Content, "In Home Assistant") || !strings.HasPrefix(a.Thinking, "The user says") {
-		t.Fatalf("read back: %q / %q", a.Content[:min(80, len(a.Content))], a.Thinking[:min(80, len(a.Thinking))])
-	}
-	// What the model gets as history is the answer only.
-	for _, m := range buildMessages("system", read, MaxResultText, nil) {
-		if m.Role == "assistant" && strings.Contains(m.Content, "The user says") {
-			t.Fatal("the reasoning went back to the model as an answer")
-		}
-	}
-}

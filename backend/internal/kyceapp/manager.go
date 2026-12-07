@@ -810,14 +810,18 @@ func (m *Manager) bring(ctx context.Context, account, image string) {
 	}
 	spec := Spec{ID: st.ID, Image: st.Image, DataDir: data, EnvFile: envFile, TitanHost: host, Gateway: gateway,
 		MemoryMiB: m.memoryMiB(), UID: m.uid()}
+	var ca []byte
 	if m.CA != nil {
-		if ca := m.CA(); len(ca) > 0 {
-			spec.CAFile = filepath.Join(dir, "ca.pem")
-			if err := writeFile(spec.CAFile, ca, 0o644); err != nil {
-				fail("files", err)
-				return
-			}
-		}
+		ca = m.CA()
+	}
+	if len(ca) == 0 {
+		fail("files", errors.New("the certificate authority of TitanOS is not ready"))
+		return
+	}
+	spec.CAFile = filepath.Join(dir, "ca.pem")
+	if err := writeFile(spec.CAFile, ca, 0o644); err != nil {
+		fail("files", err)
+		return
 	}
 	compose, err := Render(spec)
 	if err != nil {

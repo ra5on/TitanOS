@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
@@ -168,8 +169,11 @@ type kyceAppSettings struct {
 	Models kyceModels `json:"models"`
 	// Assist is the account whose Kyce answers Home Assistant's
 	// questions (owner 07.12.2026: HA Assist goes to Kyce); "" none.
-	Assist   string                       `json:"assist,omitempty"`
-	Accounts map[string]kyceAccountRights `json:"accounts,omitempty"`
+	Assist string `json:"assist,omitempty"`
+	// AssistKey is what Home Assistant sends as the API key of its Ollama
+	// integration (Authorization: Bearer); made when an account is chosen.
+	AssistKey string                       `json:"assistKey,omitempty"`
+	Accounts  map[string]kyceAccountRights `json:"accounts,omitempty"`
 }
 
 type kyceAppState struct {
@@ -217,9 +221,17 @@ func (s *Server) kyceApp() kyceAppSettings {
 	defer st.mu.Unlock()
 	if !st.loaded {
 		var v kyceAppSettings
-		if err := s.opts.Store.ReadJSON(kyceAppFile, &v); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		err := s.opts.Store.ReadJSON(kyceAppFile, &v)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			// An unreadable file gives nothing more than the defaults.
 			v = kyceAppSettings{}
+		}
+		if errors.Is(err, fs.ErrNotExist) && s.adoptOldAssist(&v) {
+			// Written once, so the choice outlives the old file, which
+			// retire removes after the update has settled.
+			if werr := s.opts.Store.WriteJSON(kyceAppFile, v); werr != nil {
+				slog.Warn("Home Assistant answer account not taken over", "err", werr)
+			}
 		}
 		st.v, st.loaded = v, true
 	}
@@ -390,6 +402,8 @@ func (s *Server) kyceAppSettingsRoute(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Models *kyceModels `json:"models"`
 			Assist *string     `json:"assist"`
+			// NewAssistKey makes a new key; the old one stops working.
+			NewAssistKey bool `json:"newAssistKey"`
 		}
 		if !readJSON(w, r, &body) {
 			return
@@ -411,13 +425,16 @@ func (s *Server) kyceAppSettingsRoute(w http.ResponseWriter, r *http.Request) {
 			if body.Assist != nil {
 				v.Assist = *body.Assist
 			}
+			if v.Assist != "" && (v.AssistKey == "" || body.NewAssistKey) {
+				v.AssistKey = newAssistKey()
+			}
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
 			return
 		}
 	}
 	v := s.kyceApp()
-	writeJSON(w, http.StatusOK, map[string]any{"models": v.Models, "assist": v.Assist, "areas": kyceAreas})
+	writeJSON(w, http.StatusOK, map[string]any{"models": v.Models, "assist": v.Assist, "assistKey": v.AssistKey, "assistPath": assistPrefix, "areas": kyceAreas})
 }
 
 type kyceAccountView struct {
@@ -524,9 +541,15 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) registerKyceApp(mux *routeMux) {
+	// Read at the start, so the old Agent's Home Assistant choice is taken
+	// over before retire removes its settings (adoptOldAssist).
+	_ = s.kyceApp()
 	g := s.guards()
 	admin := func(h http.HandlerFunc) http.HandlerFunc { return g.admin(g.clusterLocal(g.browserOnly(h))) }
 	mux.HandleFunc("GET /api/v1/kyce-app/settings", admin(s.kyceAppSettingsRoute))
+	// Home Assistant's Ollama integration (kyce_app_assist.go): its key
+	// is the check, no session.
+	mux.HandleFunc(assistPrefix+"/", s.handleKyceOllama)
 	mux.HandleFunc("PUT /api/v1/kyce-app/settings", admin(s.kyceAppSettingsRoute))
 	mux.HandleFunc("GET /api/v1/kyce-app/models", admin(s.kyceOllamaModels))
 	mux.HandleFunc("GET /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
@@ -641,4 +664,32 @@ func kyceFromTitanOS(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// oldAgentSettings is where the personal Agent kept its settings until
+// 1.91; retire removes it once 1.92 has settled.
+const oldAgentSettings = "system/agent.json"
+
+// adoptOldAssist takes over the account and key Home Assistant asked the old
+// Agent with (1.92), so its Ollama integration keeps answering without a new
+// key. Only when Kyce has no settings yet.
+func (s *Server) adoptOldAssist(v *kyceAppSettings) bool {
+	var old struct {
+		HA struct {
+			Assist    bool   `json:"assist"`
+			AssistAs  string `json:"assistAs"`
+			AssistKey string `json:"assistKey"`
+		} `json:"homeassistant"`
+	}
+	if s.opts.Store == nil || s.opts.Store.ReadJSON(oldAgentSettings, &old) != nil {
+		return false
+	}
+	if !old.HA.Assist || old.HA.AssistAs == "" {
+		return false
+	}
+	v.Assist, v.AssistKey = old.HA.AssistAs, old.HA.AssistKey
+	if v.AssistKey == "" {
+		v.AssistKey = newAssistKey()
+	}
+	return true
 }

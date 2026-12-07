@@ -18,7 +18,7 @@ func TestPersonalCutoverLeavesLegacyDormant(t *testing.T) {
 	if ts.server.opts.Notify.Observer != nil || (ts.server.opts.Cluster != nil && ts.server.opts.Cluster.Agent != nil) {
 		t.Fatal("legacy handler remains registered")
 	}
-	for _, route := range []struct{ method, path string }{{"GET", "/api/v1/agent/settings"}, {"POST", "/api/v1/agent/schedules/old-only/run"}, {"GET", "/api/v1/agent/chats"}, {"GET", assistPrefix + "/api/tags"}} {
+	for _, route := range []struct{ method, path string }{{"GET", "/api/v1/agent/settings"}, {"POST", "/api/v1/agent/schedules/old-only/run"}, {"GET", "/api/v1/agent/chats"}, {"GET", "/api/v1/personal-agent/activity"}, {"GET", "/api/v1/users/alex/agent-data"}} {
 		res, _ := ts.request(route.method, route.path, nil)
 		if res.StatusCode != http.StatusNotFound {
 			t.Fatalf("%s: %d", route.path, res.StatusCode)
@@ -33,8 +33,9 @@ func TestPersonalCutoverLeavesLegacyDormant(t *testing.T) {
 	if tasks := ts.server.HASnapshot(t.Context()).AgentTasks; len(tasks) != 0 {
 		t.Fatal("old tasks advertised to MQTT")
 	}
-	if res, _ := ts.request("GET", "/api/v1/personal-agent/activity", nil); res.StatusCode != 200 {
-		t.Fatal(res.StatusCode)
+	// Home Assistant's questions go to Kyce now, only with its key.
+	if res, _ := ts.request("GET", assistPrefix+"/api/tags", nil); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("assist without a key: %d", res.StatusCode)
 	}
 	got, err := ts.store.Read("agent.json")
 	if err != nil || !bytes.Equal(got, fixture) {

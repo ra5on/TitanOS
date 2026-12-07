@@ -208,16 +208,6 @@ func EffectiveAction(p Policy, own map[string]string, key string, read bool) str
 	return mode
 }
 
-// EffectiveActions are all action modes for an account, for the status
-// the pages show (without the rules of a chat).
-func EffectiveActions(p Policy, own map[string]string) map[string]string {
-	out := make(map[string]string, len(ActionKeys))
-	for _, k := range ActionKeys {
-		out[k] = EffectiveAction(p, own, k, false)
-	}
-	return out
-}
-
 // ReadsPersonal reports whether a call in an area reads the person's own
 // data (calendar with reminders, contacts, mail): the chat is marked
 // PIMRead (S-24/S-26), so that writing files and notes, the web and MCP

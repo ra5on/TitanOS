@@ -3,11 +3,12 @@ package api
 import (
 	"encoding/csv"
 	"fmt"
-	"github.com/ra5on/TitanOS/backend/internal/monitoring"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/monitoring"
 )
 
 func csvText(value string) string {

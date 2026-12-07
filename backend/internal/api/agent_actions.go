@@ -9,34 +9,14 @@ package api
 // replaces its whole object.
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/activity"
 	"github.com/ra5on/TitanOS/backend/internal/agent"
-	"github.com/ra5on/TitanOS/backend/internal/auth"
 )
-
-// agentActionsFile is the account's own action rights.
-const agentActionsFile = "actions.json"
-
-// agentOwnActions reads the account's own action rights; none (or an
-// unreadable file) is no narrowing beyond the NAS.
-func (s *Server) agentOwnActions(user string) map[string]string {
-	if user == "" || user == agent.AssistProfile {
-		return nil
-	}
-	var own map[string]string
-	if err := s.agentStore().ReadPrivate(user, agentActionsFile, &own); err != nil {
-		return nil
-	}
-	return own
-}
 
 // actionFor is the kind of action of a call, "" for a tool without one.
 func (t *agentTool) actionFor(args json.RawMessage) string {
@@ -102,115 +82,3 @@ func draftOutcome(d *agent.Draft, what string) (agent.Outcome, error) {
 }
 
 // ---------- routes ----------
-
-// agentActionsView is what the pages show: the modes that hold for the
-// account (without the rules of a chat), the NAS cap and its own values.
-func (s *Server) agentActionsView(user string) map[string]any {
-	settings := s.agentSettings()
-	own := s.agentOwnActions(user)
-	nas := map[string]string{}
-	for _, k := range agent.ActionKeys {
-		nas[k] = settings.Policy.ActionMode(k)
-	}
-	if own == nil {
-		own = map[string]string{}
-	}
-	return map[string]any{"effective": agent.EffectiveActions(settings.Policy, own), "nas": nas, "own": own, "keys": agent.ActionKeys}
-}
-
-func (s *Server) handleAgentRightsMine(w http.ResponseWriter, r *http.Request) {
-	user := currentUser(r)
-	if user.Name == agent.AssistProfile {
-		writeError(w, http.StatusNotFound, "not_found", "not for the profile of Home Assistant")
-		return
-	}
-	writeJSON(w, http.StatusOK, s.agentActionsView(user.Name))
-}
-
-// handleAgentRightsMineSet stores the account's own values. Any valid
-// value may be stored; only what is stricter than the NAS counts, so a
-// cap the administrator tightens later holds at once.
-func (s *Server) handleAgentRightsMineSet(w http.ResponseWriter, r *http.Request) {
-	user := currentUser(r)
-	if user.Name == agent.AssistProfile {
-		writeError(w, http.StatusNotFound, "not_found", "not for the profile of Home Assistant")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
-	var in struct {
-		Own map[string]string `json:"own"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	if err := agent.CheckActions(in.Own); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_agent_rights", err.Error())
-		return
-	}
-	store := s.agentStore()
-	var err error
-	if len(in.Own) == 0 {
-		err = store.RemovePrivate(user.Name, agentActionsFile)
-	} else {
-		err = store.WritePrivate(user.Name, agentActionsFile, in.Own)
-	}
-	if err != nil {
-		agentStoreError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, s.agentActionsView(user.Name))
-}
-
-// handleAgentDraft hands a draft of the account's own chat to a program
-// (?agentDraft=<chat>:<entry>): a step made in the mode "Nur Vorschläge",
-// or the step that waits for approval, as the editor would show it.
-// Nothing is written here.
-func (s *Server) handleAgentDraft(w http.ResponseWriter, r *http.Request) {
-	user := currentUser(r)
-	id, entry := r.PathValue("id"), r.PathValue("entry")
-	if !agent.ValidID(id) || entry == "" || len(entry) > 64 {
-		writeError(w, http.StatusNotFound, "not_found", "not found")
-		return
-	}
-	chat, err := s.agentStore().Chat(user.Name, id)
-	if err != nil {
-		agentStoreError(w, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	if at := slices.IndexFunc(chat.Entries, func(e agent.Entry) bool { return e.ID == entry && e.Draft != nil }); at >= 0 {
-		writeJSON(w, http.StatusOK, chat.Entries[at].Draft)
-		return
-	}
-	if p := chat.Pending; p != nil && p.ID == entry {
-		d, err := s.agentPendingDraft(r.Context(), user, chat)
-		if err != nil {
-			writeError(w, http.StatusConflict, "no_draft", err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, d)
-		return
-	}
-	writeError(w, http.StatusNotFound, "no_draft", "no such draft in this chat")
-}
-
-// agentPendingDraft is the draft of the step a chat waits with, made by
-// the tool's draft (nothing is written).
-func (s *Server) agentPendingDraft(ctx context.Context, user auth.User, chat *agent.Chat) (*agent.Draft, error) {
-	p := chat.Pending
-	if p == nil {
-		return nil, errors.New("no step waits")
-	}
-	box := s.newAgentToolbox(user, s.agentSettings())
-	t, ok := box.tools[p.Tool]
-	if !ok || t.draft == nil {
-		return nil, errors.New("this step has no draft")
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	out, err := t.draft(ctx, chat, p.Args)
-	if err == nil && out.Draft == nil {
-		err = errors.New("no draft")
-	}
-	return out.Draft, err
-}

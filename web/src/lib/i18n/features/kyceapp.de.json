@@ -97,5 +97,15 @@
 	"kyceapp.assist": "Home Assistant",
 	"kyceapp.assist.intro": "Fragen aus Home Assistant Assist (Integration „Ollama“ mit TitanOS) beantwortet das Kyce dieses Kontos, mit dessen Rechten.",
 	"kyceapp.assist.account": "Kyce von",
-	"kyceapp.assist.none": "Niemand (wie bisher)"
+	"kyceapp.assist.none": "Niemand (wie bisher)",
+	"kyceapp.assist.address": "Adresse für Home Assistant",
+	"kyceapp.assist.addressHint": "In der Integration „Ollama“ als URL eintragen; im Heimnetz reicht http.",
+	"kyceapp.assist.key": "Schlüssel",
+	"kyceapp.assist.keyHint": "In der Integration „Ollama“ als API-Schlüssel eintragen. Ohne ihn antwortet Kyce nicht.",
+	"kyceapp.assist.showKey": "Anzeigen",
+	"kyceapp.assist.hideKey": "Verbergen",
+	"kyceapp.assist.copyKey": "Kopieren",
+	"kyceapp.assist.copied": "Kopiert",
+	"kyceapp.assist.newKey": "Neuer Schlüssel",
+	"kyceapp.assist.newKeyConfirm": "Der bisherige Schlüssel gilt sofort nicht mehr. Home Assistant braucht danach den neuen, sonst bleiben seine Fragen ohne Antwort."
 }

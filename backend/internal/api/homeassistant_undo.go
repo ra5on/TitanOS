@@ -5,13 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/homeassistant"
-	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
+	"github.com/ra5on/TitanOS/backend/internal/homeassistant"
+	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
 type haUndoReceipt struct {
