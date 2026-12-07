@@ -17,13 +17,6 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/notes"
 )
 
-// notesTestOptions gives a test server Notizen, installed, on a temporary
-// volume "daten".
-func notesTestOptions(t *testing.T, o *Options) {
-	t.Helper()
-	notesTestSetup(t, o, true)
-}
-
 func notesTestSetup(t *testing.T, o *Options, install bool) {
 	t.Helper()
 	base := t.TempDir()

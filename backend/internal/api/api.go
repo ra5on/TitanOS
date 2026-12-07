@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"slices"
 	"sync"
 	"syscall"
@@ -291,17 +290,13 @@ type Server struct {
 	passkeys   passkeyChallenges
 
 	// The KI-Agent (agent*.go): settings, the Ollama client, running
-	// chats and open pages. agentOpen and agentWebFactory replace the data
-	// volume and the web in tests.
+	// chats and open pages. agentWebFactory replaces the web in tests.
 	agentConf  agentSettingsState
 	agentSnaps agentSnapState
-	agentOpen  func() (*os.Root, error)
 	// viewerOpen replaces viewer.Manager.Open in tests.
 	viewerOpen viewerOpener
 	// agentSearx replaces the request to the SearXNG in tests.
-	agentSearx func(ctx context.Context, address, query string) ([]agent.SearchResult, error)
-	// agentSandbox replaces the Docker sandbox of code_run in tests.
-	agentSandbox    func(context.Context, docker.SandboxRequest) (docker.SandboxResult, error)
+	agentSearx      func(ctx context.Context, address, query string) ([]agent.SearchResult, error)
 	agentWebFactory func() *agent.Web
 
 	// devices: the device passwords of T-Kalender and Kontakte (RAM of

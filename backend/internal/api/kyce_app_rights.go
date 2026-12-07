@@ -40,16 +40,6 @@ const (
 
 func (l kyceLevel) valid() bool { return l == kyceNever || l == kyceRead || l == kyceWrite }
 
-func (l kyceLevel) rank() int {
-	switch l {
-	case kyceRead:
-		return 1
-	case kyceWrite:
-		return 2
-	}
-	return 0
-}
-
 // kyceArea is a group of capabilities with one ceiling.
 type kyceArea struct {
 	ID string `json:"id"`

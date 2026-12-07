@@ -119,7 +119,7 @@ func TestKyceTrash(t *testing.T) {
 	}
 	c, b = do("GET", "/api/v1/kyce-app/trash", false, nil)
 	trash.Trash = nil
-	if json.Unmarshal(b, &trash); len(trash.Trash) != 1 || trash.Trash[0].Kind != store.Contacts {
+	if json.Unmarshal(b, &trash); c != 200 || len(trash.Trash) != 1 || trash.Trash[0].Kind != store.Contacts {
 		t.Fatalf("contact trash: %s", b)
 	}
 	if c, b := do("POST", "/api/v1/kyce-app/trash/"+trash.Trash[0].ID+"/restore", false, nil); c != 200 {

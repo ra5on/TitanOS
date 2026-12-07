@@ -9,31 +9,7 @@ import (
 	"testing"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
-	"github.com/ra5on/TitanOS/backend/internal/config"
 )
-
-// agentAddressesServer is a test server whose Let's Encrypt domains and
-// IPv64.net names come from the stick, as on a NAS.
-func agentAddressesServer(t *testing.T) *testServer {
-	t.Helper()
-	return newTestServerWith(t, func(o *Options) {
-		write := func(store *config.Store, name string, v any) {
-			if err := store.WriteJSON(name, v); err != nil {
-				t.Fatal(err)
-			}
-		}
-		write(o.Store, "tls/acme/settings.json", map[string]any{
-			"enabled": true, "challenge": "dns",
-			"domains": []string{"nas.example.org", "*.apps.example.org", "home.ipv64.net", "nas.example.org."},
-		})
-		write(o.Store, "ddns/settings.json", map[string]any{
-			"enabled": true, "hostnames": []string{"home.ipv64.net", "other.ipv64.net ", "nas.example.org"},
-			"provider": map[string]any{"type": "ipv64", "token": "x"},
-		})
-		o.LetsEncrypt = disabledLetsEncrypt(o.Store)
-		o.DDNS = disabledDDNS(o.Store)
-	})
-}
 
 func setupCertsFor(valid ...string) setupCerts {
 	return setupCerts{letsEncrypt: func(h string) bool { return slices.Contains(valid, h) }, fallback: certSelfSigned}

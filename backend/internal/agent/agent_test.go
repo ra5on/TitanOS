@@ -2,119 +2,17 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"sync"
 	"testing"
 	"time"
 )
 
-// fakeOllama answers /api/chat with the replies in order, each a list of
-// streamed message objects, and keeps the requests.
-type fakeOllama struct {
-	mu      sync.Mutex
-	replies [][]string
-	got     []map[string]any
-}
-
-func (f *fakeOllama) serve(t *testing.T) *Ollama {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/chat":
-			var body map[string]any
-			json.NewDecoder(r.Body).Decode(&body)
-			f.mu.Lock()
-			f.got = append(f.got, body)
-			var reply []string
-			if len(f.replies) > 0 {
-				reply, f.replies = f.replies[0], f.replies[1:]
-			} else {
-				reply = []string{`{"role":"assistant","content":"fertig"}`}
-			}
-			f.mu.Unlock()
-			for _, m := range reply {
-				w.Write([]byte(`{"message":` + m + `,"done":false}` + "\n"))
-			}
-			w.Write([]byte(`{"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":120,"eval_count":7}` + "\n"))
-		case "/api/show":
-			w.Write([]byte(`{"capabilities":["completion","tools","thinking"],"thinking":{"values":["low","medium","high"],"default":"medium"},"model_info":{"gptoss.context_length":131072}}`))
-		case "/api/tags":
-			w.Write([]byte(`{"models":[{"name":"gpt-oss:20b","size":13793441566,"details":{"family":"gpt-oss","parameter_size":"20.9B","context_length":131072},"capabilities":["completion","tools","thinking"]},{"name":"old:7b","size":1,"details":{}}]}`))
-		case "/api/ps":
-			w.Write([]byte(`{"models":[{"name":"gpt-oss:20b","context_length":32768,"size_vram":13075291831}]}`))
-		case "/api/version":
-			w.Write([]byte(`{"version":"0.40.14"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	o, err := NewOllama(srv.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return o
-}
-
-func call(name, args string) string {
-	return `{"role":"assistant","content":"","tool_calls":[{"function":{"name":"` + name + `","arguments":` + args + `}}]}`
-}
-
-// fakeTools: "look" reads, "change" asks, "boom" fails, "choose" asks a
-// question with buttons.
-type fakeTools struct {
-	mu   sync.Mutex
-	ran  []string
-	plan json.RawMessage
-}
-
-func (f *fakeTools) Specs(*Chat) []ToolSpec {
-	var s ToolSpec
-	s.Type = "function"
-	s.Function.Name = "look"
-	return []ToolSpec{s}
-}
-
-func (f *fakeTools) Prepare(_ context.Context, _ *Chat, name string, args json.RawMessage) (Prepared, error) {
-	switch name {
-	case "look":
-		return Prepared{Tool: name, Args: args, Mode: ModeAllow, Untrusted: true}, nil
-	case "change":
-		return Prepared{Tool: name, Args: args, Mode: ModeAsk, Level: "normal", Summary: "VM neu starten", Plan: json.RawMessage(`{"path":"/vms/HAOS/restart"}`)}, nil
-	case "choose":
-		return Prepared{Tool: name, Args: args, Mode: ModeAllow}, nil
-	}
-	return Prepared{}, errors.New("unknown tool " + name)
-}
-
-func (f *fakeTools) Execute(_ context.Context, _ *Chat, p Prepared) (Outcome, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.ran = append(f.ran, p.Tool)
-	f.plan = p.Plan
-	if p.Tool == "choose" {
-		return Outcome{Text: "asked", Question: "Welche?", Choices: []string{"Docker", "VM", "Beide"}}, nil
-	}
-	return Outcome{Text: `{"ok":true}`}, nil
-}
-
 func newChat(text string) *Chat {
 	return &Chat{ID: NewID(), State: StateIdle, Entries: []Entry{{ID: NewID(), Role: "user", Content: text}}}
-}
-
-type stopTools struct {
-	*fakeTools
-	cancel func()
-}
-
-func (s *stopTools) Execute(ctx context.Context, c *Chat, p Prepared) (Outcome, error) {
-	s.cancel()
-	return Outcome{}, ctx.Err()
 }
 
 func TestPolicy(t *testing.T) {
@@ -250,15 +148,4 @@ func TestChatRefusesAStreamWithoutItsEnd(t *testing.T) {
 			t.Errorf("%s: want ErrUnreachable, got %q, %v", tc.name, msg.Content, err)
 		}
 	}
-}
-
-// pimTools: "calendar_search" reads the calendar (area calendar, outside
-// content), "look" reads the NAS.
-type pimTools struct{ fakeTools }
-
-func (f *pimTools) Prepare(ctx context.Context, chat *Chat, name string, args json.RawMessage) (Prepared, error) {
-	if name == "calendar_search" {
-		return Prepared{Tool: name, Args: args, Mode: ModeAllow, Untrusted: true, Area: AreaCalendar, Kind: KindRead}, nil
-	}
-	return f.fakeTools.Prepare(ctx, chat, name, args)
 }
