@@ -87,6 +87,14 @@ Zugang nur mit dem Token der Instanz (Bearer), nicht mit einer Browsersitzung un
 - **Im Container selbst:** Gedächtnis, Routinen und Pläne. Wetter und Fußball holt die Instanz über titand (`weather`, `football`), wie die Suche. Der Container erreicht weder Internet noch Heimnetz, nur titand (siehe „Grenzen › Netz“).
 - **Versionierung:** `v1` bleibt kompatibel. Neue Felder kommen nur dazu, Breaking Changes gibt es nur als `v2` neben `v1`.
 
+## Handy „Über TitanOS“
+
+- Im Modus „Über TitanOS“ denkt die Instanz des Kontos. Chats, Agenten und Einstellungen liegen dort, nicht auf dem Handy. Das Handy zeigt dieselbe Seite und schickt ihre Befehle (`Kyce.call`) an die Instanz, statt sie im eigenen Kern auszuführen. Einen Spiegel gibt es nicht mehr.
+- **Weg:** `POST /api/v1/kyce-app/phone/call` (Befehl, bis 24 MiB) und `GET /api/v1/kyce-app/phone/events?after=<n>&wait=<s>` (Long-Poll, höchstens 50 s) in titand (`kyce_app_phone.go`). titand leitet an `/titan/v1/phone/call` bzw. `/titan/v1/phone/events` der Instanz weiter, mit dem Proxy-Secret als Bearer, wie bei Home Assistant. Zurück gehen nur Status und JSON, keine Kopfzeilen der Instanz. Antworten sind auf 32 MiB begrenzt.
+- **Wer:** nur eine Sitzung einer gekoppelten Kyce-App (`appdevices.KyceApp`) des Kontos selbst. Kein Browser, kein API-Token, nicht die TitanOS-App und keine Uhr (403 `kyce_phone_only`). Läuft die Instanz nicht, kommt 503 `kyce_not_running`. Weder Instanz-Token noch Proxy-Secret gelangen aufs Handy, und am App-Proxy gibt es keinen zweiten Zugang.
+- **Eigenständig:** Das Handy nutzt keine dieser Routen. Seine Rechte stellt die Person in der App ein (dasselbe Modell aus Bereichen und Tätigkeiten).
+- **Offen:** Die Fähigkeiten des Handys für die Instanz (Taschenlampe, Anrufe, Nachrichten) kommen als nächster Schritt über denselben Weg: Die Instanz stellt Aufträge in den Ereignisstrom, das Handy antwortet per `call`.
+
 ## Entscheidungen vom 07.12.2026
 
 - **Wahl je Tätigkeit:** Die Person stellt je Bereich *Lesen, Ändern, Senden* (Mail, Einladungen) und *Löschen* einzeln auf Auto, Nachfragen oder Nie. Ab Werk gilt Auto für Lesen und Ändern, Nachfragen für Senden und Löschen.

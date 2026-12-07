@@ -494,6 +494,7 @@ func New(opts Options) *Server {
 	s.registerTerminal(mux)
 	s.registerScripts(mux)
 	s.registerKyceApp(mux)
+	s.registerKyceAppPhone(mux)
 	s.registerKyceAppInstance(mux)
 	s.kyceManageArea().register(mux, s.guards())
 	s.registerMail(mux)

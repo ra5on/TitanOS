@@ -54,13 +54,19 @@ type pairStart struct {
 // the device the app keeps.
 func (ts *testServer) pairApp(app testApp, name string) (user, device string) {
 	ts.t.Helper()
+	return ts.pairAppKind(app, name, "titanos")
+}
+
+// pairAppKind is pairApp for an app of the given kind (titanos, kyce …).
+func (ts *testServer) pairAppKind(app testApp, name, kind string) (user, device string) {
+	ts.t.Helper()
 	res, body := ts.request("POST", "/api/v1/account/apps/pair", nil)
 	var start pairStart
 	if res.StatusCode != http.StatusOK || json.Unmarshal(body, &start) != nil || start.Code == "" {
 		ts.t.Fatalf("start: %d %s", res.StatusCode, body)
 	}
 	phone := ts.newClient()
-	if res, body := ts.do(phone, "POST", "/api/v1/app/pair/claim", map[string]string{"code": start.Code, "name": name, "app": "titanos", "publicKey": app.public()}); res.StatusCode != http.StatusOK {
+	if res, body := ts.do(phone, "POST", "/api/v1/app/pair/claim", map[string]string{"code": start.Code, "name": name, "app": kind, "publicKey": app.public()}); res.StatusCode != http.StatusOK {
 		ts.t.Fatalf("claim: %d %s", res.StatusCode, body)
 	}
 	if res, body := ts.request("POST", "/api/v1/account/apps/pair/"+start.ID+"/confirm", map[string]string{"password": testPassword}); res.StatusCode != http.StatusOK {
