@@ -404,6 +404,9 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	out = append(out, s.personalTemplateModel(u))
 	out = append(out, s.personalScheduleManageModel(u)...)
 	out = append(out, s.personalMonitorModelTools(u)...)
+	if t := s.kyceInviteModelTool(u); t != nil {
+		out = append(out, t)
+	}
 	return out
 }
 

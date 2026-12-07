@@ -126,7 +126,8 @@ Bestand vom 07.12.2026 (Grundlage: die Dateien `personal_*`, `agent_*`, `kyce*` 
 
 1. **v1-Werkzeuge ergänzen:**
    - Erledigt: `activity_log`, `monitoring_history`, `capacity_forecast` und `nvr_events` (nur Besitzer und Administratoren). Antworten im Mail-Verlauf gehen schon mit `mail_send` und `reply`. Word, Excel, PowerPoint und PDF legt `file_write` mit `format` an, Ändern geht über `document_edit`.
-   - Offen: `calendar_invite` (Einladen und Absagen, heute nur als Agent-Auftrag in `personal_pim_invite.go`), PDF zusammenführen, Lesen von Mail-Anhängen (PDF), Fotos (Immich), HA-Automationen, HA-Skripte, HA-Statistik, `mail_digest` mit Cursor.
+   - Erledigt außerdem: `calendar_invite` (Einladen und Absagen als Mail mit termin.ics; zum Senden braucht die Instanz zusätzlich „Mail: Schreiben“).
+   - Offen: PDF zusammenführen, Lesen von Mail-Anhängen (PDF), Fotos (Immich), HA-Automationen, HA-Skripte, HA-Statistik, `mail_digest` mit Cursor.
 2. **Ereignis-Strom ausbauen:** neue Mail (Mailbeobachtung), fällige Erinnerung, Freigabe geändert, Alarme der Überwachung, Kalender, Home Assistant.
 3. **Von TitanOS zur Instanz weiterleiten:**
    - Seitenleisten in Mail, Kalender, Kontakte und Notizen, mit Entwürfen

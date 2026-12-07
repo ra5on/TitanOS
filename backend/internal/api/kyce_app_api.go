@@ -105,7 +105,7 @@ var kyceV1Tools = setOf(
 	"folder_create", "file_rename", "file_delete", "file_write", "document_edit", "files_move", "files_organize", "file_copy",
 	"mail_folders", "mail_list", "mail_search", "mail_read", "mail_digest", "mail_summarize",
 	"mail_draft", "mail_send", "mail_move", "mail_delete",
-	"calendar_list", "calendar_search", "calendar_free", "calendar_create", "calendar_update", "calendar_delete",
+	"calendar_list", "calendar_search", "calendar_free", "calendar_create", "calendar_update", "calendar_delete", "calendar_invite",
 	"contacts_search", "contacts_duplicates", "contacts_create", "contacts_update", "contacts_delete",
 	"tasks_list", "tasks_create", "tasks_update", "tasks_complete", "tasks_delete",
 	"notes_search", "notes_read", "notes_create", "notes_update",
