@@ -285,8 +285,12 @@ entry.oninput = fit;
 // With a keyboard and mouse (a TitanOS window, Android desktop mode): Enter sends, Shift+Enter
 // starts a new line. On a touch screen Enter stays a new line, as before. "kyce.enter" ("on" or
 // "off", set in the TitanOS settings) overrides the default; TitanOS sends with Enter by default.
+// The phone's WebView has no DOM storage (localStorage is null there), so reading it must not throw.
 function enterSends() {
-  const v = localStorage.getItem("kyce.enter");
+  let v = null;
+  try {
+    v = window.localStorage && localStorage.getItem("kyce.enter");
+  } catch (e) {}
   if (v) return v === "on";
   return !!window.kyceDesk || matchMedia("(pointer: fine)").matches;
 }
