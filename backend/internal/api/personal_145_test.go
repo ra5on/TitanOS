@@ -601,6 +601,10 @@ func TestPersonalAgentMailSearchAndSend(t *testing.T) {
 	workOne(t, ts.server)
 	u, _ := ts.users.Get("alex")
 	personalExamples(t, ts.server.personalModelTools(u))
+	// 1.91: Kyce on the phone reads the newest mails through /kyce/source (mail_list).
+	if lt, ok := ts.server.personalModelTool(u, "mail_list"); !ok || lt.Change || lt.read == nil {
+		t.Fatal("mail_list is no read tool for the phone")
+	}
 	if res := model.last().toolResult("mail_search"); !strings.Contains(res, "Liefertermin") {
 		t.Fatalf("mail not searched: %s", res)
 	}
