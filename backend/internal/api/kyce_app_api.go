@@ -297,12 +297,13 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 		writeError(w, http.StatusConflict, "kyce_changed", "the change is no longer the approved one")
 		return
 	}
-	if s.kyceToolAsks(u, c.Tool, planned) && !s.kyceApprovalUse(u, c.Approval, c.Tool, planned.Summary, planned.Args) {
-		writeError(w, http.StatusForbidden, "kyce_unapproved", "the person has not approved this change in TitanOS")
-		return
-	}
+	// The limit first: over it, an approval of the person is not used up.
 	if kyceSendTools[c.Tool] && !s.kyceDailyAllowed(u, "mail", kyceMailDaily, time.Now()) {
 		writeError(w, http.StatusTooManyRequests, "kyce_mail_limit", "Kyce sent as many mails today as it may")
+		return
+	}
+	if s.kyceToolAsks(u, c.Tool, planned) && !s.kyceApprovalUse(u, c.Approval, c.Tool, planned.Summary, planned.Args) {
+		writeError(w, http.StatusForbidden, "kyce_unapproved", "the person has not approved this change in TitanOS")
 		return
 	}
 	kept, err := s.kyceTrashKeep(u, c.Tool, planned)

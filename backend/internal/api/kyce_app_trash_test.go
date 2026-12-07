@@ -32,6 +32,9 @@ func TestKyceTrash(t *testing.T) {
 	if _, err := pim.Put(store.Calendar, owner.Name, "termine", "termin.ics", pimEvent("Zahnarzt"), store.PutOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pim.Put(store.Contacts, owner.Name, store.DefaultBook, "kim.vcf", pimCard("Kim"), store.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	do := func(method, path string, bearer bool, body any) (int, []byte) {
 		t.Helper()
 		data, _ := json.Marshal(body)
@@ -51,7 +54,7 @@ func TestKyceTrash(t *testing.T) {
 		out, _ := io.ReadAll(res.Body)
 		return res.StatusCode, out
 	}
-	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"calendar": "write"}}); res.StatusCode != 200 {
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"calendar": "write", "contacts": "write"}}); res.StatusCode != 200 {
 		t.Fatalf("ceiling: %d %s", res.StatusCode, b)
 	}
 	code, body := do("POST", kyceAppPrefix+"plan", true, map[string]any{"tool": "calendar_delete", "args": map[string]string{"id": "cal:termine/termin.ics"}})
@@ -99,5 +102,29 @@ func TestKyceTrash(t *testing.T) {
 	// Another origin may not restore.
 	if c, _ := do("POST", "/api/v1/kyce-app/trash/000000000000000000000000/restore", true, nil); c != 401 && c != 403 {
 		t.Fatalf("restore with the token: %d", c)
+	}
+
+	// A contact the same way.
+	code, body = do("POST", kyceAppPrefix+"plan", true, map[string]any{"tool": "contacts_delete", "args": map[string]string{"id": "card:" + store.DefaultBook + "/kim.vcf"}})
+	plan.Approval = ""
+	if json.Unmarshal(body, &plan); code != 200 || plan.Approval == "" {
+		t.Fatalf("plan contact: %d %s", code, body)
+	}
+	if c, b := do("POST", "/api/v1/kyce-app/approvals/"+plan.Approval, false, map[string]bool{"approve": true}); c != 200 {
+		t.Fatalf("approve contact: %d %s", c, b)
+	}
+	if c, b := do("POST", kyceAppPrefix+"do", true, map[string]any{"tool": "contacts_delete", "summary": plan.Summary, "args": plan.Args, "approval": plan.Approval}); c != 200 {
+		t.Fatalf("do contact: %d %s", c, b)
+	}
+	c, b = do("GET", "/api/v1/kyce-app/trash", false, nil)
+	trash.Trash = nil
+	if json.Unmarshal(b, &trash); len(trash.Trash) != 1 || trash.Trash[0].Kind != store.Contacts {
+		t.Fatalf("contact trash: %s", b)
+	}
+	if c, b := do("POST", "/api/v1/kyce-app/trash/"+trash.Trash[0].ID+"/restore", false, nil); c != 200 {
+		t.Fatalf("restore contact: %d %s", c, b)
+	}
+	if _, err := pim.Get(store.Contacts, owner.Name, store.DefaultBook, "kim.vcf"); err != nil {
+		t.Fatalf("contact not back: %v", err)
 	}
 }
