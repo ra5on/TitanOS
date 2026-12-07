@@ -265,6 +265,17 @@ func TestKyceAppToolsDecided(t *testing.T) {
 	ts := newTestServer(t)
 	ts.setup()
 	owner, _ := ts.server.opts.Users.Get("alex")
+	// Every tool name the layer knows, also those this test NAS does not
+	// offer (no monitoring, no cameras).
+	names := map[string]bool{"activity_log": true, "monitoring_history": true, "capacity_forecast": true, "nvr_events": true}
+	for name := range personalToolCaps {
+		names[name] = true
+	}
+	for name := range names {
+		if !kyceV1Tools[name] && kyceV1Excluded[name] == "" {
+			t.Errorf("undecided for the Kyce app: %s", name)
+		}
+	}
 	for _, tool := range ts.server.personalModelTools(owner) {
 		if !kyceV1Tools[tool.Name] && kyceV1Excluded[tool.Name] == "" {
 			t.Errorf("undecided for the Kyce app: %s (%s)", tool.Name, tool.Cap)

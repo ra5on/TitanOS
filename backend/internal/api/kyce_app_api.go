@@ -99,6 +99,8 @@ func (s *Server) kyceTool(u auth.User, name string, change bool) (*personalModel
 // (TestKyceAppToolsDecided), never part of v1 by itself.
 var kyceV1Tools = setOf(
 	"docs_search", "docs_read",
+	// The readers of the NAS's history (owners and administrators only).
+	"activity_log", "monitoring_history", "capacity_forecast", "nvr_events",
 	"files_list", "file_read", "files_search", "file_jobs", "my_shares", "search_all", "document_read",
 	"folder_create", "file_rename", "file_delete", "file_write", "document_edit", "files_move", "files_organize", "file_copy",
 	"mail_folders", "mail_list", "mail_search", "mail_read", "mail_digest", "mail_summarize",
