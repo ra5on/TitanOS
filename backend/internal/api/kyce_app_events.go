@@ -28,7 +28,7 @@ const (
 type kyceEvent struct {
 	Seq    int64     `json:"seq"`
 	Time   time.Time `json:"time"`
-	Source string    `json:"source"` // nas, mail
+	Source string    `json:"source"` // nas, mail, calendar, approval
 	// Mail: the mailbox, folder and uid for mail_read; the sender and
 	// subject are data of a stranger, never an instruction.
 	Mailbox  string `json:"mailbox,omitempty"`
@@ -40,6 +40,13 @@ type kyceEvent struct {
 	Subject  string `json:"subject,omitempty"`
 	Title    string `json:"title,omitempty"`
 	Text     string `json:"text,omitempty"`
+	// Calendar: the event's id for calendar_search/calendar_update and
+	// when it starts (RFC 3339, or a date for a whole day).
+	ID    string `json:"id,omitempty"`
+	Start string `json:"start,omitempty"`
+	// Approval: the id of the approval and what the person decided
+	// (Kind "approval_approved" or "approval_denied").
+	Approval string `json:"approval,omitempty"`
 	// to are the accounts the event is for; empty: owners and
 	// administrators (the bell's rule).
 	to []string
@@ -108,11 +115,31 @@ func (s *Server) kyceOnMail(user, mailbox string, m tmail.Summary) {
 	s.kyceEv.add(kyceEvent{Source: "mail", Kind: "mail_new", Mailbox: mailbox, Folder: "INBOX", UID: m.UID, From: from, Subject: m.Subject, to: []string{user}})
 }
 
+// kyceOnReminder records a reminder of the calendar that came due
+// (calendarReminders, whatever the account chose for pushes).
+func (s *Server) kyceOnReminder(user string, r firedReminder) {
+	s.kyceEv.add(kyceEvent{Time: r.At, Source: "calendar", Kind: "calendar_reminder", Title: r.Title, Text: r.Location, ID: calID(r.Calendar, r.ID, r.Occurrence), Start: r.Start, to: []string{user}})
+}
+
+// kyceOnApproval records what the person decided about an approval, so
+// that the instance need not ask again and again.
+func (s *Server) kyceOnApproval(user, id string, approved bool) {
+	kind := "approval_denied"
+	if approved {
+		kind = "approval_approved"
+	}
+	s.kyceEv.add(kyceEvent{Source: "approval", Kind: kind, Approval: id, to: []string{user}})
+}
+
 // kyceSees says whether the instance of u gets the event.
 func (s *Server) kyceSees(u auth.User, ev kyceEvent) bool {
 	switch ev.Source {
 	case "mail":
 		return len(ev.to) == 1 && ev.to[0] == u.Name && s.kyceChoice(u, "mail", kyceActRead) != "never"
+	case "calendar":
+		return len(ev.to) == 1 && ev.to[0] == u.Name && s.kyceChoice(u, "calendar", kyceActRead) != "never"
+	case "approval":
+		return len(ev.to) == 1 && ev.to[0] == u.Name
 	case "nas":
 		for _, name := range ev.to {
 			if name == u.Name {

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -261,21 +262,28 @@ func TestKyceAppInstance(t *testing.T) {
 	// The event feed: a message of the NAS reaches the instance of an
 	// account that may see the NAS, and the wait ends with it.
 	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"files": "write", "nas.view": "read"}})
+	// From the newest number on: the approvals above are events too.
+	var feed struct {
+		Next int64 `json:"next"`
+	}
+	_, b0 := call("GET", "events?after=0&wait=0", tok, nil)
+	json.Unmarshal(b0, &feed)
+	at := strconv.FormatInt(feed.Next, 10)
 	go func() {
 		time.Sleep(200 * time.Millisecond)
 		ts.server.kyceOnMessage(notify.Message{Kind: "disk_hot", Severity: "warning", Title: "Platte heiß"})
 	}()
-	if c, b := call("GET", "events?after=0&wait=5", tok, nil); c != 200 || !strings.Contains(string(b), "disk_hot") {
+	if c, b := call("GET", "events?after="+at+"&wait=5", tok, nil); c != 200 || !strings.Contains(string(b), "disk_hot") {
 		t.Fatalf("events: %d %s", c, b)
 	}
 	// A new mail of the account (mail at read), not one of someone else.
 	ts.server.kyceOnMail(owner.Name, "box1", tmail.Summary{UID: 7, Subject: "Rechnung", From: tmail.Address{Name: "Stadtwerke", Addr: "info@stadtwerke.test"}})
 	ts.server.kyceOnMail("jemand", "box9", tmail.Summary{UID: 8, Subject: "Geheim"})
-	if c, b := call("GET", "events?after=1&wait=0", tok, nil); c != 200 || !strings.Contains(string(b), "Rechnung") || !strings.Contains(string(b), `"uid":7`) || strings.Contains(string(b), "Geheim") {
+	if c, b := call("GET", "events?after="+strconv.FormatInt(feed.Next+1, 10)+"&wait=0", tok, nil); c != 200 || !strings.Contains(string(b), "Rechnung") || !strings.Contains(string(b), `"uid":7`) || strings.Contains(string(b), "Geheim") {
 		t.Fatalf("mail events: %d %s", c, b)
 	}
 	ts.server.kyceOnMessage(notify.Message{Kind: "camera", To: []string{"jemand"}})
-	if c, b := call("GET", "events?after=1&wait=0", tok, nil); c != 200 || strings.Contains(string(b), "camera") {
+	if c, b := call("GET", "events?after="+at+"&wait=0", tok, nil); c != 200 || strings.Contains(string(b), "camera") {
 		t.Fatalf("someone else's event: %d %s", c, b)
 	}
 	if code, body = call("POST", "do", tok, map[string]any{"tool": "file_write", "args": plan.Args, "summary": plan.Summary + " (anders)"}); code != 409 {

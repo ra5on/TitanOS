@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/pim/store"
 )
 
@@ -126,5 +127,31 @@ func TestKyceTrash(t *testing.T) {
 	}
 	if _, err := pim.Get(store.Contacts, owner.Name, store.DefaultBook, "kim.vcf"); err != nil {
 		t.Fatalf("contact not back: %v", err)
+	}
+}
+
+// Due reminders and the person's decisions reach the feed of the account
+// only, reminders only while the calendar may be read.
+func TestKyceEventsReminderAndApproval(t *testing.T) {
+	ts := newTestServer(t)
+	ts.setup()
+	s := ts.server
+	owner, _ := s.opts.Users.Get("alex")
+	other := auth.User{Name: "kim", Role: auth.RoleUser}
+	s.kyceOnReminder(owner.Name, firedReminder{Calendar: "termine", ID: "a.ics", Title: "Zahnarzt", Start: "2026-12-08T09:00:00+01:00"})
+	s.kyceOnApproval(owner.Name, "abc", true)
+	mine, _, _ := s.kyceEv.since(0, func(ev kyceEvent) bool { return s.kyceSees(owner, ev) })
+	if len(mine) != 2 || mine[0].ID != "cal:termine/a.ics" || mine[0].Kind != "calendar_reminder" || mine[1].Kind != "approval_approved" || mine[1].Approval != "abc" {
+		t.Fatalf("events: %+v", mine)
+	}
+	if theirs, _, _ := s.kyceEv.since(0, func(ev kyceEvent) bool { return s.kyceSees(other, ev) }); len(theirs) != 0 {
+		t.Fatalf("another account sees them: %+v", theirs)
+	}
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"areas": map[string]string{"calendar": "never"}}); res.StatusCode != 200 {
+		t.Fatalf("ceiling: %d %s", res.StatusCode, b)
+	}
+	owner, _ = s.opts.Users.Get("alex")
+	if mine, _, _ = s.kyceEv.since(0, func(ev kyceEvent) bool { return s.kyceSees(owner, ev) }); len(mine) != 1 || mine[0].Source != "approval" {
+		t.Fatalf("calendar never: %+v", mine)
 	}
 }

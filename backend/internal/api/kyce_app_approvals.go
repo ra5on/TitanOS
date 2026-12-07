@@ -157,5 +157,6 @@ func (s *Server) kyceApprovalDecide(w http.ResponseWriter, r *http.Request) {
 	}
 	v := *a
 	st.mu.Unlock()
+	s.kyceOnApproval(u.Name, v.ID, in.Approve)
 	writeJSON(w, http.StatusOK, v)
 }
