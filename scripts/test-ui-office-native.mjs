@@ -1,41 +1,33 @@
-// Run true canvas selections through the installed editors' normal UI.
-// The desktop and touch paths open anonymous files served by the Go HTTP test.
+// Run true canvas selections through the installed editors' normal UI up to
+// the Kyce handoff dialog. The desktop and touch paths open anonymous files
+// served by the Go HTTP test. (1.92: the old Agent's context hand-over and its
+// stored jobs are gone; opening the account's Kyce instance is not exercised.)
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
-import { checkOfficeCopy } from "./test-ui-office-copy.mjs";
 
 const examples = {
   "t-word": {
     name: "T-Word",
     ext: "docx",
     refs: [{ paragraph: 2 }, { paragraph: 3 }],
-    contains: "Zweiter Absatz",
-    excludes: "Fünfter Absatz",
   },
   "t-exel": {
     name: "T-Exel",
     ext: "xlsx",
     refs: [{ sheet: "Planung", range: "B2:D7" }],
-    contains: "40",
-    excludes: "Freigabe",
   },
   "t-pdf": {
     name: "T-PDF",
     ext: "pdf",
     refs: [{ page: 2 }, { page: 3 }],
-    contains: "Seite zwei",
-    excludes: "Seite eins",
   },
   "t-deck": {
     name: "T-Deck",
     ext: "pptx",
     refs: [{ slide: 2 }],
-    contains: "Planung",
-    excludes: "Angebot",
   },
 };
 
@@ -43,26 +35,18 @@ const touchExamples = {
   "t-word": {
     refs: [{ paragraph: 3 }],
     labels: ["Absatz 3"],
-    contains: "Dritter Absatz",
-    excludes: "Zweiter Absatz",
   },
   "t-exel": {
     refs: [{ sheet: "Planung", range: "B2" }],
     labels: ["Planung · B2"],
-    contains: "2",
-    excludes: "Preis",
   },
   "t-pdf": {
     refs: [{ page: 1 }, { page: 3 }],
     labels: ["Seite 1", "Seite 3"],
-    contains: "Seite drei",
-    excludes: "Seite zwei",
   },
   "t-deck": {
     refs: [{ slide: 2 }],
     labels: ["Folie 2"],
-    contains: "Planung",
-    excludes: "Angebot",
   },
 };
 
@@ -118,7 +102,7 @@ async function chooseTouchSelection(id, canvas) {
     await tap(105, 240); // B2
   } else if (id === "t-pdf") {
     // Organize Pages → selection menu → odd pages of the three-page fixture.
-    // Navigating to a thumbnail alone does not select it for the Agent.
+    // Navigating to a thumbnail alone does not select it.
     await tap(160, 71); // workspace menu
     await frames(canvas);
     await tap(160, 125); // All tools
@@ -134,25 +118,6 @@ async function chooseTouchSelection(id, canvas) {
   await frames(canvas);
 }
 
-function assertReferences(sources, expected, doc, root, version) {
-  assert.equal(sources.length, expected.length);
-  for (const [i, fields] of expected.entries()) {
-    const source = sources[i];
-    assert.equal(source.kind, "office.region");
-    assert.equal(source.id, doc);
-    const { root: parent, version: revision, mtime, ...region } = source.ref;
-    assert.equal(parent, root);
-    assert.match(revision, /^[a-f0-9]{64}$/);
-    if (version) assert.equal(revision, version);
-    assert.match(mtime, /^\d+$/);
-    assert.deepEqual(
-      region,
-      Object.fromEntries(
-        Object.entries(fields).map(([k, v]) => [k, String(v)]),
-      ),
-    );
-  }
-}
 async function screenshot(locator, engine, id, name) {
   if (!process.env.UI_OUTPUT) return;
   await mkdir(process.env.UI_OUTPUT, { recursive: true });
@@ -168,10 +133,6 @@ export async function verifyNativeSelection({
   show,
   dlg,
   apply,
-  getContext,
-  root,
-  doc,
-  version,
   engine,
   expectManual = process.env.UI_OFFICE_EXPECT_MANUAL === "1",
   touch = false,
@@ -226,28 +187,15 @@ export async function verifyNativeSelection({
     id,
     expectManual ? "manuelle-uebergabe" : "markierung-uebernommen",
   );
-  const [reply] = await Promise.all([
-    page.waitForResponse((r) =>
-      /\/personal-agent\/contexts\/[^/]+\/consume$/.test(
-        new URL(r.url()).pathname,
-      ),
-    ),
-    touch ? apply.tap() : apply.click(),
-  ]);
-  assert.equal(reply.status(), 200);
-  const received = await reply.json();
-  assert.equal(received.tool, "office.inspect");
-  assertReferences(received.sources, expected, doc, root, version);
-  if (getContext) assert.deepEqual(getContext().sources, received.sources);
+  assert.equal(await apply.isDisabled(), false, "the handoff is ready");
   console.log(
     engine,
     id,
     expectManual
       ? "manual compatibility assertion"
-      : "native coordinates verified",
+      : "native selection shown",
     JSON.stringify(expected),
   );
-  return received.sources;
 }
 
 async function runLive() {
@@ -263,10 +211,7 @@ async function runLive() {
   const expectManual = process.env.UI_OFFICE_EXPECT_MANUAL === "1";
   const touch = process.env.UI_OFFICE_TOUCH === "1";
   if (touch) {
-    assert.ok(
-      !expectManual && process.env.UI_OFFICE_COPY !== "1",
-      "The touch case reads a native editor selection",
-    );
+    assert.ok(!expectManual, "The touch case reads a native editor selection");
   }
   const browser = await driver[engine].launch({
     executablePath: process.env.BROWSER_EXECUTABLE,
@@ -277,8 +222,6 @@ async function runLive() {
   });
   try {
     for (const [id, example] of Object.entries(examples)) {
-      const copy = process.env.UI_OFFICE_COPY === "1";
-      if (copy && !["t-word", "t-exel"].includes(id)) continue;
       if (process.env.UI_OFFICE_APP && process.env.UI_OFFICE_APP !== id)
         continue;
       const ctx = await browser.newContext({
@@ -399,7 +342,7 @@ async function runLive() {
         await files
           .getByRole("menuitem", { name: new RegExp("^" + example.name) })
           .click();
-        const dlg = page.getByRole("dialog", { name: "Mit Agent bearbeiten" });
+        const dlg = page.getByRole("dialog", { name: "Mit Kyce bearbeiten" });
         const editor = page.frameLocator('iframe[data-webapp="' + id + '"]');
         const canvas = editor.locator("canvas").first();
         await canvas.waitFor({ state: "visible" });
@@ -409,16 +352,13 @@ async function runLive() {
         const editorDocument = await canvas.evaluate(
           (el) => el.ownerDocument.defaultView.performance.timeOrigin,
         );
-        const sources = await verifyNativeSelection({
+        await verifyNativeSelection({
           id,
           page,
           editor,
           show: page.locator(".agent-strip button:visible"),
           dlg,
-          apply: dlg.getByRole("button", { name: "Auswahl im Agent öffnen" }),
-          doc,
-          root,
-          version: before.version,
+          apply: dlg.getByRole("button", { name: "Auswahl in Kyce öffnen" }),
           engine,
           expectManual,
           touch,
@@ -427,106 +367,23 @@ async function runLive() {
           assert.equal(
             await page.evaluate(() => performance.timeOrigin),
             desktopDocument,
-            "opening the Agent replaced the desktop document",
+            "the handoff dialog replaced the desktop document",
           );
           assert.equal(
             await canvas.evaluate(
               (el) => el.ownerDocument.defaultView.performance.timeOrigin,
             ),
             editorDocument,
-            "opening the Agent replaced the live editor",
+            "the handoff dialog replaced the live editor",
           );
         }
-        const agent = touch
-          ? page
-          : page.frameLocator('iframe[data-app="app:agent"]').last();
-        if (copy) {
-          assert.ok(
-            !expectManual,
-            "Copy acceptance starts with a native editor selection",
-          );
-          await checkOfficeCopy({
-            id,
-            page,
-            agent,
-            ctx,
-            root,
-            sources,
-            engine,
-            screenshot,
-          });
-          assert.deepEqual(
-            await download(),
-            before,
-            "Creating a copy changed the original",
-          );
-          assert.deepEqual(errors, []);
-          continue;
-        }
-        await agent.locator(".pa-context > button").last().click();
-        const [created] = await Promise.all([
-          page.waitForResponse(
-            (r) =>
-              r.request().method() === "POST" &&
-              new URL(r.url()).pathname === "/api/v1/personal-agent/jobs",
-          ),
-          agent.locator(".pa-compose [type=submit]").click(),
-        ]);
-        assert.ok(created.ok());
-        const { id: jobId } = await created.json();
-        let result;
-        for (let i = 0; i < 120; i++) {
-          const r = await ctx.request.get(
-            "/api/v1/personal-agent/jobs/" + encodeURIComponent(jobId),
-          );
-          assert.ok(r.ok());
-          result = await r.json();
-          if (!["queued", "running", "planned"].includes(result.status)) break;
-          await delay(250);
-        }
-        assert.equal(result.status, "done", result.error);
-        const selected = touch ? touchExamples[id] : example;
-        assert.ok(
-          result.result.text.includes(selected.contains),
-          id + " missing selected content: " + result.result.text,
-        );
-        assert.ok(
-          !result.result.text.includes(selected.excludes),
-          id + " returned content outside the chosen region",
-        );
-        if (touch && id === "t-exel")
-          assert.equal(result.result.text.trim(), "2");
-        if (touch && id === "t-pdf")
-          assert.ok(result.result.text.includes("Seite eins"));
-        assert.deepEqual(result.result.sources, sources);
-        const reply = agent.locator('[data-guide="reply-' + jobId + '"]');
-        const answer = reply.locator(".pa-readable");
-        await answer.waitFor();
-        assert.equal((await answer.textContent()).trim(), result.result.text);
-        await reply.locator(".pa-card-open").click();
-        const detail = agent.locator('.pa-detail[data-job="' + jobId + '"]');
-        await detail.locator(".pa-readable").waitFor();
-        assert.equal(
-          (await detail.locator(".pa-readable").innerText()).trim(),
-          result.result.text.trim(),
-        );
-        assert.equal(
-          await detail.locator(".pa-source-list li").count(),
-          sources.length,
-        );
-        assert.equal(
-          await detail.locator(".pa-diff").count(),
-          0,
-          "reading does not change the source",
-        );
-        await screenshot(detail, engine, id, "worker-ergebnis");
         assert.deepEqual(await download(), before, "Original file changed");
         assert.deepEqual(errors, []);
         console.log(
           engine,
           id,
           expectManual ? "1.7 manual fallback" : "native editor selection",
-          "→ stored Agent job, original verified",
+          "→ handoff ready, original verified",
         );
       } catch (err) {
         const current = ctx.pages()[0];

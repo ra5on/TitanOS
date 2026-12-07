@@ -49,7 +49,7 @@ titand liest den Block einmal je App aus `/config/apps/<name>/compose.yaml` und 
      - „Abbrechen“ hat den Fokus, Enter hängt nichts ein.
    - Danach wartet die Oberfläche, bis die Freigabe im Container sichtbar ist, höchstens 90 s, und öffnet dann die Datei.
    - Benutzer ohne Verwaltungsrecht sehen nur den Hinweis, dass ein Administrator die Freigabe einhängen muss.
-   - Die Freigabe des KI-Agenten mit einem Ordner je Konto wird nie eingehängt.
+   - Die Freigabe „KI-Agent“ mit einem Ordner je Konto wird nie eingehängt.
 4. **Standard-App:** „Immer mit … öffnen“ speichert die App je Endung in der Einstellung `fileappsdocker` des Kontos, z. B. `{"3mf":"docker:bambu"}`.
    - Ein Doppelklick öffnet dann direkt dort.
    - Wählt man für dieselbe Endung eine Web-App oder den Texteditor als Standard, wird der Docker-Eintrag entfernt, und umgekehrt.
@@ -67,7 +67,7 @@ titand liest den Block einmal je App aus `/config/apps/<name>/compose.yaml` und 
 
 `GET`/`PUT /api/v1/docker/apps/{app}/opens` liest bzw. ersetzt den `opens`-Block, das ist die Karte „Dateien öffnen“ im Docker-Editor. Weil sich nur `x-titanos` ändert, erstellt `docker compose up` den Container dabei nicht neu.
 
-Keine dieser Routen steht in `publicRoutes` oder im Werkzeugkatalog: kein Token, kein MCP, kein Agent.
+Keine dieser Routen steht in `publicRoutes` oder im Werkzeugkatalog: kein Token, kein MCP, keine Kyce-Instanz.
 
 ## Grenzen
 

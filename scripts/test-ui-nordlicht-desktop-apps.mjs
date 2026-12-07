@@ -210,13 +210,6 @@ async function run(theme, width) {
           .getAttribute("href"),
         "/apps/install/titanos/photos",
       );
-      // Assert that an externally opened admin settings link resolves even
-      // if the optional agent is disabled for the fixture account.
-      await coldOpen("/settings/agent");
-      await page
-        .frameLocator('iframe[data-app="app:settings"]')
-        .locator("main")
-        .waitFor();
     }
     if (!phone) {
       f = await open("/files?root=share%2FDocuments", "files");

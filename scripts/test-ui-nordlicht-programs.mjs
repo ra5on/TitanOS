@@ -25,29 +25,10 @@ if (out) await mkdir(out, { recursive: true });
 const before = process.env.UI_BASELINE === "1";
 const errors = [];
 const create = fixtureFactory(browser, errors);
-const at = "2026-11-17T12:00:00Z";
-const chat = {
-  id: "ca10000000000001",
-  title: "Wöchentliche Sicherung",
-  updated: at,
-  created: at,
-  state: "idle",
-  origin: "web",
-  entries: [
-    { id: "entry-a", role: "user", content: "Wann läuft die Sicherung?", at },
-    {
-      id: "entry-b",
-      role: "assistant",
-      content: "Die nächste Sicherung ist für Freitag um 18 Uhr geplant.",
-      at,
-    },
-  ],
-};
 const services = {
   calendar: true,
   contacts: true,
   nvr: true,
-  agent: true,
   mail: true,
   docker: true,
 };
@@ -85,28 +66,6 @@ async function app(id, run) {
     if (id === "calendar") await installCalendar(ctx, calendarState());
     if (id === "contacts") await installContacts(ctx, contactsState());
     if (id === "nvr") await installNvr(ctx, state);
-    if (id === "agent") {
-      const replies = {
-        "/agent/status": {
-          allowed: true,
-          admin: true,
-          enabled: true,
-          volume: true,
-          web: true,
-          reachable: true,
-          model: "Ollama",
-          models: [{ name: "Ollama", capabilities: ["completion", "tools"] }],
-          running: [],
-        },
-        "/agent/chats": { chats: [chat] },
-        ["/agent/chats/" + chat.id]: chat,
-        "/agent/projects": { projects: [] },
-      };
-      await ctx.route("**/api/v1/agent/**", (r) => {
-        const d = replies[new URL(r.request().url()).pathname.slice(7)];
-        return d ? r.fulfill({ json: d }) : r.fallback();
-      });
-    }
     await ctx.route("**/api/v1/services/state", (r) =>
       r.fulfill({ json: services }),
     );
@@ -222,22 +181,6 @@ try {
       });
     }
     await shot(page, "NVR-Fahrzeug");
-  });
-  await app("agent", async (page) => {
-    await page.goto(base + "/agent?chat=" + chat.id);
-    await page
-      .getByText(chat.entries[1].content, { exact: true })
-      .first()
-      .waitFor();
-    await shot(page, "Agent-Gespraech");
-    const find = page.getByRole("button", {
-      name: "In diesem Chat suchen",
-      exact: true,
-    });
-    await find.click();
-    assert.equal(await find.getAttribute("aria-pressed"), "true");
-    await find.click();
-    assert.equal(await find.getAttribute("aria-pressed"), "false");
   });
   if (
     (!process.env.UI_APPS ||

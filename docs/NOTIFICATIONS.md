@@ -56,7 +56,7 @@ einzelne Konten schicken, je Konto über eigene Wege (NVR › Kameras ›
   diesen Konten.
 - **Push:** an die Geräte des Kontos, auch eines Benutzers. Jedes Gerät hat
   dafür den eigenen Schalter „Kameras“ neben „Meldungen von TitanOS“ und
-  „KI-Agent“.
+  „Kyce“.
 - **E-Mail:** an die eigene Adresse des Kontos aus seinen persönlichen
   Benachrichtigungen, über den Mailserver unter Einstellungen ›
   Benachrichtigungen. Ohne eigene Adresse oder ohne Mailserver geht keine

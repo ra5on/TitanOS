@@ -102,7 +102,7 @@ Nach dem Vorbild von KasmVNC, selbst geschrieben (`backend/cmd/titanos-viewer/ti
 
 Code: `backend/internal/viewer/` (Einstellungen, Abbild, Container, Prüfung der Nachrichten, Weiterleitung), `backend/internal/docker/viewer.go` (die einzigen Docker-Aufrufe der Fernansicht), `backend/internal/api/viewer.go` (Routen), `backend/internal/plugins/release_assets.go` (signiertes Manifest und Release-Dateien, gemeinsam mit der NVIDIA-Bauumgebung).
 
-### Routen (nur Weboberfläche, nicht in `publicRoutes`, kein MCP/Agent)
+### Routen (nur Weboberfläche, nicht in `publicRoutes`, kein MCP, keine Kyce-Instanz)
 
 | Route | Wer | Antwort |
 |---|---|---|
@@ -151,7 +151,7 @@ Richtung Agent lässt titand nur durch: Text-JSON ≤ 6 MiB (`proto.MaxTextMessa
 - Richtlinie: `/run/titanos/viewer/<container>/titanos.json` (Ordner root 0755, Datei 0444, im RAM), nur lesbar eingebunden als `/etc/chromium/policies/managed/titanos.json` (`proto.PolicyPath`; der Ordner im Abbild gehört root und enthält sonst nichts). Wird mit der Ansicht gelöscht; beim Start von titand der ganze Ordner `/run/titanos/viewer`.
 - titand wartet, bis `http://<viewer-ip>:7300/healthz` (ohne Schlüssel) antwortet, und verbindet sich dann mit `ws://<viewer-ip>:7300/stream`; Downloads holt es von `http://<viewer-ip>:7300/downloads/<id>` (der Agent nennt den Dateinamen in `Content-Disposition`). Der Sitzungsschlüssel geht immer im Kopf `X-Viewer-Key`, nie in der Adresse (insgesamt höchstens 15 s bis zur Verbindung). `hello` (mit `codec` aus dem Strom, z. B. `avc1.42C020`, und `scale`) und alle anderen Nachrichten des Agenten reicht titand unverändert durch.
 - Ende: Fenster zu → 2 Minuten Nachlauf, dann Container stoppen (10 s Zeit, damit Chromium Cookies und Profil schreibt; ebenso bei Abmelden, Sperre, Rechtsentzug und beim Aufräumen nach einem Neustart von titand) und entfernen, App vom Netz der Ansicht nehmen, Netz und Richtlinie löschen. Trennzeit, Abmelden, Sperre, Rechtsentzug → sofort. Ebenso sofort: Löschen des Kontos (dazu werden seine Profile unter `.titanos/viewer/profiles/<konto>` ohne Verfolgen von Links gelöscht), Entfernen der App, Entzug des App-Rechts unter Programme (auch für Ansichten, die gerade auf ihr Fenster warten). Beim Start von titand (sobald Docker antwortet) werden übrig gebliebene Viewer-Container und Viewer-Netze entfernt (nur mit Label `titanos.viewer=1` **und** Namensanfang `titanos-viewer-`), angehängte Apps vorher abgenommen.
-- Eigene Objekte: Container und Netze nur mit Label `titanos.viewer=1` und Namensanfang `titanos-viewer-`; Abbilder nur mit `titanos.viewer.image=1` und `titanos.viewer.release`. Alle Docker-Routen für Apps (Start/Stopp, Entfernen, Logs, Konsole) und damit auch MCP und Agent lehnen Viewer-Container ab (Label oder Name). Compose-Dateien mit Netzen namens `titanos-viewer…` (auch extern oder als `network_mode`) lehnt titand ab.
+- Eigene Objekte: Container und Netze nur mit Label `titanos.viewer=1` und Namensanfang `titanos-viewer-`; Abbilder nur mit `titanos.viewer.image=1` und `titanos.viewer.release`. Alle Docker-Routen für Apps (Start/Stopp, Entfernen, Logs, Konsole) und damit auch MCP und Kyce lehnen Viewer-Container ab (Label oder Name). Compose-Dateien mit Netzen namens `titanos-viewer…` (auch extern oder als `network_mode`) lehnt titand ab.
 
 ### Grenzen je Ansicht
 

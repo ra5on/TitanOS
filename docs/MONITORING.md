@@ -204,8 +204,8 @@ sichtbar ist, und nur, was der offene Reiter braucht.
   systemd-Dienst. Lange Namen kürzt systemd selbst; dann steht der gekürzte Name da.
 - **Beenden/Erzwingen:** `POST /api/v1/system/processes/{pid}/signal` mit
   `{signal: "term"|"kill", start}` (SIGTERM bzw. SIGKILL), nur aus einer
-  Web-Sitzung (`browserOnly`), nicht in `publicRoutes`, nicht im MCP-/Agent-
-  Werkzeugkatalog. `start` ist die Startzeit aus der Liste; passt sie nicht
+  Web-Sitzung (`browserOnly`), nicht in `publicRoutes`, nicht im MCP-Werkzeugkatalog
+  und nicht unter den Werkzeugen für Kyce. `start` ist die Startzeit aus der Liste; passt sie nicht
   mehr, ist die Nummer neu vergeben (409 `process_changed`). Abgelehnt werden
   PID ≤ 2, Kernel-Threads, Thread-IDs, titand, sein Elternprozess und alle von
   titand gestarteten Prozesse samt Nachkommen (also auch Shells der NAS-Konsole

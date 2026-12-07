@@ -88,19 +88,6 @@ try {
     ).status(),
     200,
   );
-  const settings = await (
-    await auth.request.get("/api/v1/agent/settings")
-  ).json();
-  const agent = await auth.request.put("/api/v1/agent/settings", {
-    data: {
-      ...settings,
-      enabled: true,
-      ollama: "http://127.0.0.1:9",
-      model: "test",
-    },
-    headers: { Origin: base },
-  });
-  if (!agent.ok()) console.log("agent setup", agent.status()); // Explicitly accounted for in the inventory.
   const state = await auth.storageState();
   await auth.close();
   const only = process.env.UI_ROUTES?.split(",");

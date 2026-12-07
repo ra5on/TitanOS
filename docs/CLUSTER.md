@@ -123,9 +123,9 @@ Wer einen Knoten verwaltet, kann alle verwalten. Wer einen Knoten übernimmt, al
 - **Konflikte:** Zwei Knoten, die gleichzeitig dasselbe Konto ändern, entscheidet die Version (letzter Schreiber).
 - **Gleichzeitige Beitritte:** Zwei gleichzeitige Beitritte an zwei verschiedenen Knoten können sich überschreiben. Dann einen der beiden Knoten neu beitreten lassen.
 
-## KI-Agent im Cluster
+## Kyce im Cluster
 
-Jeder Knoten hat seinen eigenen KI-Agenten oder nutzt das Modell des Admin-Knotens, nach dessen Freigabe (seit 0.50.0, PLAN 47). Chats und Rechte bleiben auf dem Knoten; über den Cluster gehen nur signierte Anfragen an Ollama auf dem Admin-Knoten (`/agent/…`, nur dort beantwortet). Einzelheiten: [AGENT.md](AGENT.md).
+Kyce-Instanzen laufen je Knoten. Verwaltung, Rechte und die Schnittstelle der Instanz gelten nur auf dem Knoten, auf dem die Instanz läuft (`clusterLocal`); über den Cluster geht nichts davon. Den geteilten KI-Agenten über das Modell des Admin-Knotens (PLAN 47) gibt es mit dem eingebauten KI-Agenten seit 1.92 nicht mehr. Einzelheiten: [Kyce als App je Konto](KYCE-APP.md).
 
 ## Backups zwischen Knoten
 

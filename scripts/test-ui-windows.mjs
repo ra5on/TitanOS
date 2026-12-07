@@ -155,6 +155,8 @@ const everything = [
   ["users", ["/users", "/settings/access"]],
   ["security", ["/settings/firewall"]],
   ["account", ["/account"]],
+  // 1.92: Kyce is a program of its own (id "agent"), no settings page.
+  ["agent", ["/settings/kyce"]],
   [
     "settings",
     [
@@ -176,7 +178,6 @@ const everything = [
       "/settings/letsencrypt",
       "/settings/notifications",
       "/settings/homeassistant",
-      "/settings/agent",
       "/settings/mcp",
       "/settings/api",
       "/settings/cluster",

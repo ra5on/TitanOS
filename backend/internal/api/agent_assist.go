@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
-	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
@@ -98,22 +97,6 @@ func (h agentHASettings) assistMode(tool, area, kind, mode string) string {
 		}
 	}
 	return agent.ModeDeny
-}
-
-// assistActor is the account whose rights a run in the profile of Home
-// Assistant has: the one chosen before PLAN 91 if it still administers,
-// else the first owner.
-func (s *Server) assistActor() (auth.User, bool) {
-	env := s.agentEnv()
-	if env.users == nil {
-		return auth.User{}, false
-	}
-	for _, name := range []string{s.agentSettings().HA.AssistAs, s.firstOwner()} {
-		if u, ok := env.users.Get(name); ok && name != "" && !u.Disabled && u.Role.CanAdminister() && s.agentAllowed(u) {
-			return u, true
-		}
-	}
-	return auth.User{}, false
 }
 
 // ---------- the page: key, addresses, last request ----------

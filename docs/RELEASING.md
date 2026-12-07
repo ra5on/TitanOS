@@ -183,18 +183,6 @@ Slot installiert; den Stick liest das Skript vom Host mit mtools (Namen in
   `titanos-trial-watchdog.timer` startet es jeweils nach 30 Minuten neu, nach
   drei Starts läuft das System von vorher.
 
-Der zusätzliche UEFI-Lauf `--scenarios good --agent-cutover-from 1.34.0`
-startet vom veröffentlichten Installations-ZIP des Vorgängers. Er prüft die
-Release-Signaturen von ZIP und Manifest sowie den Hash des laufenden titand.
-Erst im laufenden Wegwerfgast erhält der vorhandene Update-Prüfer den
-öffentlichen Schlüssel des Probelaufs. Der Kandidat bekommt für diesen Test
-eine höhere Versionsnummer und wird über die normale Update-API installiert.
-Der Vorgänger erzeugt selbst einen Chat, einen ausgeführten Erinnerungsauftrag
-und einen aktiven Zeitplan. Nach dem Neustart prüft der Test die Dateien des
-Alt-Agenten über die nächste Fälligkeit hinweg, einen abgeschlossenen Auftrag
-des persönlichen Dienstes und den Lesezugriff auf die SMB-Freigabe. Das
-Serienprotokoll steht unter `out/system-update-smoke-agent-cutover.log`.
-
 Mit SeaBIOS/GRUB (`--firmware bios`) laufen im Workflow `good` und `nostart`;
 das Skript kann dort alle vier (`--scenarios`).
 
@@ -310,7 +298,7 @@ Nicht abgedeckt: Die QEMU-Smoke-Tests des Releases laden das Abbild nicht und
 Angezeigt wird ab 0.72 nur noch `0.72`, `0.73` … (Inhaber 9.11.2026). Jedes Release erhöht die zweite Zahl, auch eine reine Korrektur: nach 0.72 kommt 0.73, nie 0.72.1.
 
 - **Technisch bleibt die Version dreiteilig mit `.0`:** Tag `v0.72.0`, Manifest `"version": "0.72.0"`, Notizen `docs/releases/v0.72.0.md`, Dateinamen. titand bis 0.71.1 erkennt nur dreiteilige Versionen als Update; mit `0.72` käme das Update dort nie an.
-- Oberfläche, Statusbericht, Handbuch und KI-Agent zeigen ohne `.0` (`osVersion` in `web/src/lib/format.ts`, `version.Display` in Go). Der Titel der Release-Notizen heißt „TitanOS 0.72 — …“.
+- Oberfläche, Statusbericht und Handbuch zeigen ohne `.0` (`osVersion` in `web/src/lib/format.ts`, `version.Display` in Go). Der Titel der Release-Notizen heißt „TitanOS 0.72 — …“.
 - **Ab 1.00: immer x.xx** (Inhaber 16.11.2026: „Versionen sollen künftig so aussehen x.xx“). Nach 0.100 kam 1.00; danach 1.01 … 1.99, dann 2.00 – die zweite Zahl geht nie über 99. Tags bleiben gültiges Semver ohne führende Null: `v1.0.0` wird als „1.00“ angezeigt, `v1.1.0` als „1.01“, `v1.12.0` als „1.12“. Die Anzeige macht `version.Display`/`osVersion`, der Titel des GitHub-Release (`release.yml`) dasselbe; die Release-Notizen heißen „TitanOS 1.01 — …“. 0.72 … 0.100 bleiben angezeigt, wie sie waren.
 - Ältere Versionen mit dritter Zahl (0.71.1) bleiben so, wie sie sind.
 - **Autopilot:** Auch ein Sicherheits-Release des Autopiloten erhöht die zweite Zahl (nach 0.74 kommt 0.75; vergebene Nummern werden übersprungen). Sein Wächter (`scripts/autopilot.py guard`) verlangt ab 0.72: direkter Nachfolger eines veröffentlichten Releases, gleiche Hauptzahl, höhere zweite Zahl, dritte Zahl 0, nur `build/debian-security.txt` geändert (Entscheidung des Inhabers vom 10.11.2026, PLAN 76 F-13-17).

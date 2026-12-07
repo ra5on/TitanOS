@@ -259,18 +259,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   await page.getByRole("menuitem", { name: "Widgets bearbeiten" }).click();
   await page.getByRole("button", { name: "Widget hinzufügen" }).click();
   await page.getByRole("button", { name: "Uhr in Größe M hinzufügen" }).click();
-  // 0.92: the widget of the KI-Agent is in the gallery like the others.
-  const agentWidget = page.getByRole("button", {
-    name: /^(KI-)?Agent in Größe M hinzufügen$/,
-  });
-  if (!(await agentWidget.isVisible().catch(() => false)))
-    await page.getByRole("button", { name: "Widget hinzufügen" }).click();
-  await agentWidget.click();
   await page.getByRole("button", { name: "Fertig" }).last().click();
-  await page
-    .locator(".widget", { hasText: /(KI-)?Agent/ })
-    .first()
-    .waitFor();
   await page.waitForTimeout(1800);
   await shot(page, "09-widgets-bearbeiten");
   await ctx.close();
@@ -1261,85 +1250,6 @@ for (const [width, height] of [
   );
   await shot(page, `16-hinweis-unten-${width}`);
   await toast.waitFor({ state: "detached", timeout: 12000 });
-  await ctx.close();
-}
-
-// 1.06: the agent widget shows the chat's figure in the colour and size of
-// the agent's settings, from this browser's copy, without asking the NAS.
-{
-  const prefsAsked = [];
-  const made = await open(1440, 900, "graphit", "/", async (m) => {
-    m.data.prefs.desktop = {
-      version: 1,
-      customIcons: true,
-      icons: ["app:files"],
-      customWidgets: true,
-      widgets: [{ id: "w-agent", kind: "agent", x: 12, y: 1, w: 26, h: 20 }],
-    };
-    await m.ctx.addInitScript(() =>
-      localStorage.setItem(
-        "titanos.agent.look",
-        JSON.stringify({ dotColor: "#2e7d32", dotSize: "l", motion: "full" }),
-      ),
-    );
-    // 1.39+: the widget shows the jobs of the personal Agent.
-    await m.ctx.route("**/api/v1/personal-agent/activity", (route) =>
-      route.fulfill({
-        json: {
-          jobs: [
-            {
-              id: "j1",
-              title: "Bericht über die Sicherungen schreiben",
-              status: "running",
-              updated: new Date().toISOString(),
-            },
-          ],
-        },
-      }),
-    );
-    await m.ctx.route("**/api/v1/agent/**", (route) => {
-      const p = new URL(route.request().url()).pathname;
-      if (p.endsWith("/agent/status"))
-        return route.fulfill({ json: { enabled: true, allowed: true } });
-      if (p.endsWith("/agent/chats"))
-        return route.fulfill({
-          json: {
-            chats: [
-              {
-                id: "c1",
-                title: "Bericht über die Sicherungen schreiben",
-                state: "running",
-                updated: new Date().toISOString(),
-              },
-            ],
-          },
-        });
-      if (p.endsWith("/agent/prefs")) prefsAsked.push(p);
-      return route.fulfill({ json: {} });
-    });
-  });
-  const { ctx, page } = made;
-  const figure = page.locator('[data-widget="agent"] [data-agent-figure] .fig');
-  await figure.waitFor();
-  const look = await figure.evaluate((el) => ({
-    width: el.getBoundingClientRect().width,
-    color: getComputedStyle(el.querySelector("i")).backgroundColor,
-    dots: el.querySelectorAll("i").length,
-  }));
-  assert.equal(look.dots, 3, "three dots");
-  // Since 1.39 the widget shows the jobs of the personal Agent; the colour
-  // and size chosen for the old KI-Agent's dots no longer reach it, so only
-  // the figure itself is checked here.
-  assert.ok(look.width > 0, "the figure is drawn");
-  assert.equal(prefsAsked.length, 0, "the NAS is not asked for the look");
-  // The row stays whole beside the larger figure.
-  assert.ok(
-    await page
-      .locator('[data-widget="agent"]')
-      .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
-    "widget content fits",
-  );
-  await shot(page, "17b-agent-widget-figur");
   await ctx.close();
 }
 

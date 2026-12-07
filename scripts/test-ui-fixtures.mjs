@@ -923,22 +923,18 @@ export function fixtureFactory(browser, errors) {
           disks: [],
           diskSleep: { idleMinutes: 0, available: true, errors: [] },
         });
-      // 1.03: what deleting an account takes along of the KI-Agent. "sam"
-      // has data; any other name answers like a NAS before 1.03 (404).
+      // What deleting an account takes along of T-Mail, T-Kalender, Kontakte
+      // and Erinnerungen (1.92: /account-data, before /agent-data). "sam"
+      // has data; any other name answers like a NAS without the route (404).
       {
-        const m = path.match(/^\/users\/([^/]+)\/agent-data$/);
+        const m = path.match(/^\/users\/([^/]+)\/account-data$/);
         if (m) {
-          const known = (data.agentData ?? {
+          const known = (data.accountData ?? {
             sam: {
-              available: true,
-              chats: 12,
-              projects: 3,
-              handedOver: 1,
-              memories: 7,
-              skills: 0,
-              schedules: 2,
-              notes: 4,
-              folder: true,
+              mailAccounts: 1,
+              calendarEvents: 12,
+              contacts: 4,
+              reminders: 2,
             },
           })[decodeURIComponent(m[1])];
           return known
@@ -1718,58 +1714,6 @@ export function fixtureFactory(browser, errors) {
               sent: 0,
             },
           ],
-        });
-      // Settings › KI-Agent: switched off, no Ollama answer yet.
-      if (path === "/agent/cluster")
-        return json({ member: false, admin: false });
-      if (path === "/agent/settings" && method === "GET")
-        return json({
-          enabled: false,
-          volume: "",
-          ollama: "",
-          model: "",
-          think: "",
-          context: 0,
-          users: [],
-          policy: { preset: "standard" },
-          locations: [],
-          homeassistant: {},
-        });
-      if (path === "/agent/addresses")
-        return json({
-          addresses: [
-            { kind: "lan", url: "http://192.168.1.20", https: false },
-            { kind: "local", url: "https://titan-test.local", https: true },
-          ],
-        });
-      if (path === "/agent/status" && method === "GET")
-        return json({
-          enabled: false,
-          allowed: true,
-          admin: true,
-          model: "",
-          think: "",
-          context: 0,
-          volume: false,
-          web: false,
-          reachable: false,
-          models: [],
-          running: [],
-        });
-      if (path === "/agent/tools") return json({ tools: [], areas: [] });
-      if (path === "/agent/volumes" && method === "GET")
-        return json({
-          volumes: [
-            {
-              name: "Data",
-              filesystem: "ext4",
-              sizeBytes: 1e12,
-              freeBytes: 6e11,
-              kind: "hdd",
-              current: false,
-            },
-          ],
-          move: null,
         });
       if (path === "/homeassistant/connections" && method === "GET")
         return json({ connections: [], max: 8 });

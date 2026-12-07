@@ -4,12 +4,10 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"slices"
 	"sync"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/agent"
-	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/homeassistant"
 )
 
@@ -191,21 +189,4 @@ func (s *Server) agentSettings() agentSettings {
 		out.Code.Memory = 512
 	}
 	return out
-}
-
-// agentAllowed reports whether an account may use the agent.
-func (s *Server) agentAllowed(user auth.User) bool {
-	if user.Name == "" || user.Disabled {
-		return false
-	}
-	// The profile of Home Assistant (PLAN 91) is no account; it exists
-	// while an owner or administrator can act for it.
-	if user.Name == agent.AssistProfile {
-		_, ok := s.assistActor()
-		return ok
-	}
-	if user.Role == auth.RoleOwner {
-		return true
-	}
-	return slices.Contains(s.agentSettings().Users, user.Name)
 }

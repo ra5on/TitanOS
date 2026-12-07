@@ -131,6 +131,24 @@ def debian_packages(status):
             version = re.sub(r"\+b\d+$", "", version)
         yield fields["Package"], fields["Version"], source, version
 
+def image(root):
+    root = root.resolve()
+    destination = root / "usr/share/titanos"
+    components = json.loads((destination / "components.json").read_text())
+    components = [c for c in components if c["ecosystem"] != "Debian"]
+    for name, version, source, source_version in debian_packages((root / "var/lib/dpkg/status").read_text()):
+        copyright_file = root / "usr/share/doc" / name / "copyright"
+        if not copyright_file.resolve().is_relative_to(root) or not copyright_file.is_file():
+            raise ValueError(f"missing in-image Debian copyright: {name}")
+        target = destination / "licenses/debian" / name / "copyright"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(copyright_file, target)
+        components.append(dict(ecosystem="Debian", name=name, version=version,
+                               source=f"https://snapshot.debian.org/package/{quote(source, safe='')}/{quote(source_version, safe='')}/",
+                               notices=[f"debian/{name}/copyright"]))
+    shutil.copytree(root / "usr/share/common-licenses", destination / "licenses/common-licenses", dirs_exist_ok=True)
+    write_inventory(destination, components)
+
 
 def viewer_packages(listing):
     """Components of the viewer image (PLAN 63) from its package list.
