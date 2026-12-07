@@ -3,9 +3,21 @@
 // Bold, inline code and source numbers inside one line; stray *emphasis* loses its stars.
 function inline(target, text) {
   for (const bit of text.split(
-    /(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60|\[\d{1,2}(?:,\s*\d{1,2})*\])/g,
+    /(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60|\[[^\]\n]{1,60}\]\(https:\/\/[^\s)]+\)|\[\d{1,2}(?:,\s*\d{1,2})*\])/g,
   )) {
     if (!bit) continue;
+    // 0.23: [Mehr](https://…) is a link that opens in the browser, never raw Markdown.
+    const link = bit.match(/^\[([^\]\n]{1,60})\]\((https:\/\/[^\s)]+)\)$/);
+    if (link) {
+      const a = make("a", "inline-link", link[1]);
+      a.href = link[2];
+      a.onclick = (e) => {
+        e.preventDefault();
+        api("browser", { url: link[2] });
+      };
+      target.append(a);
+      continue;
+    }
     if (bit.length > 4 && bit.startsWith("**") && bit.endsWith("**"))
       target.append(make("strong", "", bit.slice(2, -2)));
     else if (/^\x60[^\x60]+\x60$/.test(bit))

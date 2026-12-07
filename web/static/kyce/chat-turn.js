@@ -173,7 +173,7 @@ function renderTurn(el, j) {
     if (next.length) {
       const box = make("div", "follow");
       const said = next.filter(([, t]) => typeof t === "string");
-      if (said.length && said.every(([l, t]) => t === "Mehr zu " + l))
+      if (said.length && said.every(([l, t]) => t.startsWith("Mehr zu " + l)))
         box.append(make("small", "follow-label", "Mehr dazu"));
       for (const [label, text] of next)
         box.append(
@@ -218,26 +218,37 @@ function followUps(j) {
   if (out.length) return save ? [...out.slice(0, 2), save] : out.slice(0, 3);
   // Topic list (news and the like): every heading is a tile, one tap goes deeper. After that,
   // the topics of this answer come first, then those of earlier lists not asked about yet.
+  // 0.23: a news line with its article link ("- **Titel** · … [Mehr](https://…)") becomes a
+  // tile for that article, however long its title; Kyce then reads the article itself.
   const topics = (t) =>
-    [...(t || "").matchAll(/^\s*(?:[-•*]|\d+\.)\s+\*\*([^*\n]{3,40}?):?\*\*/gm)]
-      .map((m) => m[1].replace(/:$/, "").trim())
-      .filter((x) => !/^(?:E5|E10|Diesel)$/i.test(x));
+    [...(t || "").matchAll(/^\s*(?:[-•*]|\d+\.)\s+\*\*([^*\n]{3,160}?):?\*\*(.*)$/gm)]
+      .map((m) => {
+        const url = (m[2].match(/\[Mehr\]\((https:\/\/[^\s)]+)\)/) || [])[1];
+        return { title: m[1].replace(/:$/, "").trim(), url };
+      })
+      .filter((x) => (x.url || x.title.length <= 40) && !/^(?:E5|E10|Diesel)$/i.test(x.title));
   const earlier = recent
     .filter((x) => x.thread === j.thread && x.kind === "chat" && x.time < j.time)
     .sort((a, b) => b.time - a.time)
     .slice(0, 8);
   const asked = new Set(
-    [j, ...earlier].map((x) => (x.question || "").replace(/^mehr zu /i, "").trim().toLowerCase()),
+    [j, ...earlier].map((x) =>
+      (x.question || "").replace(/^mehr zu /i, "").replace(/\s*https:\/\/\S+$/, "").trim().toLowerCase(),
+    ),
   );
   const seen = new Set();
+  let news = false;
   for (const src of [j, ...earlier])
-    for (const topic of topics(src.answer)) {
-      const k = topic.toLowerCase();
+    for (const { title, url } of topics(src.answer)) {
+      const k = title.toLowerCase();
       if (asked.has(k) || seen.has(k)) continue;
       seen.add(k);
-      out.push([topic, "Mehr zu " + topic]);
+      if (url) news = true;
+      out.push([title, "Mehr zu " + title + (url ? " " + url : "")]);
     }
-  return save ? [...out.slice(0, 5), save] : out.slice(0, 6);
+  // A news list offers every article of it.
+  const max = news ? 8 : 6;
+  return save ? [...out.slice(0, max - 1), save] : out.slice(0, max);
 }
 let renderKey = "";
 function renderChat() {
