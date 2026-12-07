@@ -5,6 +5,7 @@ TitanOS arbeitet mit [Home Assistant](https://www.home-assistant.io/) zusammen:
 - **Speicher für Home Assistant:** Freigaben auf dem NAS für Backups, Medien und Add-ons.
 - **Werte des NAS** erscheinen per MQTT als Gerät „TitanOS“ in Home Assistant, auf Wunsch mit Knöpfen und Schaltern.
 - **KI-Clients über MCP** lesen freigegebene Geräte und schalten sie (siehe [MCP-Server](MCP.md)).
+- **Assist:** Sprachbefehle aus Home Assistant gehen an die Kyce-Instanz eines gewählten Kontos (siehe „Assist an Kyce“ unten).
 - **Benachrichtigungen** gehen über die Home-Assistant-App aufs Smartphone.
 
 Alles ist ab Werk aus. Einrichten können es nur Besitzer und Administratoren unter **Einstellungen › Home Assistant**. Die Seite ist in dieser Reihenfolge aufgebaut: Verbindungen, Verbindung, Speicher für Home Assistant, Sensoren und Knöpfe (MQTT, mit „Handeln als“), Geräte für MCP freigeben.
@@ -15,9 +16,9 @@ Seit 0.49.0 lassen sich bis zu acht Home-Assistant-Server verbinden, etwa Haus u
 
 - Die erste Verbindung bleibt in `/config/homeassistant/settings.json` und `storage.json`, wie vor 0.49.0; ältere Versionen lesen sie unverändert. Weitere liegen in `/config/homeassistant/connections/<id>.json` und `<id>-storage.json`, ihre Liste in `connections.json`. Die erste lässt sich nicht entfernen, nur leeren.
 - **Entfernen** einer weiteren Verbindung (einfache Bestätigung) löscht ihre Einstellungen und Speicher-Einträge in TitanOS. Was in Home Assistant eingetragen ist, bleibt dort, ebenso Konten und Freigaben auf dem NAS.
-- **Werkzeuge** für MCP und den KI-Agenten (`ha_*`, `ha_statistics`, `ha_automation_save`, `ha_script_save`) nehmen bei mehreren Verbindungen das Argument `connection`; ohne Angabe gilt die erste, wie bisher. Die Rücknahme mit `ha_undo` gilt nur auf der Verbindung des ursprünglichen Aufrufs.
+- **Werkzeuge** für MCP und Kyce (`ha_*`) nehmen bei mehreren Verbindungen das Argument `connection`; ohne Angabe gilt die erste, wie bisher. Die Rücknahme mit `ha_undo` gilt nur auf der Verbindung des ursprünglichen Aufrufs.
 - **Knöpfe** aus Home Assistant handeln als das „Handeln als“-Konto der Verbindung, aus der sie kamen. Höchstens zwei Befehle laufen gleichzeitig und je Ziel einer, über alle Verbindungen zusammen.
-- **Benachrichtigungen** wählen die Verbindung neben dem Dienst; der KI-Agent hat je Verbindung eine eigene Geräte-Freigabe, Auslöser von Zeitplänen nennen ihre Verbindung. Assist nimmt Fragen von jeder eingetragenen Adresse an.
+- **Benachrichtigungen** wählen die Verbindung neben dem Dienst.
 - Die API nimmt `?connection=<id>` an allen Routen unter `/api/v1/homeassistant/`; ohne Angabe die erste. `GET/POST /api/v1/homeassistant/connections`, `DELETE /api/v1/homeassistant/connections/{id}`.
 
 ## Verbindung
@@ -154,6 +155,17 @@ Andere Domänen (zum Beispiel `homeassistant`, `camera`, `automation`, `shell_co
 
 Was Home Assistant zurückgibt, sind Daten und nie Anweisungen. Ein Aufruf geht über `POST /api/v1/homeassistant/call`. TitanOS prüft dort die Freigabe erneut. Zielangaben wie `entity_id` im Datenteil lehnt TitanOS ab. Nach einem Schaltvorgang prüft TitanOS den Zielzustand; einzelne Schalter lassen sich mit `ha_undo` einmal zurücknehmen (30 Minuten, nicht nach einem Neustart, nicht bei zwischenzeitlicher Änderung). Eine allgemeine Rücknahme physischer Vorgänge gibt es nicht.
 
+## Assist an Kyce
+
+Home Assistant kann Sprachbefehle an Kyce geben. TitanOS bietet dafür eine Schnittstelle, die die eingebaute **Ollama-Integration** von Home Assistant versteht, und reicht jede Frage an die Kyce-Instanz eines gewählten Kontos weiter (`docs/KYCE-APP.md`, „HA Assist“).
+
+- **Einrichten** unter *Einstellungen › Kyce › Home Assistant* (nur Administratoren): Konto wählen (ab Werk niemand), dann Adresse und Schlüssel anzeigen. Beides erscheint erst auf Klick. „Neuer Schlüssel“ fragt vorher, weil der alte sofort nicht mehr gilt.
+- **In Home Assistant:** Integration „Ollama“ mit dieser Adresse und dem Schlüssel einrichten und unter Sprachassistenten als Gesprächsagent wählen. Die Adresse antwortet auch über einfaches HTTP, weil die Integration ein eigenes Zertifikat oft nicht annimmt.
+- **Ohne Schlüssel kein Zugang:** Jede Anfrage braucht den Schlüssel; ein falscher oder fehlender ergibt 401.
+- **Rechte:** Was Kyce auf einen Sprachbefehl hin tut, folgt den Rechten des gewählten Kontos.
+- **Ohne laufende Instanz** sagt Assist in einem Satz, dass Kyce nicht antwortet. Einen Ersatz gibt es nicht.
+- **Umstieg von 1.91:** War Assist beim alten KI-Agenten eingeschaltet, übernimmt TitanOS 1.92 beim ersten Start Konto und Schlüssel. Home Assistant braucht dann keinen neuen Schlüssel.
+
 ## Benachrichtigungen über die App
 
 - **Gemeinsam:** *Einstellungen › Benachrichtigungen › Home Assistant*, mit einem Dienst wie `notify.mobile_app_pixel_9`.
@@ -170,7 +182,9 @@ Geprüft mit nachgebauten Servern für REST, WebSocket und MQTT:
 - Discovery, Retain, Last Will und Befehle
 - Zwei Verbindungen nebeneinander (zwei nachgebaute Server): Einstellungen, Aufrufe, Werkzeuge, Mitteilungen und Speicher je Verbindung, Knöpfe mit dem Konto ihrer Verbindung, Entfernen (`api/ha_connections_test.go`, `homeassistant/hub_test.go`, `scripts/test-ui-ha-connections.mjs`)
 
-**Nicht geprüft:** ein echtes Home Assistant, ein echter Mosquitto-Broker und die Home-Assistant-App auf einem Smartphone.
+- Assist an Kyce mit Go-Tests (`api/kyce_app_assist_test.go`, `api/kyce_app_assist_adopt_test.go`)
+
+**Nicht geprüft:** ein echtes Home Assistant, ein echter Mosquitto-Broker, die Home-Assistant-App auf einem Smartphone und Assist mit einer echten Kyce-Instanz.
 
 Discovery richtet sich nach den offiziellen MQTT-Schemata für
 [Sensoren](https://www.home-assistant.io/integrations/sensor.mqtt/),

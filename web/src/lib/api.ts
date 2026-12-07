@@ -734,6 +734,8 @@ export type CatalogApp = {
 	description: Record<string, string>;
 	image: string;
 	services: number;
+	/** Runs once per account, set up by TitanOS itself (Kyce): never installed for the whole NAS. */
+	perAccount?: string;
 };
 
 export type AppStore = { sources: AppSource[]; apps: CatalogApp[] };

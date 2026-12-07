@@ -2,11 +2,6 @@ import { ApiError } from '../api.ts';
 // PLAN 65-6: only the language in use is loaded (the texts of both were
 // most of the main chunk). German is the reference for the keys.
 import type deBase from './de.json';
-// PLAN 54: each group of the agent's functions has texts of its own.
-import type docsDe from './features/docs.de.json';
-import type protectDe from './features/protect.de.json';
-import type foresightDe from './features/foresight.de.json';
-import type familyDe from './features/family.de.json';
 // PLAN 61: the desktop mode and its parts have texts of their own.
 import type desktopDe from './features/desktop.de.json';
 import type appaccessDe from './features/appaccess.de.json';
@@ -28,27 +23,20 @@ import type errorsDe from './features/errors.de.json';
 import type nvrDe from './features/nvr.de.json';
 // PLAN 87: the phone (home screen, gestures, VM screen by touch).
 import type phoneDe from './features/phone.de.json';
-// 1.01: the runs of the KI-Agent (several chats at once).
-import type runsDe from './features/runs.de.json';
 // 1.03: shared parts of the interface (short notices, keyboard, dialogs).
 import type uiDe from './features/ui.de.json';
 // 1.05: T-Mail.
 import type mailDe from './features/mail.de.json';
 import type agentpimDe from './features/agentpim.de.json';
-import type personalagentDe from './features/personalagent.de.json';
 import type storagevmDe from './features/storagevm.de.json';
 import type docker146De from './features/docker146.de.json';
 import type settings147De from './features/settings147.de.json';
 import type contacts148De from './features/contacts148.de.json';
 import type speech152De from './features/speech152.de.json';
 import type notes156De from './features/notes156.de.json';
-import type nod169De from './features/nod169.de.json';
+import type kyceappDe from './features/kyceapp.de.json';
 
 type Messages = typeof deBase &
-	typeof docsDe &
-	typeof protectDe &
-	typeof foresightDe &
-	typeof familyDe &
 	typeof desktopDe &
 	typeof appaccessDe &
 	typeof taskmanagerDe &
@@ -62,28 +50,22 @@ type Messages = typeof deBase &
 	typeof errorsDe &
 	typeof nvrDe &
 	typeof phoneDe &
-	typeof runsDe &
 	typeof uiDe &
 	typeof mailDe &
 	typeof agentpimDe &
-	typeof personalagentDe &
 	typeof storagevmDe &
 	typeof docker146De &
 	typeof settings147De &
 	typeof contacts148De &
 	typeof speech152De &
 	typeof notes156De &
-	typeof nod169De;
+	typeof kyceappDe;
 
 /** The files of a language, in the order they are merged. */
 const FILES = {
 	de: () =>
 		Promise.all([
 			import('./de.json'),
-			import('./features/docs.de.json'),
-			import('./features/protect.de.json'),
-			import('./features/foresight.de.json'),
-			import('./features/family.de.json'),
 			import('./features/desktop.de.json'),
 			import('./features/appaccess.de.json'),
 			import('./features/taskmanager.de.json'),
@@ -97,26 +79,20 @@ const FILES = {
 			import('./features/errors.de.json'),
 			import('./features/nvr.de.json'),
 			import('./features/phone.de.json'),
-			import('./features/runs.de.json'),
 			import('./features/ui.de.json'),
 			import('./features/mail.de.json'),
 			import('./features/agentpim.de.json'),
-			import('./features/personalagent.de.json'),
 			import('./features/storagevm.de.json'),
 			import('./features/docker146.de.json'),
 			import('./features/settings147.de.json'),
 			import('./features/contacts148.de.json'),
 			import('./features/speech152.de.json'),
 			import('./features/notes156.de.json'),
-			import('./features/nod169.de.json'),
+			import('./features/kyceapp.de.json'),
 		]),
 	en: () =>
 		Promise.all([
 			import('./en.json'),
-			import('./features/docs.en.json'),
-			import('./features/protect.en.json'),
-			import('./features/foresight.en.json'),
-			import('./features/family.en.json'),
 			import('./features/desktop.en.json'),
 			import('./features/appaccess.en.json'),
 			import('./features/taskmanager.en.json'),
@@ -130,18 +106,16 @@ const FILES = {
 			import('./features/errors.en.json'),
 			import('./features/nvr.en.json'),
 			import('./features/phone.en.json'),
-			import('./features/runs.en.json'),
 			import('./features/ui.en.json'),
 			import('./features/mail.en.json'),
 			import('./features/agentpim.en.json'),
-			import('./features/personalagent.en.json'),
 			import('./features/storagevm.en.json'),
 			import('./features/docker146.en.json'),
 			import('./features/settings147.en.json'),
 			import('./features/contacts148.en.json'),
 			import('./features/speech152.en.json'),
 			import('./features/notes156.en.json'),
-			import('./features/nod169.en.json'),
+			import('./features/kyceapp.en.json'),
 		]),
 };
 

@@ -2,12 +2,13 @@ package main
 
 import (
 	"errors"
-	"github.com/ra5on/TitanOS/backend/internal/files"
-	"github.com/ra5on/TitanOS/backend/internal/usb"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ra5on/TitanOS/backend/internal/files"
+	"github.com/ra5on/TitanOS/backend/internal/usb"
 )
 
 func TestUSBFileAvailabilityAndUpload(t *testing.T) {

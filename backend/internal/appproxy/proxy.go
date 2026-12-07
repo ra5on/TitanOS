@@ -64,6 +64,13 @@ func (m *Manager) Handler(next http.Handler) http.Handler {
 				route, ok = m.routeByKey(k)
 			}
 		}
+		if !ok && m.instanceHost(r.Host) {
+			// The name of a Kyce instance that is not published (stopped,
+			// removed, not yet up) never falls through to the web UI: its
+			// origin must not reach titand's own pages or /api/v1.
+			http.Error(w, "This Kyce instance is not available.", http.StatusNotFound)
+			return
+		}
 		if !ok {
 			if m.Gate != nil && !m.Gate(r.RemoteAddr, false) {
 				http.Error(w, "The firewall of this NAS does not let your network reach its web interface.", http.StatusForbidden)
@@ -99,6 +106,22 @@ func (m *Manager) Handler(next http.Handler) http.Handler {
 		}
 		m.handlerFor(key, route).proxy.ServeHTTP(w, r)
 	})
+}
+
+// InstancePrefix starts the names of the Kyce instances (kyceapp.App).
+const InstancePrefix = "kyce-"
+
+// instanceHost tells whether a host is a Kyce instance's name under one
+// of the NAS's names: kyce-<label>.<suffix>, or kyce-<label>.local.
+func (m *Manager) instanceHost(host string) bool {
+	label, rest, ok := strings.Cut(hostOnly(host), ".")
+	if !ok || !strings.HasPrefix(label, InstancePrefix) {
+		return false
+	}
+	m.mu.RLock()
+	settings := m.settings
+	m.mu.RUnlock()
+	return rest == "local" || slices.Contains(m.suffixes(settings), rest)
 }
 
 // hostOnly is a Host header without port and final dot, in lower case.

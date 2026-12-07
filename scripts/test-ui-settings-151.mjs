@@ -95,7 +95,6 @@ async function openWindow(
     deviceScaleFactor: 1,
     viewport: { width: screen, height: 940 },
   });
-  await agentState(made.ctx);
   await speechState(made.ctx);
   // The largest font size (as test-ui-word-breaks).
   made.data.prefs.appearance = { ...(made.data.prefs.appearance ?? {}), theme, font };
@@ -136,31 +135,6 @@ async function openWindow(
   await frame.locator(".sub-head h1, .sh").first().waitFor({ timeout: 20000 });
   await made.page.waitForTimeout(500);
   return { ...made, frame };
-}
-
-/** The KI-Agent's settings need its capabilities (the shared fixtures have none). */
-async function agentState(ctx) {
-  const cap = (id, app, sensitive = false) => ({
-    id,
-    title: id,
-    app,
-    sensitive,
-    effective: "ask",
-    ceiling: "auto",
-  });
-  const capabilities = [
-    cap("agent.example", "agent"),
-    cap("calendar.create", "calendar"),
-    cap("calendar.invite", "calendar", true),
-  ];
-  const json = (route, body) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-  await ctx.route("**/api/v1/personal-agent/state", (route) =>
-    json(route, { capabilities, chats: [], jobs: [], settings: {} }),
-  );
-  await ctx.route("**/api/v1/personal-agent/limits/*", (route) =>
-    json(route, { rights: {}, defaults: { "agent.example": "auto" } }),
-  );
 }
 
 // Sprache with example data (as test-ui-sprache-152.mjs), so the page shows
@@ -419,29 +393,12 @@ for (const [width, font, locale] of [
         await go(page, frame, href);
         const h = await checkPage(page, frame, path, `${href} @${width}`);
         assert.equal(h.back, back, `${href}: back leads to ${back}`);
-        // The owner's report of 29.11.2026: the KI-Agent's page in rows too –
-        // the account, the web search, the speed test and every right.
-        if (path === "agent") {
-          await frame.locator("#rights-calendar .srow").first().waitFor({ timeout: 8000 });
-          const loose = await frame.evaluate(
-            () =>
-              document.querySelectorAll(
-                "main :is(.pa-settings-card, .pa-field, .pa-rights)",
-              ).length,
-          );
-          assert.equal(loose, 0, "agent: no own cards or loose fields");
-          for (const id of ["users", "web", "speedtest", "rights-agent", "rights-calendar"])
-            assert.ok(
-              (await frame.locator(`#${id} > .srow`).count()) > 0,
-              `agent: #${id} has rows`,
-            );
-        }
         if (
           shots &&
           font === 100 &&
           locale === "de" &&
           [1100, 520].includes(width) &&
-          ["network", "speech", "backups", "access", "updates", "backups/restore", "agent"].includes(path)
+          ["network", "speech", "backups", "access", "updates", "backups/restore", "kyce"].includes(path)
         )
           await page
             .locator("section.win")
@@ -544,7 +501,6 @@ await test("phone 390 px: the phone's bar, no second back button, large title", 
     hasTouch: true,
     viewport: { width: 390, height: 844 },
   });
-  await agentState(made.ctx);
   await speechState(made.ctx);
   for (const path of ["network", "speech", "backups", "backups/coverage", "about"]) {
     await made.page.goto(`${base}/settings/${path}`);

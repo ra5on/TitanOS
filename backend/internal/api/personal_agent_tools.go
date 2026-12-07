@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -69,18 +67,12 @@ type personalPlanned struct {
 	Action  *toolcatalog.Action
 	Always  bool
 	English bool
+	// Destroy: the change erases for good (a mail out of the trash); the
+	// Kyce app never runs it (owner 07.12.2026: only into the trash).
+	Destroy bool
 	// Warn (1.83, AP F.5) are recipients of a mail to send that are neither
 	// the sender of the answered mail nor in the person's contacts.
 	Warn []string
-}
-
-// personalCall is the argument of a capability built from model tools.
-type personalCall struct {
-	Tool string          `json:"tool"`
-	Args json.RawMessage `json:"args"`
-	// Ref (1.83) is when the Agent proposed a schedule: the date "today"
-	// meant then. Set by the server only, never taken from the model.
-	Ref string `json:"ref,omitempty"`
 }
 
 // personalAgentCap is a capability of the personal Agent made of model
@@ -226,11 +218,6 @@ var personalExcluded = map[string]string{
 	"plugin_switch":        "plugins run with full system rights",
 }
 
-// personalAdminFree are the capabilities of the NAS a user without
-// administration has: the shares of the account, the name and version of
-// the NAS (catalogTools gives users exactly these).
-var personalAdminFree = map[string]bool{"nas.system.read": true, "nas.files.read": true, "nas.files.change": true}
-
 // personalToolDE are the German descriptions the model gets, each with an
 // example; the English one of the catalog follows where there is one.
 var personalToolDE = map[string]string{
@@ -340,16 +327,6 @@ var personalToolDE = map[string]string{
 	"ha_undo":              "Die letzte Schaltung des Agenten in Home Assistant zurücknehmen.",
 }
 
-// personalCapDef finds a capability of model tools by its ID.
-func personalCapDef(id string) (personalAgentCap, bool) {
-	for _, c := range personalAgentCaps {
-		if c.ID == id {
-			return c, true
-		}
-	}
-	return personalAgentCap{}, false
-}
-
 // personalSession is the in-process identity of the Agent's calls: the
 // account itself, from titand, logged as "per Agent" (agentCallKey).
 func personalSession(u auth.User) *mcpSession {
@@ -400,10 +377,9 @@ func (s *Server) personalModelTools(u auth.User) []*personalModelTool {
 	out = append(out, s.personalSearchModelTools(u)...)
 	out = append(out, s.personalMailModelTools(u)...)
 	out = append(out, s.personalInsightModelTools(u)...)
-	out = append(out, personalScheduleCreateModel(u, []string{personalRemindAction, "agent"}))
-	out = append(out, s.personalTemplateModel(u))
-	out = append(out, s.personalScheduleManageModel(u)...)
-	out = append(out, s.personalMonitorModelTools(u)...)
+	if t := s.kyceInviteModelTool(u); t != nil {
+		out = append(out, t)
+	}
 	return out
 }
 
@@ -486,7 +462,7 @@ func (s *Server) personalPIMModelTools(u auth.User) []*personalModelTool {
 				if err != nil {
 					return personalPlanned{}, err
 				}
-				planned := personalPlanned{Summary: p.Summary, Args: p.Args, Always: mode == agent.ModeAsk, English: en}
+				planned := personalPlanned{Summary: p.Summary, Args: p.Args, Always: mode == agent.ModeAsk, English: en, Destroy: p.Level == toolcatalog.LevelDestroy}
 				if lt.name == "mail_send" {
 					planned.Warn = s.personalMailRecipientWarn(ctx, u, args)
 				}
@@ -632,10 +608,8 @@ func (s *Server) personalCatalogModelTools(u auth.User) []*personalModelTool {
 		mt := &personalModelTool{Name: tool.Name, Cap: capID, Area: area, Description: personalDescription(tool.Name, tool.Description), Params: params, Public: capID == "docs.read"}
 		if tool.Read != nil {
 			mt.read = func(ctx context.Context, u auth.User, args json.RawMessage) (string, error) {
-				// 1.91: roots at "none" stay out of listings and searches.
-				if personalFileTool(tool.Name) {
-					ctx = s.personalShareLock(ctx, u, s.personalSettingsOf(u))
-				}
+				// Roots at "none" stay out of listings and searches: the
+				// lock of the instance's call (kyceCtx).
 				// The short form the archived agent got (Home Assistant
 				// without all attributes); the release is that of MCP.
 				res, err := tool.Read(context.WithValue(ctx, agentCallKey{}, "personal"), args)
@@ -686,226 +660,6 @@ func (s *Server) personalCatalogModelTools(u auth.User) []*personalModelTool {
 
 // ---------- the capabilities made of these tools ----------
 
-func personalDecodeCall(r pa.Request) (personalCall, error) {
-	var c personalCall
-	if len(r.Sources) != 0 {
-		return c, errPersonalSource
-	}
-	if err := json.Unmarshal(r.Args, &c); err != nil || c.Tool == "" || len(c.Args) == 0 {
-		return c, errors.New("a tool and its arguments are required")
-	}
-	return c, nil
-}
-
-func (s *Server) personalCapAvailable(c personalAgentCap) func(auth.User) error {
-	return func(u auth.User) error {
-		app := strings.TrimPrefix(c.ID, "nas.")
-		switch {
-		case strings.HasPrefix(c.ID, "calendar.") || strings.HasPrefix(c.ID, "contacts.") || strings.HasPrefix(c.ID, "reminders."):
-			kind := map[string]pimstore.Kind{"calendar": pimstore.Calendar, "contacts": pimstore.Contacts, "reminders": pimstore.Tasks}[c.App]
-			return (personalPIM{area: s.pimDataArea(), kind: kind, app: c.App}).available(u)
-		case strings.HasPrefix(c.ID, "mail."):
-			return (personalMailTools{mail: s.opts.Mail}).allowed(u)
-		case strings.HasPrefix(c.ID, "notes."):
-			return s.personalNotesOn(u)
-		case !strings.HasPrefix(c.ID, "nas."):
-			return nil
-		case !u.Role.CanAdminister() && !personalAdminFree[c.ID]:
-			return errors.New("administration only")
-		}
-		on := s.toolEnv().servicesOn()
-		switch {
-		case strings.HasPrefix(app, "docker.") && !on["docker"], strings.HasPrefix(app, "vms.") && !on["vms"] && !on["lxc"]:
-			return errors.New("service switched off")
-		case strings.HasPrefix(app, "home."):
-			if hub := s.haArea().hub(); hub == nil || len(hub.Active()) == 0 {
-				return errors.New("not connected to Home Assistant")
-			}
-		}
-		return nil
-	}
-}
-
-func (s *Server) personalCapTool(c personalAgentCap) personalTool {
-	find := func(u auth.User, r pa.Request) (*personalModelTool, personalCall, error) {
-		call, err := personalDecodeCall(r)
-		if err != nil {
-			return nil, call, err
-		}
-		if personalToolCaps[call.Tool] != c.ID {
-			return nil, call, errors.New("this tool belongs to another capability")
-		}
-		mt, ok := s.personalModelTool(u, call.Tool)
-		if !ok || mt.into != nil {
-			return nil, call, errors.New("this tool is not available for the account")
-		}
-		if err := toolcatalog.ValidateArguments(mt.Params, call.Args); err != nil {
-			return nil, call, err
-		}
-		return mt, call, nil
-	}
-	t := personalTool{ID: c.ID, Title: c.Title, App: c.App, Sensitive: c.Sensitive, Default: c.Ceiling, Preferred: c.Preferred, Class: c.Class,
-		Available: s.personalCapAvailable(c),
-		// Check stays cheap: it runs for every job of a listing.
-		Check: func(_ context.Context, u auth.User, r pa.Request) error {
-			call, err := personalDecodeCall(r)
-			if err != nil {
-				return err
-			}
-			if personalToolCaps[call.Tool] != c.ID || !json.Valid(call.Args) {
-				return errors.New("this tool belongs to another capability")
-			}
-			return nil
-		},
-		Describe: func(r pa.Request) string {
-			call, err := personalDecodeCall(r)
-			if err != nil {
-				return c.Title
-			}
-			return personalDescribe(call)
-		},
-	}
-	if !c.Change {
-		t.Prepare = func(ctx context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
-			mt, call, err := find(u, r)
-			if err != nil {
-				return pa.Preview{}, err
-			}
-			text, err := mt.read(ctx, u, call.Args)
-			if err != nil {
-				return pa.Preview{}, err
-			}
-			read := "private"
-			if mt.Web {
-				read = "web"
-			} else if mt.Public || mt.Net && !(call.Tool == "ping" && personalPingPrivate(text)) {
-				read = ""
-			}
-			p := pa.Preview{Title: c.Title, Text: personalLimitText(personalDescribe(call)+"\n\n"+text, 12000), Read: read,
-				ReadOwn: read == "private" && s.personalOwnRead(u, call.Tool)}
-			if m := personalMeasurementOf(text); m != nil {
-				p.Data = jsonPIM(map[string]any{"measurements": []json.RawMessage{m}})
-			}
-			return p, nil
-		}
-		return t
-	}
-	plan := func(ctx context.Context, u auth.User, r pa.Request) (pa.Preview, personalPlanned, error) {
-		mt, call, err := find(u, r)
-		if err != nil {
-			return pa.Preview{}, personalPlanned{}, err
-		}
-		planned, err := mt.plan(ctx, u, r.Prompt, call.Args)
-		if err != nil {
-			return pa.Preview{}, planned, err
-		}
-		data := map[string]any{"tool": call.Tool, "args": json.RawMessage(planned.Args)}
-		if planned.Action != nil {
-			data["action"] = planned.Action
-		}
-		if planned.Always {
-			data["always"] = true
-		}
-		if len(planned.Warn) > 0 {
-			data["warn"] = planned.Warn
-		}
-		return pa.Preview{Title: c.Title, Text: planned.Summary, Data: jsonPIM(data)}, planned, nil
-	}
-	t.Prepare = func(ctx context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
-		p, _, err := plan(ctx, u, r)
-		return p, err
-	}
-	// A whole series, a dangerous call: approval whatever the level says.
-	t.MustApprove = func(p pa.Preview) bool { return bytes.Contains(p.Data, []byte(`"always":true`)) }
-	t.EffectKey = func(_ auth.User, r pa.Request, p pa.Preview) string {
-		return personalDigest([]any{r.RequestID, p.Data})
-	}
-	t.Apply = func(ctx context.Context, u auth.User, r pa.Request, approved pa.Preview) (pa.Result, error) {
-		fresh, planned, err := plan(ctx, u, r)
-		if err != nil {
-			return pa.Result{}, errors.Join(pa.ErrNoEffect, err)
-		}
-		if !bytes.Equal(fresh.Data, approved.Data) || fresh.Text != approved.Text {
-			return pa.Result{}, fmt.Errorf("%w: the change differs from what was approved", pa.ErrNoEffect)
-		}
-		if err := pa.Reauthorize(ctx); err != nil {
-			return pa.Result{}, err
-		}
-		mt, _, err := find(u, r)
-		if err != nil {
-			return pa.Result{}, errors.Join(pa.ErrNoEffect, err)
-		}
-		ctx = context.WithValue(ctx, agentCallKey{}, r.ChatID)
-		out, err := mt.do(ctx, u, planned)
-		if err != nil {
-			var tool *toolcatalog.ToolError
-			if errors.As(err, &tool) {
-				// The tools of the archived agent check before they write.
-				return pa.Result{}, errors.Join(pa.ErrNoEffect, err)
-			}
-			return pa.Result{}, err
-		}
-		done := pick(planned.English, "Erledigt: ", "Done: ")
-		return pa.Result{Title: c.Title, Text: done + planned.Summary, Data: personalResultData(out)}, nil
-	}
-	return t
-}
-
-// personalResultData keeps a short, valid JSON answer of a change.
-func personalResultData(out string) json.RawMessage {
-	out = strings.TrimSpace(out)
-	if out == "" || len(out) > 16<<10 || !json.Valid([]byte(out)) || out[0] != '{' {
-		return nil
-	}
-	return json.RawMessage(out)
-}
-
-// personalDescribe words a call for a permission card: the tool and its
-// arguments, nothing else.
-func personalDescribe(call personalCall) string {
-	var fields map[string]any
-	_ = json.Unmarshal(call.Args, &fields)
-	keys := make([]string, 0, len(fields))
-	for k := range fields {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	parts := []string{}
-	for _, k := range keys {
-		v := fmt.Sprint(fields[k])
-		if b, err := json.Marshal(fields[k]); err == nil && !strings.HasPrefix(string(b), `"`) {
-			v = string(b)
-		}
-		parts = append(parts, k+" = "+personalLimitText(v, 200))
-	}
-	switch call.Tool {
-	case "web_search":
-		return "Im Web suchen: „" + fmt.Sprint(fields["query"]) + "“"
-	case "web_read":
-		return "Seite lesen: " + fmt.Sprint(fields["url"])
-	case "weather":
-		return "Wetter für „" + fmt.Sprint(fields["place"]) + "“ (Open-Meteo)"
-	case "football":
-		what := "Spieltag"
-		if t, ok := fields["team"].(string); ok && t != "" {
-			what = "Spiele von „" + t + "“"
-		}
-		return "Fußball: " + what + " (OpenLigaDB)"
-	case "ping":
-		return "Ping an „" + fmt.Sprint(fields["host"]) + "“ (4 Pakete)"
-	case "speedtest":
-		server := "Cloudflare"
-		if fields["server"] == "own" {
-			server = "eigenem Server"
-		}
-		return "Speedtest mit " + server + " (" + personalSpeedVolume() + ")"
-	}
-	if len(parts) == 0 {
-		return call.Tool
-	}
-	return call.Tool + ": " + strings.Join(parts, ", ")
-}
-
 // personalClip limits a tool result for the model to whole characters.
 func personalClip(s string, n int) string {
 	if len(s) <= n {
@@ -915,19 +669,4 @@ func personalClip(s string, n int) string {
 		n--
 	}
 	return s[:n] + " …(cut)"
-}
-
-func init() {
-	registerPersonalTools(func(s *Server) []personalTool {
-		tools := make([]personalTool, 0, len(personalAgentCaps))
-		for _, c := range personalAgentCaps {
-			if c.ID == "web.free" || c.ID == "change.free" {
-				// A right only, no job: without Prepare nothing can run it.
-				tools = append(tools, personalTool{ID: c.ID, Title: c.Title, App: c.App, Default: c.Ceiling, Preferred: c.Preferred, Class: c.Class})
-				continue
-			}
-			tools = append(tools, s.personalCapTool(c))
-		}
-		return tools
-	})
 }

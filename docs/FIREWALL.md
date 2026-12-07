@@ -95,7 +95,7 @@ Heimnetz/VPN/Internet → NAS):
 | Ping | ICMP/ICMPv6 Echo | ja | ja | nein |
 | USV im Netzwerk (NUT) | TCP 3493 | ja | ja | nein |
 | Backups anderer TitanOS | TCP 8750 | ja | ja | nein |
-| Backup-Buddy (KI-Agent, PLAN 54) | TCP 8752 | nein | nein | nein |
+| Backup-Buddy (gehörte zum KI-Agenten, PLAN 54; seit 1.92 lauscht dort kein Dienst mehr) | TCP 8752 | nein | nein | nein |
 | VPN-Tunnel | UDP 41641 (Tailscale), 51820 (NetBird, WireGuard-Server), 51821 (Tunnel des Clusters) | ja | ja | **ja** |
 
 Let's Encrypt über HTTP-01 braucht Port 80 aus dem Internet. Bei

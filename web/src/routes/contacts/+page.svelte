@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { loadPersonalDraft } from '#lib/personal-agent/pim.ts';
 	// 1.11: Kontakte (docs/KALENDER.md, drafts 10–13, 50–53). Without the
 	// data volume titand answers 503 and the page says "nicht verfügbar",
 	// never an empty list.
@@ -17,11 +16,10 @@
 	// overview on opening; Mail's suggestions only when shown; a search is
 	// one request; a write puts its row in place (no list again); the live
 	// stream (lib/pim/live.ts) reads the list when a device changed it.
-	// The KI-Agent (1.13, with session.services.agent): its panel right of
-	// the contact (a column of the frame) or a sheet from below, open or not
-	// kept per device; the open contact goes with each message as a
-	// reference (book and id), never its content. A draft (?agentDraft=,
-	// also while the page is open) fills the form; saved only by the person.
+	// Kyce (1.92, with session.services.kyce): its panel right of the
+	// contact (a column of the frame) or a sheet from below, open or not
+	// kept per device; the open contact goes along as a reference (book and
+	// id), never its content.
 	// 1.15 (PLAN 115-6, drafts 40–44 in Entwuerfe/115-mail-handy, owner 19
 	// Nov 2026 "desktop like mobile", "windows resizable"): Apple's Kontakte
 	// – "Listen" (all contacts, address books, groups, Mehr), the list with
@@ -33,7 +31,7 @@
 	// its rail (ColumnFrame foldBelow); under 620 px and on the phone one
 	// level at a time with "‹ Listen" / "‹ Kontakte" on top. No bar at the
 	// bottom any more: "+" stands on top of the list, "Bearbeiten" on top
-	// of the contact, the KI-Agent in the program's ⋯ menu (the phone's bar
+	// of the contact, Kyce in the program's ⋯ menu (the phone's bar
 	// and the window's menu bar, command "contacts.agent") – and, where
 	// neither shows it, in a ⋯ of the page's own; at the side bar's foot
 	// in the columns as before.
@@ -122,10 +120,9 @@
 	import ImportDialog from '#lib/pim/con/ImportDialog.svelte';
 	import MergeView from '#lib/pim/con/MergeView.svelte';
 	import SuggestionRow from '#lib/pim/con/SuggestionRow.svelte';
-	import { contactDraftForm, type AgentDraft } from '#lib/agent/drafts.ts';
-	import AgentPanel from '#lib/personal-agent/PIMPanel.svelte';
-	import { pimSelection } from '#lib/personal-agent/pim.ts';
-	import AgentSheet from '#lib/components/agent/BottomSheet.svelte';
+	import AgentPanel from '#lib/kyce-app/KyceSourcesPanel.svelte';
+	import { pimSelection } from '#lib/kyce-app/sources.ts';
+	import AgentSheet from '#lib/components/BottomSheet.svelte';
 	import { shellOfError, type ShellState } from '#lib/pim/shell.ts';
 
 	// ---- Columns or levels: the window's width decides (1.15) ----
@@ -193,40 +190,6 @@
 		}
 	}
 	onMount(() => void start());
-	// 1.13: a draft of the KI-Agent (?agentDraft=, "Öffnen und bearbeiten"):
-	// the form opens with it filled in, saved only by the person. Read from
-	// the address whenever it names one – the panel of this page opens it
-	// here too, without loading the page anew.
-	let agentDraft: AgentDraft | null = null;
-	let draftSeen = '';
-	/** The form shows a draft of the agent. */
-	let fromAgent = $state(false);
-	let draftNote = $state('');
-	$effect(() => {
-		const param = page.url.searchParams.get('personalDraft') ?? '';
-		if (!param || param === draftSeen) return;
-		draftSeen = param;
-		untrack(() => void takeDraft(param));
-	});
-	async function takeDraft(param: string) {
-		draftNote = '';
-		const d = await loadPersonalDraft(param);
-		draftSeen = '';
-		if (d?.app !== 'contacts' || d.kind !== 'contact') {
-			draftNote = d ? t('agentpim.draft.foreign') : t('agentpim.draft.gone');
-			go(listPlace, false);
-			return;
-		}
-		agentDraft = d;
-		const id = typeof d.fields.id === 'string' ? d.fields.id : '';
-		// The form already open for it (and unchanged): the draft goes in here.
-		if (!dirty && editKey !== '' && (id ? mode === 'edit' && selId === id : mode === 'new')) {
-			form = contactDraftForm(form, d.fields);
-			agentDraft = null;
-			fromAgent = true;
-		}
-		go(id ? { ...listPlace, id, edit: true } : { ...listPlace, isNew: true }, false);
-	}
 	// The NAS zone (GET /calendar/access) only when a birthday of this week is worded.
 	let zoneAsked = false;
 	$effect(() => {
@@ -515,14 +478,8 @@
 			photo = { kind: 'keep' };
 			formError = '';
 			conflict = false;
-			fromAgent = false;
 			if (key === 'new') {
 				form = blankForm();
-				if (agentDraft && !agentDraft.fields.id) {
-					form = contactDraftForm(form, agentDraft.fields);
-					agentDraft = null;
-					fromAgent = true;
-				}
 				before = null;
 				// A new contact in an open group joins it.
 				member = place.g ? [place.g] : [];
@@ -530,11 +487,6 @@
 			} else if (contact) {
 				form = formOf(contact);
 				before = formOf(contact);
-				if (agentDraft?.fields.id === contact.id) {
-					form = contactDraftForm(form, agentDraft.fields);
-					agentDraft = null;
-					fromAgent = true;
-				}
 				member = groupsOf(groups, contact.id).map((g) => g.id);
 				memberBefore = [...member];
 			}
@@ -832,10 +784,10 @@
 
 	registerMenuCommands({
 		'contacts.new': { run: newContact, enabled: () => shown.kind === 'ready' },
-		// 1.15: the KI-Agent in the program's ⋯ menu (menus.ts names the entry).
+		// 1.15: Kyce in the program's ⋯ menu (menus.ts names the entry).
 		'contacts.agent': {
 			run: () => setAgent(!agentOpen),
-			enabled: () => !!session.services.agent,
+			enabled: () => !!session.services.kyce,
 			checked: () => agentOpen,
 		},
 	});
@@ -929,8 +881,8 @@
 	// ---- "Import und Export" (a row of "Mehr") ----
 	let transfer = $state(false);
 
-	// ---- The KI-Agent's panel (1.13) ----
-	const withAgent = $derived(!!session.services.agent);
+	// ---- Kyce's panel (1.92) ----
+	const withAgent = $derived(!!session.services.kyce);
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {
@@ -940,7 +892,7 @@
 	const agentSources = $derived(
 		openRow ? pimSelection('contacts', openRow.book, openRow.id, openRow.name) : [],
 	);
-	/** The phone's ⋯ menu has the entry "KI-Agent" (desktop/menubar/menus.ts). */
+	/** The phone's ⋯ menu has the entry "Kyce" (desktop/menubar/menus.ts). */
 	const menuHasAgent = $derived(
 		entries(menusFor('app:contacts', session.data?.user?.role ?? 'user')).some(
 			(e) => !!e.do && 'cmd' in e.do && e.do.cmd === 'contacts.agent',
@@ -1004,14 +956,6 @@
 
 {#snippet notices()}
 	{#if notice}<p class="notice-error notice" role="alert">{notice}</p>{/if}
-	{#if draftNote}
-		<p class="muted notice" role="status">
-			{draftNote}
-			<button type="button" class="btn small-btn" onclick={() => (draftNote = '')}
-				>{t('common.close')}</button
-			>
-		</p>
-	{/if}
 	{#if addedTo}
 		<p class="notice-ok notice" role="status">
 			{addedTo}
@@ -1051,7 +995,7 @@
 	</div>
 {/snippet}
 
-<!-- Next to "+": the group's menu and, where no bar shows it, the page's own ⋯ with the KI-Agent. -->
+<!-- Next to "+": the group's menu and, where no bar shows it, the page's own ⋯ with Kyce. -->
 {#snippet listTools()}
 	{#if group}
 		{@const g = group}
@@ -1254,9 +1198,6 @@
 {#snippet editor()}
 	{@render editorHead()}
 	<div class="ed-body">
-		{#if fromAgent}<p class="notice-warn msg" role="note" data-agent-draft>
-				{t('agentpim.draft.contactNote')}
-			</p>{/if}
 		{#if formError}
 			<p class="notice-error msg" role="alert">
 				{formError}
@@ -1306,7 +1247,7 @@
 	{side}
 	{rail}
 	sideFoot={withAgent ? foot : undefined}
-	notices={notice || addedTo || draftNote ? notices : undefined}
+	notices={notice || addedTo ? notices : undefined}
 	list={listColumn}
 	aside={withAgent && agentOpen && wide && agentColumn ? agentAside : undefined}
 	asideKey="titanos.agentPanel.width"

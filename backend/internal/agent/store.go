@@ -1259,8 +1259,3 @@ const (
 	AutonomyPlan   = "plan"
 	AutonomyAsk    = "ask"
 )
-
-// ValidAutonomy reports whether a is one of the three ways to work.
-func ValidAutonomy(a string) bool {
-	return a == AutonomyDirect || a == AutonomyPlan || a == AutonomyAsk
-}

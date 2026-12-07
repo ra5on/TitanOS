@@ -264,7 +264,7 @@ func (c *client) containers(ctx context.Context) ([]apiContainer, error) {
 	// apps: never listed, updated or stopped.
 	kept := list[:0]
 	for _, item := range list {
-		if item.Labels[sandboxLabel] == "" && item.Labels[ViewerLabel] == "" && item.Labels[NVRLabel] == "" && item.Labels[SpeechLabel] == "" && item.Labels[NodLabel] == "" {
+		if item.Labels[sandboxLabel] == "" && item.Labels[ViewerLabel] == "" && item.Labels[NVRLabel] == "" && item.Labels[SpeechLabel] == "" && item.Labels[NodLabel] == "" && item.Labels[KyceLabel] == "" {
 			kept = append(kept, item)
 		}
 	}

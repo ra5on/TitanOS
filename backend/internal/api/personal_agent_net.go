@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/netip"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/nettest"
-	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
@@ -120,83 +117,8 @@ func (s *Server) personalSpeedOnce(ctx context.Context, own string) (nettest.Spe
 // answer (1.50, the named steps).
 type personalProgressKey struct{}
 
-func personalActivityKey(u auth.User, requestID string) string {
-	return personalKey(u) + "\x00" + requestID
-}
-
-// personalActivitySet notes what an answer does now; a zero Activity
-// clears it.
-func (s *Server) personalActivitySet(u auth.User, requestID string, a pa.Activity) {
-	s.personal.acts.Lock()
-	defer s.personal.acts.Unlock()
-	key := personalActivityKey(u, requestID)
-	if a.Tool == "" {
-		delete(s.personal.activity, key)
-		return
-	}
-	if s.personal.activity == nil {
-		s.personal.activity = map[string]pa.Activity{}
-	}
-	s.personal.activity[key] = a
-}
-
-func (s *Server) personalActivityStage(u auth.User, requestID, stage string) {
-	s.personal.acts.Lock()
-	defer s.personal.acts.Unlock()
-	key := personalActivityKey(u, requestID)
-	if a, ok := s.personal.activity[key]; ok {
-		a.Stage = stage
-		s.personal.activity[key] = a
-	}
-}
-
-func (s *Server) personalActivityOf(u auth.User, requestID string) *pa.Activity {
-	s.personal.acts.Lock()
-	defer s.personal.acts.Unlock()
-	if a, ok := s.personal.activity[personalActivityKey(u, requestID)]; ok {
-		return &a
-	}
-	return nil
-}
-
-// personalActivityDetail is the short detail of a tool call for the step
-// path: what the call is about, in the person's own terms.
-func personalActivityDetail(name string, args json.RawMessage) string {
-	var a map[string]any
-	_ = json.Unmarshal(args, &a)
-	str := func(k string) string {
-		v, _ := a[k].(string)
-		return personalLimitText(strings.TrimSpace(v), 120)
-	}
-	switch name {
-	case "speedtest":
-		if str("server") == "own" {
-			return "own"
-		}
-		return "cloudflare"
-	case "files_list", "file_read", "document_read", "file_write", "document_edit":
-		if p := str("path"); p != "" {
-			return p
-		}
-		return strings.TrimPrefix(str("root"), "share/")
-	}
-	for _, k := range []string{"host", "query", "url", "place", "team", "container", "vm", "volume", "app", "entity", "title", "subject"} {
-		if v := str(k); v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 func personalMB(n int64) string {
 	return fmt.Sprintf("%.0f MB", float64(n)/1e6)
-}
-
-// personalSpeedVolume is what a speed test moves at most, for the card
-// and the model.
-func personalSpeedVolume() string {
-	down, up := nettest.DefaultPlan.Max()
-	return "bis " + personalMB(down) + " herunter und " + personalMB(up) + " hoch"
 }
 
 func (s *Server) personalNetModelTools(u auth.User) []*personalModelTool {
@@ -304,60 +226,4 @@ func personalSpeedWords(r nettest.Speed) string {
 		text += " Die Zeit reichte nicht für alle Messungen; die Werte sind vorläufig."
 	}
 	return text
-}
-
-// personalMeasurementOf reads the measurement back from a tool result.
-func personalMeasurementOf(text string) json.RawMessage {
-	var out struct {
-		Measurement json.RawMessage `json:"measurement"`
-	}
-	if json.Unmarshal([]byte(text), &out) != nil || len(out.Measurement) == 0 || out.Measurement[0] != '{' {
-		return nil
-	}
-	return out.Measurement
-}
-
-// personalPingPrivate reports whether a ping told something of the home
-// network (second review L4): an address that is not public (private,
-// loopback, link-local, ULA, CGNAT and Tailscale), a name without an
-// address, no reply, or a result that cannot be read. Such a chat counts
-// as having read data of the NAS for the internet rule.
-func personalPingPrivate(text string) bool {
-	var m struct {
-		Address    string `json:"address"`
-		Reachable  bool   `json:"reachable"`
-		Unresolved bool   `json:"unresolved"`
-	}
-	raw := personalMeasurementOf(text)
-	if raw == nil || json.Unmarshal(raw, &m) != nil || m.Unresolved || !m.Reachable {
-		return true
-	}
-	a, err := netip.ParseAddr(m.Address)
-	return err != nil || !nettest.Public(a)
-}
-
-// personalHostSaid reports whether the person wrote host in the chat as a
-// whole word (not as a part of a longer name).
-func personalHostSaid(words, host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-	if len(host) < 2 {
-		return false
-	}
-	re, err := regexp.Compile(`(^|[^\p{L}\p{N}.-])\[?` + regexp.QuoteMeta(host) + `\]?($|[^\p{L}\p{N}.-]|\.($|[^\p{L}\p{N}-]))`)
-	return err == nil && re.MatchString(strings.ToLower(words))
-}
-
-// personalPingFree is the internet rule for one ping inside an answer:
-// free in a chat that read nothing; once it read anything (account data
-// or the web), only a host the person wrote (second review L4: a page
-// could steer the model to probe the home network or to carry something
-// out in a DNS name).
-func personalPingFree(st *personalTurnState, args json.RawMessage) bool {
-	if st.read == "" {
-		return true
-	}
-	var a struct {
-		Host string `json:"host"`
-	}
-	return json.Unmarshal(args, &a) == nil && (personalHostSaid(st.words, a.Host) || personalHostSaid(st.nasSeen.String(), a.Host))
 }

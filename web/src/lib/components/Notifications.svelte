@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { openPersonalAgent } from '#lib/personal-agent/open.ts';
+	import { openKyceWith } from '#lib/kyce-app/handoff.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { page } from '$app/state';
 	import { noticeLink } from '#lib/notice-link.ts';
@@ -30,7 +30,7 @@
 	let trigger = $state<HTMLButtonElement>();
 	async function askAgent() {
 		try {
-			await openPersonalAgent({ sources: [], tool: 'backup.status' });
+			await openKyceWith({ sources: [], tool: 'backup.status' });
 			open = false;
 		} catch (e) {
 			error = apiErrorText(e);
@@ -203,7 +203,7 @@
 									{#if href}<a class="notice-link" {href} onclick={() => (open = false)}
 											>{t('ui.open')}</a
 										>{/if}
-									{#if session.services.agent && notice.kind.startsWith('backup_') && ['admin', 'owner'].includes(session.data?.user?.role ?? '')}<button
+									{#if session.services.kyce && notice.kind.startsWith('backup_') && ['admin', 'owner'].includes(session.data?.user?.role ?? '')}<button
 											type="button"
 											class="notice-link as-link"
 											onclick={askAgent}>{t('notify.askAgent')}</button

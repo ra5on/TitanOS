@@ -323,10 +323,6 @@ licenses_spec = importlib.util.spec_from_file_location("third_party_licenses", "
 third_party = importlib.util.module_from_spec(licenses_spec)
 licenses_spec.loader.exec_module(third_party)
 viewer_components = third_party.viewer_packages(viewer_dir / f"titanos-viewer-{version}.packages.txt")
-# Nod (PLAN §149): titand of this release pins images TitanOS publishes
-# itself (ghcr.io/ra5on/titanos-nod-*); their packages are distributed too.
-nod_dir = Path("build/nod/packages")
-nod_components = third_party.nod_packages(nod_dir) if (nod_dir / "nod.json").exists() else []
 # The web apps (PLAN 66). Optional for older TitanOS, which ignore them; titand
 # checks the manifest signature, size and SHA-256 and the archive's contents.
 # The archives are the upstream ones, unchanged: their SHA-256 is the catalog's.
@@ -367,11 +363,6 @@ with open(os.path.join(release, f"titanos-{version}-sources.txt"), "w", encoding
     f.write(f"\nViewer image ({viewer_asset}):\n")
     for c in viewer_components:
         f.write(f"Debian: {c['name']} {c['version']}\n  {c['source']}\n")
-    if nod_components:
-        nod_pin = json.loads(Path("backend/internal/nod/version.json").read_text())
-        f.write(f"\nNod images {nod_pin['tag']} (" + ", ".join(nod_pin["images"].values()) + "):\n")
-        for c in nod_components:
-            f.write(f"{c['ecosystem']}: {c['name']} {c['version']}\n  {c['source']}\n")
     # The web apps are built from the source of their repositories at the tag.
     f.write("\nWeb apps (titanos-webapp-*.zip, unchanged upstream archives):\n")
     for app in catalog:
@@ -393,8 +384,6 @@ with tarfile.open(os.path.join(release, f"titanos-{version}-licenses.tar.gz"), "
     # The copyright files of the viewer's packages are inside its image
     # (/usr/share/doc); the list names them with their versions.
     archive.add(viewer_dir / f"titanos-viewer-{version}.packages.txt", arcname="viewer/packages.txt")
-    if nod_components:
-        archive.add(nod_dir, arcname="nod")
     # License, notice and font license files of every web app.
     for app in catalog:
         archive.add(webapps_dir / "licenses" / app["id"], arcname=f"webapps/{app['id']}-{app['version']}")

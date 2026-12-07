@@ -39,28 +39,22 @@ Dieselben Meldungen wie in der Glocke, ab der Stufe unter „Verschicken ab“
 hoher Dringlichkeit geschickt. Ein Tippen öffnet TitanOS. Jedes Gerät hat
 „Testmitteilung“ und „Entfernen“; die Liste zeigt nur die eigenen Geräte.
 
-Dazu die Mitteilungen des KI-Agenten und seit 0.79 die Meldungen der
-Kameras, bei denen ein Administrator das Konto als Empfänger mit „Push“
-gewählt hat (auch für Benutzer; ein Tippen öffnet den NVR). Jedes Gerät
-schaltet die drei Arten einzeln ab: „Meldungen von TitanOS“, „KI-Agent“,
+Dazu seit 0.79 die Meldungen der Kameras, bei denen ein Administrator das
+Konto als Empfänger mit „Push“ gewählt hat (auch für Benutzer; ein Tippen
+öffnet den NVR). Jedes Gerät schaltet die Arten einzeln ab: „Meldungen von
+TitanOS“, „Kyce“ (Feld `agent`, bis 1.91 die Mitteilungen des KI-Agenten),
 „Kameras“ (`docs/NVR.md`, „Meldungen je Kamera“).
 
-**Zwei Apps auf dem iPhone (seit 1.07):** Auf dem Home-Bildschirm ist
-jede Web-App ein eigener Behälter mit eigener Anmeldung für Mitteilungen;
-eine Mitteilung öffnet die App, die sie bekam. Die Agent-App meldet sich
-deshalb selbst an: einmal fragt sie „Mitteilungen erlauben?“ (das iPhone
-fragt erst nach einem Tipp), sonst unter KI-Agent › Einstellungen ›
-Mitteilungen. Jedes Gerät trägt seine App (`app`: `titanos` oder `agent`;
-Geräte älterer Fassungen gelten als TitanOS), die Liste nennt sie. Die
-Mitteilungen des Agenten zu einem Chat (Tag `agent-<chat>`) gehen an die
-Agent-Geräte des Kontos, seit 1.39 ebenso die des persönlichen Agenten zu einem Auftrag (Tag `personal-agent-<auftrag>`; bis 1.38 galten sie als TitanOS-Meldung und erreichten die Agent-App nie, sobald irgendwo ein TitanOS-Browser angemeldet war), alle anderen an die TitanOS-Geräte; hat ein
-Konto nur Geräte der einen App (oder hat sie die Art abgeschaltet),
+**Zwei Apps auf dem iPhone (1.07 bis 1.91):** Die Agent-App unter `/agent`
+war auf dem Home-Bildschirm ein eigener Behälter mit eigener Anmeldung für
+Mitteilungen. Mit dem eingebauten KI-Agenten ist sie seit 1.92 entfernt.
+Geräte tragen weiter ihre App (`app`: `titanos` oder `agent`; Geräte älterer
+Fassungen gelten als TitanOS), und Mitteilungen mit den Tags `agent-…` und
+`personal-…` gehen an Geräte der App `agent`, sonst an die TitanOS-Geräte;
+hat ein Konto nur Geräte der einen App (oder hat sie die Art abgeschaltet),
 gehen sie dorthin, damit nichts verloren geht (`webpush.pick`,
-`TestMessagesGoToTheirApp`). Derselbe Service Worker `/sw.js` mit dem
-Bereich `/` gilt auch auf `/agent`; eine eigene Registrierung braucht die
-Agent-App nicht. Kommt eine Mitteilung des Agenten in der TitanOS-App an,
-öffnet ein Tipp dort die Ansicht des Agenten mit dem Chat (der Worker
-schickt `open`, die Seite lädt `/agent?chat=…`).
+`TestMessagesGoToTheirApp`). Ein früher angemeldetes Gerät der Agent-App
+entfernt man in der Geräteliste.
 
 ## App-Symbol
 

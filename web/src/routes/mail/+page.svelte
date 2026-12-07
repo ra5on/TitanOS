@@ -55,9 +55,9 @@
 		type FolderDelta,
 	} from '#lib/tmail/store.svelte.ts';
 	import type { ComposeMode, Flags, Message } from '#lib/tmail/types.ts';
-	import AgentPanel from '#lib/personal-agent/PIMPanel.svelte';
-	import { mailSelection } from '#lib/personal-agent/pim.ts';
-	import AgentSheet from '#lib/components/agent/BottomSheet.svelte';
+	import AgentPanel from '#lib/kyce-app/KyceSourcesPanel.svelte';
+	import { mailSelection } from '#lib/kyce-app/sources.ts';
+	import AgentSheet from '#lib/components/BottomSheet.svelte';
 	import { session } from '#lib/session.svelte.ts';
 
 	const WIDE = '(min-width: 900px)';
@@ -109,7 +109,7 @@
 	// 1.13 (owner 18 Nov 2026): the agent's panel – right of the message
 	// (a column of the frame), compact a sheet from below; open or not is
 	// kept per device. The open mail goes with each message as a reference.
-	const withAgent = $derived(!!session.services.agent);
+	const withAgent = $derived(!!session.services.kyce);
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {

@@ -148,7 +148,7 @@ func TestUIGzipIndex(t *testing.T) {
 	ui, _ := uiTestFS()
 	h := uiHandler(ui)
 	gz := map[string]string{"Accept-Encoding": "gzip"}
-	for _, target := range []string{"/", "/storage", "/agent", "/notizen"} {
+	for _, target := range []string{"/", "/storage", "/notizen"} {
 		w := uiGet(t, h, "GET", target, gz)
 		if w.Code != 200 || w.Header().Get("Content-Encoding") != "gzip" {
 			t.Fatalf("%s: %d %q", target, w.Code, w.Header().Get("Content-Encoding"))
@@ -161,9 +161,7 @@ func TestUIGzipIndex(t *testing.T) {
 		}
 		page := string(gunzip(t, w.Body.Bytes()))
 		want := "/manifest.webmanifest"
-		if target == "/agent" {
-			want = "/agent.webmanifest"
-		} else if target == "/notizen" {
+		if target == "/notizen" {
 			want = "/notizen.webmanifest"
 		}
 		if !strings.Contains(page, want) {

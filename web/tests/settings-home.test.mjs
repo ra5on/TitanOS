@@ -38,7 +38,6 @@ test('only settings changes count as "recently changed"', () => {
 	assert.equal(settingsAreaOfAction('PUT /api/v1/firewall'), 'firewall');
 	assert.equal(settingsAreaOfAction('PUT /api/v1/backups/{id}'), 'backups');
 	assert.equal(settingsAreaOfAction('POST /api/v1/account/tokens'), 'api');
-	assert.equal(settingsAreaOfAction('PUT /api/v1/agent/settings'), 'agent');
 	for (const action of [
 		'GET /api/v1/system/timezone',
 		'POST /api/v1/files/delete',

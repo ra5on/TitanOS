@@ -115,17 +115,7 @@ func testServerRoutes(t *testing.T, change func(*Options), legacyCompatibility b
 		change(&opts)
 	}
 	handler := New(opts)
-	// Mount the retired API only on compatibility-test servers. Production has
-	// no switch for restoring its routes, event observers or cluster handler.
-	if legacyCompatibility {
-		handler.registerAgent(&routeMux{ServeMux: handler.mux})
-		if opts.Notify != nil {
-			opts.Notify.Observer = handler.agentObserve
-		}
-		if opts.Cluster != nil {
-			opts.Cluster.Agent = handler.agentClusterHandler()
-		}
-	}
+	_ = legacyCompatibility // the retired agent API is gone (1.92)
 	if err := handler.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

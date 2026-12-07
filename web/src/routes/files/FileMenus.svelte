@@ -341,7 +341,7 @@
 						oncommand('zip', entry),
 					)}{/if}
 				{@render item('download', t('files.download'), () => oncommand('download', entry))}
-				{#if session.services.agent && !stick && !activeNode()}
+				{#if session.services.kyce && !stick && !activeNode()}
 					{@render item('sparkle', t('files.withAgent'), () => oncommand('agent', entry))}
 				{/if}
 			</div>

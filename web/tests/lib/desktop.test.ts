@@ -85,7 +85,7 @@ test('every page of TitanOS belongs to a program', () => {
 	const unowned = routes
 		// /welcome and /share (PLAN 70, files shared to the phone app) stand alone,
 		// so does /nod (1.80: the account's own Nod as a page of its own).
-		.filter((r) => !r.includes('[') && !['/welcome', '/share', '/nod', '/'].includes(r))
+		.filter((r) => !r.includes('[') && !['/welcome', '/share', '/'].includes(r))
 		.filter((r) => !appForPath(r));
 	expect(unowned).toEqual([]);
 	expect(appForPath('/docker/networks')?.id).toBe('docker');
@@ -101,11 +101,13 @@ test('side bar marks the most specific page', () => {
 
 test('roles and services decide which programs an account sees', () => {
 	const docker = SYSTEM_APPS.find((a) => a.id === 'docker')!;
-	const agent = SYSTEM_APPS.find((a) => a.id === 'agent')!;
 	expect(appAllowed(docker, 'user', {})).toBe(false);
 	expect(appAllowed(docker, 'admin', { docker: false })).toBe(false);
-	expect(appAllowed(agent, 'user', {})).toBe(false);
-	expect(appAllowed(agent, 'user', { agent: true })).toBe(true);
+	// 1.92: the program "agent" is Kyce now, shown while the service is on.
+	const kyce = SYSTEM_APPS.find((a) => a.id === 'agent')!;
+	expect(kyce.href).toBe('/settings/kyce');
+	expect(appAllowed(kyce, 'user', { kyce: false })).toBe(false);
+	expect(appAllowed(kyce, 'user', { kyce: true })).toBe(true);
 });
 
 test('German and English texts have the same keys', () => {
@@ -306,7 +308,7 @@ test('PLAN 79-5: graphics widgets keep their hidden values and device', () => {
 // or page; what the URL parser reads as another host never counts.
 test('ownPath refuses what the URL parser takes for another host', async () => {
 	const { ownPath } = await import('#lib/desktop/frame.ts');
-	for (const ok of ['/', '/mail', '/contacts?agentDraft=a:b', '/calendar#x', '/files/a%5Cb'])
+	for (const ok of ['/', '/mail', '/contacts?list=a:b', '/calendar#x', '/files/a%5Cb'])
 		expect(ownPath(ok), ok).toBe(true);
 	for (const bad of [
 		'//evil.example',
@@ -328,11 +330,11 @@ test('ownPath refuses what the URL parser takes for another host', async () => {
 });
 
 test('a disabled service still has a settings window for its authorized administrator', () => {
-	expect(launchAppForPath('/settings/agent', 'owner', { agent: false })?.id).toBe('settings');
-	expect(launchAppForPath('/settings/agent', 'user', { agent: false })).toBeUndefined();
-	expect(launchAppForPath('/agent', 'owner', { agent: false })).toBeUndefined();
+	expect(launchAppForPath('/settings/viewer', 'owner', { docker: false })?.id).toBe('settings');
+	expect(launchAppForPath('/settings/viewer', 'user', { docker: false })).toBeUndefined();
+	expect(launchAppForPath('/settings/viewer', 'admin', { docker: true })?.id).toBe('docker');
+	expect(launchAppForPath('/agent', 'owner', { agent: true })).toBeUndefined();
 	expect(launchAppForPath('/mail', 'owner', { mail: false })).toBeUndefined();
-	expect(launchAppForPath('/settings/agent', 'admin', { agent: true })?.id).toBe('agent');
 });
 
 test('widget cells are skipped while saved icon positions survive', () => {

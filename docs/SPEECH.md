@@ -8,8 +8,8 @@ Seite: Einstellungen › Apps, KI und Smart Home › **Sprache** (`/settings/spe
   - Sprache zu Text: **Whisper (Wyoming)** (Katalog-App `whisper-wyoming`, [faster-whisper](https://github.com/SYSTRAN/faster-whisper), LinuxServer.io-Abbild).
   - Text zu Sprache: **Piper (Wyoming)** (`piper-wyoming`, [Piper](https://github.com/rhasspy/piper)) oder **Phonon** (`phonon`, Gradium).
   - Die Katalog-App „Whisper“ (Speaches) wird **nicht** angeboten (kein Wyoming; sie bleibt im Katalog für Programme mit OpenAI-Schnittstelle).
-- Die Wahl gilt **für das ganze NAS**: KI-Agent (Mikrofon, „Vorlesen“, Sprechmodus), persönlicher Agent (`speech.transcribe`, `speech.speak`), Home Assistant und alle Konten. „Im KI-Agenten“ schaltet die Nutzung durch den Agenten ab, die Wahl bleibt.
-- Alles über **Wyoming**: titand spricht das Protokoll selbst (`speech/wyoming.go`), für den Agenten wie für die Durchreichung zu Home Assistant.
+- Die Wahl gilt **für das ganze NAS**: Home Assistant, die Uhr-App und alle Konten. Der Schalter „In Kyce“ (Feld `agent`) gibt die Dienste für `/api/v1/agent/speech…` frei oder nimmt sie weg, die Wahl bleibt. Die Anbindung an die Kyce-Instanzen ist noch offen (`docs/KYCE-APP.md`, „Dienste, die ohne Agent in titand bleiben“); der eingebaute KI-Agent, der die Dienste bis 1.91 für Mikrofon, „Vorlesen“ und Sprechmodus nutzte, ist entfernt.
+- Alles über **Wyoming**: titand spricht das Protokoll selbst (`speech/wyoming.go`), für die eigenen Routen wie für die Durchreichung zu Home Assistant.
 
 ## Aufbau
 
@@ -52,16 +52,16 @@ Seite: Einstellungen › Apps, KI und Smart Home › **Sprache** (`/settings/spe
 ## Anschlüsse und Home Assistant
 
 - titand hört auf **10300** (Sprache zu Text) und **10200** (Text zu Sprache), solange eine Richtung genutzt wird, und reicht eine Verbindung an die gewählte App (bei Phonon an deren Wyoming-Port 10200 im Container) bzw. den verwalteten Dienst durch – nur wenn der Absender darf: „Nur Home Assistant“ (ab Werk) oder „Heimnetz“, Regeln unverändert (`proxy.go`, eingetragene Verbindungen, Assist mit Schlüssel `speech-peers.json`, Apps dieses NAS, das NAS selbst).
-- In Home Assistant: Integration „Wyoming Protocol“ mit Host = NAS und Port 10300, dann noch einmal mit 10200; unter Sprachassistenten die Dienste und als Gesprächsagent den KI-Agenten von TitanOS (`docs/AGENT.md`, Assist).
+- In Home Assistant: Integration „Wyoming Protocol“ mit Host = NAS und Port 10300, dann noch einmal mit 10200; unter Sprachassistenten die Dienste und als Gesprächsagent die Ollama-Integration mit TitanOS, die an Kyce weitergibt (`docs/HOME-ASSISTANT.md`, „Assist an Kyce“).
 
 ## Zustände
 
-Je Richtung (`status.whisper` = Sprache zu Text, `status.piper` = Text zu Sprache, Namen von 0.84 für Agent und Seite) mit `source` (`app`, `managed`), `app`, `engine`: `off`, `missing` (App nicht gefunden), `model`, `stopped`, `starting` (läuft, antwortet noch nicht), `running` (antwortet), `refused` (von Hand verändert, Grund in `message`), `error` (`volume`, `docker`, `device` oder die Worte von Docker). Für die verwalteten Dienste wie bisher zusätzlich `pulling`. Dazu `status.apps` (erkannte Apps mit `running`, `busy`, `problem`, bei Phonon `token`, `internet`) und `status.migration`.
+Je Richtung (`status.whisper` = Sprache zu Text, `status.piper` = Text zu Sprache, Namen von 0.84) mit `source` (`app`, `managed`), `app`, `engine`: `off`, `missing` (App nicht gefunden), `model`, `stopped`, `starting` (läuft, antwortet noch nicht), `running` (antwortet), `refused` (von Hand verändert, Grund in `message`), `error` (`volume`, `docker`, `device` oder die Worte von Docker). Für die verwalteten Dienste wie bisher zusätzlich `pulling`. Dazu `status.apps` (erkannte Apps mit `running`, `busy`, `problem`, bei Phonon `token`, `internet`) und `status.migration`.
 
 ## API
 
 Besitzer und Administratoren: `GET /api/v1/speech`, `PUT /api/v1/speech/settings` (prüft eine neu gewählte App gegen die erkannten Apps dieser Richtung und trägt danach ein), `POST /api/v1/speech/migrate`, `POST`/`DELETE /api/v1/speech/download`, `DELETE /api/v1/speech/{kind}/{id}`, `POST /api/v1/speech/say` (`{text, voice}` → WAV; bei Phonon ohne Stimme), `POST /api/v1/speech/hear` (WAV 16 Bit → `{text}`).
-Jedes Konto, das den Agenten nutzen darf, bei „Im KI-Agenten“: `GET /api/v1/agent/speech`, `POST /api/v1/agent/speech/say`, `POST /api/v1/agent/speech/hear`. Über API-Tokens und MCP nicht erreichbar.
+Bei „In Kyce“: `GET /api/v1/agent/speech`, `POST /api/v1/agent/speech/say`, `POST /api/v1/agent/speech/hear` für Besitzer und die Konten, die in `system/agent.json` eingetragen sind (`requireAgent`, aus der Zeit des KI-Agenten); die Uhr-App nutzt `say` und `hear`. Über API-Tokens und MCP nicht erreichbar.
 
 ## Rückweg
 

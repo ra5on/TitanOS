@@ -33,7 +33,19 @@ const NOT_SHOWN = new Map([
 	['method_not_allowed', 'MCP endpoint, not called by the UI'],
 	['mcp_disabled', 'MCP endpoint, not called by the UI'],
 	['token_scope_required', 'requests with an API token (MCP, scripts)'],
-	['token_account', 'MCP on the name of a Nod: Nod asks, not the UI'],
+	['kyce_changed', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_failed', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_model_unset', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_stopped', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_tool', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_unapproved', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_mail_limit', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_no_homeassistant', 'interface of a Kyce instance (kyce_app_watch.go), not the UI'],
+	['kyce_answer_too_large', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
+	['kyce_not_running', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
+	['kyce_phone_only', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
+	['kyce_timeout', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
+	['kyce_unreachable', 'Kyce app on a phone: /kyce-app/phone (kyce_app_phone.go)'],
 	// Codes of the tool catalog (catalog.go): they go into the tool result
 	// of an MCP client or of the agent's model, never into an API error.
 	['file_failed', 'tool result of the catalog'],
@@ -45,9 +57,6 @@ const NOT_SHOWN = new Map([
 	['assist_not_allowed', 'Ollama endpoint for Home Assistant Assist'],
 	// The admin node answers another node of the cluster (agentClusterHandler);
 	// the asking titand turns it into its own state.
-	['agent_not_admin', 'node to node'],
-	['agent_not_released', 'node to node'],
-	['agent_unreachable', 'node to node'],
 	// A refused WebSocket upgrade: the browser gives the page no body.
 	['cross_origin', 'refused WebSocket upgrade'],
 	// Thumbnails are <img src>; a failed one shows the icon instead.
@@ -121,7 +130,7 @@ test('every error code of the API has a text or a reason to have none', () => {
 	// The patterns still find the codes: a refactoring of writeError must
 	// not turn this test into one that passes on nothing.
 	assert.ok(codes.size > 400, `only ${codes.size} codes found in ${api}`);
-	for (const code of ['agent_busy', 'volume_busy', 'media_busy'])
+	for (const code of ['volume_busy', 'media_busy', 'kyce_stopped'])
 		assert.ok(codes.has(code), `${code} not found`);
 	const known = keys('de');
 	const missing = [...codes]

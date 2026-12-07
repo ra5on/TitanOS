@@ -26,6 +26,7 @@ var catalogErrors = []struct {
 	{catalog.ErrTooMany, http.StatusConflict, "too_many_sources"},
 	{catalog.ErrUnreachable, http.StatusBadGateway, "source_unreachable"},
 	{catalog.ErrEmpty, http.StatusUnprocessableEntity, "source_empty"},
+	{catalog.ErrPerAccount, http.StatusConflict, "app_per_account"},
 }
 
 func writeCatalogError(w http.ResponseWriter, err error) {

@@ -143,8 +143,6 @@
 		invalid_nfs_client: 'general',
 		unknown_user: 'access',
 		invalid_access: 'access',
-		// The guard locked the share; saving would give write access again.
-		share_guard_locked: 'access',
 	};
 
 	function setAccess(user: string, level: '' | AccessLevel) {
@@ -397,8 +395,7 @@
 		{/if}
 
 		{#if error}<p class="notice-error" role="alert">
-				{error}{#if errorCode === 'share_guard_locked'}
-					{t('shares.guardLockedHint')}{/if}
+				{error}
 			</p>{/if}
 		<div class="dialog-actions">
 			<button type="button" class="btn" onclick={requestClose} disabled={working}

@@ -31,8 +31,7 @@ aber bis zum Entsperren ist nichts zu sehen und nichts zu bedienen.
 Die Sperre liegt im NAS, nicht nur im Browser. Solange gesperrt, beantwortet
 titand jede Anfrage dieser Anmeldung mit „gesperrt“ (HTTP 423), außer dem
 Abfragen der Anmeldung, dem Entsperren und dem Abmelden. Neue Konsolen werden
-abgewiesen, offene Konsolen, VM-Bildschirme und der Ereignisstrom des
-KI-Agenten (SSE) enden nach wenigen Sekunden (Prüfung alle 3 Sekunden). Docker-Apps
+abgewiesen, offene Konsolen und VM-Bildschirme enden nach wenigen Sekunden (Prüfung alle 3 Sekunden). Docker-Apps
 im Fenster lassen keine Seitenaufrufe mehr zu, bis entsperrt ist (das Cookie der
 App ist an diese Anmeldung gebunden, `docs/APP-WINDOWS.md`). Das Abfragen der
 Anmeldung durch den Sperrbildschirm zählt nicht als Benutzung: Eine gesperrte

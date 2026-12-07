@@ -2,7 +2,6 @@
 	// Beside the list: the chosen volume with what lives on it, or the chosen
 	// disk with its facts, sleep time and actions.
 	import { inWindow } from '#lib/desktop/frame.ts';
-	import ForesightPlay from '#lib/components/agent/features/ForesightPlay.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
@@ -140,7 +139,6 @@
 					<a class="btn" href="/storage/volumes#volume-{encodeURIComponent(disk.volume)}"
 						>{t('storage.openVolume', { volume: disk.volume })}</a
 					>
-					<ForesightPlay volume={sp.volumes.find((v) => v.name === disk.volume)} disk={disk.name} />
 				{:else if disk.role === 'free'}
 					<a class="btn" href="/tools/disks">{t('storage.testDisk')}</a>
 					{#each sp.addTargets as volume (volume.name)}

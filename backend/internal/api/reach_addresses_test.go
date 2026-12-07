@@ -1,97 +1,15 @@
 package api
 
 import (
-	"crypto/tls"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
-	"github.com/ra5on/TitanOS/backend/internal/config"
 )
-
-// agentAddressesServer is a test server whose Let's Encrypt domains and
-// IPv64.net names come from the stick, as on a NAS.
-func agentAddressesServer(t *testing.T) *testServer {
-	t.Helper()
-	return newTestServerWith(t, func(o *Options) {
-		write := func(store *config.Store, name string, v any) {
-			if err := store.WriteJSON(name, v); err != nil {
-				t.Fatal(err)
-			}
-		}
-		write(o.Store, "tls/acme/settings.json", map[string]any{
-			"enabled": true, "challenge": "dns",
-			"domains": []string{"nas.example.org", "*.apps.example.org", "home.ipv64.net", "nas.example.org."},
-		})
-		write(o.Store, "ddns/settings.json", map[string]any{
-			"enabled": true, "hostnames": []string{"home.ipv64.net", "other.ipv64.net ", "nas.example.org"},
-			"provider": map[string]any{"type": "ipv64", "token": "x"},
-		})
-		o.LetsEncrypt = disabledLetsEncrypt(o.Store)
-		o.DDNS = disabledDDNS(o.Store)
-	})
-}
-
-// The addresses of the agent app (PLAN 53) stay as they were when the
-// setup page of the iPhone (TECHNIK 4.2) took the same sources: order LAN,
-// Tailscale, NetBird, DDNS, domain; the first kind of a host wins; the LAN
-// follows the scheme of the request, DDNS is https only as a Let's Encrypt
-// domain, wildcards are left out, a trailing dot goes.
-func TestAgentAddressesUnchanged(t *testing.T) {
-	ts := agentAddressesServer(t)
-	lan := appproxy.PrimaryIPv4()
-	for _, secure := range []bool{false, true} {
-		r := httptest.NewRequest("GET", "/api/v1/agent/addresses", nil)
-		scheme := "http"
-		if secure {
-			r.TLS = &tls.ConnectionState{}
-			scheme = "https"
-		}
-		var want []agentAddress
-		if lan != "" {
-			want = append(want, agentAddress{Kind: "lan", URL: scheme + "://" + lan + "/agent", HTTPS: secure})
-		}
-		want = append(want,
-			agentAddress{Kind: "ddns", URL: "https://home.ipv64.net/agent", HTTPS: true},
-			agentAddress{Kind: "ddns", URL: "http://other.ipv64.net/agent", HTTPS: false},
-			agentAddress{Kind: "ddns", URL: "https://nas.example.org/agent", HTTPS: true},
-		)
-		if got := ts.server.agentAddresses(r); !reflect.DeepEqual(got, want) {
-			t.Fatalf("secure %v:\n got %+v\nwant %+v", secure, got, want)
-		}
-	}
-}
-
-// Tailscale and NetBird (the managers are switched off in tests): the
-// same URLs as before the shared helper.
-func TestAgentAddressesTailnets(t *testing.T) {
-	for _, c := range []struct {
-		src  reachSources
-		want []agentAddress
-	}{
-		{reachSources{tsName: "titan.tail1.ts.net.", tsIPs: []string{"100.64.0.1"}, tsCertOK: true, netbird: "titan.netbird.cloud"}, []agentAddress{
-			{Kind: "tailscale", URL: "https://titan.tail1.ts.net/agent", HTTPS: true},
-			{Kind: "netbird", URL: "http://titan.netbird.cloud/agent"},
-		}},
-		{reachSources{lan: "192.168.1.20", tsName: "titan.tail1.ts.net"}, []agentAddress{
-			{Kind: "lan", URL: "http://192.168.1.20/agent"},
-			{Kind: "tailscale", URL: "http://titan.tail1.ts.net/agent"},
-		}},
-		{reachSources{tsIPs: []string{"100.64.0.1", "fd7a::1"}, tsCertOK: true}, []agentAddress{
-			{Kind: "tailscale", URL: "http://100.64.0.1/agent"},
-		}},
-		{reachSources{}, []agentAddress{}},
-	} {
-		if got := agentAddressesOf(reachList(c.src), false); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%+v:\n got %+v\nwant %+v", c.src, got, c.want)
-		}
-	}
-}
 
 func setupCertsFor(valid ...string) setupCerts {
 	return setupCerts{letsEncrypt: func(h string) bool { return slices.Contains(valid, h) }, fallback: certSelfSigned}

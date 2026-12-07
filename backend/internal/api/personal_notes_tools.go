@@ -346,9 +346,3 @@ func (s *Server) personalNotesModelTools(u auth.User) []*personalModelTool {
 			}},
 	}
 }
-
-// personalNotesOwn: the notes the Agent read are the person's own (no
-// note shared with the person, nobody else writes into theirs).
-func (s *Server) personalNotesOwn(u auth.User) bool {
-	return s.opts.Notes != nil && s.opts.Notes.Own(u.Name)
-}

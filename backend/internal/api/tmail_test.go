@@ -618,15 +618,15 @@ func TestMailVagueErrorsForUsers(t *testing.T) {
 }
 
 // Interface: the question before deleting an account counts its mailboxes.
-func TestMailAccountsInAgentData(t *testing.T) {
+func TestMailAccountsInAccountData(t *testing.T) {
 	ts, srv, _ := newMailServer(t)
 	bob := ts.guest("bob")
 	ts.grantMail("bob")
 	ts.addMailbox(bob, srv)
 	ts.addMailbox(bob, srv)
-	_, body := ts.request("GET", "/api/v1/users/bob/agent-data", nil)
+	_, body := ts.request("GET", "/api/v1/users/bob/account-data", nil)
 	if !strings.Contains(string(body), `"mailAccounts":2`) {
-		t.Fatalf("agent-data: %s", body)
+		t.Fatalf("account-data: %s", body)
 	}
 }
 

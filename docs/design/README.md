@@ -52,72 +52,34 @@ mehr oder weniger Karten je Zeile, keine Einzelgrößen). Verworfen: Variante A
 (Stack-Karte mit Dienstliste und Einzelgrößen S/M/L je Karte). Regeln `docs/rules/DOCKER.md`
 („Docker-Layout“). Seit 0.64.0 ersetzt durch die Tabelle (`scripts/test-ui-docker-table.mjs`, „Docker-Seite: Tabelle“).
 
-### KI-Agent im neuen Design (0.64.0, PLAN 68)
+### KI-Agent (0.64.0 bis 1.91) und Kyce
 
-Vom Projektinhaber nach Screenshots freigegeben (7. November 2026). Entwurf und
-Aufnahme: `out/proposal/agent-68/entwurf-chat.png`, `entwurf-einstellungen.png`,
-`entwurf-handy.png` (HTML/CSS-Skizze in `entwurf.mjs`, Vergleich `ist/`). Der
-Agent verliert seinen eigenen Stil (Aurora-Hintergrund, Glas, Leuchten, eigene
-Akzente) und folgt der Designsprache aller Fenster (Vorbild Docker und
-Systemsteuerung › Netzwerk): links eine Seitenleiste wie die eines Fensters
-(KI-Agent, Neuer Chat, Suchen, Vorschläge, Geplant, Notizen, Projekte, Chats,
-unten Einstellungen und Einklappen), rechts der Chat mit Kopfzeile (Titel,
-Projekt-Chip, Modell-Chip, Anheften, ⋯), Nachrichten höchstens 760 px breit,
-eigene Nachricht als akzentgetönte Blase rechts, Schritte als eine aufklappbare
-Zeile, Tabellen in einer Karte, Freigabe als Banner-Karte mit Warnrahmen,
-Eingabe als Karte mit der Zeile darunter. Einstellungen › KI-Agent: Reiter
-bleiben, Inhalt in Karten; Rechte mit Schnellwahl-Karte und Bereichen als
-Zeilen mit kompakter Auswahl. Am Handy derselbe Aufbau, Seitenleiste hinter ☰.
-Abweichungen vom Entwurf: Die Seitenleiste liegt im Fenster unter der
-Titelleiste, nicht daneben (die Fensterleiste kennt nur feste Einträge). Den
-Schalter „Freigaben per Mitteilung“ der Skizze gibt es bei den Rechten nicht
-(Mitteilungen des Agenten schaltet man je Gerät); dort steht „Nie erlaubt“. Wartende Freigaben zeigen „▲ n“ (Form und Zahl, nicht nur Farbe). Prüfung
-`scripts/test-ui-agent.mjs`. Beschreibung `docs/AGENT.md` („Aussehen“).
-
-### KI-Agent wie die Systemsteuerung (0.83, PLAN 90-4)
-
-Vom Projektinhaber nach Entwurfsbildern freigegeben (14. November 2026,
-Fragerunde in `PLAN.md` §90; Bilder und Entwurfsseite in
-`Entwuerfe/90-ki-agent/`, 11 Arbeitsplatz, 12 Handy). Ersetzt beim Aufbau der
-Seite den Stand von PLAN 68 oben; Farben, Chat-Spalte (760 px), Freigabe-Banner
-und Eingabekarte bleiben. Neu: Spalte wie die der Systemsteuerung (264 px,
-Suche oben, Start, Geplant, Gedächtnis, Wissen, Notizen); Geplant, Gedächtnis,
-Wissen und Einstellungen als Seiten aus Gruppen flacher Zeilen statt Dialog
-und Seitenblatt; Startseite mit „Wartet auf dich“, NAS-Zustand, nächsten
-Aufträgen, letzten Ergebnissen und Vorschlägen; Einstellungen neu gruppiert,
-nichts doppelt; im Chat Bearbeiten, Neu erzeugen, Suche und „/“-Befehle; am
-Handy ein einzeiliger Kopf mit Blatt von unten, Tabellen als Karten, Ziele
-mindestens 44 px. Abweichungen vom Entwurf: Eine Freigabe wird auf der
-Startseite nur angesehen, nicht ausgeführt (ausgeführt wird im Chat, wo der
-Schritt ganz zu sehen ist). Karten einer Tabelle entstehen je Zeile, nicht je
-Spalte. „Beim Öffnen“ behält seine drei Werte (Start, Letzter Chat,
-Übersicht). Die Herkunft eines Merksatzes nennt nur den Chat, wenn es einen
-gibt („von dir angelegt“/„nachts gelernt“ wird nicht gespeichert). „Mitteilungen“
-ist eine Unterseite, kein Schalter. Auf der Seite Geplant bleibt das bisherige
-Formular; „Zuletzt gelaufen“ zeigt die Chats der Läufe. Prüfung
-`scripts/test-ui-agent90.mjs` und `scripts/test-ui-agent.mjs`. Beschreibung
-`docs/AGENT.md` („Seiten und Chat-Bedienung“).
+Die Seite `/agent` und ihre Entwürfe (PLAN 68 vom 7. November 2026, PLAN 90-4
+vom 14. November 2026) sind mit 1.92 samt dem eingebauten KI-Agenten entfernt.
+Kyce bringt seine Oberfläche selbst mit. Vorgesehen ist, dass sie im Fenster
+von TitanOS die Theme-Variablen von TitanOS lädt (Glas, Zurück auf jeder
+Unterseite, Not-Aus als Gefahrknopf); auf dem Handy bleibt der Kyce-Look (`docs/KYCE-APP.md`,
+„Kyce-Seite“). Rechte, Modelle und Home Assistant stehen in TitanOS unter
+Einstellungen › Kyce.
 
 ### Assist und Sprachdienste (0.84, PLAN 91 und 92)
 
 Vom Projektinhaber nach Entwurfsbildern freigegeben (14. November 2026,
 „kannst loslegen“; Bilder in `Entwuerfe/91-assist/` und `Entwuerfe/92-sprache/`).
-**Assist** (Einstellungen › KI-Agent › Home Assistant): Schalter, eigenes
-Profil „Home Assistant“, Adressen (http im Heimnetz, https mit gültigem
-Zertifikat), Schlüssel, letzte Anfrage, darunter „Was Home Assistant fragen
-darf“ mit einer Zeile je Bereich (Verboten · Nur lesen · Auch ändern; Internet,
-Planen, Code: Verboten · Erlaubt). Abweichungen: 16 statt 14 Zeilen (Freigaben
-und Konten getrennt, Plugins dazu); „Letzte Anfrage“ mit Aktualisieren-Knopf.
+**Assist** (bis 1.91 unter Einstellungen › KI-Agent › Home Assistant, mit
+eigenem Profil und Rechten je Bereich) ist seit 1.92 die Seite Einstellungen ›
+Kyce › Home Assistant: gewähltes Konto, Adresse und Schlüssel erst auf Klick,
+„Neuer Schlüssel“ mit Rückfrage (`docs/HOME-ASSISTANT.md`, „Assist an Kyce“).
 **Sprachdienste** (eigene Seite): Dienst (Schalter mit Zustand je Dienst,
 Grafikkarte oder Prozessor, Volume), Whisper-Modelle und Piper-Stimmen mit
 Herunterladen, Aktivieren, Löschen, Hörprobe und Ausprobieren, Einrichtung in
 Home Assistant mit Host und Port, wer die Dienste erreichen darf, Schalter für
-den KI-Agenten. Abweichungen: Die Seite heißt „Sprachdienste“ statt „Sprache“
+den KI-Agenten (seit 1.92 „In Kyce“). Abweichungen: Die Seite heißt „Sprachdienste“ statt „Sprache“
 (die Suche nach „Sprache“ führt weiter zuerst zur Sprache der Oberfläche); alle
 Stimmen des Katalogs nach Sprache statt einer festen Auswahl; die Grafikkarte
 gilt nur für Sprache zu Text; kein eigener „Verbunden“-Hinweis, die letzte
-Verbindung steht je Dienst. Prüfung `scripts/test-ui-agent.mjs`,
-`scripts/test-ui-sprache-152.mjs` (seit 1.52). Beschreibung `docs/AGENT.md`, `docs/SPEECH.md`.
+Verbindung steht je Dienst. Prüfung `scripts/test-ui-sprache-152.mjs` (seit
+1.52). Beschreibung `docs/SPEECH.md`.
 
 ### Cluster: Wege, Versionen, Alle aktualisieren (0.44.0)
 

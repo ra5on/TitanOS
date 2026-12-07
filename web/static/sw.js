@@ -22,8 +22,8 @@ self.addEventListener('activate', (event) =>
 
 // 1.07: the page without the NAS. A page of the web UI (a route of the app,
 // not a file, not the API, not a web app or the manual) comes from the NAS
-// as before; its HTML is kept – one for TitanOS, one for the agent app,
-// whose HTML differs a little. When the NAS does not answer within a few
+// as before; its HTML is kept (until 1.91 a second one for the agent app,
+// removed with it in 1.92). When the NAS does not answer within a few
 // seconds or a gateway returns 502, 503 or 504, the kept HTML is the answer,
 // and the page shows the last state
 // it saw (lib/offline.svelte.ts). The hashed files of the UI
@@ -55,10 +55,7 @@ function appRoute(url) {
 	const last = url.pathname.split('/').pop() || '';
 	return !last.includes('.');
 }
-const shellKey = (url) =>
-	url.pathname === '/agent' || url.pathname.startsWith('/agent/')
-		? '/__shell/agent'
-		: '/__shell/main';
+const shellKey = () => '/__shell/main';
 
 async function keepShell(url, res) {
 	try {
@@ -180,7 +177,6 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
 	event.notification.close();
 	const url = notificationTarget(event.notification.data?.url);
-	const agent = (path) => path === '/agent' || path.startsWith('/agent/');
 	event.waitUntil(
 		(async () => {
 			const receipt = event.notification.data?.test;
@@ -197,18 +193,13 @@ self.addEventListener('notificationclick', (event) => {
 			}
 			const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
 			const same = windows.filter((c) => new URL(c.url).origin === self.location.origin);
-			// The agent's message goes to an open agent window, else – like any
-			// other – to any TitanOS window, which opens the agent with that
-			// chat (desktop: its window; phone: the agent app). A new window
+			// A message goes to any TitanOS window. A new window
 			// only when none is open: an installed app brought forward by
 			// openWindow keeps its page and would show the home screen
 			// (PLAN 75-16). The page moves itself (no reload, so nothing
 			// unsaved in an editor or a console is lost), PLAN 59.
 			const home = same.find((c) => new URL(c.url).pathname === '/');
-			const target =
-				(agent(url.pathname) && same.find((c) => agent(new URL(c.url).pathname))) ||
-				home ||
-				same[0];
+			const target = home || same[0];
 			if (target) {
 				await target.focus();
 				target.postMessage({ type: 'open', url: url.pathname + url.search + url.hash });

@@ -620,3 +620,13 @@ func TestNVRDeletedCameras(t *testing.T) {
 		t.Errorf("a user sees the deleted camera's events: %+v", guestEvents.Events)
 	}
 }
+
+func ownerName(t *testing.T, ts *testServer) string {
+	for _, u := range ts.users.List() {
+		if u.Role == auth.RoleOwner {
+			return u.Name
+		}
+	}
+	t.Fatal("no owner")
+	return ""
+}

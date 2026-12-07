@@ -1,9 +1,10 @@
 package api
 
 import (
-	"github.com/ra5on/TitanOS/backend/internal/hardware"
 	"log/slog"
 	"net/http"
+
+	"github.com/ra5on/TitanOS/backend/internal/hardware"
 )
 
 // nvidiaArea is the power limit of NVIDIA cards; an area with narrow

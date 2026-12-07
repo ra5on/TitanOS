@@ -131,6 +131,24 @@ def debian_packages(status):
             version = re.sub(r"\+b\d+$", "", version)
         yield fields["Package"], fields["Version"], source, version
 
+def image(root):
+    root = root.resolve()
+    destination = root / "usr/share/titanos"
+    components = json.loads((destination / "components.json").read_text())
+    components = [c for c in components if c["ecosystem"] != "Debian"]
+    for name, version, source, source_version in debian_packages((root / "var/lib/dpkg/status").read_text()):
+        copyright_file = root / "usr/share/doc" / name / "copyright"
+        if not copyright_file.resolve().is_relative_to(root) or not copyright_file.is_file():
+            raise ValueError(f"missing in-image Debian copyright: {name}")
+        target = destination / "licenses/debian" / name / "copyright"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(copyright_file, target)
+        components.append(dict(ecosystem="Debian", name=name, version=version,
+                               source=f"https://snapshot.debian.org/package/{quote(source, safe='')}/{quote(source_version, safe='')}/",
+                               notices=[f"debian/{name}/copyright"]))
+    shutil.copytree(root / "usr/share/common-licenses", destination / "licenses/common-licenses", dirs_exist_ok=True)
+    write_inventory(destination, components)
+
 
 def viewer_packages(listing):
     """Components of the viewer image (PLAN 63) from its package list.
@@ -160,91 +178,14 @@ def viewer_packages(listing):
     return sorted(components, key=lambda c: c["name"])
 
 
-def nod_packages(directory):
-    """Components of the Nod images (PLAN §149) from scripts/nod/inventory.py.
-
-    TitanOS builds and publishes these images itself (ghcr.io/ra5on), so it
-    distributes their contents: Debian packages with their source packages as
-    for the system, npm and Python packages with their registry releases, and
-    Nod (Apache-2.0) at its commit, whose NOTICE names the GPL parts.
-    """
-    directory = Path(directory)
-    token = re.compile(r"[A-Za-z0-9.+:~_@/()-]+")
-    components = []
-    for listing in sorted(directory.glob("debian-*.txt")):
-        image_name = listing.stem.removeprefix("debian-")
-        for number, line in enumerate(listing.read_text(encoding="utf-8").splitlines(), 1):
-            fields = line.split()
-            if not fields:
-                continue
-            if len(fields) not in (3, 4) or not all(re.fullmatch(r"[A-Za-z0-9.+:~_-]+", f) for f in fields):
-                raise ValueError(f"{listing.name}, line {number}: expected package, version, source [, source version]")
-            name, version, source = fields[:3]
-            source_version = fields[3] if len(fields) == 4 else re.sub(r"\+b\d+$", "", version)
-            components.append(dict(ecosystem=f"Debian (Nod {image_name} image)", name=name, version=version,
-                                   source=f"https://snapshot.debian.org/package/{quote(source, safe='')}/{quote(source_version, safe='')}/",
-                                   notices=[]))
-    for listing in sorted(directory.glob("npm-*.txt")):
-        for number, line in enumerate(listing.read_text(encoding="utf-8").splitlines(), 1):
-            fields = line.split()
-            if not fields:
-                continue
-            if len(fields) != 3 or not all(token.fullmatch(f) for f in fields):
-                raise ValueError(f"{listing.name}, line {number}: expected name, version, license")
-            name, version, license_id = fields
-            components.append(dict(ecosystem="npm (Nod)", name=name, version=version, license=license_id,
-                                   source=f"https://www.npmjs.com/package/{quote(name, safe='@/')}/v/{quote(version, safe='')}",
-                                   notices=[]))
-    for listing in sorted(directory.glob("python-*.txt")):
-        for number, line in enumerate(listing.read_text(encoding="utf-8").splitlines(), 1):
-            fields = line.split()
-            if not fields:
-                continue
-            if len(fields) != 2 or not all(token.fullmatch(f) for f in fields):
-                raise ValueError(f"{listing.name}, line {number}: expected name, version")
-            name, version = fields
-            components.append(dict(ecosystem="PyPI (Nod)", name=name, version=version,
-                                   source=f"https://pypi.org/project/{quote(name, safe='')}/{quote(version, safe='')}/",
-                                   notices=[]))
-    nod = json.loads((directory / "nod.json").read_text(encoding="utf-8"))
-    if not re.fullmatch(r"[0-9a-f]{40}", nod.get("commit", "")):
-        raise ValueError("nod.json: commit must be a full SHA-1")
-    components.append(dict(ecosystem="Nod", name="nod", version=nod["tag"], license=nod["license"],
-                           source=nod["source"], notices=[nod["notice"]]))
-    if len(components) < 10:
-        raise ValueError("Nod package lists are incomplete")
-    return sorted(components, key=lambda c: (c["ecosystem"], c["name"]))
-
-
-def image(root):
-    root = root.resolve()
-    destination = root / "usr/share/titanos"
-    components = json.loads((destination / "components.json").read_text())
-    components = [c for c in components if c["ecosystem"] != "Debian"]
-    for name, version, source, source_version in debian_packages((root / "var/lib/dpkg/status").read_text()):
-        copyright_file = root / "usr/share/doc" / name / "copyright"
-        if not copyright_file.resolve().is_relative_to(root) or not copyright_file.is_file():
-            raise ValueError(f"missing in-image Debian copyright: {name}")
-        target = destination / "licenses/debian" / name / "copyright"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(copyright_file, target)
-        components.append(dict(ecosystem="Debian", name=name, version=version,
-                               source=f"https://snapshot.debian.org/package/{quote(source, safe='')}/{quote(source_version, safe='')}/",
-                               notices=[f"debian/{name}/copyright"]))
-    shutil.copytree(root / "usr/share/common-licenses", destination / "licenses/common-licenses", dirs_exist_ok=True)
-    write_inventory(destination, components)
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["application", "image", "viewer", "nod"])
+    parser.add_argument("mode", choices=["application", "image", "viewer"])
     parser.add_argument("path", type=Path)
     args = parser.parse_args()
     if args.mode == "application":
         application(args.path)
     elif args.mode == "viewer":
         print(json.dumps(viewer_packages(args.path), indent=2, ensure_ascii=False))
-    elif args.mode == "nod":
-        print(json.dumps(nod_packages(args.path), indent=2, ensure_ascii=False))
     else:
         image(args.path)

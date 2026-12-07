@@ -74,7 +74,7 @@ func keptImages(recorder, voices imageKeeper, more ...imageKeeper) func() map[st
 		out := map[string]string{}
 		keepers := map[string]imageKeeper{"nvr": recorder, "speech": voices}
 		if len(more) > 0 && more[0] != nil {
-			keepers["nod"] = more[0] // 1.69 (PLAN §149)
+			keepers["kyce"] = more[0] // the Kyce instances (docs/KYCE-APP.md)
 		}
 		for reason, k := range keepers {
 			for _, digest := range k.KeptImages() {

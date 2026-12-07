@@ -171,11 +171,9 @@ func (s *Server) personalSearchAll(ctx context.Context, u auth.User, args json.R
 	}
 	ctx, cancel := context.WithTimeout(ctx, searchAllLimit)
 	defer cancel()
-	v := s.personalSettingsOf(u)
-	allowed := func(capID string) bool {
-		c, err := s.personalEffective(u, capID)
-		return err == nil && c.Effective != pa.Never
-	}
+	// The administrator's ceilings and share levels of the Kyce instance.
+	v := s.kyceSettings(u)
+	allowed := func(capID string) bool { return s.kyceAllows(u, capID, false) }
 	type part struct {
 		title, text string
 	}

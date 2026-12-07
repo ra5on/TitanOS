@@ -40,6 +40,5 @@
 	"settings147.intro.network": "Name, addresses, bridges and VLANs of the NAS. Changes only apply after you confirm them – otherwise the NAS goes back.",
 	"settings147.intro.timezone": "The time zone of the NAS applies to its clock, schedules and logs.",
 	"settings147.intro.updates": "Find and install new versions of TitanOS and go back to the previous one if needed.",
-	"settings147.intro.firewall": "What may reach the NAS from which network. The firewall is off by default.",
-	"settings147.intro.agent": "Model, web search and speed test of the AI Agent. Each person sets the rights in the Agent; what an account may do is in the account management."
+	"settings147.intro.firewall": "What may reach the NAS from which network. The firewall is off by default."
 }

@@ -59,6 +59,10 @@ type template struct {
 		Icon        string    `yaml:"icon"`
 		Category    string    `yaml:"category"`
 		Description localized `yaml:"description"`
+		// PerAccount marks an app that runs once per account instead of
+		// once per NAS (docs/KYCE-APP.md): "kyce" names its kind, true
+		// takes the app's own name.
+		PerAccount yaml.Node `yaml:"perAccount"`
 	} `yaml:"x-titanos"`
 	// CasaOS is the metadata of a template from a CasaOS store. It is read
 	// field by field: stores are not strict about it.
@@ -150,6 +154,7 @@ func parse(source string, files map[string]string) ([]App, string, error) {
 			for language, text := range tpl.Meta.Description {
 				app.Description[language] = clip(text, 300)
 			}
+			app.PerAccount = perAccount(tpl.Meta.PerAccount, app.ID)
 		case tpl.CasaOS != nil:
 			format = "casaos"
 			if !readCasaOS(&app, tpl.CasaOS) {
@@ -172,6 +177,25 @@ func parse(source string, files map[string]string) ([]App, string, error) {
 		}
 	}
 	return apps, format, nil
+}
+
+// perAccount reads x-titanos.perAccount: a kind ("kyce"), true for the
+// app's own name, anything else (false, missing, odd) for none.
+func perAccount(node yaml.Node, id string) string {
+	if node.Kind != yaml.ScalarNode {
+		return ""
+	}
+	var on bool
+	if node.Tag == "!!bool" && node.Decode(&on) == nil {
+		if on {
+			return id
+		}
+		return ""
+	}
+	if appIDRE.MatchString(node.Value) {
+		return node.Value
+	}
+	return ""
 }
 
 // readCasaOS fills in what a CasaOS template says about itself. It

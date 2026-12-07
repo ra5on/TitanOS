@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -50,17 +49,6 @@ const (
 	personalMailSendsDay     = 20
 	personalMailSendsDayMax  = 100
 )
-
-// personalMailTaskPattern marks a task about mail (default limits).
-var personalMailTaskPattern = regexp.MustCompile(`(?i)\b(e-?mails?|mails?|posteingang|postfach|inbox)\b`)
-
-// personalMailTask: a task about mail gets 20 minutes per run by default.
-func personalMailTask(t pa.Task) bool {
-	if t.Action == personalRemindAction {
-		return false
-	}
-	return t.Template == personalTemplateMailDaily || personalMailTaskPattern.MatchString(t.Title+"\n"+t.Prompt)
-}
 
 // personalMailModelTools are mail_digest and mail_summarize, for an account
 // with Mail and a mailbox.
@@ -423,24 +411,6 @@ func personalDigestFit(out map[string]any) string {
 	return text
 }
 
-// personalDigestJournal is a digest for the run's journal: without the
-// previews (the only words of a mail's text it may hold).
-func personalDigestJournal(text string) string {
-	var out map[string]any
-	if json.Unmarshal([]byte(text), &out) != nil {
-		return text
-	}
-	if senders, ok := out["senders"].([]any); ok {
-		for _, d := range senders {
-			if m, ok := d.(map[string]any); ok {
-				delete(m, "preview")
-			}
-		}
-	}
-	b, _ := json.Marshal(out)
-	return string(b)
-}
-
 // personalMailSeenNext is how far a digest page read a folder.
 func personalMailSeenNext(prior *pa.MailSeen, account, folder string, res tmail.DigestPage, now time.Time) pa.MailSeen {
 	next := pa.MailSeen{Account: account, Folder: folder, UIDValidity: res.Validity}
@@ -668,11 +638,6 @@ func withCursor(params map[string]any, description string) map[string]any {
 
 // ---------- sending: the recipient check and the day limit ----------
 
-// personalAlwaysApprove are the mail tools that never run on their own in a
-// run without the person, whatever a level says (AP F.5); their
-// capabilities are Sensitive as well.
-var personalAlwaysApprove = map[string]bool{"mail_send": true, "mail_move": true, "mail_delete": true}
-
 // personalMailRecipientWarn are the recipients of a mail to send that are
 // neither the sender (or Reply-To) of the mail it answers nor in the
 // person's address books: a mail could have smuggled them in.
@@ -727,63 +692,4 @@ func (s *Server) personalContactKnown(u auth.User, addr string) bool {
 		return false
 	}
 	return strings.Contains(strings.ToLower(res.Text), `"`+strings.ToLower(addr)+`"`)
-}
-
-// chainKnows: the action (its proposal key) is an approval of this run's
-// chain already (a continuation calls it again).
-func (st *personalTurnState) chainKnows(key string) bool {
-	if st.run == nil || len(key) < 32 {
-		return false
-	}
-	for _, ap := range st.run.Approvals {
-		if ap.Key == "prop:"+key[:32] {
-			return true
-		}
-	}
-	return false
-}
-
-// personalMailSendsLimit is the person's day limit of mails to send.
-func personalMailSendsLimit(st pa.Settings) int {
-	if st.Limits != nil && st.Limits.MailSends >= 1 && st.Limits.MailSends <= personalMailSendsDayMax {
-		return st.Limits.MailSends
-	}
-	return personalMailSendsDay
-}
-
-// personalMailSendsToday counts the mails to send the Agent proposed today
-// (zone of the NAS): cards and approvals are jobs of mail.new.
-func personalMailSendsToday(a *personalAccount, now time.Time, zone *time.Location) int {
-	local := now.In(zone)
-	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone)
-	n := 0
-	for _, j := range a.Jobs {
-		if j.Request.Tool == "mail.new" && !j.Created.Before(start) {
-			n++
-		}
-	}
-	return n
-}
-
-// personalMailSendRoom checks the day limit before another mail to send is
-// proposed in this answer.
-func (s *Server) personalMailSendRoom(u auth.User, st *personalTurnState) error {
-	pending := 0
-	for _, p := range st.proposals {
-		if p.Tool == "mail.new" {
-			pending++
-		}
-	}
-	var used, limit int
-	err := s.personalTxn(u, false, func(a *personalAccount) error {
-		used, limit = personalMailSendsToday(a, s.personalNow(), s.personalZone()), personalMailSendsLimit(a.Settings)
-		return nil
-	})
-	if err != nil {
-		return errors.New("account unavailable")
-	}
-	if used+pending >= limit {
-		return toolcatalog.Errorf("Tageslimit erreicht: höchstens %d Mails zum Senden je Tag (Agent › Einstellungen › Persönliche Rechte › Selbstständige Läufe); nicht erneut versuchen, nenne es im Bericht. Day limit of mails to send reached.", limit)
-	}
-	return nil
 }

@@ -426,12 +426,14 @@
 				{#each visible.slice(0, limit) as app (`${app.source}/${app.id}`)}
 					<a
 						class="tile card"
-						href={(phone || onlyInstalled) && installed(app)
-							? '/docker/apps/' + encodeURIComponent(app.id)
-							: '/apps/install/' +
-								encodeURIComponent(app.source) +
-								'/' +
-								encodeURIComponent(app.id)}
+						href={app.perAccount
+							? '/settings/kyce'
+							: (phone || onlyInstalled) && installed(app)
+								? '/docker/apps/' + encodeURIComponent(app.id)
+								: '/apps/install/' +
+									encodeURIComponent(app.source) +
+									'/' +
+									encodeURIComponent(app.id)}
 					>
 						<span class="card-head">
 							<span class="monogram" aria-hidden="true"
@@ -448,11 +450,13 @@
 							<span class="muted source-label">{sourceName(app.source)}</span>
 							<span class="chip" class:ok={installed(app)}
 								>{t(
-									installed(app)
-										? !phone && onlyInstalled
-											? 'docker.edit'
-											: 'apps.installed'
-										: 'apps.install',
+									app.perAccount
+										? 'apps.perAccount'
+										: installed(app)
+											? !phone && onlyInstalled
+												? 'docker.edit'
+												: 'apps.installed'
+											: 'apps.install',
 								)}</span
 							>
 						</span>

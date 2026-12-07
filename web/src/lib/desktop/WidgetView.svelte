@@ -23,8 +23,6 @@
 	import { isGpuWidget, type GpuValue, type WidgetKind } from './prefs.ts';
 	import { dockerPrograms, sources } from './sources.svelte.ts';
 	import { session } from '../session.svelte.ts';
-	import BusyFigure from '../components/agent/BusyFigure.svelte';
-	import { openPersonalAgent } from '../personal-agent/open.ts';
 
 	let {
 		kind,
@@ -121,32 +119,6 @@
 			{ interval: 20000 },
 		);
 	});
-
-	type Activity = { id: string; title: string; status: string; updated: string };
-	let agent = $state<{ on: boolean; jobs: Activity[] } | null>(null);
-	let agentAsk = $state('');
-	$effect(() => {
-		const account = session.data?.user?.name;
-		agent = null;
-		agentAsk = '';
-		if (kind !== 'agent' || !account) return;
-		return poll(
-			async (signal) => {
-				try {
-					const result = await api.get<{ jobs: Activity[] }>('/personal-agent/activity', signal);
-					if (!signal.aborted && session.data?.user?.name === account)
-						agent = { on: true, jobs: result.jobs ?? [] };
-				} catch {
-					if (!signal.aborted && session.data?.user?.name === account)
-						agent = { on: false, jobs: [] };
-				}
-			},
-			{ interval: 20000 },
-		);
-	});
-	const agentWaiting = $derived(agent?.jobs.filter((j) => j.status === 'waiting') ?? []);
-	const agentRunning = $derived(agent?.jobs.filter((j) => j.status === 'running') ?? []);
-	const agentLast = $derived(agent?.jobs.find((j) => j.status === 'done'));
 
 	type Entity = { id: string; name: string; state: string; domain: string; area?: string };
 	let entities = $state<Entity[] | null>(null);
@@ -529,74 +501,6 @@
 			{widgetCameras.loaded ? t('desktop.widget.cameraNone') : t('common.loading')}
 		</p>
 	{/if}
-{:else if kind === 'agent'}
-	<h4>{t('desktop.widget.agent')}</h4>
-	{#if !agent}
-		<p class="muted small">{t('common.loading')}</p>
-	{:else if !agent.on}
-		<p class="muted small">{t('desktop.widget.agentOff')}</p>
-		<button type="button" class="btn small-btn" onclick={() => onopen('app:agent', '/agent')}
-			>{t('desktop.widget.agentOpen')}</button
-		>
-	{:else}
-		<form
-			class="ag-ask"
-			onsubmit={(e) => {
-				e.preventDefault();
-				const text = agentAsk.trim();
-				const owner = session.data?.user?.name;
-				agentAsk = '';
-				if (!text) onopen('app:agent', '/agent');
-				else
-					void openPersonalAgent({ sources: [], prompt: text }).catch(() => {
-						if (owner && session.data?.user?.name === owner) agentAsk = text;
-					});
-			}}
-		>
-			<input
-				bind:value={agentAsk}
-				maxlength="2000"
-				placeholder={t('desktop.widget.agentAsk')}
-				aria-label={t('desktop.widget.agentAsk')}
-			/>
-			<button type="submit" aria-label={t('desktop.widget.agentOpen')}>↑</button>
-		</form>
-		{#each agentWaiting.slice(0, 2) as c (c.id)}
-			<button
-				type="button"
-				class="list-row"
-				onclick={() => onopen('app:agent', '/agent?job=' + encodeURIComponent(c.id))}
-			>
-				<span class="ag-ring" aria-hidden="true"></span>
-				<span class="ellipsis grow">{c.title}</span>
-				<span class="state">{t('desktop.widget.agentWaits')}</span>
-			</button>
-		{/each}
-		{#each agentRunning.slice(0, 2) as c (c.id)}
-			<button
-				type="button"
-				class="list-row"
-				onclick={() => onopen('app:agent', '/agent?job=' + encodeURIComponent(c.id))}
-			>
-				<span class="ag-fig" data-agent-figure><BusyFigure calm /></span>
-				<span class="ellipsis grow">{c.title}</span>
-				<span class="state on">{t('desktop.widget.agentRuns')}</span>
-			</button>
-		{/each}
-		{#if !agentWaiting.length && !agentRunning.length}
-			{#if agentLast}
-				<button
-					type="button"
-					class="ag-last"
-					onclick={() => onopen('app:agent', '/agent?job=' + encodeURIComponent(agentLast.id))}
-				>
-					<strong class="ellipsis">{agentLast.title}</strong>
-				</button>
-			{:else}
-				<p class="muted small">{t('desktop.widget.agentIdle')}</p>
-			{/if}
-		{/if}
-	{/if}
 {:else if kind === 'tasks'}
 	<h4>{t('desktop.widget.tasks')}</h4>
 	<button type="button" class="btn small-btn" onclick={() => onopen('app:monitor', '/tools/tasks')}
@@ -628,78 +532,6 @@
 			display: grid;
 		}
 	}
-	/* The agent's widget: a rounded field to ask, then what waits or runs. */
-	.ag-ask {
-		display: flex;
-		align-items: center;
-		gap: var(--space-1-5);
-		margin-bottom: var(--space-1-5);
-		padding: 3px 3px 3px var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: 999px;
-		background: color-mix(in srgb, var(--text) 5%, transparent);
-	}
-	.ag-ask input {
-		flex: 1;
-		min-width: 0;
-		min-height: 30px;
-		border: 0;
-		outline: 0;
-		background: none;
-		color: var(--text);
-		font: inherit;
-	}
-	.ag-ask button {
-		flex: none;
-		width: 30px;
-		height: 30px;
-		border: 0;
-		border-radius: 50%;
-		background: #d9734a;
-		color: #fff;
-		font: inherit;
-		font-weight: 600;
-		cursor: pointer;
-	}
-	.ag-ask:focus-within {
-		border-color: color-mix(in srgb, var(--text) 25%, var(--border));
-	}
-	.ag-ring {
-		flex: none;
-		width: 12px;
-		height: 12px;
-		box-sizing: border-box;
-		margin: 0 6px;
-		border-radius: 50%;
-		border: 2px solid var(--status-warn, #d9734a);
-	}
-	/* The chat's figure (BusyFigure): flat dots in one colour, the agent's
-	   orange unless the settings choose another. */
-	.ag-fig {
-		flex: none;
-		display: inline-flex;
-		align-items: center;
-		margin: 0 4px;
-		--ag-warm: #d9734a;
-	}
-	.ag-last {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		width: 100%;
-		padding: var(--space-1-5) var(--space-2);
-		border: 0;
-		border-radius: var(--radius-ctl);
-		background: none;
-		color: var(--text);
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
-	}
-	.ag-last:hover {
-		background: color-mix(in srgb, var(--text) 6%, transparent);
-	}
-
 	.cam {
 		position: absolute;
 		inset: 0;

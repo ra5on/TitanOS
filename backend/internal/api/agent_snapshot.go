@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 )
@@ -99,37 +98,4 @@ func (b *agentToolbox) agentSnapshotBefore(ctx context.Context, tool string, arg
 	}
 	slog.Info("snapshot before an agent change", "volume", volume, "snapshot", name, "account", b.user.Name)
 	return fmt.Sprintf("📸 Snapshot „%s“ des Volumes „%s“ vor der Änderung angelegt (7 Tage aufbewahrt; einzelne Dateien auf der Speicher-Seite unter Snapshots zurückholen).", name, volume)
-}
-
-// agentPruneSnapshots removes agent snapshots older than seven days; it
-// runs with the nightly work of the agent.
-func (s *Server) agentPruneSnapshots(now time.Time) {
-	env := s.agentEnv()
-	if env.storage == nil {
-		return
-	}
-	for _, volume := range env.storage.Mounted() {
-		// Sleeping disks are not woken for tidying up: the next night
-		// that finds them awake does it.
-		if env.storage.FilesystemOf(volume) != "btrfs" || env.storage.VolumeAsleep(volume) {
-			continue
-		}
-		list, err := env.storage.Snapshots(volume)
-		if err != nil {
-			continue
-		}
-		for _, snap := range list {
-			stamp, ok := strings.CutPrefix(snap.Name, agentSnapPrefix)
-			if !ok {
-				continue
-			}
-			at, err := time.ParseInLocation("20060102-150405", stamp, s.agentLocation())
-			if err != nil || now.Sub(at) < agentSnapKeep {
-				continue
-			}
-			if err := env.storage.SnapshotAction(context.Background(), volume, snap.Name, "delete", snap.Name); err != nil {
-				slog.Warn("old agent snapshot not removed", "volume", volume, "snapshot", snap.Name, "err", err)
-			}
-		}
-	}
 }

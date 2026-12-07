@@ -25,9 +25,7 @@
 	import { effectOn } from '#lib/theme/themes.ts';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { jumpToSetting } from '#lib/settings-jump.ts';
-	import { agentAppMode } from '#lib/agent-app.ts';
 	import { isNotesPath, notesAppMode, notesHandheld } from '#lib/notes-app.ts';
-	import { agentFull } from '#lib/agent-full.svelte.ts';
 	// PLAN 61: the desktop mode, the phone's home grid and pages in windows.
 	// The desktop and the phone's home load only where they are shown, not
 	// in every window's frame (PLAN 65-6).
@@ -72,22 +70,8 @@
 	const admin = $derived(['owner', 'admin'].includes(session.data?.user?.role ?? ''));
 
 	let shortcutsOpen = $state(false);
-	// Phones up to 760 px: the agent is an app of its own there.
-	let phone = $state(matchMedia('(max-width: 760px)').matches);
-	$effect(() => {
-		const query = matchMedia('(max-width: 760px)');
-		const change = () => (phone = query.matches);
-		query.addEventListener('change', change);
-		return () => query.removeEventListener('change', change);
-	});
-	// The KI-Agent installed as an app of its own shows no TitanOS frame,
-	// nor does the agent switched to full screen (PLAN 47). On the phone it
-	// is always an app of its own with its own menu (PLAN 48).
-	const agentApp = $derived(
-		agentAppMode(page.url) || (page.url.pathname.startsWith('/agent') && (agentFull.on || phone)),
-	);
 	// PLAN 61/65: a page in a window, the desktop, the phone, or the page
-	// alone (pages of no program such as /welcome, the agent app, test scripts).
+	// alone (pages of no program such as /welcome, test scripts).
 	const known = $derived(page.url.pathname === '/' || !!appForPath(page.url.pathname));
 	// 1.56: Notizen started from the home screen (/notizen?app=1) is the page alone, too.
 	const notesApp = $derived(notesAppMode(page.url));
@@ -101,8 +85,8 @@
 				: 'phone'
 			: frameFor({
 					known,
-					agentApp: agentApp || notesApp,
-					agentAppMode: agentAppMode(page.url) || notesApp,
+					ownApp: notesApp,
+					ownAppMode: notesApp,
 				}),
 	);
 	let DesktopView = $state<typeof Desktop | null>(null);
@@ -364,13 +348,12 @@
 	<!-- The page alone; the page ends above the open terminal, so that all of it can be scrolled into view. -->
 	<div
 		class="bare"
-		class:agent-app={agentApp}
 		style:padding-bottom={admin && terminal.open && !terminal.full
 			? `${terminal.height}px`
 			: undefined}
 	>
 		<!-- The test scripts' page alone looks as in a window (lib/desktop/mode.svelte.ts). -->
-		<main class:readable={!dockerPage} class:agent-app={agentApp} class:in-window={mode.bare}>
+		<main class:readable={!dockerPage} class:in-window={mode.bare}>
 			<ClusterBanner />
 			{#if !dockerPage}<ConnectionBanner />{/if}
 			{@render children()}
@@ -381,8 +364,7 @@
 	/>{/if}
 {#if palette.open}<CommandPalette onclose={() => (palette.open = false)} />{/if}
 <!-- 1.07: the NAS stopped answering – where no ConnectionBanner stands. -->
-{#if frame === 'desktop' || (frame === 'phone' && page.url.pathname === '/') || agentApp}<OfflineBanner
-	/>{/if}
+{#if frame === 'desktop' || (frame === 'phone' && page.url.pathname === '/')}<OfflineBanner />{/if}
 <!-- 1.03: short notices at the bottom, once, in the top window. -->
 {#if !inWindow}<Toasts />{/if}
 {#if shortcutsOpen}<ShortcutsDialog {admin} onclose={() => (shortcutsOpen = false)} />{/if}
@@ -428,9 +410,7 @@
 	/* As an app on the home screen the phone's home indicator lies over
 	   the bottom edge. */
 	@media (display-mode: standalone) {
-		/* The agent app keeps that space itself (PLAN 59: counted twice it
-		   left a gap above the keyboard and a page that scrolls). */
-		.bare:not(.agent-app) {
+		.bare {
 			padding-bottom: env(safe-area-inset-bottom);
 		}
 	}
@@ -466,11 +446,8 @@
 		flex-direction: column;
 		gap: var(--gap);
 	}
-	.bare main.agent-app {
-		padding: 0;
-	}
 	@media (max-width: 760px) {
-		.bare main:not(.agent-app) {
+		.bare main {
 			padding: 16px var(--page-pad) 24px;
 		}
 	}

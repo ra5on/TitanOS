@@ -16,10 +16,9 @@
 
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { afterNavigate, beforeNavigate, goto, onNavigate } from '$app/navigation';
+	import { goto, onNavigate } from '$app/navigation';
 	import { savedStart } from '#lib/pwa-start.ts';
 	import { standalone } from '#lib/web-push.ts';
-	import { isAgentPath } from '#lib/agent-app.ts';
 	import { isNotesPath, notesAppMode } from '#lib/notes-app.ts';
 	import Backdrop from '#lib/components/Backdrop.svelte';
 	import Shell from '#lib/components/Shell.svelte';
@@ -48,13 +47,10 @@
 	import { keepAwake } from '#lib/wake-lock.svelte.ts';
 	import { wallpaperCss } from '#lib/desktop/wallpapers.ts';
 	import { THEMES } from '#lib/theme/themes.ts';
-	import { clearAgentNotifications, registerServiceWorker } from '#lib/web-push.ts';
+	import { registerServiceWorker } from '#lib/web-push.ts';
 
-	const agentRoute = $derived(isAgentPath(page.url.pathname));
 	// 1.56: Notizen has a manifest and a symbol of its own (/notizen).
 	const notesRoute = $derived(isNotesPath(page.url.pathname));
-	// 1.80: the account's own Nod as a page of its own (routes/nod).
-	const nodRoute = $derived(page.url.pathname === '/nod' || page.url.pathname.startsWith('/nod/'));
 	// PLAN 64: the login page shows the wallpaper of the account last logged in here.
 	$effect(() => {
 		if (session.data?.user && !inWindow)
@@ -72,22 +68,6 @@
 		const light = THEMES[appearance.current.theme as keyof typeof THEMES]?.dark === false;
 		return `${wallpaperCss(wp.id, light)} center / cover`;
 	});
-	// Safari reads the manifest only when a page loads: the step between
-	// TitanOS and the KI-Agent loads the page anew, so "Add to Home Screen"
-	// makes the right app on either side (PLAN 48). Links are turned into a
-	// full load; back and forward keep the browser's history and reload
-	// once they arrived.
-	const crosses = (a: URL, b: URL) => isAgentPath(a.pathname) !== isAgentPath(b.pathname);
-	beforeNavigate(({ from, to, type, cancel }) => {
-		if (type !== 'link' && type !== 'goto') return;
-		if (!from || !to || to.url.origin !== location.origin || !crosses(from.url, to.url)) return;
-		cancel();
-		location.assign(to.url.href);
-	});
-	afterNavigate(({ from, to, type }) => {
-		if (type === 'popstate' && from && to && crosses(from.url, to.url)) location.reload();
-	});
-
 	$effect(() => {
 		const user = session.data?.user;
 		const url = page.url;
@@ -112,7 +92,7 @@
 	);
 
 	// A tapped notification moves the open window (sw.js, PLAN 59): no
-	// reload, nothing unsaved gets lost; crossing to the agent loads anew.
+	// reload, nothing unsaved gets lost.
 	onMount(() => {
 		if (!('serviceWorker' in navigator)) return;
 		const open = (e: MessageEvent) => {
@@ -138,11 +118,9 @@
 		refreshSession();
 		loadLoginLook();
 		registerServiceWorker();
-		// Notifications of agent chats read elsewhere go away (PLAN 48).
 		const tidy = () => {
 			if (document.visibilityState !== 'visible') return;
 			refreshServicesSoon();
-			if (session.services?.agent) void clearAgentNotifications();
 		};
 		setTimeout(tidy, 1500);
 		document.addEventListener('visibilitychange', tidy);
@@ -200,14 +178,13 @@
 	const pageFrame = $derived(
 		frameFor({
 			known: page.url.pathname === '/' || !!appForPath(page.url.pathname),
-			agentApp: notesAppMode(page.url),
-			agentAppMode: notesAppMode(page.url),
+			ownApp: notesAppMode(page.url),
+			ownAppMode: notesAppMode(page.url),
 		}),
 	);
 	const ownBackground = $derived(
 		inWindow ||
-			(!!session.data?.user &&
-				((pageFrame === 'desktop' && !agentRoute) || pageFrame === 'phone' || !mode.wide)),
+			(!!session.data?.user && (pageFrame === 'desktop' || pageFrame === 'phone' || !mode.wide)),
 	);
 	const documentTitle = $derived.by(() => {
 		const host = session.data?.hostname;
@@ -217,25 +194,19 @@
 		return [name, host, 'TitanOS'].filter(Boolean).join(' – ');
 	});
 
-	// The KI-Agent and Notizen install as apps of their own (PLAN 44, §140):
-	// their own manifest, icon and name; TitanOS everywhere else. 1.78: the
-	// links are in app.html, as iOS wants them in the HTML it loads (titand
-	// sends the Agent's and Notizen's there); here they only follow a change
-	// of page, never twice. "agent2": iOS keeps the picture of an address it
-	// has seen, so the Agent's sign of 0.95 has an address of its own. The
-	// manifest in the language of the page (1.03).
+	// Notizen installs as an app of its own (§140): its own manifest, icon
+	// and name; TitanOS everywhere else. 1.78: the links are in app.html, as
+	// iOS wants them in the HTML it loads (titand sends Notizen's there);
+	// here they only follow a change of page, never twice. The manifest in
+	// the language of the page (1.03).
 	const homeApp = $derived(
-		agentRoute
-			? { manifest: '/agent.webmanifest', icon: '/icons/kyce-180.png', title: 'Kyce' }
-			: notesRoute
-				? { manifest: '/notizen.webmanifest', icon: '/icons/notes-180.png', title: 'Notizen' }
-				: nodRoute
-					? { manifest: '/nod.webmanifest', icon: '/icons/nod-180.png', title: 'Nod' }
-					: {
-							manifest: i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest',
-							icon: '/icons/app-180.png',
-							title: 'TitanOS',
-						},
+		notesRoute
+			? { manifest: '/notizen.webmanifest', icon: '/icons/notes-180.png', title: 'Notizen' }
+			: {
+					manifest: i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest',
+					icon: '/icons/app-180.png',
+					title: 'TitanOS',
+				},
 	);
 	$effect(() => {
 		const set = (selector: string, attribute: string, value: string) => {
@@ -249,7 +220,7 @@
 
 	// Safari reads the safe-area viewport and status-bar style at launch (app.html).
 	const phoneWorkspace = $derived(
-		!!session.data?.user && !session.data?.setupRequired && !agentRoute && pageFrame === 'phone',
+		!!session.data?.user && !session.data?.setupRequired && pageFrame === 'phone',
 	);
 	$effect(() => {
 		document.documentElement.toggleAttribute('data-nordlicht', phoneWorkspace);

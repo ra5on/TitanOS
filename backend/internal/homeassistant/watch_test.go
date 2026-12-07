@@ -137,9 +137,12 @@ func TestWatcherRecordsTransitions(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var heardMu sync.Mutex
+	var heard []Transition
+	m.OnTransition(func(t Transition) { heardMu.Lock(); heard = append(heard, t); heardMu.Unlock() })
 	go m.Run(ctx)
 
-	m.SetWatched([]string{"person.alex", "bad entity"})
+	m.SetWatchedFor(WatchKyce+"alex", []string{"person.alex", "bad entity"})
 	eventually(t, "subscribed", func() bool { c, _ := fake.last(); return c != nil })
 	fake.mu.Lock()
 	if fake.subscribed[len(fake.subscribed)-1] != `["person.alex"]` {
@@ -158,12 +161,17 @@ func TestWatcherRecordsTransitions(t *testing.T) {
 	if list[0].To != "not_home" || list[1].From != "not_home" || newest != list[1].Mark || !(list[0].Mark < list[1].Mark) {
 		t.Fatalf("%+v %s", list, newest)
 	}
+	heardMu.Lock()
+	if len(heard) != 2 || heard[0] != list[0] || heard[1] != list[1] {
+		t.Errorf("heard %+v", heard)
+	}
+	heardMu.Unlock()
 	if since, _ := m.Transitions("person.alex", list[0].Mark); len(since) != 1 || since[0].To != "home" {
 		t.Fatalf("since: %+v", since)
 	}
 
 	// A new entity list subscribes again.
-	m.SetWatched([]string{"person.alex", "sensor.power"})
+	m.SetWatchedFor(WatchKyce+"alex", []string{"person.alex", "sensor.power"})
 	eventually(t, "resubscribed", func() bool {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
@@ -226,7 +234,7 @@ func TestWatcherKnowsCurrentStatesPerSource(t *testing.T) {
 	}
 	go m.Run(ctx)
 	m.SetWatchedFor(WatchNVR, []string{"alarm_control_panel.home", "sensor.gone"})
-	m.SetWatched([]string{"person.alex"})
+	m.SetWatchedFor(WatchKyce+"alex", []string{"person.alex"})
 	eventually(t, "both subscribed", func() bool {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
@@ -239,7 +247,7 @@ func TestWatcherKnowsCurrentStatesPerSource(t *testing.T) {
 	fake.change(t, "alarm_control_panel.home", "armed_away", "disarmed")
 	eventually(t, "change kept", func() bool { s, _ := m.Current("alarm_control_panel.home"); return s == "disarmed" })
 	// The agent's refresh does not drop the NVR's entities.
-	m.SetWatched(nil)
+	m.SetWatchedFor(WatchKyce+"alex", nil)
 	eventually(t, "agent's entity gone, NVR's kept", func() bool {
 		fake.mu.Lock()
 		defer fake.mu.Unlock()

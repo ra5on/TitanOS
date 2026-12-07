@@ -42,29 +42,14 @@ describe('offline snapshot', () => {
 			],
 			disks: [{ serial: 'SECRET-SERIAL' }],
 		});
-		noteForOffline('/agent/chats', {
-			chats: [
-				{ id: 'c1', title: 'Backups', updated: 'u', state: 'idle', preview: 'Mein Passwort ist …' },
-				{ id: 'c2', title: 'Fremd', author: 'maria' },
-			],
-		});
 		noteForOffline('/files/list', { entries: [{ name: 'Steuer.pdf' }] });
 		noteForOffline('/mail/messages', { items: [{ subject: 'Bank' }] });
 		const snap = offlineSnapshot();
 		expect(snap?.user).toBe('alex');
 		expect(snap?.hostname).toBe('titan');
 		const stored = localStorage.getItem('titanos.offline.alex') ?? '';
-		for (const secret of [
-			'192.168.1.2',
-			'SECRET-SERIAL',
-			'Passwort',
-			'Steuer.pdf',
-			'Bank',
-			'Fremd',
-			'sda',
-		])
+		for (const secret of ['192.168.1.2', 'SECRET-SERIAL', 'Steuer.pdf', 'Bank', 'sda'])
 			expect(stored).not.toContain(secret);
-		expect(snap?.chats?.list.map((c) => c.title)).toEqual(['Backups']);
 		expect(snap?.volumes?.list[0]).toEqual({
 			name: 'Data',
 			state: 'ok',
@@ -89,14 +74,13 @@ describe('offline snapshot', () => {
 
 	it('shows only the lock when locked or when the lock time passed', () => {
 		login('alex', { lockMinutes: 5 });
-		noteForOffline('/agent/chats', { chats: [{ id: 'c1', title: 'Backups' }] });
 		const snap = offlineSnapshot()!;
 		expect(snapshotLocked(snap, snap.savedAt + 60_000)).toBe(false);
 		expect(snapshotLocked(snap, snap.savedAt + 6 * 60_000)).toBe(true);
 		login('alex', { locked: true });
 		const locked = offlineSnapshot()!;
 		expect(locked.locked).toBe(true);
-		expect(locked.chats).toBeUndefined();
+		expect(locked.volumes).toBeUndefined();
 		expect(snapshotLocked(locked)).toBe(true);
 	});
 });

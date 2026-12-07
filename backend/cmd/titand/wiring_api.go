@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"github.com/ra5on/TitanOS/backend/internal/procs"
 	"log/slog"
+
+	"github.com/ra5on/TitanOS/backend/internal/procs"
 
 	"github.com/ra5on/TitanOS/backend/internal/api"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
@@ -39,7 +40,6 @@ func (w *titand) wireAPI() error {
 		return w.recorder.Diagnosis(ctx)
 	}
 	w.handler = api.New(api.Options{
-		PersonalDataDir:    personalDevData(w.opts),
 		Media:              w.mediaImports,
 		UI:                 webui.FS(),
 		Store:              w.store,
@@ -62,7 +62,8 @@ func (w *titand) wireAPI() error {
 		Docker:             w.containers,
 		AppProxy:           w.routes,
 		AppAccess:          w.appRights,
-		Nod:                w.nods,
+		KyceInstances:      w.kyceInstances(),
+		KyceManage:         w.kyceManage(),
 		Catalog:            w.appCatalog,
 		Terminal:           w.shells,
 		Viewer:             w.remoteView,
@@ -133,13 +134,7 @@ func (w *titand) wireAPI() error {
 		_ = w.handler.Close() // cleanup, best effort: nothing more can be done if it fails
 	})
 
-	w.startPersonalBroker(ctx)
-	// 1.83 (AP G): the monitoring rules of the personal Agent, once a
-	// minute in RAM; not in development mode (titand -dev asks no disks).
-	if !w.opts.dev {
-		w.background(func() { w.handler.RunPersonalMonitor(ctx) })
-	}
-
+	w.startRetire()
 	// Old Craft apps give way to the T-apps by themselves (PLAN 75-20).
 	w.background(func() { w.handler.RunCraftReplacement(ctx) })
 	// Watches that Home Assistant keeps putting its backups on the NAS.

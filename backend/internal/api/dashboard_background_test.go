@@ -5,13 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
 )
 
 func imageDigest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }

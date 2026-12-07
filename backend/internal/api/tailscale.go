@@ -2,10 +2,11 @@ package api
 
 import (
 	"errors"
-	"github.com/ra5on/TitanOS/backend/internal/plugins"
-	"github.com/ra5on/TitanOS/backend/internal/tailscale"
 	"log/slog"
 	"net/http"
+
+	"github.com/ra5on/TitanOS/backend/internal/plugins"
+	"github.com/ra5on/TitanOS/backend/internal/tailscale"
 )
 
 // tailscaleArea is the Tailscale plugin; an area with narrow dependencies

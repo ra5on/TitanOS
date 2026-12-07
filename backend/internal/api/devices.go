@@ -2,8 +2,9 @@ package api
 
 import (
 	"errors"
-	"github.com/ra5on/TitanOS/backend/internal/appdevices"
 	"net/http"
+
+	"github.com/ra5on/TitanOS/backend/internal/appdevices"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/pim/devices"

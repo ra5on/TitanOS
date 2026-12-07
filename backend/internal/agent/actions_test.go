@@ -48,28 +48,6 @@ func TestActionRightsMatrix(t *testing.T) {
 	}
 }
 
-func TestActionRightsCheck(t *testing.T) {
-	for _, bad := range []map[string]string{
-		{"mail.read": "ask"}, {"mail.read": "suggest"}, {"event.delete": "allow"}, {"event.delete": "suggest"},
-		{"mail.send": "deny"}, {"mail.print": "allow"}, {"event.create": "maybe"},
-	} {
-		if err := (Policy{Preset: PresetStandard, ActionRights: bad}).Check(); err == nil {
-			t.Errorf("%v accepted", bad)
-		}
-	}
-	ok := map[string]string{"mail.read": "deny", "mail.send": "allow", "event.delete": "ask", "task.complete": "suggest"}
-	if err := (Policy{Preset: PresetStandard, ActionRights: ok}).Check(); err != nil {
-		t.Error(err)
-	}
-	// Mail never under areas (1.12 refuses unknown areas when it saves).
-	if err := (Policy{Areas: map[string]string{AreaMail: ModeAllow}}).Check(); err == nil {
-		t.Error("areas.mail accepted")
-	}
-	if !ValidArea(AreaMail) {
-		t.Error("mail is no area for tools_load and agent_access")
-	}
-}
-
 // StricterAction never lets "suggest" or an unknown value fall to allow.
 func TestStricterAction(t *testing.T) {
 	cases := [][3]string{

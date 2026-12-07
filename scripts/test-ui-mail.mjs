@@ -775,10 +775,8 @@ try {
     );
     await sound(page, "users mail switch");
     await shot(page, "16-benutzer-freigabe-1440");
-    // Deleting the account names its T-Mail mailboxes (agent-data mailAccounts).
-    made.data.agentData = {
-      sam: { available: true, chats: 2, folder: false, mailAccounts: 2 },
-    };
+    // Deleting the account names its T-Mail mailboxes (account-data mailAccounts).
+    made.data.accountData = { sam: { mailAccounts: 2 } };
     await page.reload();
     await page.locator('[data-account="sam"]').first().click();
     await page

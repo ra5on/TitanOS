@@ -11,8 +11,8 @@
 	import SenderAvatar from './SenderAvatar.svelte';
 	import Dropdown from '../components/Dropdown.svelte';
 	import Icon from '../components/Icon.svelte';
-	import DocsFolderPicker from '../components/agent/features/DocsFolderPicker.svelte';
-	import { place } from '../features/docs.ts';
+	import ShareFolderPicker from '../components/ShareFolderPicker.svelte';
+	import { place } from '../share-folder.ts';
 	import { formatBytes } from '../format.ts';
 	import { apiErrorText, i18n, t } from '../i18n/index.svelte.ts';
 	import Confirm from '../nvr/Confirm.svelte';
@@ -595,7 +595,7 @@
 {/if}
 
 {#if saving}
-	<DocsFolderPicker
+	<ShareFolderPicker
 		title={t('mail.attachment.saveTitle', { name: saving.name })}
 		writable
 		onpick={saveTo}

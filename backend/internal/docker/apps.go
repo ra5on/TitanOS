@@ -647,9 +647,11 @@ func refuseViewerNetworks(compose string) error {
 		name = strings.TrimPrefix(strings.TrimPrefix(name, "container:"), "service:")
 		// 1.69 (PLAN §149): the networks of the Nods of the accounts, and
 		// network_mode "container:" naming one of their containers.
-		return strings.HasPrefix(name, "titanos-viewer") || strings.HasPrefix(name, "titanos-nod-") || strings.HasPrefix(name, "nod-workspace-titanos-") || strings.HasPrefix(name, "nod-browser-titanos-")
+		// The networks and containers of the Kyce instances (titanos-kyce-…).
+		return strings.HasPrefix(name, "titanos-viewer") || strings.HasPrefix(name, "titanos-nod-") || strings.HasPrefix(name, "nod-workspace-titanos-") || strings.HasPrefix(name, "nod-browser-titanos-") ||
+			strings.HasPrefix(name, "titanos-kyce-")
 	}
-	refuse := &InvalidComposeError{Detail: "networks named titanos-viewer… or titanos-nod-… belong to TitanOS"}
+	refuse := &InvalidComposeError{Detail: "networks named titanos-viewer…, titanos-nod-… or titanos-kyce-… belong to TitanOS"}
 	networks, _ := doc["networks"].(map[string]any)
 	for key, value := range networks {
 		if viewer(key) {

@@ -1,5 +1,7 @@
-// Exercise TitanOS's shipped WebAppView, host.js and Agent handoff. Only the
-// independently distributed editor's selection events and NAS API are fixtures.
+// Exercise TitanOS's shipped WebAppView, host.js and the Kyce handoff dialog.
+// Only the independently distributed editor's selection events and NAS API
+// are fixtures. (1.92: the old Agent's context hand-over is gone; opening the
+// account's Kyce instance itself is not exercised here.)
 import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -110,11 +112,6 @@ try {
           r.fulfill({ json: { agent: true } }),
         );
         await ctx.route("**/sw.js*", (r) => r.abort("blockedbyclient"));
-        if (process.env.UI_DEBUG)
-          ctx.on("request", (r) => {
-            if (/personal-agent\/contexts|\/agent\?context/.test(r.url()))
-              console.log(r.method(), r.url());
-          });
         await ctx.route("**/api/v1/cluster/nodes", (r) =>
           r.fulfill({
             json: { nodes: [], version: "fixture", manages: false },
@@ -123,8 +120,7 @@ try {
         const doc = (baseline ? "Bereiche." : "Angebot.") + ext,
           version = "b".repeat(64),
           time = "2026-10-23T09:02:00Z";
-        const root = "share/Documents",
-          entry = { name: doc, dir: false, modified: time, version, size: 4 };
+        const entry = { name: doc, dir: false, modified: time, version, size: 4 };
         await ctx.route("**/api/v1/webapps", (r) =>
           r.fulfill({
             json: baseline?.catalog || {
@@ -159,39 +155,6 @@ try {
             body: baseline
               ? await readFile(join(fixtureDir, doc))
               : Buffer.from("test"),
-          }),
-        );
-        let context;
-        await ctx.route("**/api/v1/personal-agent/contexts", async (r) => {
-          context = r.request().postDataJSON();
-          await r.fulfill({ status: 201, json: { id: "OfficeSelection" } });
-        });
-        await ctx.route(
-          "**/api/v1/personal-agent/contexts/OfficeSelection/consume",
-          (r) => r.fulfill({ json: context }),
-        );
-        await ctx.route("**/api/v1/personal-agent/state", (r) =>
-          r.fulfill({
-            json: {
-              chats: [],
-              jobs: [],
-              settings: {
-                theme: "system",
-                motion: "off",
-                colors: {},
-                rights: {},
-                notifications: {},
-              },
-              capabilities: [
-                {
-                  id: "office.inspect",
-                  title: "Auswahl prüfen",
-                  app: "files",
-                  effective: "auto",
-                  ceiling: "auto",
-                },
-              ],
-            },
           }),
         );
         if (!baseline)
@@ -248,25 +211,11 @@ try {
         const editor = page.frameLocator('iframe[data-webapp="' + id + '"]');
         if (!baseline) await editor.locator("#choose").click();
         const show = page.locator(".agent-strip button:visible"),
-          dlg = page.getByRole("dialog", { name: "Mit Agent bearbeiten" });
+          dlg = page.getByRole("dialog", { name: "Mit Kyce bearbeiten" });
         const apply = dlg.getByRole("button", {
-            name: "Auswahl im Agent öffnen",
+            name: "Auswahl in Kyce öffnen",
           }),
           close = dlg.getByRole("button", { name: "Schließen" });
-        // Wait for the destination Agent to render its source chips and finish
-        // loading before tearing down the frame. In WebKit, closing an active
-        // navigation can surface cancelled shell requests as access errors.
-        async function openSelection() {
-          const [reply] = await Promise.all([
-            page.waitForResponse((r) =>
-              r.url().includes("/contexts/OfficeSelection/consume"),
-            ),
-            apply.click(),
-          ]);
-          const receiver = reply.frame();
-          await receiver.locator('[data-guide="source-0"]').first().waitFor();
-          await receiver.waitForLoadState("networkidle");
-        }
         if (baseline) {
           await show.waitFor({ timeout: 60000 });
           if (nativeSelection) {
@@ -279,10 +228,6 @@ try {
               show,
               dlg,
               apply,
-              getContext: () => context,
-              root,
-              doc,
-              version,
               engine,
             });
             continue;
@@ -319,17 +264,7 @@ try {
             await dlg.getByLabel("Zellbereich").fill("B2");
           }
           if (ext === "docx") await dlg.getByLabel(label).fill("2");
-          await openSelection();
-          assert.equal(context?.sources.length, 1);
-          assert.equal(context.sources[0].kind, "office.region");
-          assert.equal(
-            context.sources[0].ref[
-              { docx: "paragraph", xlsx: "range", pdf: "page", pptx: "slide" }[
-                ext
-              ]
-            ],
-            { docx: "2", xlsx: "B2", pdf: "1", pptx: "1" }[ext],
-          );
+          assert.equal(await apply.isDisabled(), false);
           console.log(
             engine,
             width,
@@ -368,7 +303,6 @@ try {
             await dlg.getByLabel("Seite", { exact: true }).count(),
             0,
           );
-          assert.equal(context, undefined);
           if (process.env.UI_OUTPUT) {
             await mkdir(process.env.UI_OUTPUT, { recursive: true });
             await dlg.screenshot({
@@ -453,7 +387,6 @@ try {
           await dlg
             .getByText("Der Editor hat noch nicht geantwortet.")
             .waitFor();
-          assert.equal(context, undefined);
           await dlg
             .getByRole("button", { name: "Auswahl erneut prüfen" })
             .click();
@@ -466,7 +399,6 @@ try {
           });
           await apply.click();
           await dlg.getByText(/Die Auswahl hat sich geändert/).waitFor();
-          assert.equal(context, undefined);
           await close.click();
           // A document opened inside the editor no longer matches the snapshot
           // originally handed to it, even if the parent still shows the same filename.
@@ -507,18 +439,7 @@ try {
             ),
           });
         }
-        await openSelection();
-        assert.equal(context?.tool, "office.inspect");
-        assert.equal(context.sources.length, items.length);
-        for (const [index, item] of items.entries()) {
-          const src = context.sources[index];
-          assert.equal(src.kind, "office.region");
-          assert.equal(src.ref.root, root);
-          assert.equal(src.id, doc);
-          assert.equal(src.ref.version, version);
-          for (const [key, val] of Object.entries(item))
-            assert.equal(src.ref[key], String(val));
-        }
+        assert.equal(await apply.isDisabled(), false);
         console.log(
           engine,
           width,

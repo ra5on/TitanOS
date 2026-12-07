@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 
 	"slices"
@@ -150,26 +149,9 @@ func (s *Server) invitePlan(ctx context.Context, u auth.User, r pa.Request) (pa.
 		return p, "", out, errPersonalSource
 	}
 	cancel := r.Tool == "calendar.cancelInvite"
+	// Whether an invitation went out before shows in the event itself
+	// (the recipient is an attendee): inviteICS reads it there.
 	prior := false
-	if cancel {
-		err := s.personalTxn(u, false, func(ac *personalAccount) error {
-			for _, j := range ac.Jobs {
-				if j.Request.Tool != "calendar.invite" || j.Status != "done" || j.Result == nil || len(j.Result.Sources) != 1 {
-					continue
-				}
-				src := j.Result.Sources[0].Ref
-
-				if src["collection"] == ref["collection"] && src["object"] == ref["object"] && src["uid"] == v.UID && src["mailbox"] == args.Account && strings.EqualFold(src["organizer"], boxes[at].Email) && strings.EqualFold(src["recipient"], recipients[0].Addr) {
-					prior = true
-					break
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return p, "", out, err
-		}
-	}
 	ics, err := inviteICS(v, obj.Data, boxes[at].Email, boxes[at].SenderName, recipients[0].Addr, native.area.store.Zone(), cancel, prior)
 	if err != nil {
 		return p, "", out, err
@@ -194,47 +176,4 @@ func (s *Server) invitePlan(ctx context.Context, u auth.User, r pa.Request) (pa.
 	detail := map[string]any{"mailbox": boxes[at].Name, "senderName": from.Name, "organizer": from.Addr, "method": method, "uid": v.UID, "account": boxes[at].ID, "from": boxes[at].Email, "to": addrLines(recipients), "title": v.Title, "start": v.Start, "end": v.End, "timezone": v.Timezone, "location": v.Location, "etag": obj.ETag, "attachments": []string{"termin.ics"}}
 	p = pa.Preview{Title: title, Text: strings.Join([]string{strings.Join(addrLines([]tmail.Address{from}), "") + " → " + strings.Join(addrLines(recipients), ", "), body, "termin.ics"}, "\n"), Sources: []pa.Source{src}, Data: jsonPIM(detail)}
 	return p, boxes[at].ID, out, nil
-}
-func init() {
-	registerPersonalTools(func(s *Server) []personalTool {
-		p := personalPIM{s.pimDataArea(), store.Calendar, "calendar"}
-		allowed := func(u auth.User) error {
-			if err := p.available(u); err != nil {
-				return err
-			}
-			return (personalMailTools{s.opts.Mail, s.personalInfer}).allowed(u)
-		}
-		template := personalTool{ID: "calendar.invite", EffectKey: func(_ auth.User, _ pa.Request, p pa.Preview) string { return personalDigest(p.Data) }, SourceKinds: []string{"calendar"}, Title: "Zum Termin einladen", App: "calendar", Sensitive: true, Available: allowed, Check: func(ctx context.Context, u auth.User, r pa.Request) error {
-			if err := allowed(u); err != nil {
-				return err
-			}
-			return p.check(ctx, u, r)
-		},
-			Prepare: func(ctx context.Context, u auth.User, r pa.Request) (pa.Preview, error) {
-				v, _, _, err := s.invitePlan(ctx, u, r)
-				return v, err
-			},
-			Apply: func(ctx context.Context, u auth.User, r pa.Request, approved pa.Preview) (pa.Result, error) {
-				fresh, id, msg, err := s.invitePlan(ctx, u, r)
-				if err != nil {
-					return pa.Result{}, err
-				}
-				if !bytes.Equal(fresh.Data, approved.Data) {
-					return pa.Result{}, fmt.Errorf("%w: invitation changed since approval", pa.ErrNoEffect)
-				}
-				if err = ctx.Err(); err != nil {
-					return pa.Result{}, err
-				}
-				receipt, err := s.opts.Mail.Send(ctx, u.Name, id, msg)
-				noun := "Einladung"
-				if r.Tool == "calendar.cancelInvite" {
-					noun = "Absage"
-				}
-				return sentEvidence(receipt, err, fresh.Sources, noun)
-			}}
-		cancellation := template
-		cancellation.ID = "calendar.cancelInvite"
-		cancellation.Title = "Einladung absagen"
-		return []personalTool{template, cancellation}
-	})
 }

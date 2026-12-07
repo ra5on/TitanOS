@@ -61,14 +61,14 @@ export type Frame = 'window' | 'desktop' | 'phone' | 'bare';
 
 /**
  * PLAN 65: the frame around a page of a logged-in account. `known`: the path
- * belongs to a program of the desktop (or is the desktop itself); `agentApp`:
- * the KI-Agent as an app of its own; `agentAppMode`: installed as one.
- * Pages without a program (/welcome, unknown addresses), the agent app and
- * the test scripts get the bare frame: the page alone.
+ * belongs to a program of the desktop (or is the desktop itself); `ownApp`:
+ * a program as an app of its own (Notizen, §140); `ownAppMode`: installed as
+ * one. Pages without a program (/welcome, unknown addresses), such an app
+ * and the test scripts get the bare frame: the page alone.
  */
-export function frameFor(o: { known: boolean; agentApp: boolean; agentAppMode: boolean }): Frame {
+export function frameFor(o: { known: boolean; ownApp: boolean; ownAppMode: boolean }): Frame {
 	if (inWindow) return 'window';
 	if (mode.bare || !o.known) return 'bare';
-	if (mode.wide) return o.agentAppMode ? 'bare' : 'desktop';
-	return o.agentApp ? 'bare' : 'phone';
+	if (mode.wide) return o.ownAppMode ? 'bare' : 'desktop';
+	return o.ownApp ? 'bare' : 'phone';
 }

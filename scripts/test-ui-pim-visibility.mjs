@@ -8,8 +8,8 @@
 // T-Kalender and Kontakte stand in the menu, in the dock after pinning and
 // on the phone's home grid (390 px); opening shows the page, and since
 // -dev has no data volume the page says "nicht verfügbar", never an empty
-// list. The same check for T-Mail with and without its release and for the
-// KI-Agent switched on for the account and off again.
+// list. The same check for T-Mail with and without its release. (The old
+// KI-Agent, switched on per account, is gone in 1.92.)
 //
 // titand -dev with the web UI embedded (see BAU-API "Schritt 11/12"):
 //   (cd web && npm run build)
@@ -78,19 +78,10 @@ async function call(ctx, method, path, data) {
     `account ${USER}: ${made.status} ${JSON.stringify(made.body)}`,
   );
 }
-/** T-Mail's release and the KI-Agent for the plain account. */
-async function release({ mail, agent }) {
+/** T-Mail's release for the plain account. */
+async function release({ mail }) {
   const m = await call(owner, "PUT", `/users/${USER}/mail`, { enabled: mail });
   assert.equal(m.status, 200, `mail release: ${JSON.stringify(m.body)}`);
-  const settings = (await call(owner, "GET", "/agent/settings")).body;
-  const a = await call(owner, "PUT", "/agent/settings", {
-    ...settings,
-    enabled: agent,
-    ollama: settings.ollama || "http://127.0.0.1:1",
-    model: settings.model || "m",
-    users: agent ? [USER] : [],
-  });
-  assert.equal(a.status, 200, `agent: ${JSON.stringify(a.body)}`);
 }
 
 // ---- The browser: no stand-in for /services/state, ever ----
@@ -182,7 +173,6 @@ const PROGRAMS = {
   calendar: { label: "Kalender", path: "/calendar", pim: true },
   contacts: { label: "Kontakte", path: "/contacts", pim: true },
   mail: { label: "Mail", path: "/mail" },
-  agent: { label: "KI-Agent", path: "/agent" },
 };
 
 /** The page of a program as its window shows it. */
@@ -325,19 +315,19 @@ async function phone(shown, hidden, tag) {
 }
 
 try {
-  // 1. From the start: T-Kalender and Kontakte; T-Mail and the agent not.
-  await release({ mail: false, agent: false });
-  await desktop(["calendar", "contacts"], ["mail", "agent"], "start");
-  await phone(["calendar", "contacts"], ["mail", "agent"], "start");
-  // 2. T-Mail released and the agent on for the account.
-  await release({ mail: true, agent: true });
-  await desktop(["calendar", "contacts", "mail", "agent"], [], "released");
-  await phone(["calendar", "contacts", "mail", "agent"], [], "released");
+  // 1. From the start: T-Kalender and Kontakte; T-Mail not.
+  await release({ mail: false });
+  await desktop(["calendar", "contacts"], ["mail"], "start");
+  await phone(["calendar", "contacts"], ["mail"], "start");
+  // 2. T-Mail released for the account.
+  await release({ mail: true });
+  await desktop(["calendar", "contacts", "mail"], [], "released");
+  await phone(["calendar", "contacts", "mail"], [], "released");
   // 3. Taken back: gone again, T-Kalender and Kontakte stay.
-  await release({ mail: false, agent: false });
-  await desktop(["calendar", "contacts"], ["mail", "agent"], "taken-back");
+  await release({ mail: false });
+  await desktop(["calendar", "contacts"], ["mail"], "taken-back");
 } finally {
-  await release({ mail: false, agent: false }).catch(() => {});
+  await release({ mail: false }).catch(() => {});
   await browser.close();
   await owner.dispose();
 }
@@ -352,17 +342,17 @@ for (const a of stateAnswers) {
   assert.equal(a.body.contacts, true, JSON.stringify(a.body));
 }
 assert.ok(
-  stateAnswers.some((a) => a.body.mail === true && a.body.agent === true),
-  "mail and agent on with the release",
+  stateAnswers.some((a) => a.body.mail === true),
+  "mail on with the release",
 );
 assert.ok(
-  stateAnswers.some((a) => a.body.mail === false && a.body.agent === false),
-  "mail and agent off without",
+  stateAnswers.some((a) => a.body.mail === false),
+  "mail off without",
 );
 const relevant = errors.filter(
   (e) => !/Failed to load resource|net::ERR/.test(e),
 );
 assert.deepEqual(relevant, [], "no script errors");
 console.log(
-  "PASS T-Kalender, Kontakte, T-Mail and KI-Agent show as titand -dev says (menu, dock, phone; no volume: nicht verfügbar)",
+  "PASS T-Kalender, Kontakte and T-Mail show as titand -dev says (menu, dock, phone; no volume: nicht verfügbar)",
 );

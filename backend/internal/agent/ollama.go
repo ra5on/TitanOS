@@ -374,23 +374,6 @@ func Levels(t *Thinking) []string {
 	return out
 }
 
-// DefaultLevel is the level the model uses when think is not set.
-func DefaultLevel(t *Thinking) string {
-	if t == nil {
-		return ""
-	}
-	switch x := t.Default.(type) {
-	case string:
-		return x
-	case bool:
-		if x {
-			return "on"
-		}
-		return "off"
-	}
-	return ""
-}
-
 // ThinkValue turns a chosen level into the think field of a request. A
 // level the model does not list is not sent, so the model keeps its own
 // default instead of falling back silently to it.

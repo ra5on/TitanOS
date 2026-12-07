@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/ra5on/TitanOS/backend/internal/startup"
 	"log/slog"
 	"strings"
+
+	"github.com/ra5on/TitanOS/backend/internal/startup"
 
 	"github.com/ra5on/TitanOS/backend/internal/catalog"
 	"github.com/ra5on/TitanOS/backend/internal/diskwake"

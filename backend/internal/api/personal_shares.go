@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
-	"github.com/ra5on/TitanOS/backend/internal/files"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
 )
 
@@ -185,102 +183,4 @@ func (s *Server) personalShareLock(ctx context.Context, u auth.User, v pa.Settin
 	return context.WithValue(ctx, agentFolderLockKey{}, agentFolderLock(func(root, p string) bool {
 		return blocked(root, p) || outer != nil && outer(root, p)
 	}))
-}
-
-// personalSettingsOf reads the Agent settings of the account.
-func (s *Server) personalSettingsOf(u auth.User) pa.Settings {
-	var v pa.Settings
-	_ = s.personalTxn(u, false, func(a *personalAccount) error { v = a.Settings; return nil })
-	return v
-}
-
-type personalShareRow struct {
-	Root     string `json:"root"`
-	Name     string `json:"name"`
-	Kind     string `json:"kind"`
-	Writable bool   `json:"writable"`
-	Level    string `json:"level"`
-}
-
-type personalSharesView struct {
-	Shares    []personalShareRow `json:"shares"`
-	DocRoot   string             `json:"docRoot"`
-	DocPath   string             `json:"docPath"`
-	DocChosen bool               `json:"docChosen"`
-}
-
-func (s *Server) personalSharesView(u auth.User) personalSharesView {
-	v := s.personalSettingsOf(u)
-	out := personalSharesView{Shares: []personalShareRow{}}
-	for _, r := range s.toolEnv().fileRoots(u) {
-		if r.Kind == "stick" {
-			continue
-		}
-		out.Shares = append(out.Shares, personalShareRow{Root: r.ID, Name: r.Name, Kind: r.Kind, Writable: r.Writable, Level: personalShareLevel(v, r.ID)})
-	}
-	out.DocRoot, out.DocPath = s.personalDocFolder(u, v)
-	out.DocChosen = v.DocFolder != ""
-	return out
-}
-
-func (s *Server) personalShares(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.personalSharesView(currentUser(r)))
-}
-
-func (s *Server) personalSharesSet(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Shares  map[string]string `json:"shares"`
-		DocRoot *string           `json:"docRoot"`
-		DocPath string            `json:"docPath"`
-	}
-	if !readPersonalJSON(w, r, &in) {
-		return
-	}
-	u := currentUser(r)
-	known := map[string]files.Root{}
-	for _, root := range s.toolEnv().fileRoots(u) {
-		if root.Kind != "stick" {
-			known[root.ID] = root
-		}
-	}
-	for root, level := range in.Shares {
-		if _, ok := known[root]; !ok {
-			personalRespond(w, nil, errPersonalInvalid)
-			return
-		}
-		if _, ok := shareLevels[level]; !ok {
-			personalRespond(w, nil, errPersonalInvalid)
-			return
-		}
-	}
-	doc := ""
-	if in.DocRoot != nil && *in.DocRoot != "" {
-		root, ok := known[*in.DocRoot]
-		clean := strings.Trim(path.Clean("/"+in.DocPath), "/")
-		if !ok || !root.Writable || hiddenPath(clean) || len(clean) > 512 {
-			personalRespond(w, nil, errPersonalInvalid)
-			return
-		}
-		doc = root.ID + ":" + clean
-	}
-	err := s.personalTxn(u, true, func(a *personalAccount) error {
-		if in.Shares != nil {
-			next := map[string]string{}
-			for root, level := range in.Shares {
-				if level != shareRead { // read is the default; keep the file small
-					next[root] = level
-				}
-			}
-			a.Settings.Shares = next
-		}
-		if in.DocRoot != nil {
-			a.Settings.DocFolder = doc
-		}
-		return nil
-	})
-	if err != nil {
-		personalRespond(w, nil, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, s.personalSharesView(u))
 }

@@ -54,7 +54,7 @@
 		updateLine,
 	} from '#lib/settings-states.svelte.ts';
 	import { registerMenuCommands } from '#lib/menu-commands.svelte.ts';
-	import { openInProgram, opensElsewhere } from '#lib/agent/open.ts';
+	import { openInProgram, opensElsewhere } from '#lib/open-program.ts';
 	import NasPanel from './NasPanel.svelte';
 	import SettingsShortcuts from './SettingsShortcuts.svelte';
 

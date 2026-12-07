@@ -79,9 +79,7 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 		return narrowFrames(built(), sources)
 	}
 	cache := newUIFiles(ui)
-	agentIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(agentIndexHTML(ui)) })
 	notesIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(homeAppHTML(ui, notesHomeApp)) })
-	nodIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(homeAppHTML(ui, nodHomeApp)) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == assistPrefix || strings.HasPrefix(r.URL.Path, assistPrefix+"/") {
 			http.NotFound(w, r)
@@ -118,22 +116,8 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 			// otherwise the browser keeps an old UI after an update.
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Security-Policy", csp())
-			if name == "agent" || strings.HasPrefix(name, "agent/") {
-				if blob, err := agentIndex(); err == nil {
-					blob.serve(w, r)
-					return
-				}
-			}
 			if name == "notizen" || strings.HasPrefix(name, "notizen/") {
 				if blob, err := notesIndex(); err == nil {
-					blob.serve(w, r)
-					return
-				}
-			}
-			// 1.80: the account's own Nod as a page of its own (owner: "wie
-			// der Agent eine eigene /-Adresse"), also on the home screen.
-			if name == "nod" || strings.HasPrefix(name, "nod/") {
-				if blob, err := nodIndex(); err == nil {
 					blob.serve(w, r)
 					return
 				}
@@ -155,14 +139,6 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 		}
 		if cache.serve(w, r, name) {
 			return
-		}
-		// FileServer redirects index.html to the directory. For the
-		// embedded Kyce frame that would load the NAS shell recursively.
-		if name == "kyce/index.html" {
-			if data, err := fs.ReadFile(ui, name); err == nil {
-				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
-				return
-			}
 		}
 		files.ServeHTTP(w, r)
 	})
@@ -327,21 +303,6 @@ func isFile(fsys fs.FS, name string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// agentIndexHTML is index.html for the KI-Agent's pages (PLAN 59): iOS
-// takes the status bar of a home-screen app from the page as it loads, so
-// the agent's picture behind the status bar has to be in the HTML, not only
-// set by the page afterwards. Opened from a notification, the agent app
-// otherwise starts with an opaque bar and its view slides down.
-func agentIndexHTML(ui fs.FS) ([]byte, error) {
-	data, err := homeAppHTML(ui, agentHomeApp)
-	if err != nil {
-		return nil, err
-	}
-	data = bytes.Replace(data, []byte(`name="apple-mobile-web-app-status-bar-style" content="black"`), []byte(`name="apple-mobile-web-app-status-bar-style" content="black-translucent"`), 1)
-	data = bytes.Replace(data, []byte(`content="width=device-width, initial-scale=1"`), []byte(`content="width=device-width, initial-scale=1, viewport-fit=cover"`), 1)
-	return data, nil
-}
-
 // homeApp is what iOS takes from the HTML when a page goes on the home
 // screen: manifest, icon and name (1.78, owner 03.12.2026: TitanOS and the
 // Agent showed letters instead of their signs). They have to be in the
@@ -349,9 +310,7 @@ func agentIndexHTML(ui fs.FS) ([]byte, error) {
 type homeApp struct{ manifest, icon, title string }
 
 var (
-	agentHomeApp = homeApp{"/agent.webmanifest", "/icons/kyce-180.png", "Kyce"}
 	notesHomeApp = homeApp{"/notizen.webmanifest", "/icons/notes-180.png", "Notizen"}
-	nodHomeApp   = homeApp{"/nod.webmanifest", "/icons/nod-180.png", "Nod"}
 )
 
 // homeAppHTML is index.html with the home-screen links of app.

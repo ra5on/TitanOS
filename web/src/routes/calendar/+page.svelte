@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { loadPersonalDraft } from '#lib/personal-agent/pim.ts';
 	// 1.11: T-Kalender (docs/KALENDER.md, drafts 01–04, 07, 40–42). Without
 	// the data volume the page says "nicht verfügbar", never an empty grid.
 	// An event opens its details; "Neuer Termin" and "Bearbeiten" open
@@ -24,13 +23,10 @@
 	// and the reminders each a level of their own with "‹ Zurück"; "Heute",
 	// "Kalender", "Erinnerungen" and "Neuer Termin" (+, at the right) in the
 	// bar at the bottom. No dragging there; an event opens to be edited.
-	// The KI-Agent (1.13, with session.services.agent): its panel right of
-	// the content (a column of the frame) or, without room and compact, a
-	// sheet from below; open or not kept per device. The day shown (and an
-	// event asked about from its details) goes with each message as a
-	// reference, never its content. A draft of a reminder (?agentDraft=,
-	// "Öffnen und bearbeiten") opens the reminder dialog filled in, ticking
-	// one off asks first; nothing is saved without the person.
+	// Kyce (1.92, with session.services.kyce): its panel right of the
+	// content (a column of the frame) or, without room and compact, a sheet
+	// from below; open or not kept per device. An event or reminder asked
+	// about goes along as a reference, never its content.
 	//
 	// 1.15 (PLAN 115-5, drafts 33–39, owner 19 Nov 2026 "wie Apple Kalender";
 	// docs/KALENDER.md "1.15"): compact, the months run on while scrolling
@@ -42,7 +38,7 @@
 	// red line of now; a swipe goes to the next day or week. Floating opaque
 	// pills: on top "‹ 2026" (the year) or "‹ November" (back to the month)
 	// and views · search · new; below "Heute" and Kalender · Erinnerungen.
-	// The KI-Agent is in the ⋯ menu of the head (the command calendar.agent;
+	// Kyce is in the ⋯ menu of the head (the command calendar.agent;
 	// a narrow browser tab without that menu has it in the views' menu). Wide (from 620 px) the
 	// same language: the month's bars with titles fill the height, the day
 	// has the week strip, the week red circles and the red line of now.
@@ -122,11 +118,9 @@
 	import TaskSide from '#lib/pim/cal/TaskSide.svelte';
 	import { tasksByDay, type DueTask, type TaskList } from '#lib/pim/cal/tasks.ts';
 	import WeekView, { type TimedChange } from '#lib/pim/cal/WeekView.svelte';
-	import { loadTask, setTaskDone, type Task } from '#lib/pim/cal/tasks.ts';
-	import AgentPanel from '#lib/personal-agent/PIMPanel.svelte';
-	import { pimSelection } from '#lib/personal-agent/pim.ts';
-	import AgentSheet from '#lib/components/agent/BottomSheet.svelte';
-	import { type AgentDraft } from '#lib/agent/drafts.ts';
+	import AgentPanel from '#lib/kyce-app/KyceSourcesPanel.svelte';
+	import { pimSelection } from '#lib/kyce-app/sources.ts';
+	import AgentSheet from '#lib/components/BottomSheet.svelte';
 	import { session } from '#lib/session.svelte.ts';
 
 	type View = 'month' | 'week' | 'day' | 'list' | 'year' | 'search';
@@ -191,7 +185,6 @@
 	let taskDialog = $state<{
 		task?: Pick<DueTask, 'list' | 'id'>;
 		due?: string;
-		draft?: Record<string, unknown>;
 	} | null>(null);
 	let said = $state('');
 	const announce = (text: string) => (said = said === text ? text + ' ' : text);
@@ -421,8 +414,8 @@
 		ontaskdone: (task: DueTask) => void tasks.toggleDone(task),
 	};
 
-	// ---- The KI-Agent's panel (1.13) ----
-	const withAgent = $derived(!!session.services.agent);
+	// ---- Kyce's panel (1.92) ----
+	const withAgent = $derived(!!session.services.kyce);
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {
@@ -556,26 +549,12 @@
 		void level;
 		void data.error;
 		void moveError;
-		void draftNote;
 		void data.shown.kind;
 		measure();
 		addEventListener('resize', measure);
 		return () => removeEventListener('resize', measure);
 	});
 
-	// ---- Drafts of the KI-Agent (?agentDraft=, also while the page is open) ----
-	let draftSeen = '';
-	let draftNote = $state('');
-	let taskDraft = $state<AgentDraft | null>(null);
-	let doneAsk = $state<{ task: Task; done: boolean } | null>(null);
-	let doneBusy = $state(false);
-	let doneError = $state('');
-	$effect(() => {
-		const param = page.url.searchParams.get('personalDraft') ?? '';
-		if (!param || param === draftSeen) return;
-		draftSeen = param;
-		untrack(() => void takeDraft(param));
-	});
 	let openedTask = '';
 	$effect(() => {
 		const list = page.url.searchParams.get('list'),
@@ -585,72 +564,6 @@
 			taskDialog = { task: { list, id } };
 		}
 	});
-	async function takeDraft(param: string) {
-		draftNote = '';
-		const d = await loadPersonalDraft(param);
-		// Out of the address: a reload or the way back does not open it again.
-		const q = new URLSearchParams(page.url.search);
-		q.delete('personalDraft');
-		await goto(`/calendar${q.size ? '?' + q : ''}`, { replace: true, reset: false });
-		draftSeen = '';
-		if (d?.app === 'calendar' && d.kind === 'event') {
-			openEventWindow(`/calendar/event?personalDraft=${encodeURIComponent(param)}&back=/calendar`);
-			return;
-		}
-		if (d?.app !== 'tasks' || (d.kind !== 'task' && d.kind !== 'complete')) {
-			draftNote = d ? t('agentpim.draft.foreign') : t('agentpim.draft.gone');
-			return;
-		}
-		taskDraft = d;
-	}
-	// The dialog once the lists are there (its list is chosen from them).
-	$effect(() => {
-		const d = taskDraft;
-		if (!d || !tasks.ready) return;
-		untrack(() => {
-			taskDraft = null;
-			void showTaskDraft(d);
-		});
-	});
-	async function showTaskDraft(d: AgentDraft) {
-		const f = d.fields;
-		const list = typeof f.list === 'string' ? f.list : '';
-		const id = typeof f.id === 'string' ? f.id : '';
-		if (d.kind === 'task') {
-			detail = null;
-			taskDialog = list && id ? { task: { list, id }, draft: f } : { draft: f };
-			return;
-		}
-		if (!list || !id) {
-			draftNote = t('agentpim.draft.gone');
-			return;
-		}
-		try {
-			doneError = '';
-			doneAsk = { task: await loadTask(list, id), done: f.done !== false };
-		} catch (err) {
-			draftNote = apiErrorText(err);
-		}
-	}
-	async function confirmDone() {
-		if (!doneAsk) return;
-		const { task, done } = doneAsk;
-		doneBusy = true;
-		try {
-			await setTaskDone(task, done);
-			doneAsk = null;
-			announce(
-				done
-					? t('agentpim.draft.doneSaid', { title: task.title })
-					: t('agentpim.draft.openSaid', { title: task.title }),
-			);
-			tasks.refresh();
-		} catch (err) {
-			doneError = apiErrorText(err);
-		} finally {
-			doneBusy = false;
-		}
-	}
 </script>
 
 <PageHead {title} />
@@ -814,14 +727,6 @@
 			{t('calendar.birthdaysUnavailable')}
 		</p>{/if}
 	{#if allHidden}<p class="muted msg">{t('calendar.allHidden')}</p>{/if}
-	{#if draftNote}
-		<p class="muted msg draft-note" role="status">
-			{draftNote}
-			<button type="button" class="btn btn-sm" onclick={() => (draftNote = '')}
-				>{t('common.close')}</button
-			>
-		</p>
-	{/if}
 {/snippet}
 
 {#snippet taskLevel()}
@@ -954,12 +859,7 @@
 	{rail}
 	sideFoot={compact ? undefined : foot}
 	bar={compact ? undefined : bar}
-	notices={data.error ||
-	moveError ||
-	data.truncated ||
-	data.birthdaysUnavailable ||
-	allHidden ||
-	draftNote
+	notices={data.error || moveError || data.truncated || data.birthdaysUnavailable || allHidden
 		? notices
 		: undefined}
 	list={compact && data.shown.kind === 'ready' ? taskLevel : undefined}
@@ -1135,40 +1035,11 @@
 	<TaskDialog
 		task={taskDialog.task}
 		due={taskDialog.due}
-		draft={taskDialog.draft}
 		lists={tasks.lists.filter((l) => !l.readOnly || l.id === taskDialog?.task?.list)}
 		list={tasks.chosen}
 		onclose={() => (taskDialog = null)}
 		onchanged={() => tasks.refresh()}
 	/>
-{/if}
-{#if doneAsk}
-	{@const d = doneAsk}
-	<Dialog
-		title={d.done
-			? t('agentpim.draft.doneTitle', { title: d.task.title })
-			: t('agentpim.draft.openTitle', { title: d.task.title })}
-		locked={doneBusy}
-		onclose={() => (doneAsk = null)}
-	>
-		<p class="lead">{t('agentpim.draft.doneText')}</p>
-		{#if doneError}<p class="notice-error" role="alert">{doneError}</p>{/if}
-		<div class="dialog-actions">
-			<button type="button" class="btn" disabled={doneBusy} onclick={() => (doneAsk = null)}
-				>{t('common.cancel')}</button
-			>
-			<button
-				type="button"
-				class="btn btn-primary"
-				disabled={doneBusy}
-				data-done-confirm
-				onclick={() => void confirmDone()}
-				><Icon name="check" size={15} />{d.done
-					? t('agentpim.draft.doneConfirm')
-					: t('agentpim.draft.openConfirm')}</button
-			>
-		</div>
-	</Dialog>
 {/if}
 {#snippet agentAside()}
 	<AgentPanel app="calendar" sources={agentSources} onclose={() => setAgent(false)} />
@@ -1293,12 +1164,6 @@
 	:global(.calendar) .agent-toggle[aria-pressed='true'] {
 		background: color-mix(in srgb, var(--accent) 12%, transparent);
 		color: var(--text);
-	}
-	.draft-note {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-2);
 	}
 	.cbar {
 		display: flex;

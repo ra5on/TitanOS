@@ -66,8 +66,9 @@ func (a tokensArea) bearerAccess(next http.Handler) http.Handler {
 		// WebDAV checks its own Basic sign-in (webdav.go), CalDAV and
 		// CardDAV the device passwords (davsync, any header: a token there
 		// gets its 401 challenge), the MCP server its token (mcp.go),
-		// Assist the key of Home Assistant (agent_assist.go).
-		if header == "" || davsyncPath(r) || r.URL.Path == davPrefix || strings.HasPrefix(r.URL.Path, davPrefix+"/") || r.URL.Path == mcpPath || AssistPath(r.URL.Path) {
+		// Assist the key of Home Assistant (agent_assist.go), a Kyce instance
+		// its own token (kyce_app_api.go).
+		if header == "" || davsyncPath(r) || r.URL.Path == davPrefix || strings.HasPrefix(r.URL.Path, davPrefix+"/") || r.URL.Path == mcpPath || AssistPath(r.URL.Path) || kyceAppPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -122,3 +123,7 @@ func (a tokensArea) handleTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
+
+// RevokeToken takes back an API token of an account (titand's cleanup of
+// removed features, package retire).
+func (s *Server) RevokeToken(user, id string) error { return s.tokens.Revoke(user, id) }

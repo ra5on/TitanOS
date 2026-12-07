@@ -39,18 +39,6 @@ func (w *titand) wireViewer() error {
 		}
 		return route.Port, route.Scheme, true
 	}
-	// 1.72: an account's Nod in its window like any app (wireNod runs
-	// later; asked only when a view starts).
-	w.remoteView.Personal = func(app string) (viewer.Personal, bool) {
-		if w.nods == nil {
-			return viewer.Personal{}, false
-		}
-		v, ok := w.nods.View(app)
-		if !ok {
-			return viewer.Personal{}, false
-		}
-		return viewer.Personal{Owner: v.Owner, Container: v.Container, Port: v.Port, Host: v.Host, Bearer: v.Bearer, Running: v.Running}, true
-	}
 	if err := w.remoteView.Load(); err != nil {
 		slog.Warn("remote view settings not readable from /config", "err", err)
 	}
