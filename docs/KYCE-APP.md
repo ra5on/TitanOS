@@ -119,3 +119,43 @@ In derselben Version, in der die Schnittstelle kommt:
    - UI-Test `test-ui-192.mjs` ersetzt `test-ui-personal-agent.mjs`
 4. **Kyce 0.24:** Server-Image im Katalog, Handy koppelt mit der Instanz.
 5. Danach Stufe 1 auf dieser Grundlage: Rechner, Übersetzen, Routinen, Daumen runter, Dokumente.
+
+## Übernahme: alles, was der alte Agent konnte (Besitzer 07.12.2026: „Alles kann Kyce“)
+
+Bestand vom 07.12.2026 (Grundlage: die Dateien `personal_*`, `agent_*`, `kyce*` und die Kyce-App). Der alte Agent wird erst gelöscht, wenn alles hier erledigt ist.
+
+1. **v1-Werkzeuge ergänzen:**
+   - `activity_log`, `monitoring_history`, `capacity_forecast`, `nvr_events`
+   - `mail_reply`, Lesen von Mail-Anhängen (PDF), `calendar_invite`
+   - Office: Dokument, Tabelle, Präsentation, Bereich, Prüfen, Kopieren, Vergleichen, PDF zusammenführen
+   - Fotos (Immich), HA-Automationen, HA-Skripte, HA-Statistik
+   - `mail_digest` mit Cursor
+2. **Ereignis-Strom ausbauen:** neue Mail (Mailbeobachtung), fällige Erinnerung, Freigabe geändert, Alarme der Überwachung, Kalender, Home Assistant.
+3. **Von TitanOS zur Instanz weiterleiten:**
+   - Seitenleisten in Mail, Kalender, Kontakte und Notizen, mit Entwürfen
+   - Office-Übergabe, „Mit Kyce öffnen“ im Dateimanager
+   - „Kyce fragen“ in der Glocke, Widget mit Status
+   - Das Antworten im Mail-Schreiben läuft heute über einen Agent-Auftrag und muss vorher nach T-Mail selbst.
+4. **Dienste, die ohne Agent in titand bleiben:**
+   - Messwerte im Minutentakt und die Regel-Engine (Hysterese, Abkühlzeit), deren Alarme in den Strom gehen
+   - Piper und Whisper für die Instanz
+   - Office-Erzeugung
+   - HA Assist (Ollama-Fassade, die an die Instanz weiterleitet)
+   - Admin-Schalter „externe KI mit NAS-Daten“
+5. **Verwaltung der Instanz:**
+   - Not-Aus mit Route und Oberfläche
+   - Protokoll mit Lesezugriffen, Ablehnungen und Hash-Kette
+   - Tageslimit für gesendete Mails
+   - Oberflächen für Rechte, eigene Wahl, Freigaben und die Stufen je Freigabe
+6. **In Kyce bauen:**
+   - alle Wiederholungsarten von Aufgaben, Lauf-Journal mit Eskalation, Vorlagen, Skills, Überwachungsregeln
+   - Belegprüfung, Zusammenfassen langer Chats, Dokumenten-Gedächtnis mit Fristen, Medien
+   - Ruhezeiten und Push-Bündelung, kein Push bei offenem Fenster
+7. **Alten Spiegel `/api/v1/kyce/*` ersetzen:** Das Handy koppelt mit der Instanz statt mit titand. Das betrifft Aufträge ans Handy, Chat-Abgleich und Modell.
+
+Entfällt:
+- Clusterknoten im Agenten
+- Snapshot vor Änderungen
+- Gedächtnis-Spiegel
+
+Ransomware-Wächter und Notfallhandbuch sind NAS-Funktionen. Sie laufen heute nicht und kommen, wenn gewünscht, als eigene TitanOS-Funktion.
