@@ -165,7 +165,10 @@ type kyceAccountRights struct {
 }
 
 type kyceAppSettings struct {
-	Models   kyceModels                   `json:"models"`
+	Models kyceModels `json:"models"`
+	// Assist is the account whose Kyce answers Home Assistant's
+	// questions (owner 07.12.2026: HA Assist goes to Kyce); "" none.
+	Assist   string                       `json:"assist,omitempty"`
 	Accounts map[string]kyceAccountRights `json:"accounts,omitempty"`
 }
 
@@ -385,21 +388,36 @@ func (s *Server) kyceModelsFor(u auth.User) kyceModels {
 func (s *Server) kyceAppSettingsRoute(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPut {
 		var body struct {
-			Models kyceModels `json:"models"`
+			Models *kyceModels `json:"models"`
+			Assist *string     `json:"assist"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
-		if !body.Models.valid() {
+		if body.Models != nil && !body.Models.valid() {
 			writeError(w, http.StatusBadRequest, "invalid_kyce_models", "invalid models")
 			return
 		}
-		if err := s.kyceAppSave(func(v *kyceAppSettings) { v.Models = body.Models }); err != nil {
+		if body.Assist != nil && *body.Assist != "" {
+			if _, ok := s.opts.Users.Get(*body.Assist); !ok {
+				writeError(w, http.StatusBadRequest, "user_not_found", "no such account")
+				return
+			}
+		}
+		if err := s.kyceAppSave(func(v *kyceAppSettings) {
+			if body.Models != nil {
+				v.Models = *body.Models
+			}
+			if body.Assist != nil {
+				v.Assist = *body.Assist
+			}
+		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": s.kyceApp().Models, "areas": kyceAreas})
+	v := s.kyceApp()
+	writeJSON(w, http.StatusOK, map[string]any{"models": v.Models, "assist": v.Assist, "areas": kyceAreas})
 }
 
 type kyceAccountView struct {

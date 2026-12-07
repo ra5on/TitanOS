@@ -61,10 +61,10 @@ const KindCA = "titanos-ca"
 var ErrNoCA = errors.New("tlscert: no certificate authority")
 
 type authority struct {
-	mu     sync.Mutex
-	cert   *x509.Certificate
-	key    *ecdsa.PrivateKey
-	failed bool
+	mu       sync.Mutex
+	cert     *x509.Certificate
+	key      *ecdsa.PrivateKey
+	failed   bool
 	ui       leafSlot
 	apps     leafSlot
 	internal leafSlot

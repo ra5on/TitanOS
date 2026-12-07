@@ -19,6 +19,7 @@ type fakeKyce struct {
 	calls     []string
 	installed map[string]string // account → who stopped ("" none)
 	ready     error
+	endpoint  string
 }
 
 func (f *fakeKyce) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
@@ -86,6 +87,14 @@ func (f *fakeKyce) Remove(a string) error {
 	return nil
 }
 func (f *fakeKyce) Forget(a string) { f.log("forget " + a) }
+func (f *fakeKyce) Endpoint(a string) (string, string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if by, ok := f.installed[a]; !ok || by != "" || f.endpoint == "" {
+		return "", "", false
+	}
+	return f.endpoint, "proxy-secret", true
+}
 
 func (f *fakeKyce) count(prefix string) int {
 	f.mu.Lock()

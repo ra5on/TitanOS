@@ -96,7 +96,7 @@ Zugang nur mit dem Token der Instanz (Bearer), nicht mit einer Browsersitzung un
 - **Nachrichten am Handy** (WhatsApp, SMS, Anrufe): Im Modus „Über TitanOS“ ist das ein eigener Bereich in TitanOS mit Lesen und Senden. Eigenständig regelt es die App.
 - **Rechte am Handy:** Die Kyce-App hat dasselbe Rechtemodell: Bereich mal Tätigkeit, jeweils Auto, Nachfragen oder Nie. Gekoppelt kommt es aus TitanOS (`GET v1/account` und die eigene Wahl). Die App zeigt es dann nur an und führt zu Einstellungen › Kyce in TitanOS. Eigenständig stellt man es in der App selbst ein, mit denselben Werten ab Werk.
 - **Cloud-KI** mit NAS-Daten gibt es nur per Admin-Schalter je Konto, ab Werk aus.
-- **HA Assist:** TitanOS bietet Home Assistant eine Assist-Schnittstelle und gibt die Sprachbefehle an die Kyce-Instanz des gewählten Kontos weiter.
+- **HA Assist:** TitanOS bietet Home Assistant eine Assist-Schnittstelle und gibt die Sprachbefehle an die Kyce-Instanz des gewählten Kontos weiter (Einstellungen › Kyce › Home Assistant, ab Werk niemand). Vertrag: `POST http://<instanz>:8080/titan/v1/assist` mit `Authorization: Bearer <KYCE_PROXY_SECRET>`, Anfrage `{"text","from":"homeassistant"}`, Antwort `{"text"}`, Zeitlimit 45 s. Antwortet die Instanz nicht, sagt Assist das in einem gesprochenen Satz; der alte Agent springt nicht ein.
 - **Ein Release:** Alles kommt auf einmal: Kyce-App, Server-Image, Entfernen von altem Agent, Nod und Altdaten. Der allgemeine Schutz gegen ändernde Anfragen von App-Subdomains besteht schon: `http.CrossOriginProtection` liegt vor allen Routen (`api.go`) und lehnt `Sec-Fetch-Site: same-site` ebenso ab wie fremde Seiten (`TestSameSitePagesChangeNothing`). Die Kyce-Personenrouten verlangen zusätzlich einen passenden `Origin` (`kyceFromTitanOS`).
 
 ## Grenzen
@@ -173,7 +173,7 @@ Bestand vom 07.12.2026 (Grundlage: die Dateien `personal_*`, `agent_*`, `kyce*` 
    - Messwerte im Minutentakt und die Regel-Engine (Hysterese, Abkühlzeit), deren Alarme in den Strom gehen
    - Piper und Whisper für die Instanz
    - Office-Erzeugung
-   - HA Assist (Ollama-Fassade, die an die Instanz weiterleitet)
+   - HA Assist (Ollama-Fassade, die an die Instanz weiterleitet): erledigt
    - Admin-Schalter „externe KI mit NAS-Daten“
 5. **Verwaltung der Instanz:**
    - Not-Aus mit Route und Oberfläche

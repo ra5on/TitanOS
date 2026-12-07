@@ -76,10 +76,29 @@
 	});
 	$effect(() => {
 		if (!admin) return;
+		api.get<{ models: Models; assist?: string }>('/kyce-app/settings').then((v) => {
+			models = v.models ?? emptyModels();
+			assist = v.assist ?? '';
+		}, fail);
 		api
-			.get<{ models: Models }>('/kyce-app/settings')
-			.then((v) => (models = v.models ?? emptyModels()), fail);
+			.get<{ name: string }[]>('/users')
+			.then((v) => (accounts = (v ?? []).map((a) => a.name)), fail);
 	});
+	// Whose Kyce answers Home Assistant's questions ("" none).
+	let assist = $state(''),
+		accounts = $state<string[]>([]);
+	async function saveAssist(next: string) {
+		busy = true;
+		error = '';
+		try {
+			assist =
+				(await api.put<{ assist?: string }>('/kyce-app/settings', { assist: next })).assist ?? '';
+		} catch (e) {
+			fail(e);
+		} finally {
+			busy = false;
+		}
+	}
 	async function saveModels(next: Models) {
 		busy = true;
 		error = '';
@@ -221,6 +240,20 @@
 		desc={t('kyceapp.instances.intro')}
 	>
 		<KyceInstances onerror={(text) => (error = text)} />
+	</SettingGroup>
+	<SettingGroup id="kyce-assist" title={t('kyceapp.assist')} desc={t('kyceapp.assist.intro')}>
+		<SettingRow icon="home" title={t('kyceapp.assist.account')}>
+			<select
+				class="field"
+				value={assist}
+				disabled={busy}
+				aria-label={t('kyceapp.assist.account')}
+				onchange={(e) => void saveAssist(e.currentTarget.value)}
+			>
+				<option value="">{t('kyceapp.assist.none')}</option>
+				{#each accounts as name (name)}<option value={name}>{name}</option>{/each}
+			</select>
+		</SettingRow>
 	</SettingGroup>
 {/if}
 

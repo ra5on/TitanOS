@@ -295,6 +295,10 @@ func (s *Server) assistAnswer(ctx context.Context, question string) string {
 	if question == "" || len(question) > maxAgentMessage {
 		return "Ich habe keine Frage verstanden."
 	}
+	// 1.92: the Kyce of the account the administrator chose answers.
+	if answer, ok := s.kyceAssist(ctx, question); ok {
+		return answer
+	}
 	user, ok := s.assistProfile()
 	if !ok {
 		return "Der KI-Agent ist für Home Assistant nicht eingerichtet."

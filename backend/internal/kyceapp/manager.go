@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -927,6 +929,20 @@ func (m *Manager) halt(account string) bool {
 		return false
 	}
 	return true
+}
+
+// Endpoint is how titand itself reaches the running instance of an
+// account (Home Assistant's questions): its address in the instance's
+// network and the secret the proxy sends. ok is false unless it runs.
+func (m *Manager) Endpoint(account string) (base, secret string, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, listed := m.listed[account]
+	r, st := m.runs[account], m.states[account]
+	if !listed || l.Stopped != "" || r == nil || r.state != "running" || r.addr == "" || st == nil || st.ProxySecret == "" {
+		return "", "", false
+	}
+	return "http://" + net.JoinHostPort(r.addr, strconv.Itoa(UIPort)), st.ProxySecret, true
 }
 
 // publish hands the names of the running instances to the app proxy.

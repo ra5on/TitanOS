@@ -27,6 +27,9 @@ type KyceManager interface {
 	Stop(account, by string) error
 	Remove(account string) error
 	Forget(account string)
+	// Endpoint is titand's own way to the running instance (Home
+	// Assistant's questions): base address and the proxy's secret.
+	Endpoint(account string) (base, secret string, ok bool)
 }
 
 // kyceManageArea holds what the management routes need.

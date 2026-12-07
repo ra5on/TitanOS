@@ -93,5 +93,9 @@
 	"kyceapp.panel.title": "Kyce",
 	"kyceapp.panel.tab": "Open in a new tab",
 	"kyceapp.panel.stopped": "Your Kyce is not running. Start it in Settings › Kyce.",
-	"kyceapp.panel.noFrame": "Kyce cannot be shown here because TitanOS is not reached by its name right now. Open it in a tab of its own."
+	"kyceapp.panel.noFrame": "Kyce cannot be shown here because TitanOS is not reached by its name right now. Open it in a tab of its own.",
+	"kyceapp.assist": "Home Assistant",
+	"kyceapp.assist.intro": "Questions from Home Assistant Assist (the “Ollama” integration with TitanOS) are answered by this account's Kyce, with its rights.",
+	"kyceapp.assist.account": "Kyce of",
+	"kyceapp.assist.none": "Nobody (as before)"
 }
