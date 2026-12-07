@@ -123,7 +123,7 @@
 	import MergeView from '#lib/pim/con/MergeView.svelte';
 	import SuggestionRow from '#lib/pim/con/SuggestionRow.svelte';
 	import { contactDraftForm, type AgentDraft } from '#lib/agent/drafts.ts';
-	import AgentPanel from '#lib/personal-agent/PIMPanel.svelte';
+	import AgentPanel from '#lib/kyce-app/KyceSourcesPanel.svelte';
 	import { pimSelection } from '#lib/personal-agent/pim.ts';
 	import AgentSheet from '#lib/components/agent/BottomSheet.svelte';
 	import { shellOfError, type ShellState } from '#lib/pim/shell.ts';
@@ -930,7 +930,7 @@
 	let transfer = $state(false);
 
 	// ---- The KI-Agent's panel (1.13) ----
-	const withAgent = $derived(!!session.services.agent);
+	const withAgent = $derived(!!session.services.kyce);
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {

@@ -24,6 +24,8 @@ export const emptyModels = (): Models => ({
 /** A Kyce instance as the manager reports it (kyceapp.Status). */
 export type Instance = {
 	account: string;
+	/** The app name of the instance on the app proxy (its window). */
+	app?: string;
 	state: string;
 	error?: string;
 	stopped?: '' | 'admin' | 'person';

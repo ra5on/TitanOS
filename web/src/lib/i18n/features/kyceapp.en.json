@@ -89,5 +89,9 @@
 	"kyceapp.instance.state.stopped": "Stopped",
 	"kyceapp.instance.state.locked": "Account locked",
 	"kyceapp.instance.state.removing": "Removing",
-	"kyceapp.instance.state.failed": "Error"
+	"kyceapp.instance.state.failed": "Error",
+	"kyceapp.panel.title": "Kyce",
+	"kyceapp.panel.tab": "Open in a new tab",
+	"kyceapp.panel.stopped": "Your Kyce is not running. Start it in Settings › Kyce.",
+	"kyceapp.panel.noFrame": "Kyce cannot be shown here because TitanOS is not reached by its name right now. Open it in a tab of its own."
 }

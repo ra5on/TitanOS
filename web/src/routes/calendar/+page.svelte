@@ -123,7 +123,7 @@
 	import { tasksByDay, type DueTask, type TaskList } from '#lib/pim/cal/tasks.ts';
 	import WeekView, { type TimedChange } from '#lib/pim/cal/WeekView.svelte';
 	import { loadTask, setTaskDone, type Task } from '#lib/pim/cal/tasks.ts';
-	import AgentPanel from '#lib/personal-agent/PIMPanel.svelte';
+	import AgentPanel from '#lib/kyce-app/KyceSourcesPanel.svelte';
 	import { pimSelection } from '#lib/personal-agent/pim.ts';
 	import AgentSheet from '#lib/components/agent/BottomSheet.svelte';
 	import { type AgentDraft } from '#lib/agent/drafts.ts';
@@ -422,7 +422,7 @@
 	};
 
 	// ---- The KI-Agent's panel (1.13) ----
-	const withAgent = $derived(!!session.services.agent);
+	const withAgent = $derived(!!session.services.kyce);
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {

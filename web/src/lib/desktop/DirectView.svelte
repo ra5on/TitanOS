@@ -18,9 +18,12 @@
 		title,
 		onfallback,
 		splash,
+		next = '',
 	}: {
 		app: string;
 		title: string;
+		/** A page of the app to open after the gate (Kyce: /?ctx=…). */
+		next?: string;
 		onfallback: () => void;
 		splash?: Snippet;
 	} = $props();
@@ -55,7 +58,10 @@
 		clearTimeout(timer);
 		ready = false;
 		api
-			.post<{ url: string }>(`/apps/${encodeURIComponent(app)}/window?direct=1`)
+			.post<{ url: string }>(
+				`/apps/${encodeURIComponent(app)}/window?direct=1` +
+					(next ? '&next=' + encodeURIComponent(next) : ''),
+			)
 			.then((res) => {
 				if (gone) return;
 				const url = new URL(res.url);
