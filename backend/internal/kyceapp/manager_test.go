@@ -24,6 +24,8 @@ type fakeEngine struct {
 	mu      sync.Mutex
 	calls   []string
 	running map[string]bool
+	// images: the image each project's compose file named at its last up.
+	images map[string]string
 	// wrongImage: the container runs another image than pinned.
 	wrongImage bool
 }
@@ -56,14 +58,23 @@ func (f *fakeEngine) ImageID(_ context.Context, ref string) (string, error) {
 }
 func (f *fakeEngine) Compose(_ context.Context, project, file string, args ...string) ([]byte, error) {
 	f.log("compose " + project + " " + args[0])
+	data, _ := os.ReadFile(file)
+	var doc struct {
+		Services map[string]struct {
+			Image string `json:"image"`
+		} `json:"services"`
+	}
+	_ = json.Unmarshal(data, &doc)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.running == nil {
 		f.running = map[string]bool{}
+		f.images = map[string]string{}
 	}
 	switch args[0] {
 	case "up":
 		f.running[project] = true
+		f.images[project] = doc.Services["kyce"].Image
 	case "stop", "down":
 		f.running[project] = false
 	}
@@ -83,11 +94,10 @@ func (f *fakeEngine) Container(_ context.Context, name, network string) (Contain
 	if !f.running[name] {
 		return Container{}, nil
 	}
-	image := "sha256:id-of-" + digestA
+	image := "sha256:id-of-" + f.images[name]
 	if f.wrongImage {
 		image = "sha256:something-else"
 	}
-	// The fake's image ID follows the last installed digest (see fixture).
 	return Container{Exists: true, Running: true, Image: image, Address: "172.30.0.2"}, nil
 }
 
@@ -391,22 +401,108 @@ func TestKyceDigestPinning(t *testing.T) {
 		t.Error("token changed while the catalog was empty")
 	}
 	f.image = digestB
-	f.engine.wrongImage = false
 	if err := f.m.Install("anna"); err != nil {
 		t.Fatal(err)
 	}
-	// The fake runs digestA's image ID: the update to B is refused as a
-	// wrong image, and the token is revoked.
-	f.wait(t, "anna", "failed")
+	// The update runs B with a new token; the old one ends.
+	if s := f.wait(t, "anna", "running"); s.Image != digestB || s.Update {
+		t.Errorf("status %+v", s)
+	}
+	fresh := f.token(t, "anna")
+	if fresh == old {
+		t.Fatal("same token for a new digest")
+	}
 	if _, _, _, ok := f.m.Lookup(old); ok {
 		t.Error("old token works after the digest changed")
 	}
-	if s, _ := f.m.Status("anna"); s.Error != "image" {
-		t.Errorf("status %+v", s)
+	if _, _, _, ok := f.m.Lookup(fresh); !ok {
+		t.Error("new token does not work")
 	}
 	compose, _ := os.ReadFile(filepath.Join(f.dir("anna"), "compose.json"))
 	if !strings.Contains(string(compose), digestB) || f.engine.called("pull "+digestB) != 1 {
 		t.Errorf("not pinned to B: %s", compose)
+	}
+}
+
+// TestKyceTokenStableWithoutPublishedName: the proxy knows the instance's
+// name only after it is published; the token must not depend on that, nor
+// change with a restart of titand.
+func TestKyceTokenStableWithoutPublishedName(t *testing.T) {
+	f := newFixture(t)
+	f.m.URL = func(app string) string {
+		f.amu.Lock()
+		defer f.amu.Unlock()
+		for _, p := range f.pub {
+			if p.App == app {
+				return "https://" + app + ".nas.local"
+			}
+		}
+		return ""
+	}
+	if err := f.m.Install("anna"); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, "anna", "running")
+	token := f.token(t, "anna")
+	// Brought up again while published (as after a crash of the container).
+	if err := f.m.Start("anna", ByAdmin); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, "anna", "running")
+	if f.token(t, "anna") != token {
+		t.Error("token changed while the name was published")
+	}
+	// A restart of titand: nothing published yet.
+	f2 := &Manager{Store: f.store, Engine: f.engine, DockerRoot: f.m.DockerRoot, Account: f.m.Account, Image: f.m.Image,
+		TitanURL: f.m.TitanURL, URL: func(string) string { return "" }}
+	_ = f2.Load()
+	f2.tick(context.Background())
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if s, _ := f2.Status("anna"); s.State == "running" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if f.token(t, "anna") != token {
+		t.Error("token changed with a restart")
+	}
+	env, _ := os.ReadFile(filepath.Join(f.dir("anna"), "kyce.env"))
+	if strings.Contains(string(env), "PUBLIC_URL") {
+		t.Errorf("env: %s", env)
+	}
+}
+
+// TestKyceRemoveNeedsDocker: without Docker an instance is not removed
+// (its container would come back unmanaged); a deleted account's instance
+// stays listed until Docker runs, then Run removes it.
+func TestKyceRemoveNeedsDocker(t *testing.T) {
+	f := newFixture(t)
+	if err := f.m.Install("anna"); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, "anna", "running")
+	token := f.token(t, "anna")
+	docker := f.m.DockerRoot
+	f.m.DockerRoot = func() string { return "" }
+	if err := f.m.Remove("anna"); !errors.Is(err, ErrNoDocker) {
+		t.Fatalf("remove without Docker: %v", err)
+	}
+	f.amu.Lock()
+	delete(f.accounts, "anna")
+	f.amu.Unlock()
+	f.m.Forget("anna")
+	if !f.m.Has("anna") {
+		t.Fatal("forgotten while Docker is off")
+	}
+	if _, _, _, ok := f.m.Lookup(token); ok {
+		t.Error("Lookup for a deleted account")
+	}
+	f.m.DockerRoot = docker
+	f.m.tick(context.Background())
+	f.wait(t, "anna", "gone")
+	if _, err := os.Stat(f.dir("anna")); !os.IsNotExist(err) {
+		t.Error("data kept")
 	}
 }
 

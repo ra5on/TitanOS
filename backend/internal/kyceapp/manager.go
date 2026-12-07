@@ -512,6 +512,12 @@ func (m *Manager) Stop(account, by string) error {
 // Remove takes an account's instance away with its data: the container
 // and its network go, the token is revoked, the folder is deleted.
 func (m *Manager) Remove(account string) error {
+	if m.root() == "" {
+		// Its container would come back by itself with Docker, unmanaged
+		// (as docker_remove_needs_engine for apps). A deleted account's
+		// instance stays listed; Run removes it once Docker runs.
+		return ErrNoDocker
+	}
 	m.mu.Lock()
 	m.init()
 	if _, ok := m.listed[account]; !ok {
@@ -570,10 +576,10 @@ func (m *Manager) remove(account string) {
 			failed(err)
 			return
 		}
-	} else if m.root() == "" {
-		// Docker is off: its containers are not running; the folder goes
-		// when Docker runs again (Run removes what is not listed).
-		slog.Info("kyce: removed while Docker is off; data stays until Docker runs", "account", account)
+	} else {
+		// Docker went away meanwhile: Run tries again once it runs.
+		failed(ErrNoDocker)
+		return
 	}
 	m.mu.Lock()
 	delete(m.listed, account)
@@ -775,15 +781,10 @@ func (m *Manager) bring(ctx context.Context, account, image string) {
 		fail("titan", fmt.Errorf("no address of titand: %q", titan))
 		return
 	}
-	public := ""
-	if m.URL != nil {
-		public = m.URL(App(st.ID))
-	}
-	env := "KYCE_TITAN_URL=" + titan + "\n"
-	if public != "" {
-		env += "KYCE_PUBLIC_URL=" + public + "\n"
-	}
-	env += "KYCE_PROXY_SECRET=" + st.ProxySecret + "\n"
+	// Its own address Kyce learns from each request: the proxy keeps the
+	// Host the browser asked for. It is not written here, because the
+	// proxy knows the name only once the instance is published.
+	env := "KYCE_TITAN_URL=" + titan + "\n" + "KYCE_PROXY_SECRET=" + st.ProxySecret + "\n"
 	envFile := filepath.Join(dir, "kyce.env")
 	_, envErr := os.Stat(envFile)
 	var token string
