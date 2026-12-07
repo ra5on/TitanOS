@@ -47,24 +47,66 @@ body.wide #rail input {
   width: 100%;
   margin-bottom: 6px;
 }
+/* The list ends above the dock: nothing scrolls under "Neu" and the search (0.22). */
 body.wide #rail .threads {
   flex: 1;
-  padding-bottom: 84px;
+  min-height: 0;
+  padding-bottom: 8px;
+  mask-image: none;
 }
-/* Whole titles in a window: wrapped, not cut off. */
+/* One row per chat: title (wrapped, never cut off), when and where below it. */
 body.wide #rail .thread {
-  min-height: 40px;
+  min-height: 44px;
+  padding: 8px 12px;
   font-size: 15px;
+  line-height: 1.3;
   border-radius: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  margin-bottom: 2px;
 }
 body.wide #rail .thread .truncate {
+  grid-column: 2;
   white-space: normal;
   overflow-wrap: anywhere;
 }
+body.wide #rail .thread > svg:first-child {
+  grid-column: 1;
+}
+body.wide #rail .thread .meta {
+  grid-column: 2;
+  margin: 2px 0 0;
+  max-width: none;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--muted, color-mix(in srgb, var(--ink) 60%, transparent));
+}
+body.wide #rail .thread > svg:not(:first-child),
+body.wide #rail .thread > small:not(.meta) {
+  grid-column: 3;
+  grid-row: 1;
+}
 body.wide #rail .dock {
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
+  position: static;
+  flex: none;
+  margin: 0 -12px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+body.wide.night #rail .dock {
+  background: #0c0d0f;
+}
+body.wide #rail .dock > * {
+  box-shadow: none;
+}
+/* Thin scrollbars in the colours of Kyce instead of the system ones with arrows. */
+body.wide,
+body.wide * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
 }
 body.wide #rail .thread:hover,
 body.wide #rail .routes button:hover {

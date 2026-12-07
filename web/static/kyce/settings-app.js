@@ -102,8 +102,31 @@ async function messagesPrefs() {
     C.append(
       item("chat", "Antwortvorschläge", "Kyce schlägt Antworten vor, du sendest", () => incomingPrefs(caps)),
       item("person", "Personen", peopleSummary(), () => peoplePage(caps)),
+      item("model", "Antwortmodell", replyModelName(), replyModelPage),
+      item("clock", "Wochenrückblick", "Was Kyce selbst beantwortet hat, wo es gefragt hat und was offen ist", weekReview),
     );
   else C.append(sub("Antwortvorschläge gibt es in der full-Version mit Benachrichtigungszugriff."));
+}
+// 0.22: the model that writes and picks answers to contacts.
+function replyModelName(v = S.prefs.replyModel || "auto") {
+  if (v === "auto") return "TitanOS, sonst Handy";
+  if (v === "phone") return "Modell des Agenten";
+  return S.models.find((m) => m.id === v)?.name || "TitanOS, sonst Handy";
+}
+function replyModelPage() {
+  sheet("Antwortmodell", messagesPrefs);
+  const current = S.prefs.replyModel || "auto";
+  const options = { auto: "TitanOS, sonst Handy", phone: "Modell des Agenten" };
+  for (const m of S.models) options[m.id] = m.name;
+  for (const [id, label] of Object.entries(options))
+    C.append(
+      item(id === current ? "check" : make("span", "icon-gap"), label, id === "auto" ? "Das Modell auf dem NAS, solange TitanOS gekoppelt und erreichbar ist" : id === "phone" ? agent().name + " · " + (model()?.name || "–") : "", async () => {
+        await prefs({ replyModel: id });
+        tell("Gespeichert: " + label);
+        replyModelPage();
+      }),
+    );
+  C.append(sub("Dieses Modell schreibt und wählt Antworten an Kontakte. Antwortet TitanOS nicht, übernimmt das Modell des Agenten. Bei externen Modellen verlassen die Nachrichten das Gerät."));
 }
 
 // Which app plays music, radio, podcasts, navigates and makes messenger calls, and the addresses
@@ -450,4 +473,47 @@ async function offerNotifications() {
       S.notifications = !!(await api("capabilities")).POST_NOTIFICATIONS;
     } catch {}
   }
+}
+
+// 0.22: what Kyce did with messages in the last seven days, from the log of automatic replies
+// (Incoming.log, 200 entries) and the answers still waiting for the user.
+async function weekReview() {
+  const [log, list] = await Promise.all([api("autolog"), api("jobs").catch(() => [])]);
+  sheet("Wochenrückblick", messagesPrefs);
+  const since = Date.now() - 7 * 86400000;
+  const items = (log.items || []).filter((e) => e.time >= since);
+  const sent = items.filter((e) => e.reply && /^gesendet/.test(e.outcome || ""));
+  const asked = items.filter((e) => !sent.includes(e));
+  const open = (list || []).filter((j) => j.status === "waiting" && String(j.thread || "").startsWith("incoming-") && j.time >= since);
+  C.append(
+    sub(
+      sent.length + " selbst beantwortet · " + asked.length + " ausgelassen oder gefragt · " + open.length + " offen",
+    ),
+  );
+  const people = new Map();
+  for (const e of sent) people.set(e.name || "?", (people.get(e.name || "?") || 0) + 1);
+  if (people.size)
+    C.append(
+      sub(
+        "Am häufigsten: " +
+          [...people.entries()]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3)
+            .map(([n, k]) => n + " (" + k + ")")
+            .join(", "),
+      ),
+    );
+  if (open.length) {
+    C.append(head("Offen"));
+    for (const j of open)
+      C.append(item("lock", j.label || j.question || "Antwort", fmt(j.time) + " · Prüfen und senden", () => inspect(j.id)));
+  }
+  C.append(head("Selbst beantwortet"));
+  if (!sent.length) C.append(sub("Diese Woche hat Kyce niemandem selbst geantwortet."));
+  for (const e of sent)
+    C.append(item("chat", (e.name || "?") + (e.app ? " · " + e.app : "") + " · " + fmt(e.time), [e.incoming ? "„" + e.incoming + "“" : "", "→ " + e.reply].filter(Boolean).join(" "), () => {}));
+  C.append(head("Ausgelassen oder gefragt"));
+  if (!asked.length) C.append(sub("Nichts."));
+  for (const e of asked)
+    C.append(item("dots", (e.name || "?") + (e.app ? " · " + e.app : "") + " · " + fmt(e.time), [e.outcome, e.incoming ? "„" + e.incoming + "“" : ""].filter(Boolean).join(" · "), () => {}));
 }

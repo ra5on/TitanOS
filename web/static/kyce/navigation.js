@@ -361,6 +361,19 @@ function renderThreads(chats, offset, query, keep = false) {
         t.title || "Gespräch",
       ),
     );
+    // When and where: two chats of the same title stay apart ("Heute · Pixel 10 Pro XL").
+    if (t.time > 1e12) {
+      const d = new Date(t.time),
+        today = new Date().toDateString() === d.toDateString();
+      b.querySelector(".truncate").after(
+        make(
+          "small",
+          "meta",
+          (today ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" })) +
+            (t.device ? " · " + t.device : ""),
+        ),
+      );
+    }
     if (t.waiting) b.append(glyph("lock"));
     if (projectOf(t.thread)) b.prepend(glyph("folder"));
     if (a.id !== owner) b.append(make("small", "truncate", a.name));

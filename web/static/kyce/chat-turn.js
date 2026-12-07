@@ -283,9 +283,15 @@ function fit() {
 }
 entry.oninput = fit;
 // With a keyboard and mouse (a TitanOS window, Android desktop mode): Enter sends, Shift+Enter
-// starts a new line. On a touch screen Enter stays a new line, as before.
+// starts a new line. On a touch screen Enter stays a new line, as before. "kyce.enter" ("on" or
+// "off", set in the TitanOS settings) overrides the default; TitanOS sends with Enter by default.
+function enterSends() {
+  const v = localStorage.getItem("kyce.enter");
+  if (v) return v === "on";
+  return !!window.kyceDesk || matchMedia("(pointer: fine)").matches;
+}
 entry.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.shiftKey || e.isComposing || !matchMedia("(pointer: fine)").matches) return;
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing || !enterSends()) return;
   e.preventDefault();
   if (entry.value.trim()) safe(send)();
 });

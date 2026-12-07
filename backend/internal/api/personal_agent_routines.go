@@ -47,7 +47,7 @@ var personalRoutines = []personalRoutine{
 		StepsEN: "0. If the question needs several sources or angles (comparison, background, \"research …\"): web_research with 2–5 sub-questions, then answer from the notes with sources. Otherwise:\n1. web_search with few, exact words.\n2. Read at least the required number of result pages with web_read; a page that does not answer (403, empty) does not count – read another.\n3. If they agree: answer with the values literally and the sources. If they contradict: read up to 4 pages, else name the contradiction.",
 		Tools:   []string{"web_research", "web_search", "web_read"}, Areas: []string{"web"}, Plan: true},
 	{ID: "nas", Title: "NAS prüfen", TitleEN: "Check the NAS",
-		Words:   regexp.MustCompile(`(?i)\b(nas\b|zustand|status\b|festplatte|platte|volumes?\b|raid|smart-?werte|auslastung|cpu|ram\b|arbeitsspeicher)`),
+		Words:   regexp.MustCompile(`(?i)\b(nas\b|zustand|status\b|festplatte|platte|volumes?\b|raid|smart-?werte|auslastung|cpu|ram\b|arbeitsspeicher|nvme|ssds?\b|hdds?\b|laufwerk|datenträger)`),
 		Steps:   "1. system_status bzw. storage_overview aufrufen, für Platten disk_tests.\n2. Nur gemessene Werte nennen, mit Einheit; Warnungen zuerst.\n3. Ist etwas auffällig: sagen, wo es in TitanOS steht (Seite), nichts selbst ändern.",
 		StepsEN: "1. Call system_status or storage_overview, disk_tests for disks.\n2. Name measured values only, with unit; warnings first.\n3. If something stands out: say where it is in TitanOS (page), change nothing yourself.",
 		Tools:   []string{"system_status", "nas_info", "storage_overview", "disk_tests", "notifications"}, Areas: []string{"storage", "system"}},

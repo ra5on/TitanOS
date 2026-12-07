@@ -12,12 +12,15 @@
 	let {
 		kill,
 		compact = false,
+		labeled = false,
 		onchange,
 	}: {
 		/** Settings.kill: set while the stop is on. */
 		kill?: KillState;
 		/** Only the round button (head of the Agent); the state stays readable as its label. */
 		compact?: boolean;
+		/** 1.89: compact, but with its name beside the symbol (head of Kyce). */
+		labeled?: boolean;
 		/** After a change: the page reads the state again. */
 		onchange?: () => void;
 	} = $props();
@@ -65,11 +68,14 @@
 	<button
 		type="button"
 		class="pa-round pa-kill-round"
+		class:pa-kill-pill={labeled}
 		class:on={!!kill}
 		aria-label={kill ? k('active', { time: since }) + ' · ' + k('resume') : k('button')}
 		title={kill ? k('active', { time: since }) : k('button')}
 		onclick={() => (asking = kill ? 'resume' : 'kill')}
-		><Icon name={kill ? 'play' : 'stop'} /></button
+		><Icon name={kill ? 'play' : 'stop'} />{#if labeled}<span
+				>{kill ? k('resume') : k('button')}</span
+			>{/if}</button
 	>
 {:else}
 	<div class="pa-kill">
@@ -147,6 +153,16 @@
 	.pa-kill-button {
 		color: var(--danger, var(--pa-text));
 		border-color: color-mix(in srgb, var(--danger, currentColor) 45%, transparent);
+	}
+	.pa-round.pa-kill-pill {
+		display: inline-flex;
+		align-items: center;
+		height: 36px;
+		width: auto;
+		gap: 0.35rem;
+		padding: 0 0.75rem;
+		border-radius: 2rem;
+		font-size: 0.85rem;
 	}
 	.pa-kill-round.on {
 		outline: 2px solid var(--danger, currentColor);

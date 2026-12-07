@@ -106,6 +106,9 @@ function editLink(p, parent = links) {
             "Suchdienst",
             {
               ddg: "DuckDuckGo · HTML",
+              ...(S.links.some((x) => x.id === "titan" && x.state === "paired")
+                ? { titan: "TitanOS · Suche des NAS" }
+                : {}),
               brave: "Brave Search · API",
               searx: "SearXNG · JSON",
             },
@@ -134,7 +137,7 @@ function editLink(p, parent = links) {
       provider.onchange();
       C.append(
         sub(
-          "DuckDuckGo kann automatische Suchen begrenzen. Deep Research ruft Seiten ab und übermittelt Auszüge und Suchfragen an das zugewiesene Modell.",
+          "DuckDuckGo kann automatische Suchen begrenzen. TitanOS sucht über das gekoppelte NAS (eigenes SearXNG oder DuckDuckGo) und braucht dort das Recht „Internet“; antwortet es nicht, sucht das Handy selbst. Deep Research ruft Seiten ab und übermittelt Auszüge und Suchfragen an das zugewiesene Modell.",
         ),
       );
     }

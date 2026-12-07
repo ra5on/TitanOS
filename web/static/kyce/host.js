@@ -2,7 +2,35 @@
 // selected device. No connection, token or executable code in messages.
 "use strict";
 const nas = location.hash === "#nas";
-let tickBusy = false,
+// 1.89: TitanOS is a desk: Enter sends unless switched off in the settings (chat-turn.js).
+window.kyceDesk = true;
+// Speicherort and pairing exist only in the TitanOS window, not in the local Agent app.
+const hostLinks = new URLSearchParams(location.search).get("links") === "1";
+const hostPanel = (section) => api("tools", { section });
+// The TitanOS entries of the settings: storage at the model, then the TitanOS section.
+function titanSettings(model) {
+  const enter = localStorage.getItem("kyce.enter") !== "off";
+  const at = model || [...pane.querySelectorAll(".item")].find((b) => b.querySelector("b")?.textContent === "Modell");
+  if (hostLinks && at)
+    at.after(item("folder", "Speicherort", "Wo Kyce auf TitanOS Chats und Wissen ablegt", () => hostPanel("storage")));
+  const rows = [
+    head("TitanOS"),
+    ...(hostLinks && !nas
+      ? [item("phone", "Abgleich mit dem Handy", "Was gerade an das Handy übergeben wird", () => hostPanel("queue"))]
+      : []),
+    ...(hostLinks ? [item("link", "Handy koppeln", "Geräte verbinden und Kopplungen verwalten", () => hostPanel("pair"))] : []),
+    item("dots", "TitanOS-Werkzeuge", "Aufträge, Freigaben, Regeln und Protokoll", () => hostPanel("advanced")),
+    item("edit", "Mit Enter senden", enter ? "An · Umschalt+Enter für eine neue Zeile" : "Aus · Enter beginnt eine neue Zeile", () => {
+      localStorage.setItem("kyce.enter", enter ? "off" : "on");
+      settings();
+    }),
+  ];
+  const before = [...pane.querySelectorAll("h3")].find((h) => h.textContent === "Verbindungen und KI");
+  if (before) before.before(...rows);
+  else pane.append(...rows);
+}
+let tickAgain = false,
+  tickBusy = false,
   ready = false;
 window.Kyce = {
   call(n, method, raw) {
@@ -39,11 +67,20 @@ window.addEventListener("message", async (e) => {
     return;
   }
   if (e.data.tick) {
-    if (tickBusy || !ready || document.hidden) return;
+    // 1.89: a new sync result reloads the chat list as well (its signature only knows jobs).
+    if (e.data.changed) drawerSignature = "";
+    if (!ready || document.hidden) return;
+    if (tickBusy) {
+      tickAgain ||= !!e.data.changed;
+      return;
+    }
     tickBusy = true;
     try {
-      if (!modal.open && !drawer.open && !tab && e.data.state) await sync();
-      await refresh();
+      do {
+        tickAgain = false;
+        if (!modal.open && !drawer.open && !tab && e.data.state) await sync();
+        await refresh();
+      } while (tickAgain);
     } catch (e) {
       tell(e.message);
     } finally {
@@ -59,13 +96,29 @@ if (nas) {
   chooseModel = () => openTools("model");
   startVoice = () => openTools("voice");
   attachments = modes = toolsMenu = () => openTools("context");
-  inspect = (id) => openTools("job", id);
+  // 1.89: a change waiting for approval is decided in Kyce itself; the rest
+  // opens with its sources and steps in the TitanOS tools.
+  const baseInspect = inspect;
+  inspect = async (id) => {
+    const j = await api("job", { id }).catch(() => null);
+    return j?.status === "waiting" ? baseInspect(id) : openTools("job", id);
+  };
   dropChat = (t) => openTools("history", t.thread);
   agentsPicker = agentsManage = editAgent = () => openTools("settings");
   projectsList = () => openTools("jobs");
   moreMenu = () => openTools("context");
   const baseGo = go;
-  go = (n) => (n === 0 ? baseGo(n) : openTools(n === 3 ? "jobs" : "settings"));
+  go = (n) => (n === 0 || n === 4 ? baseGo(n) : openTools(n === 3 ? "jobs" : "settings"));
+  // Without a phone the settings are TitanOS's own: model, storage and the tools.
+  settings = () => {
+    const model = item("model", "Modell", "Modell des Agenten auf TitanOS", chooseModel);
+    pane.replaceChildren(
+      head("Kyce auf TitanOS"),
+      model,
+      item("lock", "Agent-Einstellungen", "Rechte, Regeln, Fähigkeiten und Gedächtnis", () => openTools("settings")),
+    );
+    titanSettings(model);
+  };
   ideasFor = () => [
     ["Kalender", "Welche Termine habe ich heute?"],
     ["Kontakte", "Suche in meinen Kontakten nach "],
@@ -85,6 +138,11 @@ if (nas) {
 if (!nas) {
   // 1.88: the phone's Kyce inside TitanOS. "TitanOS" (open the NAS) makes no
   // sense here; the TitanOS tools are in the bar of the window.
+  const phoneSettings = settings;
+  settings = () => {
+    phoneSettings();
+    titanSettings();
+  };
   const phoneBar = drawBar;
   drawBar = () => {
     phoneBar();

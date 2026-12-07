@@ -54,6 +54,22 @@ export function fromJob(j: Job) {
 		progress: j.error || j.activity?.detail || j.activity?.tool || out?.title || j.phase,
 		scene: j.status === 'waiting' ? 6 : 2,
 		sources: [],
+		// TitanOS runs its jobs side by side: one waiting never blocks the input.
+		parallel: true,
+		// 1.89: a change waiting for approval is a card in the chat with the
+		// same "Einmal erlauben" / "Ablehnen" as on the phone.
+		...(j.status === 'waiting'
+			? {
+					label: j.preview?.title || out?.title || j.request.tool,
+					pending: {
+						tool: j.request.tool,
+						args: {
+							...(j.preview?.title ? { Aktion: j.preview.title } : {}),
+							...(j.preview?.text ? { Vorschau: j.preview.text } : {}),
+						},
+					},
+				}
+			: {}),
 	};
 }
 export function conversation(state: State, mirrors: Turn[]) {
@@ -68,17 +84,35 @@ export function conversation(state: State, mirrors: Turn[]) {
 	}));
 	return [...jobs, ...shared].sort((a, b) => b.time - a.time || b.id.localeCompare(a.id));
 }
-export function threads(state: State, mirrors: Turn[], query: string, offset: number) {
+export function threads(
+	state: State,
+	mirrors: Turn[],
+	query: string,
+	offset: number,
+	names: Record<string, string> = {},
+) {
 	const unique = new Map<
 		string,
-		{ thread: string; title: string; owner: string; match: boolean }
+		{ thread: string; title: string; owner: string; match: boolean; time: number; device: string }
 	>();
 	for (const t of conversation(state, mirrors)) {
 		const title =
 			state.chats.find((c) => c.id === t.thread)?.title ||
 			('title' in t && t.title ? String(t.title) : '') ||
 			t.question.slice(0, 100);
-		const row = unique.get(t.thread) ?? { thread: t.thread, title, owner: 'nas', match: false };
+		// 1.89: the newest time and where the conversation ran, so two chats
+		// of the same title stay apart in the list.
+		// A phone's id becomes its name; a phone no longer paired is "Handy".
+		const id = 'device' in t && t.device ? String(t.device) : 'TitanOS';
+		const device = id === 'TitanOS' ? id : names[id] || 'Handy';
+		const row = unique.get(t.thread) ?? {
+			thread: t.thread,
+			title,
+			owner: 'nas',
+			match: false,
+			time: t.time,
+			device,
+		};
 		row.match ||= (title + ' ' + t.question + ' ' + t.answer)
 			.toLowerCase()
 			.includes(query.toLowerCase());
