@@ -174,6 +174,8 @@ type Options struct {
 	Notify   *notify.Manager
 	// KyceInstances are the tokens of the Kyce instances per account (nil: none).
 	KyceInstances KyceInstances
+	// KyceManage installs and runs the instances (nil: not available).
+	KyceManage KyceManager
 	// WebPush reaches subscribed browsers; nil makes one in RAM only.
 	WebPush *webpush.Manager
 	// WireGuard is the VPN server of the NAS; nil makes one that is off.
@@ -518,6 +520,7 @@ func New(opts Options) *Server {
 	s.registerPersonalAgent(mux)
 	s.registerKyceApp(mux)
 	s.registerKyceAppInstance(mux)
+	s.kyceManageArea().register(mux, s.guards())
 	s.registerMail(mux)
 	s.registerPIM(mux)
 	s.registerNotes(mux)
