@@ -145,6 +145,10 @@ type kyceAccountRights struct {
 	Areas   map[string]kyceLevel `json:"areas,omitempty"`
 	// Models overrides those of the NAS (nil: the NAS's).
 	Models *kyceModels `json:"models,omitempty"`
+	// Shares are the levels per share or volume root ("share/<name>"):
+	// none, read (default), create, edit (docs/AGENT-PERSOENLICH.md
+	// "Speicher je Freigabe", now set by the administrator).
+	Shares map[string]string `json:"shares,omitempty"`
 }
 
 type kyceAppSettings struct {
@@ -221,6 +225,14 @@ func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
 	return s.kyceCeiling(u, area).rank() >= need.rank()
 }
 
+// kyceSharesFor are the share levels of an account.
+func (s *Server) kyceSharesFor(u auth.User) map[string]string {
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		return maps.Clone(r.Shares)
+	}
+	return map[string]string{}
+}
+
 // kyceModelsFor are the models of an account: its own, else the NAS's.
 func (s *Server) kyceModelsFor(u auth.User) kyceModels {
 	v := s.kyceApp()
@@ -256,12 +268,13 @@ type kyceAccountView struct {
 	Account string               `json:"account"`
 	Areas   map[string]kyceLevel `json:"areas"`
 	// Own: the account has models of its own; Models are those in use.
-	Own    bool       `json:"own"`
-	Models kyceModels `json:"models"`
+	Own    bool              `json:"own"`
+	Models kyceModels        `json:"models"`
+	Shares map[string]string `json:"shares"`
 }
 
 func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
-	v := kyceAccountView{Account: u.Name, Areas: map[string]kyceLevel{}, Models: s.kyceModelsFor(u)}
+	v := kyceAccountView{Account: u.Name, Areas: map[string]kyceLevel{}, Models: s.kyceModelsFor(u), Shares: s.kyceSharesFor(u)}
 	for _, a := range kyceAreas {
 		v.Areas[a.ID] = s.kyceCeiling(u, a.ID)
 	}
@@ -287,7 +300,8 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Areas map[string]kyceLevel `json:"areas"`
 			// Models: null keeps those of the NAS.
-			Models *kyceModels `json:"models"`
+			Models *kyceModels       `json:"models"`
+			Shares map[string]string `json:"shares"`
 		}
 		if !readJSON(w, r, &body) {
 			return
@@ -299,6 +313,12 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		for root, l := range body.Shares {
+			if _, ok := shareLevels[l]; !ok || !strings.HasPrefix(root, "share/") && !strings.HasPrefix(root, "volume/") {
+				writeError(w, http.StatusBadRequest, "invalid_kyce_rights", "invalid level for "+root)
+				return
+			}
+		}
 		if body.Models != nil && !body.Models.valid() {
 			writeError(w, http.StatusBadRequest, "invalid_kyce_models", "invalid models")
 			return
@@ -307,7 +327,7 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 			if v.Accounts == nil {
 				v.Accounts = map[string]kyceAccountRights{}
 			}
-			v.Accounts[account.Name] = kyceAccountRights{Created: account.Created, Areas: body.Areas, Models: body.Models}
+			v.Accounts[account.Name] = kyceAccountRights{Created: account.Created, Areas: body.Areas, Models: body.Models, Shares: body.Shares}
 		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())

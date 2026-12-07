@@ -7297,6 +7297,7 @@
 	"common.day6": "Samstag",
 	"activity.via.homeassistant": "Home Assistant",
 	"activity.via.agent": "per KI-Agent",
+	"activity.via.kyce": "per Kyce",
 	"tools.harmless": "Bekannt harmlos: Der Router hat PCP ausgeschaltet; Tailscale verbindet trotzdem über UPnP oder ein Relais. Wer die Meldung loswerden will, schaltet PCP im Router ein.",
 	"tools.harmlessFirmware": "Bekannt harmlos: Meldung der Firmware (BIOS) dieses Mainboards, kommt bei jedem Start. TitanOS kann sie nicht ändern; ein BIOS-Update des Herstellers vielleicht.",
 	"tools.noText": "(ohne Text)",

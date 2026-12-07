@@ -71,6 +71,8 @@ const (
 	ViaHomeAssistant = "homeassistant"
 	// ViaAgent is a step of the KI-Agent of TitanOS (PLAN 44).
 	ViaAgent = "agent"
+	// ViaKyce is a change a Kyce instance of the account made (1.92).
+	ViaKyce = "kyce"
 )
 
 type Status struct {

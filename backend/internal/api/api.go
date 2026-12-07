@@ -172,6 +172,8 @@ type Options struct {
 	// Firewall is the packet filter; nil makes one that is off.
 	Firewall *firewall.Manager
 	Notify   *notify.Manager
+	// KyceInstances are the tokens of the Kyce instances per account (nil: none).
+	KyceInstances KyceInstances
 	// WebPush reaches subscribed browsers; nil makes one in RAM only.
 	WebPush *webpush.Manager
 	// WireGuard is the VPN server of the NAS; nil makes one that is off.
@@ -509,6 +511,7 @@ func New(opts Options) *Server {
 	s.registerScripts(mux)
 	s.registerPersonalAgent(mux)
 	s.registerKyceApp(mux)
+	s.registerKyceAppInstance(mux)
 	s.registerMail(mux)
 	s.registerPIM(mux)
 	s.registerNotes(mux)

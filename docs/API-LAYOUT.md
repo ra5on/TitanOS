@@ -55,7 +55,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | inprocess | `inprocess.go` | – | 0 |
 | intel | `intel_gpu.go` | `intelGucArea`, `uasQuirksArea` | 1 |
 | ipv64 | `ipv64.go`, `ipv64_area.go` | `ipv64Area` | 1 |
-| kyce | `kyce.go`, `kyce_catalog.go`, `kyce_chats.go`, `kyce_model.go`, `kyce_storage.go`, `kyce_sync.go` | – | 1 |
+| kyce | `kyce.go`, `kyce_app_api.go`, `kyce_app_rights.go`, `kyce_catalog.go`, `kyce_chats.go`, `kyce_model.go`, `kyce_storage.go`, `kyce_sync.go` | `kyceArea` | 3 |
 | letsencrypt | `letsencrypt.go` | `ddnsArea`, `letsEncryptArea` | 1 |
 | lifecycle | `lifecycle.go` | – | 1 |
 | login | `login_accounts.go`, `login_appearance.go`, `login_device.go` | `loginLookArea` | 2 |
