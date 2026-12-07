@@ -22,7 +22,7 @@ type fakeKyce struct {
 }
 
 func (f *fakeKyce) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
-func (f *fakeKyce) Ready() error  { return f.ready }
+func (f *fakeKyce) Ready() error { return f.ready }
 func (f *fakeKyce) List() []kyceapp.Status {
 	f.mu.Lock()
 	defer f.mu.Unlock()
