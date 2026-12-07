@@ -59,7 +59,7 @@ func (m *Manager) FrameSources() []string {
 // window (only the web UI's origins) whether the app answers; only then it
 // goes on to the app's start page. An app that does not answer yet stays
 // on this page, so the window shows its own hint, not the proxy's error.
-func (m *Manager) enteredFrame(w http.ResponseWriter, ok bool) {
+func (m *Manager) enteredFrame(w http.ResponseWriter, ok bool, page string) {
 	nonce := make([]byte, 16)
 	rand.Read(nonce)
 	n := base64.RawStdEncoding.EncodeToString(nonce)
@@ -72,7 +72,8 @@ func (m *Manager) enteredFrame(w http.ResponseWriter, ok bool) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+n+"'; base-uri 'none'; form-action 'none'; "+frameAncestors(origins))
 	w.WriteHeader(http.StatusOK)
-	message, next := `{ type: 'titanos-direct', ok: true }`, `location.replace('/');`
+	target, _ := json.Marshal(page)
+	message, next := `{ type: 'titanos-direct', ok: true }`, `location.replace(`+string(target)+`);`
 	if !ok {
 		message, next = `{ type: 'titanos-direct', ok: false, reason: 'no_answer' }`, ``
 	}

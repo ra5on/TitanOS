@@ -116,11 +116,33 @@ func (m *Manager) enter(w http.ResponseWriter, r *http.Request, app string) {
 // entered goes on to the app's start page; a direct window first hears
 // whether the app answers (direct.go).
 func (m *Manager) entered(w http.ResponseWriter, r *http.Request, app string) {
+	next := enterNext(r.URL.Query().Get(nextQuery))
 	if r.URL.Query().Get(directQuery) == "1" {
-		m.enteredFrame(w, m.answers(r.Context(), app, r.Host))
+		m.enteredFrame(w, m.answers(r.Context(), app, r.Host), next)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+// nextQuery is the page of the app the browser goes on to after the gate
+// (Kyce opened with what the person is looking at: /?ctx=…).
+const nextQuery = "next"
+
+// enterNext keeps only a path on the app's own name: "/" for anything
+// else (another host, a scheme, "//", a backslash, control characters).
+func enterNext(next string) string {
+	if next == "" || len(next) > 4096 || next[0] != '/' || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n\t") {
+		return "/"
+	}
+	for _, c := range next {
+		if c < 0x20 || c == 0x7f {
+			return "/"
+		}
+	}
+	if u, err := url.Parse(next); err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return "/"
+	}
+	return next
 }
 
 // refuse answers a page load without a valid pass: a short page in German

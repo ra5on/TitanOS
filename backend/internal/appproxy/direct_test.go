@@ -49,7 +49,7 @@ func TestDirectEnterPage(t *testing.T) {
 	if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
 		t.Fatalf("enter: %d %v", w.Code, w.Result().Cookies())
 	}
-	if !strings.Contains(body, "titanos-direct") || !strings.Contains(body, "location.replace('/')") || strings.Contains(body, `"*"`) {
+	if !strings.Contains(body, "titanos-direct") || !strings.Contains(body, `location.replace("/")`) || strings.Contains(body, `"*"`) {
 		t.Fatalf("page %s", body)
 	}
 	if !strings.Contains(csp, "script-src 'nonce-") || !strings.Contains(csp, "frame-ancestors 'self'") || strings.Contains(csp, "unsafe-inline") {
@@ -119,7 +119,7 @@ func TestDirectEnterPageAsksTheApp(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", c.name, w.Code)
 		}
-		if c.ok != strings.Contains(body, "ok: true") || c.ok == strings.Contains(body, "ok: false") || c.ok != strings.Contains(body, "location.replace('/')") {
+		if c.ok != strings.Contains(body, "ok: true") || c.ok == strings.Contains(body, "ok: false") || c.ok != strings.Contains(body, `location.replace("/")`) {
 			t.Errorf("%s: ok %v, page %s", c.name, c.ok, body)
 		}
 		if !c.ok && !strings.Contains(body, "reason: 'no_answer'") {

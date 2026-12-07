@@ -515,3 +515,25 @@ func TestAutoRouteHTTPSApp(t *testing.T) {
 		t.Fatalf("through the proxy: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+// After the gate the browser goes on to a page of the app (Kyce with what
+// the person looks at), never to another host.
+func TestGateNext(t *testing.T) {
+	f := newGateFixture(t)
+	for next, want := range map[string]string{
+		"/?ctx=abc":            "/?ctx=abc",
+		"/chat/7":              "/chat/7",
+		"":                     "/",
+		"//evil.example/":      "/",
+		"https://evil.example": "/",
+		"/\\evil.example":      "/",
+		"/a\nb":                "/",
+		"relative":             "/",
+	} {
+		token, _ := f.access.EnterToken("alex", "immich", auth.SessionID(f.logins["alex"]))
+		w := f.do(EnterPath+"?t="+url.QueryEscape(token)+"&next="+url.QueryEscape(next), true, nil)
+		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != want {
+			t.Errorf("next %q: %d %q, want %q", next, w.Code, w.Header().Get("Location"), want)
+		}
+	}
+}

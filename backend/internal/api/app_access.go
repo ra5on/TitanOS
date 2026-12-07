@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"sort"
@@ -372,6 +373,7 @@ func (ac appAccessArea) handleAppWindow(w http.ResponseWriter, r *http.Request) 
 	if direct {
 		link += "&frame=1"
 	}
+	link += enterNextParam(r)
 	noteTarget(r, app)
 	writeJSON(w, http.StatusOK, map[string]any{"url": link, "expires": expires.UTC().Format(time.RFC3339)})
 }
@@ -403,7 +405,17 @@ func (ac appAccessArea) handleAppOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	http.Redirect(w, r, link, http.StatusSeeOther)
+	http.Redirect(w, r, link+enterNextParam(r), http.StatusSeeOther)
+}
+
+// enterNextParam passes ?next= (a page of the app, e.g. Kyce's /?ctx=…)
+// on to the gate, which keeps only a path on the app's own name.
+func enterNextParam(r *http.Request) string {
+	next := r.URL.Query().Get("next")
+	if next == "" || len(next) > 4096 || !strings.HasPrefix(next, "/") {
+		return ""
+	}
+	return "&next=" + url.QueryEscape(next)
 }
 
 // handleCAInfo describes the TitanOS authority: {available, name,
