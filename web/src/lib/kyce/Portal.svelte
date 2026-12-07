@@ -75,7 +75,10 @@
 		if (busy || document.hidden) return;
 		busy = true;
 		try {
-			if (!standalone) devices = await api.get<Phone[]>('/kyce/devices');
+			if (!standalone) {
+				const list = await api.get<Phone[]>('/kyce/devices');
+				devices = Array.isArray(list) ? list : [];
+			}
 			if (devices.length || standalone) {
 				const chats = await api.post<{ digest: string; turns?: Turn[] }>('/kyce/chats', {
 					known: digest,
