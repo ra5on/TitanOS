@@ -15,6 +15,7 @@
 	"error.agent_not_allowed": "This account may not use the AI agent.",
 	"error.agent_nothing_pending": "This step no longer waits for an answer.",
 	"error.agent_same_volume": "The data of the AI agent is already on this volume.",
+	"error.agent_share": "Kyce may not use this share. Change it in AI Agent › Settings › Storage.",
 	"error.agent_share_elsewhere": "The share “KI-Agent” is on another volume than the data of the AI agent.",
 	"error.agent_storage_full": "The Agent storage of this account is full. Delete old chats.",
 	"error.agent_task_past": "This time has already passed. Choose a later time.",

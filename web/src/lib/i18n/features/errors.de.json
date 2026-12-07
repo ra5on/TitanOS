@@ -15,6 +15,7 @@
 	"error.agent_not_allowed": "Dieses Konto darf den KI-Agenten nicht benutzen.",
 	"error.agent_nothing_pending": "Dieser Schritt wartet nicht mehr auf eine Antwort.",
 	"error.agent_same_volume": "Die Daten des KI-Agenten liegen schon auf diesem Volume.",
+	"error.agent_share": "Kyce darf diese Freigabe nicht nutzen. Ändern unter KI-Agent › Einstellungen › Speicher.",
 	"error.agent_share_elsewhere": "Die Freigabe „KI-Agent“ liegt auf einem anderen Volume als die Daten des KI-Agenten.",
 	"error.agent_storage_full": "Der Speicher des Agenten für dieses Konto ist voll. Lösche alte Chats.",
 	"error.agent_task_past": "Die Zeit liegt in der Vergangenheit. Wähle einen späteren Zeitpunkt.",

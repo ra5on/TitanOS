@@ -185,6 +185,7 @@ func (s *Server) personalRespondJob(w http.ResponseWriter, r *http.Request, id s
 	}
 	personalRespond(w, j, err)
 }
+
 // personalJobChildren (1.91) are the jobs a chat.ask job proposed: Kyce on
 // the phone shows their approvals and the files they wrote as cards.
 func (s *Server) personalJobChildren(w http.ResponseWriter, r *http.Request) {

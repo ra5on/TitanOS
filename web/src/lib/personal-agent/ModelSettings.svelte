@@ -76,7 +76,7 @@
 				void loadHealth(false);
 				api
 					.get<string[]>('/personal-agent/models')
-					.then((m) => (models = m))
+					.then((m) => (models = Array.isArray(m) ? m : []))
 					.catch(() => {});
 			}
 		} catch (e) {
@@ -108,7 +108,8 @@
 		message = '';
 		try {
 			onmodelchange();
-			models = await api.get<string[]>('/personal-agent/models');
+			const m = await api.get<string[]>('/personal-agent/models');
+			models = Array.isArray(m) ? m : [];
 			void loadHealth(false);
 			message =
 				models.length === 1
