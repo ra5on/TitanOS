@@ -62,7 +62,6 @@ func (w *titand) wireAPI() error {
 		Docker:             w.containers,
 		AppProxy:           w.routes,
 		AppAccess:          w.appRights,
-		Nod:                w.nods,
 		KyceInstances:      w.kyceInstances(),
 		KyceManage:         w.kyceManage(),
 		Catalog:            w.appCatalog,
@@ -142,6 +141,7 @@ func (w *titand) wireAPI() error {
 		w.background(func() { w.handler.RunPersonalMonitor(ctx) })
 	}
 
+	w.startRetire()
 	// Old Craft apps give way to the T-apps by themselves (PLAN 75-20).
 	w.background(func() { w.handler.RunCraftReplacement(ctx) })
 	// Watches that Home Assistant keeps putting its backups on the NAS.

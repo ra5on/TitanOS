@@ -20,15 +20,7 @@
 	import { hurrySources, sources } from './sources.svelte.ts';
 	import AppWaiting from './AppWaiting.svelte';
 	import DirectView from './DirectView.svelte';
-	import {
-		chooseDirect,
-		comingUp,
-		stuck,
-		directChosen,
-		hasOwnStream,
-		isNodApp,
-		nodGone,
-	} from './direct.ts';
+	import { chooseDirect, comingUp, stuck, directChosen, hasOwnStream } from './direct.ts';
 	import { registerWindowMenu } from './window-commands.ts';
 	import { WindowDrag } from './window-drag.svelte.ts';
 	import { hookDeskKeys } from './window-keys.ts';
@@ -326,8 +318,7 @@
 	);
 	function openTab() {
 		if (webappId) return view?.openTab();
-		// 1.80: a Nod whose window shows the remote view opens it in the tab too.
-		void openProgramTab(win.app, win.href, isNodApp(dockerApp) && !direct);
+		void openProgramTab(win.app, win.href);
 	}
 	const EDGES = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
 
@@ -339,23 +330,15 @@
 	const dockerApp = $derived(win.app.startsWith('docker:') ? win.app.slice('docker:'.length) : '');
 	const listed = $derived(dockerApp ? sources.mine?.find((m) => m.app === dockerApp) : undefined);
 	const ownStream = $derived(!!dockerApp && hasOwnStream(listed?.stream));
-	// 1.80: a Nod's window follows its Nod. Switched off, locked or failed it
-	// is no longer listed, and its window closes (a failed request never
-	// does that); starting or being updated, the window says so instead of
-	// showing the old view, and loads it again once Nod runs.
-	let seenAsNod = false;
-	$effect(() => {
-		if (listed?.stream === 'nod') seenAsNod = true;
-		if (sources.loaded && nodGone(dockerApp, sources.mine, seenAsNod))
-			untrack(() => closeWindow(win.id));
-	});
+	// Starting or being updated, the window says so instead of showing the
+	// old view, and loads it again once the app runs.
 	const busy = $derived(comingUp(listed));
-	// Failed, locked or stopped: the window says so (the texts of /nod).
+	// Failed, locked or stopped: the window says so.
 	const halted = $derived(stuck(listed));
 	$effect(() => {
 		if (busy) return hurrySources();
 	});
-	// While it waits no view is shown; once Nod runs a fresh one mounts,
+	// While it waits no view is shown; once the app runs a fresh one mounts,
 	// and tries the direct way first again.
 	$effect(() => {
 		if (busy) untrack(() => (directFailed = false));

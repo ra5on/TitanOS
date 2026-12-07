@@ -85,7 +85,7 @@ test('every page of TitanOS belongs to a program', () => {
 	const unowned = routes
 		// /welcome and /share (PLAN 70, files shared to the phone app) stand alone,
 		// so does /nod (1.80: the account's own Nod as a page of its own).
-		.filter((r) => !r.includes('[') && !['/welcome', '/share', '/nod', '/'].includes(r))
+		.filter((r) => !r.includes('[') && !['/welcome', '/share', '/'].includes(r))
 		.filter((r) => !appForPath(r));
 	expect(unowned).toEqual([]);
 	expect(appForPath('/docker/networks')?.id).toBe('docker');

@@ -89,8 +89,6 @@ func TestHomeAppLinksInHTML(t *testing.T) {
 		"/agent/x":       {"/agent.webmanifest", "/icons/kyce-180.png"},
 		"/notizen?app=1": {"/notizen.webmanifest", "/icons/notes-180.png", `content="Notizen"`},
 		// 1.80: the account's own Nod as a page of its own.
-		"/nod":   {"/nod.webmanifest", "/icons/nod-180.png", `content="Nod"`},
-		"/nod/x": {"/nod.webmanifest", "/icons/nod-180.png"},
 	} {
 		b := get(path)
 		for _, w := range want {

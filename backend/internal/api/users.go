@@ -80,8 +80,6 @@ func writeAccountError(w http.ResponseWriter, err error) {
 // password or passkey again, cookieName names the session cookie,
 // forgetWebDAV and viewerForgetUser clear what else belongs to an account.
 type usersArea struct {
-	// nodForgetUser takes a deleted account's Nod with its data (PLAN §149).
-	nodForgetUser func(name string)
 	// kyceForgetUser takes a deleted account's Kyce instance with its data.
 	kyceForgetUser   func(name string)
 	users            *auth.Users
@@ -125,7 +123,7 @@ func (s *Server) usersArea() usersArea {
 		sessions: s.sessionStore, limiter: s.rateLimiter, tokens: s.tokens, prefs: s.prefs,
 		reconfirmProof: s.authArea().reconfirmProof, cookieName: s.authArea().cookieName, forgetWebDAV: s.davArea().forgetWebDAV, viewerForgetUser: s.viewerArea().viewerForgetUser, nvrForgetUser: s.nvrArea().nvrForgetUser, goJob: s.goJob,
 		forgetAgent: s.forgetPersonalAccount, agentDataOf: s.personalDataOf, mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged,
-		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, nodForgetUser: s.nodForgetUser, kyceForgetUser: s.kyceForgetUser}
+		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, kyceForgetUser: s.kyceForgetUser}
 }
 
 func (a usersArea) register(mux *routeMux, admin, user func(http.HandlerFunc) http.HandlerFunc) {
@@ -359,10 +357,6 @@ func (a usersArea) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	a.goJob(func(context.Context) { a.viewerForgetUser(target.Name) })
 	a.forgetAgent(target)
 	a.nvrForgetUser(target.Name)
-	// 1.69 (PLAN §149): the account's Nod goes with its data.
-	if a.nodForgetUser != nil {
-		a.nodForgetUser(target.Name)
-	}
 	if a.kyceForgetUser != nil {
 		a.kyceForgetUser(target.Name)
 	}

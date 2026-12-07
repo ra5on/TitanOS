@@ -23,7 +23,6 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
-	"github.com/ra5on/TitanOS/backend/internal/nod"
 	"github.com/ra5on/TitanOS/backend/internal/tlscert"
 )
 
@@ -45,28 +44,6 @@ type dockerApp struct {
 	// shows it in words and its window waits. Empty for Docker apps;
 	// older web UIs ignore it.
 	State string `json:"state,omitempty"`
-}
-
-// nodApp is an account's Nod as an app of its desktop: while it runs and
-// while it comes up (starting, updating, installing; then not running,
-// with its state), never when it failed, stopped or is locked.
-func nodApp(status nod.Status) (dockerApp, bool) {
-	if status.URL == "" {
-		return dockerApp{}, false
-	}
-	a := dockerApp{App: status.App, Icon: "/icons/nod.svg", URL: status.URL, Stream: "nod", Title: "Nod"}
-	// 1.80 (owner: Nod "fehlt ganz" on the phone): a Nod that does not run
-	// (failed, locked, stopped) stays listed with its state, so the account
-	// sees it and why; only one being removed goes.
-	switch status.State {
-	case "running":
-		a.Running = true
-	case "removing":
-		return dockerApp{}, false
-	default:
-		a.State = status.State
-	}
-	return a, true
 }
 
 // appStream tells from a container's image (and the container port of its
@@ -100,8 +77,6 @@ func appStream(c docker.Container) string {
 // session and the account of a request. The receiver is ac: a is an app
 // in this file.
 type appAccessArea struct {
-	// nodMine is the account's own Nod as an app of its desktop (PLAN §149).
-	nodMine             func(r *http.Request) (dockerApp, bool)
 	appAccess           *appaccess.Manager
 	appProxy            *appproxy.Manager
 	users               *auth.Users
@@ -116,8 +91,7 @@ type appAccessArea struct {
 // account may use an app, the web UI which sources apps are framed from.
 func (s *Server) appAccessArea() appAccessArea {
 	return appAccessArea{appAccess: s.opts.AppAccess, appProxy: s.opts.AppProxy, users: s.opts.Users, certificate: s.opts.Certificate,
-		docker: s.opts.Docker, viewerRecheckRights: s.viewerArea().viewerRecheckRights, sessionToken: s.authArea().sessionToken, authenticate: s.authArea().authenticate,
-		nodMine: s.nodMine}
+		docker: s.opts.Docker, viewerRecheckRights: s.viewerArea().viewerRecheckRights, sessionToken: s.authArea().sessionToken, authenticate: s.authArea().authenticate}
 }
 
 // registerCA registers the certificate (never the key) of the TitanOS
@@ -303,13 +277,6 @@ func (ac appAccessArea) handleAppsMine(w http.ResponseWriter, r *http.Request) {
 	out := []dockerApp{}
 	for _, a := range ac.dockerApps(r) {
 		if (a.URL != "" || a.WebUI != "") && ac.allowsApp(r, a.App) {
-			out = append(out, a)
-		}
-	}
-	// 1.69 (PLAN §149): the account's own Nod, opened like an app with its
-	// own stream (directly under its name).
-	if ac.nodMine != nil {
-		if a, ok := ac.nodMine(r); ok {
 			out = append(out, a)
 		}
 	}

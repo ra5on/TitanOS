@@ -85,11 +85,7 @@ func (w *titand) wireKyce() error {
 		}
 		return "", false
 	}
-	var nods imageKeeper
-	if w.nods != nil {
-		nods = w.nods
-	}
-	w.containers.KeepImages = keptImages(w.recorder, w.voices, nods, m)
+	w.containers.KeepImages = keptImages(w.recorder, w.voices, m)
 	w.background(func() { m.Run(ctx) })
 	return nil
 }

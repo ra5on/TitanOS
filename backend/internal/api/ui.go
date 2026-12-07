@@ -81,7 +81,6 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 	cache := newUIFiles(ui)
 	agentIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(agentIndexHTML(ui)) })
 	notesIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(homeAppHTML(ui, notesHomeApp)) })
-	nodIndex := sync.OnceValues(func() (*uiBlob, error) { return blobOf(homeAppHTML(ui, nodHomeApp)) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == assistPrefix || strings.HasPrefix(r.URL.Path, assistPrefix+"/") {
 			http.NotFound(w, r)
@@ -126,14 +125,6 @@ func uiHandler(ui fs.FS, frames ...func() []string) http.Handler {
 			}
 			if name == "notizen" || strings.HasPrefix(name, "notizen/") {
 				if blob, err := notesIndex(); err == nil {
-					blob.serve(w, r)
-					return
-				}
-			}
-			// 1.80: the account's own Nod as a page of its own (owner: "wie
-			// der Agent eine eigene /-Adresse"), also on the home screen.
-			if name == "nod" || strings.HasPrefix(name, "nod/") {
-				if blob, err := nodIndex(); err == nil {
 					blob.serve(w, r)
 					return
 				}
@@ -351,7 +342,6 @@ type homeApp struct{ manifest, icon, title string }
 var (
 	agentHomeApp = homeApp{"/agent.webmanifest", "/icons/kyce-180.png", "Kyce"}
 	notesHomeApp = homeApp{"/notizen.webmanifest", "/icons/notes-180.png", "Notizen"}
-	nodHomeApp   = homeApp{"/nod.webmanifest", "/icons/nod-180.png", "Nod"}
 )
 
 // homeAppHTML is index.html with the home-screen links of app.

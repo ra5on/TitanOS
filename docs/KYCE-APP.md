@@ -10,7 +10,7 @@ Grundlage sind die Entscheidungen des Inhabers vom 07.12.2026: Kyce kommt aus de
 
 ## Instanz je Konto
 
-- **Katalog:** Im Katalog `ra5on/TitanOS-Apps` erscheint der Eintrag „Kyce“ mit der neuen Erweiterung `x-titanos.perAccount: kyce`. Solche Einträge werden nicht NAS-weit installiert, sondern je Konto über *Benutzerverwaltung › Konto › Programme › „Kyce“*. Das dürfen nur Besitzer und Administratoren. Das Vorbild ist Nod (`docs/NOD.md`).
+- **Katalog:** Im Katalog `ra5on/TitanOS-Apps` erscheint der Eintrag „Kyce“ mit der neuen Erweiterung `x-titanos.perAccount: kyce`. Solche Einträge werden nicht NAS-weit installiert, sondern je Konto über *Benutzerverwaltung › Konto › Programme › „Kyce“*. Das dürfen nur Besitzer und Administratoren.
 - **Image und Digest:** Das Image heißt `ghcr.io/ra5on/kyce-server@sha256:…`. Ein Kyce-Release baut es und öffnet einen PR in `TitanOS-Apps` mit dem neuen Digest. Danach zeigt das App-Center „Update verfügbar“, ein TitanOS-Release ist dafür nicht nötig.
 - **Token:** titand übergibt das Konto-Token nur an einen Container, dessen laufendes Image genau den Digest aus der eingebauten Quelle „TitanOS-Apps“ hat. Eine eigene Quelle oder ein geändertes Image bekommt kein Token.
 - **Abschottung:**
@@ -126,7 +126,7 @@ In derselben Version, in der die Schnittstelle kommt:
   - Reste des archivierten Agenten (`internal/agent`, `agent_*.go`, Tests mit `register_archived_agent`)
   - die heutige Kyce-Kopplung, also das Spiegeln in `/api/v1/kyce/*`, `Portal.svelte`, `Devices.svelte` und `web/static/kyce`
 - **Daten:** Ein einmaliger Lauf nach dem Update löscht die Daten des Agenten auf den Volumes (`.titanos/agent*`, `.titanos/personal-agent*`) und in `/config` (Einstellungen je Konto, Gerätekopplungen von Kyce, Tokens des Agenten). Er protokolliert, was er gelöscht hat. Die Release-Notiz sagt das deutlich.
-- **Nod je Konto** fliegt ebenfalls raus (Inhaber 07.12.2026): `internal/nod`, `api/nod*.go`, die Oberfläche, `.github/workflows/nod-images.yml`, `build/nod`, `scripts/nod`, die Container und Daten je Konto (der Datenlauf stoppt und entfernt sie), `docs/NOD.md`.
+- **Nod je Konto** ist raus (Inhaber 07.12.2026, erledigt): Code, Oberfläche, Images-Workflow, `build/nod`, `scripts/nod`, `docs/NOD.md`. Die Altdaten nimmt `internal/retire` (Schritt „nod“): sieben Tage, nachdem das System und die App bestätigt sind (kein Update auf Probe), entfernt titand die Container mit dem Label `titanos.nod`, ihre Netze und Images, die MCP-Tokens der Nods, `<Docker-Volume>/.titanos/nod` und `/config/nod`. Bis dahin bleibt ein Rückfall auf 1.91 mit Daten möglich. Fortschritt in `/config/system/retired.json`. Docker zeigt Nod-Container bis dahin weiter nicht als Apps (`docker.NodLabel`).
 - **Bleiben:** der MCP-Server für externe Clients, die Office-Erzeugung, die Sprach-Apps.
 - **Rückweg:** Ein Rückfall auf 1.91 findet keine Agentendaten mehr und startet mit einem leeren Agenten. Das wurde hingenommen, weil es nur den Inhaber betrifft.
 
