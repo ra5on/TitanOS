@@ -23,9 +23,17 @@
 
 	type Area = { id: string; ceiling: Level; actions: { id: string; choice: Choice }[] };
 	type Approval = { id: string; tool: string; summary: string; created: string; expires: string };
+	type TrashEntry = {
+		id: string;
+		kind: 'calendar' | 'contacts' | 'tasks';
+		summary: string;
+		deleted: string;
+	};
 	const admin = $derived(['owner', 'admin'].includes(session.data?.user?.role ?? ''));
 	let areas = $state<Area[] | null>(null),
 		approvals = $state<Approval[]>([]),
+		trash = $state<TrashEntry[]>([]),
+		keepDays = $state(30),
 		busy = $state(false),
 		error = $state('');
 	// A push about an approval opens this page with ?approval=<id>.
@@ -39,10 +47,30 @@
 			.get<{ approvals: Approval[] }>('/kyce-app/approvals')
 			.then((v) => (approvals = v.approvals ?? []), fail);
 	}
+	// Kyce deletes events, contacts and reminders only into this trash.
+	function loadTrash() {
+		api.get<{ trash: TrashEntry[]; keepDays: number }>('/kyce-app/trash').then((v) => {
+			trash = v.trash ?? [];
+			keepDays = v.keepDays || 30;
+		}, fail);
+	}
+	async function restore(id: string) {
+		busy = true;
+		error = '';
+		try {
+			await api.post('/kyce-app/trash/' + encodeURIComponent(id) + '/restore', {});
+		} catch (e) {
+			fail(e);
+		} finally {
+			busy = false;
+			loadTrash();
+		}
+	}
 	let models = $state<Models | null>(null);
 	$effect(() => {
 		api.get<{ areas: Area[] }>('/kyce-app/mine').then((v) => (areas = v.areas), fail);
 		loadApprovals();
+		loadTrash();
 	});
 	$effect(() => {
 		if (!admin) return;
@@ -95,6 +123,8 @@
 		{ value: 'ask', label: t('kyceapp.choice.ask') },
 		{ value: 'never', label: t('kyceapp.choice.never') },
 	]);
+	const date = (iso: string) =>
+		new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 	const time = (iso: string) =>
 		new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 </script>
@@ -153,6 +183,30 @@
 		{/each}
 	</SettingGroup>
 {/if}
+
+<SettingGroup
+	id="kyce-trash"
+	title={t('kyceapp.trash')}
+	desc={t('kyceapp.trash.intro', { days: keepDays })}
+>
+	{#if trash.length === 0}
+		<p class="muted empty">{t('kyceapp.trash.none')}</p>
+	{/if}
+	{#each trash as e (e.id)}
+		<div class="approval">
+			<p class="summary">
+				<strong>{t(('kyceapp.trash.kind.' + e.kind) as 'kyceapp.trash.kind.calendar')}</strong>
+				{e.summary}
+			</p>
+			<p class="muted">{t('kyceapp.trash.deleted', { date: date(e.deleted) })}</p>
+			<div class="actions">
+				<button type="button" class="btn" disabled={busy} onclick={() => void restore(e.id)}
+					>{t('kyceapp.trash.restore')}</button
+				>
+			</div>
+		</div>
+	{/each}
+</SettingGroup>
 
 {#if admin && models}
 	<SettingGroup id="kyce-models" title={t('kyceapp.models')} desc={t('kyceapp.models.intro')}>

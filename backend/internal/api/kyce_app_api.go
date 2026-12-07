@@ -301,10 +301,22 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 		writeError(w, http.StatusForbidden, "kyce_unapproved", "the person has not approved this change in TitanOS")
 		return
 	}
+	if kyceSendTools[c.Tool] && !s.kyceDailyAllowed(u, "mail", kyceMailDaily, time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "kyce_mail_limit", "Kyce sent as many mails today as it may")
+		return
+	}
+	kept, err := s.kyceTrashKeep(u, c.Tool, planned)
+	if err != nil {
+		kyceFail(w, err)
+		return
+	}
 	t, _ := s.personalModelTool(u, c.Tool)
 	ctx, cancel := context.WithTimeout(s.kyceCtx(r.Context(), u), 2*time.Minute)
 	defer cancel()
 	result, err := t.do(ctx, u, planned)
+	if kept != nil {
+		kept(err == nil)
+	}
 	if err != nil {
 		kyceFail(w, err)
 		return

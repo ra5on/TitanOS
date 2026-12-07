@@ -59,5 +59,13 @@
 	"kyceapp.think.low": "Niedrig",
 	"kyceapp.think.medium": "Mittel",
 	"kyceapp.think.off": "Aus",
-	"kyceapp.title": "Kyce"
+	"kyceapp.title": "Kyce",
+	"kyceapp.trash": "Von Kyce gelöscht",
+	"kyceapp.trash.intro": "Termine, Kontakte und Erinnerungen, die Kyce gelöscht hat, bleiben {days} Tage hier und lassen sich zurückholen.",
+	"kyceapp.trash.none": "Kyce hat nichts gelöscht.",
+	"kyceapp.trash.restore": "Zurückholen",
+	"kyceapp.trash.deleted": "Gelöscht am {date}",
+	"kyceapp.trash.kind.calendar": "Termin",
+	"kyceapp.trash.kind.contacts": "Kontakt",
+	"kyceapp.trash.kind.tasks": "Erinnerung"
 }

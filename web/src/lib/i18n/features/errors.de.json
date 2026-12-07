@@ -199,5 +199,7 @@
 	"error.voice_failed": "Die Aufnahme konnte nicht in Text umgewandelt werden. Prüfe, ob Whisper erreichbar ist.",
 	"error.voice_off": "Die Spracheingabe ist ausgeschaltet.",
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
-	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich."
+	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
+	"error.kyce_trash_gone": "Der Kalender, die Liste oder das Adressbuch ist nicht mehr da oder nicht mehr beschreibbar.",
+	"error.kyce_trash_changed": "Das wurde inzwischen geändert oder neu angelegt und wird deshalb nicht überschrieben."
 }

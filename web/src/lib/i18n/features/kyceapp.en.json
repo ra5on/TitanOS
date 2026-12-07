@@ -59,5 +59,13 @@
 	"kyceapp.think.low": "Low",
 	"kyceapp.think.medium": "Medium",
 	"kyceapp.think.off": "Off",
-	"kyceapp.title": "Kyce"
+	"kyceapp.title": "Kyce",
+	"kyceapp.trash": "Deleted by Kyce",
+	"kyceapp.trash.intro": "Events, contacts and reminders that Kyce deleted stay here for {days} days and can be put back.",
+	"kyceapp.trash.none": "Kyce has deleted nothing.",
+	"kyceapp.trash.restore": "Put back",
+	"kyceapp.trash.deleted": "Deleted on {date}",
+	"kyceapp.trash.kind.calendar": "Event",
+	"kyceapp.trash.kind.contacts": "Contact",
+	"kyceapp.trash.kind.tasks": "Reminder"
 }

@@ -183,15 +183,25 @@ type kyceAppState struct {
 // container gone wrong cannot flood the devices.
 const kyceNotifyDaily = 30
 
+// kyceMailDaily is how many mails (and invitations) an instance sends a
+// day at most, approved or not: a container gone wrong cannot send in bulk.
+const kyceMailDaily = 100
+
 func (s *Server) kyceNotifyAllowed(u auth.User, now time.Time) bool {
+	return s.kyceDailyAllowed(u, "notify", kyceNotifyDaily, now)
+}
+
+// kyceDailyAllowed counts one of what (notify, mail) for the account today
+// and says whether it is still within limit.
+func (s *Server) kyceDailyAllowed(u auth.User, what string, limit int, now time.Time) bool {
 	st := &s.kyceAppSt
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	key := u.Name + "\x00" + now.Format("2006-01-02")
+	key := what + "\x00" + u.Name + "\x00" + now.Format("2006-01-02")
 	if st.sent == nil || len(st.sent) > 1000 {
 		st.sent = map[string]int{}
 	}
-	if st.sent[key] >= kyceNotifyDaily {
+	if st.sent[key] >= limit {
 		return false
 	}
 	st.sent[key]++
@@ -512,6 +522,8 @@ func (s *Server) registerKyceApp(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/kyce-app/mine", person(s.kyceMineRoute))
 	mux.HandleFunc("GET /api/v1/kyce-app/approvals", person(s.kyceApprovalsMine))
 	mux.HandleFunc("POST /api/v1/kyce-app/approvals/{id}", person(s.kyceApprovalDecide))
+	mux.HandleFunc("GET /api/v1/kyce-app/trash", person(s.kyceTrashList))
+	mux.HandleFunc("POST /api/v1/kyce-app/trash/{id}/restore", person(s.kyceTrashRestore))
 }
 
 // kyceMineRoute is GET/PUT /api/v1/kyce-app/mine: the person sees what the

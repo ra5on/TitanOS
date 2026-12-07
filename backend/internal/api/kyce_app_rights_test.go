@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/auth"
 )
 
 // The ceilings of the Kyce app per account (docs/KYCE-APP.md): defaults,
@@ -121,5 +124,23 @@ func TestKyceChoicesPerAction(t *testing.T) {
 	})
 	if s.kyceChoice(owner, "mail", kyceActWrite) != "never" {
 		t.Fatal("writing without reading")
+	}
+}
+
+// Mails and messages are counted apart, per account and day.
+func TestKyceDailyLimits(t *testing.T) {
+	s := &Server{}
+	u, other := auth.User{Name: "alex"}, auth.User{Name: "kim"}
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	for i := 0; i < kyceMailDaily; i++ {
+		if !s.kyceDailyAllowed(u, "mail", kyceMailDaily, now) {
+			t.Fatalf("mail %d refused", i)
+		}
+	}
+	if s.kyceDailyAllowed(u, "mail", kyceMailDaily, now) {
+		t.Fatal("over the mail limit")
+	}
+	if !s.kyceNotifyAllowed(u, now) || !s.kyceDailyAllowed(other, "mail", kyceMailDaily, now) || !s.kyceDailyAllowed(u, "mail", kyceMailDaily, now.Add(24*time.Hour)) {
+		t.Fatal("limits leak into each other")
 	}
 }
