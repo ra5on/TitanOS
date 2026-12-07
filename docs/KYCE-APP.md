@@ -1,0 +1,111 @@
+# Kyce als App je Konto
+
+Grundlage sind die Entscheidungen des Inhabers vom 07.12.2026: Kyce kommt aus dem App-Center, jedes Konto bekommt eine eigene, abgeschottete Instanz, der Administrator legt die Rechte je Konto und Bereich fest, und Updates laufen über das App-Center. Der eingebaute KI-Agent fliegt samt Code und Daten aus TitanOS. Weil bisher nur der Inhaber ihn nutzt, wird nichts übernommen. Kyce wird neu installiert und neu gekoppelt.
+
+## Ziel
+
+- TitanOS stellt nur noch eine **versionierte Schnittstelle** bereit, verwaltet die Instanzen und setzt die Rechte durch. Das Denken (Modell, Routing, Chats, Agenten, Routinen) übernimmt Kyce.
+- **Ein Kyce:** Handy und NAS verwenden denselben Kern. Auf dem NAS läuft er ohne Oberfläche auf der JVM in einem Container, auf dem Handy als Android-App.
+- **Ohne Handy nutzbar:** Das Fenster in TitanOS zeigt die Oberfläche der eigenen Instanz im TitanOS-Look. Das Handy ist ein weiteres Gerät dieser Instanz.
+
+## Instanz je Konto
+
+- **Katalog:** Im Katalog `ra5on/TitanOS-Apps` erscheint der Eintrag „Kyce“ mit der neuen Erweiterung `x-titanos.perAccount: kyce`. Solche Einträge werden nicht NAS-weit installiert, sondern je Konto über *Benutzerverwaltung › Konto › Programme › „Kyce“*. Das dürfen nur Besitzer und Administratoren. Das Vorbild ist Nod (`docs/NOD.md`).
+- **Image und Digest:** Das Image heißt `ghcr.io/ra5on/kyce-server@sha256:…`. Ein Kyce-Release baut es und öffnet einen PR in `TitanOS-Apps` mit dem neuen Digest. Danach zeigt das App-Center „Update verfügbar“, ein TitanOS-Release ist dafür nicht nötig.
+- **Token:** titand übergibt das Konto-Token nur an einen Container, dessen laufendes Image genau den Digest aus der eingebauten Quelle „TitanOS-Apps“ hat. Eine eigene Quelle oder ein geändertes Image bekommt kein Token.
+- **Abschottung:**
+  - je Konto eine eigene Compose-Datei, ein eigenes Netz und ein eigener Datenordner unter `.titanos/kyce/<konto>` (gehört root, wird per Bind eingebunden)
+  - nicht privilegiert, keine Capabilities, `no-new-privileges`, kein Port nach außen
+  - Erreichbar ist der Container nur über den App-Proxy von titand unter einem eigenen Namen `https://kyce-<id>.<nas>`, wie bei Nod. Der Proxy lässt nur die Sitzung genau dieses Kontos durch. Weil der Ursprung eigen ist, kann die Oberfläche von Kyce nie auf die Sitzung von TitanOS zugreifen. Das Fenster in TitanOS bettet diese Adresse ein.
+  - Das Modell erreicht er nur über titand (`POST model`), nicht über das Docker-Netz der Ollama-App.
+- **Vor dem Einschalten** prüft titand freien Arbeitsspeicher und Plattenplatz, wie bei Nod. Ruhe-RAM und Plattenbedarf werden gemessen und hier eingetragen.
+
+## Rechte
+
+- **Obergrenze je Konto und Bereich**, gesetzt vom Administrator in der Benutzerverwaltung: *Nie / Lesen / Lesen und Schreiben*.
+  - Bereiche: Dateien, Dokumente, Mail, Kalender, Kontakte, Erinnerungen, Notizen, Suche, Benachrichtigungen, Home Assistant, NAS ansehen, NAS steuern.
+  - Die letzten drei (Home Assistant, NAS ansehen, NAS steuern) gibt es nur für Besitzer und Administratoren.
+  - Ab Werk: Lesen bei den persönlichen Bereichen, Nie bei Home Assistant und beim NAS.
+- **Die Person** stellt in Kyce je Bereich *Auto / Nachfragen / Nie* ein, aber nie über die Obergrenze hinaus. Es gilt der strengste Wert.
+- **titand setzt das bei jedem Aufruf durch:** Obergrenze, Freigabestufe des Speichers (`personalShareGate`), Kontorechte, Sperre des Kontos und Not-Aus der Instanz. Ein manipulierter Container kann nie mehr als die Obergrenze. Freigabekarten und „Nachfragen“ übernimmt Kyce.
+- **Not-Aus** gibt es in TitanOS je Instanz, für die Person und den Administrator. titand weist dann jeden Aufruf des Tokens ab und hält den Container an.
+
+## Modelle
+
+Die Modelle legt der Administrator fest, nicht die Person (Inhaber 07.12.2026).
+- **Wo:** Unter *Einstellungen › Kyce* wählt er aus den Modellen der Ollama-App des NAS:
+  - **Textmodell**
+  - **Bildmodell:** versteht Bilder. Ein Modell mit Bildverständnis kann beides sein.
+  - **Videomodell:** Ollama bietet heute keines, das Feld bleibt leer, bis es eines gibt.
+  - **Kontextlänge** (`num_ctx`) und **Denkstufe** (aus, niedrig, mittel, hoch; nur bei Modellen, die das können) je Modell.
+- **Je Konto:** In der Benutzerverwaltung kann er das je Konto abweichend einstellen. Ab Werk gilt die Vorgabe des NAS.
+- **Weitergabe:**
+  - Die Instanz liest die Modelle über `GET account` und nutzt sie.
+  - Gekoppelte Android-Geräte bekommen sie über die Instanz. Kyce zeigt dort keine Modellwahl mehr für das NAS-Modell, nur noch den Hinweis „vom Administrator festgelegt“.
+  - Ein Modell auf dem Handy selbst (offline) bleibt eine Sache des Geräts.
+- **Durchsetzung:** titand reicht an Ollama nur das freigegebene Modell mit dessen Kontext weiter. Die Instanz spricht Ollama über titand an (`POST model`), nicht direkt. So gilt die Wahl auch für einen veränderten Container.
+
+## Schnittstelle `/api/v1/kyce-app/v1/`
+
+Zugang nur mit dem Token der Instanz (Bearer), nicht mit einer Browsersitzung und nicht über `publicRoutes`.
+
+| Route | Zweck |
+|---|---|
+| `GET tools` | Werkzeuge mit Bereich, Lesen/Schreiben, wirksamer Obergrenze, Beschreibung und Schema |
+| `POST read` `{tool,args}` | ein lesendes Werkzeug ausführen (`read` des Werkzeugs) |
+| `POST plan` `{tool,args}` | eine Änderung prüfen und in Worten beschreiben, ohne sie auszuführen (`plan`). Liefert Satz, Werte und eine Planmarke. Kyce zeigt das auf der Freigabekarte. |
+| `POST do` `{tool,plan}` | die Änderung ausführen. titand plant neu und schreibt nur, wenn das Ergebnis dem freigegebenen Plan gleicht (wie heute der Broker). Steht im Aktivitätsprotokoll mit der Herkunft „per Kyce“. |
+| `POST model` | Chat mit dem freigegebenen Text- oder Bildmodell, gestreamt. titand setzt Modell, Kontext und Denkstufe. |
+| `POST notify` | Mitteilung an die Geräte des Kontos |
+| `GET events` (SSE) | neue Mail, Erinnerung fällig, Freigabe geändert |
+| `GET account` | Name, Sprache, Rolle, Bereiche, Version der Schnittstelle |
+
+- **Werkzeuge:** Die Werkzeugschicht des heutigen Agenten bleibt: `personalModelTool` mit `read`, `plan` und `do`, die Zuordnung Werkzeug → Fähigkeit und die Toolboxen. Sie heißt künftig `agentTool`. Weg fallen Schleife, Chats, Aufträge, Speicher, Oberfläche und Push des Agenten. Die Fähigkeiten werden den Bereichen der Obergrenze zugeordnet. Die Werkzeuge kommen aus den heutigen Toolboxen. Der Go-Code wandert, statt neu geschrieben zu werden, in ein Paket `kyceapi`:
+  - Dateien und Office (Katalog)
+  - `search_all`
+  - Mail (`agent_mail.go`, Zusammenfassung ohne Modell)
+  - Kalender, Kontakte und Erinnerungen (`agent_pim*.go`, `agent_tasks.go`)
+  - Notizen
+  - Home Assistant und die NAS-Werkzeuge des Katalogs (nur Admin-Konten)
+  - Überwachung (`metrics_*`, `smart_history`, `raid_status`, `container_health`)
+  - `ping` und `speedtest`
+- **Im Container selbst:** Websuche und Seitenlesen, Wetter und Fußball, Gedächtnis, Routinen und Pläne. Das Internet erreicht der Container direkt, das Heimnetz nicht (eigenes Netz ohne LAN-Route, nur Ollama und titand).
+- **Versionierung:** `v1` bleibt kompatibel. Neue Felder kommen nur dazu, Breaking Changes gibt es nur als `v2` neben `v1`.
+
+## Was aus TitanOS verschwindet
+
+In derselben Version, in der die Schnittstelle kommt:
+
+- **Code:**
+  - persönlicher Agent: `personal_*.go`, die Routen `/api/v1/personal-agent/*`, `web/src/lib/personal-agent/`, `/agent`
+  - Reste des archivierten Agenten (`internal/agent`, `agent_*.go`, Tests mit `register_archived_agent`)
+  - die heutige Kyce-Kopplung, also das Spiegeln in `/api/v1/kyce/*`, `Portal.svelte`, `Devices.svelte` und `web/static/kyce`
+- **Daten:** Ein einmaliger Lauf nach dem Update löscht die Daten des Agenten auf den Volumes (`.titanos/agent*`, `.titanos/personal-agent*`) und in `/config` (Einstellungen je Konto, Gerätekopplungen von Kyce, Tokens des Agenten). Er protokolliert, was er gelöscht hat. Die Release-Notiz sagt das deutlich.
+- **Nod je Konto** fliegt ebenfalls raus (Inhaber 07.12.2026): `internal/nod`, `api/nod*.go`, die Oberfläche, `.github/workflows/nod-images.yml`, `build/nod`, `scripts/nod`, die Container und Daten je Konto (der Datenlauf stoppt und entfernt sie), `docs/NOD.md`.
+- **Bleiben:** der MCP-Server für externe Clients, die Office-Erzeugung, die Sprach-Apps.
+- **Rückweg:** Ein Rückfall auf 1.91 findet keine Agentendaten mehr und startet mit einem leeren Agenten. Das wurde hingenommen, weil es nur den Inhaber betrifft.
+
+## Kyce-Seite
+
+- **Neues Modul `:core`** (reines Java, ohne Android): agent/, router/ und die titan-Logik ohne Android. Der Speicher liegt hinter einer Schnittstelle: auf dem Handy die heutige SQLite-Implementierung, auf dem Server SQLite über JDBC.
+- **Modul `:server`:** HTTP-Server mit der Kyce-Oberfläche (die gemeinsamen Assets) und der Geräte-Kopplung für das Handy, gebaut als Image `kyce-server`.
+- **Handy:** Das Handy koppelt sich mit der eigenen NAS-Instanz über den App-Namen der Instanz und ein Gerätetoken der Instanz und gleicht Chats, Agenten und Einstellungen ab. Handy-Fähigkeiten (WhatsApp, SMS, Benachrichtigungen, Gerät) bleiben auf dem Handy, und die Instanz ruft sie dort auf.
+- **Zwei Betriebsarten auf dem Handy** (Inhaber 07.12.2026). Man wählt sie beim ersten Start und jederzeit unter Einstellungen.
+  - **Über TitanOS:** Das Handy koppelt sich mit der Instanz seines Kontos. Chats, Agenten, Routinen und Einstellungen liegen auf der Instanz, die Modelle bestimmt der Administrator. Das Handy liefert seine Fähigkeiten zu (WhatsApp, SMS, Benachrichtigungen, Kalender, Gerät, Ort) und zeigt dieselben Chats wie das Fenster in TitanOS. Ist das NAS nicht erreichbar, sagt Kyce das. Es fällt nur dann auf das Modell auf dem Gerät zurück, wenn die Person das unter Einstellungen erlaubt.
+  - **Eigenständig:** Kyce läuft wie heute nur auf dem Handy: Modell auf dem Gerät oder ein selbst gewählter Server, Zustand nur auf dem Handy, keine Kopplung nötig.
+  - Wechselt man die Betriebsart, bleibt der Zustand der anderen Art erhalten. Es wird nichts vermischt.
+- **TitanOS-Look:** Im Fenster lädt die Oberfläche die Theme-Variablen von TitanOS (Glas, Zurück auf jeder Unterseite, Not-Aus als Gefahrknopf). Auf dem Handy bleibt der Kyce-Look.
+
+## Reihenfolge
+
+1. **Kyce 0.23** (Handy, fertige Fehlerbehebungen) und **TitanOS 1.91** veröffentlichen.
+2. **Kyce:** `:core` herauslösen, danach `:server` mit Image, gemessen im Container.
+3. **TitanOS 1.92:**
+   - Instanzen je Konto
+   - Schnittstelle `kyce-app/v1`
+   - Rechte-Obergrenzen
+   - Proxy und Fenster
+   - Entfernen des alten Agenten samt Datenlauf
+   - UI-Test `test-ui-192.mjs` ersetzt `test-ui-personal-agent.mjs`
+4. **Kyce 0.24:** Server-Image im Katalog, Handy koppelt mit der Instanz.
+5. Danach Stufe 1 auf dieser Grundlage: Rechner, Übersetzen, Routinen, Daumen runter, Dokumente.
