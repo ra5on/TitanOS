@@ -75,7 +75,10 @@
 		if (busy || document.hidden) return;
 		busy = true;
 		try {
-			if (!standalone) devices = await api.get<Phone[]>('/kyce/devices');
+			if (!standalone) {
+				const list = await api.get<Phone[]>('/kyce/devices');
+				devices = Array.isArray(list) ? list : [];
+			}
 			if (devices.length || standalone) {
 				const chats = await api.post<{ digest: string; turns?: Turn[] }>('/kyce/chats', {
 					known: digest,
@@ -300,6 +303,15 @@
 		}
 		return mobile(id, method, a);
 	}
+	function openLink(url: string) {
+		if (url.startsWith('geo:')) {
+			const q = decodeURIComponent(url.replace(/^geo:[^?]*\??(q=)?/, ''));
+			url = 'https://www.openstreetmap.org/search?query=' + encodeURIComponent(q || url.slice(4));
+		}
+		if (!/^https:\/\/[^\s]+$/.test(url)) throw Error('Dieser Link lässt sich nicht öffnen.');
+		window.open(url, '_blank', 'noopener');
+		return true;
+	}
 	async function nas(method: string, a: Args) {
 		switch (method) {
 			case 'thread':
@@ -343,7 +355,13 @@
 				id = phone?.id;
 			const { n, method, args } = e.data;
 			try {
-				const value = id && peer ? await unified(id, method, args) : await nas(method, args);
+				// Links open here in TitanOS, never on the phone.
+				const value =
+					method === 'browser' || method === 'geo'
+						? openLink(String(args?.url ?? ''))
+						: id && peer
+							? await unified(id, method, args)
+							: await nas(method, args);
 				if (source === frame?.contentWindow)
 					post({
 						n,

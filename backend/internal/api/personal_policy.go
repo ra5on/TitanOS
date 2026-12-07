@@ -203,6 +203,18 @@ func (s *Server) personalCheck(ctx context.Context, u auth.User, req pa.Request)
 			return pa.Never, fmt.Errorf("%w: %w", errPersonalDenied, err)
 		}
 	}
+	// 1.91: the levels of the file roots (KI-Agent › Einstellungen › Speicher).
+	if call, err := personalDecodeCall(req); err == nil && personalFileTool(call.Tool) {
+		free, card, err := s.personalShareGate(current, s.personalSettingsOf(current), call.Tool, call.Args)
+		switch {
+		case err != nil:
+			return pa.Never, err
+		case card && c.Effective == pa.Auto:
+			return pa.Ask, nil
+		case free:
+			return pa.Auto, nil
+		}
+	}
 	return c.Effective, nil
 }
 

@@ -288,8 +288,10 @@ func (s *Server) catalogFilesList(user auth.User) func(context.Context, json.Raw
 				Recycle  bool   `json:"recycleBin"`
 			}
 			roots := []rootInfo{}
+			locked, _ := ctx.Value(agentFolderLockKey{}).(agentFolderLock)
 			for _, root := range env.fileRoots(user) {
-				if root.Kind != "stick" {
+				// 1.91: a root the Agent may not use is not listed either.
+				if root.Kind != "stick" && (locked == nil || !locked(root.ID, "")) {
 					roots = append(roots, rootInfo{root.ID, root.Name, root.Kind, root.Writable, root.Recycle})
 				}
 			}

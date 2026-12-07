@@ -72,6 +72,8 @@
 			}
 		} else if (section === 'model' || section === 'settings')
 			show('settings', section === 'model' ? 'model' : '');
+		// 1.91: "Was darf Kyce auf TitanOS?" – storage and the rights.
+		else if (section === 'rights') show('settings', 'storage');
 		else if (section === 'jobs') show('jobs');
 		else {
 			openChat(snapshot?.chats.some((c) => c.id === a.thread) ? String(a.thread) : '');
@@ -79,6 +81,16 @@
 			sheet = section === 'voice' ? 'voice' : section === 'history' ? 'history' : 'context';
 		}
 	}
+	// 1.91: /agent?settings=storage (the link of Kyce on the phone) opens
+	// the storage of the Agent settings once.
+	let linkedSettings = false;
+	$effect(() => {
+		if (!linkedSettings && snapshot && page.url.searchParams.get('settings') === 'storage') {
+			linkedSettings = true;
+			advanced = true;
+			show('settings', 'storage');
+		}
+	});
 	$effect(() => {
 		if (
 			['context', 'job', 'task', 'approvals', 'monitor', 'chat'].some((k) =>
@@ -281,7 +293,7 @@
 	}
 	let model = $state<LocalModel>({ state: 'checking' }),
 		modelRefresh = $state(0),
-		settingsFocus = $state<'' | 'model' | 'permissions'>('');
+		settingsFocus = $state<'' | 'model' | 'permissions' | 'storage'>('');
 	const localAllowed = $derived(options.some((c) => usesLocalModel(c.id)));
 	$effect(() => {
 		const owner = session.data?.user?.name;
@@ -365,7 +377,7 @@
 		nonce = '';
 		previousSubmission = '';
 	}
-	function show(t: Tab, focus: '' | 'model' | 'permissions' = '') {
+	function show(t: Tab, focus: '' | 'model' | 'permissions' | 'storage' = '') {
 		cue = null;
 		settingsFocus = focus;
 		tab = t;

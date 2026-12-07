@@ -225,6 +225,14 @@ type Settings struct {
 	// cannot be approved. Only the person lifts it (POST …/kill/resume);
 	// it records what it paused for "alles fortsetzen".
 	Kill *KillState `json:"kill,omitempty"`
+	// Shares (1.91) is what the Agent may do in each file root of the
+	// account ("share/Media", "volume/tank"): none, read, create (read and
+	// add new files without asking) or edit (also change files, always with
+	// a card). A missing root means read. DocFolder is the folder new
+	// documents go to ("share/Daten/Kyce"); there the Agent adds new files
+	// without asking unless the root is none. Older versions ignore both.
+	Shares    map[string]string `json:"shares,omitempty"`
+	DocFolder string            `json:"docFolder,omitempty"`
 }
 
 // KillState is what the emergency stop did (1.83, AP K.5).

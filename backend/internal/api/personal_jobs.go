@@ -185,6 +185,28 @@ func (s *Server) personalRespondJob(w http.ResponseWriter, r *http.Request, id s
 	}
 	personalRespond(w, j, err)
 }
+
+// personalJobChildren (1.91) are the jobs a chat.ask job proposed: Kyce on
+// the phone shows their approvals and the files they wrote as cards.
+func (s *Server) personalJobChildren(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	id := r.PathValue("id")
+	out := []pa.Job{}
+	err := s.personalTxn(u, false, func(a *personalAccount) error {
+		if _, err := a.find(id); err != nil {
+			return err
+		}
+		for i := range a.Jobs {
+			if a.Jobs[i].Parent == id {
+				j := a.Jobs[i]
+				s.personalRedact(r.Context(), u, a, &j)
+				out = append(out, j)
+			}
+		}
+		return nil
+	})
+	personalRespond(w, out, err)
+}
 func (s *Server) personalAct(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Args  json.RawMessage `json:"args,omitempty"`

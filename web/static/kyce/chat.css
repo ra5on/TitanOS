@@ -309,3 +309,10 @@ body:not(.night) .turn .tinted {
   #chat:not(.working) #avatar { height: min(92px, 18dvh); }
   #first .ideas { display: none; }
 }
+/* 0.23: links in answers ("[Mehr](…)"), opened in the browser. */
+a.inline-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}

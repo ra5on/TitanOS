@@ -737,6 +737,25 @@ Seit 1.83 (AP F.4) beobachtet eine Regel bis zu 20 genaue Adressen (`senders`, o
 
 Beim Aktivieren einer Mailregel beginnt die Suche bei der aktuell folgenden IMAP-UID. Cursor und neu angelegte Aufträge werden zusammen gespeichert. Ein Wechsel der UIDVALIDITY beginnt eine neue Beobachtungsperiode. Ein neuer Verbindungsversuch nach einem temporären Postfachfehler erscheint als `retry`. Nach Rechteentzug zeigt das Rezept `revoked`; für eine erneute Beobachtung legt der Nutzer die Regel neu an. Bei einer erwarteten Antwort unterdrückt die Bedingung nur die Fertigmeldung. Freigaben und Fehler haben eigene Benachrichtigungseinstellungen.
 
+## Speicher je Freigabe (seit 1.91)
+
+Unter KI-Agent › Einstellungen › Speicher stellt jede Person für jede Freigabe ihres Kontos eine Stufe ein. Gespeichert wird sie in den Agent-Einstellungen des Kontos (`shares`, Wurzel → Stufe; nur abweichende Stufen).
+
+| Stufe | Darf |
+|---|---|
+| `none` – Kein Zugriff | nichts; die Freigabe erscheint nicht in der Liste der Speicherorte und wird nicht durchsucht |
+| `read` – Lesen (ab Werk) | suchen, auflisten, öffnen, zusammenfassen |
+| `create` – Lesen und neue Dateien anlegen | dazu neue Dateien und Ordner ohne Rückfrage |
+| `edit` – Ändern (mit Freigabe) | dazu bestehende Dateien ändern, immer mit Karte |
+
+- Die eigenen Kontorechte bleiben die Grenze: Eine nur lesbare Freigabe bietet nur `none` und `read`. Löschen und Verschieben bleiben freigabepflichtig, endgültiges Löschen bleibt gesperrt.
+- Geprüft wird in `personalCheck` (`personal_policy.go`, `personal_shares.go`) bei jedem Datei-Werkzeug, für Chats, Läufe ohne die Person und Aufrufe von Kyce auf dem Handy (`kyce_catalog.go`, Antwort 403 `agent_share`). Werkzeuge, die nur lesen, prüfen die Stufe im Katalog-Wrapper.
+- Eine Freigabe auf `none` bleibt auch über eine andere Wurzel gesperrt (etwa das ganze Volume des Besitzers): verglichen werden die echten Verzeichnisse mit aufgelösten Links.
+- **Dokumentordner** (`docFolder`, `Wurzel:Pfad`): Dort legt der Agent neue Dateien unabhängig von der Stufe ohne Rückfrage an. Ab Werk `Kyce` in der ersten beschreibbaren Freigabe.
+- Routen: `GET/PUT /api/v1/personal-agent/shares`. `/agent?settings=storage` öffnet die Karte; in Kyce führt „Was darf Kyce auf TitanOS?“ dorthin.
+
+`search_all` (`personal_search.go`) durchsucht mit einer Anfrage Dateien nach Name und Inhalt in den erlaubten Wurzeln, Mails, Notizen, Termine (ein Jahr zurück, 30 Tage voraus) und Kontakte. Jede Quelle läuft nur mit ihrem eigenen Recht, alle gleichzeitig mit 25 Sekunden Gesamtzeit; was nicht antwortet, steht als Hinweis im Ergebnis. Dateitreffer werden nach Trefferzahl und Alter gereiht, höchstens 20.
+
 ## Mehrere Dateien vergleichen oder zusammenführen
 
 Für `office.compare` werden zwei bis acht freigegebene Angebote und genau ein beschreibbarer Zielordner ausgewählt. Das Werkzeug liest Text, DOCX, XLSX und ausdrücklich gewählte PDF-Seiten. Es übernimmt beschriftete Angaben zu Anbieter, Gesamtpreis, Lieferzeit, Gültigkeit und Zahlungsbedingungen mit ihrer ursprünglichen Währung und Preisbezeichnung. Fehlende Angaben erscheinen als „Nicht ausgewiesen“. Die bearbeitbare XLSX enthält echte Hyperlinks in Spalte A. Sie führen über die Adresse der lokalen TitanOS-Websitzung zur normalen Dateien-Downloadroute. Wer die Tabelle erhält, braucht für die Originale eine eigene berechtigte NAS-Sitzung.
