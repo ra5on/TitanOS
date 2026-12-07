@@ -3,9 +3,7 @@ package main
 import (
 	"encoding/pem"
 	"log/slog"
-	"os"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/ra5on/TitanOS/backend/internal/api"
@@ -39,12 +37,11 @@ func (w *titand) wireKyce() error {
 		Image: func() (string, bool) { return w.appCatalog.PerAccountImage("kyce") },
 		// The name the web certificate covers (<hostname>.local, tlscert),
 		// pointed at the host's address in the instance's network.
+		// A name only the instances use: titand serves the TitanOS
+		// authority's certificate for it (main.go), which the instance
+		// trusts, whatever certificate the web UI uses otherwise.
 		TitanURL: func() string {
-			host, err := os.Hostname()
-			if err != nil || host == "" {
-				return ""
-			}
-			u := "https://" + strings.ToLower(host) + ".local"
+			u := "https://" + kyceapp.TitanName
 			if port != 0 && port != 443 {
 				u += ":" + strconv.Itoa(port)
 			}

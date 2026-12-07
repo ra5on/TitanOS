@@ -84,7 +84,7 @@ type Manager struct {
 // a new certificate could not be stored.
 func NewManager(store *config.Store, hostname string) (*Manager, error) {
 	m := &Manager{store: store, hostname: hostname, now: time.Now}
-	m.ca.ui.file, m.ca.apps.file = caLeafUIFile, caLeafAppsFile
+	m.ca.ui.file, m.ca.apps.file, m.ca.internal.file = caLeafUIFile, caLeafAppsFile, caLeafInternalFile
 	if cert, err := m.loadCustom(); err == nil {
 		m.current.Store(&cert)
 		m.kind.Store(KindCustom)

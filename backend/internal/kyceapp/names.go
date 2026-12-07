@@ -50,3 +50,9 @@ const UIPort = 8080
 // Repository is the only image an instance runs, by digest
 // (docs/KYCE-APP.md "Image und Digest").
 const Repository = "ghcr.io/ra5on/kyce-server"
+
+// TitanName is the name an instance reaches titand by: mapped to its
+// network's gateway (extra_hosts), never looked up in DNS, under .local so
+// that the TitanOS authority may vouch for it. titand serves the
+// authority's certificate for it (tlscert.Manager.Internal).
+const TitanName = "titand.kyce.local"

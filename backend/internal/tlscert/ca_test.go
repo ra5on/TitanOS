@@ -351,3 +351,33 @@ func TestCustomBeatsAuthority(t *testing.T) {
 		t.Error("kind")
 	}
 }
+
+// The Kyce instances' own name gets the authority's certificate also when
+// an own certificate serves the web UI: they trust only the authority.
+func TestInternalNameAlwaysFromAuthority(t *testing.T) {
+	m, _ := caManager(t)
+	certPEM, keyPEM := issue(t, nil)
+	if err := m.SetCustom(certPEM, keyPEM); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := m.Internal("titand.kyce.local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := m.CACertificate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := x509.ParseCertificate(der)
+	pool := x509.NewCertPool()
+	pool.AddCert(ca)
+	if _, err := cert.Leaf.Verify(x509.VerifyOptions{DNSName: "titand.kyce.local", Roots: pool}); err != nil {
+		t.Fatalf("not from the authority: %v", err)
+	}
+	if again, _ := m.Internal("titand.kyce.local"); again != cert {
+		t.Error("issued again")
+	}
+	if _, err := m.Internal("titand.example.org"); err == nil {
+		t.Error("a name outside the authority's constraints")
+	}
+}

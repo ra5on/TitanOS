@@ -43,6 +43,9 @@ const (
 	caValidity     = 10 * 365 * 24 * time.Hour
 	caLeafUIFile   = "tls/ca-leaf-ui.pem"
 	caLeafAppsFile = "tls/ca-leaf-apps.pem"
+	// caLeafInternalFile is the leaf for names only TitanOS's own
+	// containers use (the Kyce instances): see Internal.
+	caLeafInternalFile = "tls/ca-leaf-internal.pem"
 
 	// leafValidity stays under the 398 days browsers accept.
 	leafValidity = 397 * 24 * time.Hour
@@ -62,8 +65,9 @@ type authority struct {
 	cert   *x509.Certificate
 	key    *ecdsa.PrivateKey
 	failed bool
-	ui     leafSlot
-	apps   leafSlot
+	ui       leafSlot
+	apps     leafSlot
+	internal leafSlot
 	// uiRAM is the web UI's leaf for an address of the NAS the stored one
 	// does not name (a new IPv6 prefix, DHCP): kept in RAM only, so that
 	// a changing address never writes to the stick.
@@ -577,4 +581,25 @@ func (m *Manager) addresses() []net.IP {
 		return m.localAddresses()
 	}
 	return localAddresses()
+}
+
+// Internal is the authority's certificate for a name only TitanOS's own
+// containers use (the Kyce instances reach titand as kyceapp.TitanName and
+// trust only the authority, mounted into them). It is served for that name
+// whatever certificate the web UI uses otherwise (Let's Encrypt, an own
+// one), so that an instance always reaches titand.
+func (m *Manager) Internal(name string) (*tls.Certificate, error) {
+	a := &m.ca
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	caCert, _, err := m.caLoaded()
+	if err != nil {
+		return nil, err
+	}
+	if !permitsName(caCert, name) {
+		return nil, errNotPermitted
+	}
+	return m.leaf(&a.internal, func(leaf *x509.Certificate) bool {
+		return slices.Equal(leaf.DNSNames, []string{name})
+	}, func() ([]string, []net.IP) { return []string{name}, nil })
 }

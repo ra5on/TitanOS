@@ -29,6 +29,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/config"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
 	"github.com/ra5on/TitanOS/backend/internal/firewall"
+	"github.com/ra5on/TitanOS/backend/internal/kyceapp"
 	"github.com/ra5on/TitanOS/backend/internal/logkeep"
 	"github.com/ra5on/TitanOS/backend/internal/network"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
@@ -297,6 +298,10 @@ func run(opts options) error {
 			// Other w.nodes of the cluster ask for its own certificate.
 			if cert := w.nodes.Certificate(hello); cert != nil {
 				return cert, nil
+			}
+			// The Kyce instances reach titand by a name of their own.
+			if strings.EqualFold(hello.ServerName, kyceapp.TitanName) {
+				return w.certs.Internal(kyceapp.TitanName)
 			}
 			if names := w.routes.CertificateNames(hello.ServerName); names != nil {
 				return w.certs.ForNames(hello.ServerName, names)
