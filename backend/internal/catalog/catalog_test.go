@@ -374,4 +374,11 @@ func TestKyceCatalogPerAccount(t *testing.T) {
 	if image, ok := m.PerAccountImage("kyce"); !ok || image != digest {
 		t.Errorf("PerAccountImage = %q, %v", image, ok)
 	}
+	// Never installed for the whole NAS: the App Center gets no compose file.
+	if _, err := m.Compose(BuiltinID, "kyce"); !errors.Is(err, ErrPerAccount) {
+		t.Errorf("Compose of a per-account app: %v", err)
+	}
+	if _, err := m.Compose(BuiltinID, "off"); err != nil {
+		t.Errorf("Compose of a NAS app: %v", err)
+	}
 }

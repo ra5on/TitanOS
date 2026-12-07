@@ -201,5 +201,6 @@
 	"error.volume_not_mounted": "The volume is not mounted.",
 	"error.whatif_unavailable": "Playing this through is not possible right now.",
 	"error.kyce_trash_gone": "The calendar, list or address book is gone or no longer writable.",
-	"error.kyce_trash_changed": "It was changed or made again since then, so it is not overwritten."
+	"error.kyce_trash_changed": "It was changed or made again since then, so it is not overwritten.",
+	"error.app_per_account": "TitanOS sets this app up per account itself, in Settings › Kyce."
 }

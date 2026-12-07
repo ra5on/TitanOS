@@ -201,5 +201,6 @@
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
 	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
 	"error.kyce_trash_gone": "Der Kalender, die Liste oder das Adressbuch ist nicht mehr da oder nicht mehr beschreibbar.",
-	"error.kyce_trash_changed": "Das wurde inzwischen geändert oder neu angelegt und wird deshalb nicht überschrieben."
+	"error.kyce_trash_changed": "Das wurde inzwischen geändert oder neu angelegt und wird deshalb nicht überschrieben.",
+	"error.app_per_account": "Diese App richtet TitanOS je Konto selbst ein, unter Einstellungen › Kyce."
 }

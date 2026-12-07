@@ -1454,6 +1454,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/agent', k: 'pa.speedtest.default', kind: 'row', in: ['pa.speedtest.title'] },
 	{ p: '/settings/kyce', k: 'kyceapp.approvals', kind: 'group', id: 'kyce-approvals' },
 	{ p: '/settings/kyce', k: 'kyceapp.mine', kind: 'group', id: 'kyce-mine' },
+	{ p: '/settings/kyce', k: 'kyceapp.trash', kind: 'group', id: 'kyce-trash' },
 	{ p: '/settings/kyce', k: 'kyceapp.models', kind: 'group', id: 'kyce-models', admin: true },
 	{ p: '/settings/speech', k: 'speech152.migrate', kind: 'group' },
 	{ p: '/settings/speech', k: 'speech152.migrateTitle', kind: 'row', in: ['speech152.migrate'] },

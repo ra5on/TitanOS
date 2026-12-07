@@ -10337,5 +10337,6 @@
 	"error.speech_no_migrate": "The previous speech services are off – there is nothing to move.",
 	"error.speech_migrating": "The move runs already.",
 	"error.speech_volume_locked": "The volume of the models changes only while nothing uses it.",
-	"error.speech_apply": "The app could not be changed; details on its page under Docker."
+	"error.speech_apply": "The app could not be changed; details on its page under Docker.",
+	"apps.perAccount": "Set up per account"
 }

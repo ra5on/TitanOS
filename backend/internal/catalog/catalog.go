@@ -49,6 +49,9 @@ var (
 	ErrUnreachable = errors.New("catalog: the source could not be fetched")
 	// ErrEmpty means the source was read but holds no compose file.
 	ErrEmpty = errors.New("catalog: no apps in this source")
+	// ErrPerAccount means the app runs once per account, set up by TitanOS
+	// itself (Kyce: Settings › Kyce), never installed for the whole NAS.
+	ErrPerAccount = errors.New("catalog: this app runs per account and is set up by TitanOS itself")
 )
 
 // Source is an address apps are read from, as stored in /config.
@@ -406,6 +409,9 @@ func (m *Manager) Compose(source, app string) (string, error) {
 	}
 	for _, candidate := range st.apps {
 		if candidate.ID == app {
+			if candidate.PerAccount != "" {
+				return "", ErrPerAccount
+			}
 			return candidate.compose, nil
 		}
 	}
