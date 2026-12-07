@@ -59,7 +59,7 @@
 	{@const inst = of(name)}
 	<SettingRow icon="users" title={name}>
 		{#snippet description()}
-			<p>{inst ? stateLabel(inst) : t('kyceapp.instance.none')}</p>
+			<p>{inst ? stateLabel(inst) : t('kyceapp.instance.notInstalled')}</p>
 			{#if inst?.update}<p>{t('kyceapp.instance.updateReady')}</p>{/if}
 			{#if inst?.error}<p class="notice-error">{inst.error}</p>{/if}
 		{/snippet}

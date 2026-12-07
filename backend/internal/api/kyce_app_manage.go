@@ -115,6 +115,8 @@ func (a kyceManageArea) list(w http.ResponseWriter, _ *http.Request) {
 		if reason != "" {
 			out["reason"] = reason
 		}
+	} else {
+		out["ready"], out["reason"] = false, "kyce_unavailable"
 	}
 	writeJSON(w, http.StatusOK, out)
 }

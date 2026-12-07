@@ -227,20 +227,22 @@
 			<SettingRow icon="sparkle" title={areaLabel(a.id)}>
 				{#snippet description()}
 					<p>{t(('kyceapp.ceiling.' + a.ceiling) as 'kyceapp.ceiling.read')}</p>
-					<div class="actions-grid">
-						{#each a.actions as act (act.id)}
-							<span class="act">{t(('kyceapp.action.' + act.id) as 'kyceapp.action.read')}</span>
-							<Segments
-								compact
-								label={areaLabel(a.id) +
-									': ' +
-									t(('kyceapp.action.' + act.id) as 'kyceapp.action.read')}
-								options={choices}
-								value={act.choice}
-								disabled={busy || a.ceiling === 'never'}
-								onchange={(c) => void choose(a.id, act.id, c)}
-							/>
-						{/each}
+					<div class="actions-wrap">
+						<div class="actions-grid">
+							{#each a.actions as act (act.id)}
+								<span class="act">{t(('kyceapp.action.' + act.id) as 'kyceapp.action.read')}</span>
+								<Segments
+									compact
+									label={areaLabel(a.id) +
+										': ' +
+										t(('kyceapp.action.' + act.id) as 'kyceapp.action.read')}
+									options={choices}
+									value={act.choice}
+									disabled={busy || a.ceiling === 'never'}
+									onchange={(c) => void choose(a.id, act.id, c)}
+								/>
+							{/each}
+						</div>
 					</div>
 				{/snippet}
 			</SettingRow>
@@ -402,6 +404,20 @@
 	}
 	.act {
 		font-size: var(--text-sm);
+	}
+	/* Narrow (a phone, a small window): the action above its choice, so
+	   that the three choices stay on one line. */
+	.actions-wrap {
+		container-type: inline-size;
+	}
+	@container (max-width: 22rem) {
+		.actions-grid {
+			grid-template-columns: 1fr;
+			gap: var(--space-1);
+		}
+		.actions-grid .act:not(:first-child) {
+			margin-top: var(--space-2);
+		}
 	}
 	.actions {
 		display: flex;
