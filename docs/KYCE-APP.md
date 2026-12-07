@@ -125,11 +125,8 @@ In derselben Version, in der die Schnittstelle kommt:
 Bestand vom 07.12.2026 (Grundlage: die Dateien `personal_*`, `agent_*`, `kyce*` und die Kyce-App). Der alte Agent wird erst gelöscht, wenn alles hier erledigt ist.
 
 1. **v1-Werkzeuge ergänzen:**
-   - `activity_log`, `monitoring_history`, `capacity_forecast`, `nvr_events`
-   - `mail_reply`, Lesen von Mail-Anhängen (PDF), `calendar_invite`
-   - Office: Dokument, Tabelle, Präsentation, Bereich, Prüfen, Kopieren, Vergleichen, PDF zusammenführen
-   - Fotos (Immich), HA-Automationen, HA-Skripte, HA-Statistik
-   - `mail_digest` mit Cursor
+   - Erledigt: `activity_log`, `monitoring_history`, `capacity_forecast` und `nvr_events` (nur Besitzer und Administratoren). Antworten im Mail-Verlauf gehen schon mit `mail_send` und `reply`. Word, Excel, PowerPoint und PDF legt `file_write` mit `format` an, Ändern geht über `document_edit`.
+   - Offen: `calendar_invite` (Einladen und Absagen, heute nur als Agent-Auftrag in `personal_pim_invite.go`), PDF zusammenführen, Lesen von Mail-Anhängen (PDF), Fotos (Immich), HA-Automationen, HA-Skripte, HA-Statistik, `mail_digest` mit Cursor.
 2. **Ereignis-Strom ausbauen:** neue Mail (Mailbeobachtung), fällige Erinnerung, Freigabe geändert, Alarme der Überwachung, Kalender, Home Assistant.
 3. **Von TitanOS zur Instanz weiterleiten:**
    - Seitenleisten in Mail, Kalender, Kontakte und Notizen, mit Entwürfen
