@@ -97,7 +97,7 @@ Zugang nur mit dem Token der Instanz (Bearer), nicht mit einer Browsersitzung un
 - **Rechte am Handy:** Die Kyce-App hat dasselbe Rechtemodell: Bereich mal Tätigkeit, jeweils Auto, Nachfragen oder Nie. Gekoppelt kommt es aus TitanOS (`GET v1/account` und die eigene Wahl). Die App zeigt es dann nur an und führt zu Einstellungen › Kyce in TitanOS. Eigenständig stellt man es in der App selbst ein, mit denselben Werten ab Werk.
 - **Cloud-KI** mit NAS-Daten gibt es nur per Admin-Schalter je Konto, ab Werk aus.
 - **HA Assist:** TitanOS bietet Home Assistant eine Assist-Schnittstelle und gibt die Sprachbefehle an die Kyce-Instanz des gewählten Kontos weiter.
-- **Ein Release:** Alles kommt auf einmal: Kyce-App, Server-Image, Entfernen von altem Agent, Nod und Altdaten, dazu der allgemeine Schutz gegen ändernde Anfragen von App-Subdomains.
+- **Ein Release:** Alles kommt auf einmal: Kyce-App, Server-Image, Entfernen von altem Agent, Nod und Altdaten, Der allgemeine Schutz gegen ändernde Anfragen von App-Subdomains besteht schon: `http.CrossOriginProtection` liegt vor allen Routen (`api.go`) und lehnt `Sec-Fetch-Site: same-site` ebenso ab wie fremde Seiten (`TestSameSitePagesChangeNothing`). Die Kyce-Personenrouten verlangen zusätzlich einen passenden `Origin` (`kyceFromTitanOS`).
 
 ## Grenzen
 
