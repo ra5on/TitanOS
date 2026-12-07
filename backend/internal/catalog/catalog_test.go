@@ -338,3 +338,40 @@ func TestSourcesNeverReachLoopback(t *testing.T) {
 		t.Fatalf("loopback source: %v", err)
 	}
 }
+
+// TestKyceCatalogPerAccount: x-titanos.perAccount names the kind of an app
+// that runs once per account ("kyce" or true for its own name), and only
+// the official source gives its image.
+func TestKyceCatalogPerAccount(t *testing.T) {
+	const digest = "ghcr.io/ra5on/kyce-server@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	files := map[string]string{
+		"repo-HEAD/kyce/compose.yaml":  "x-titanos:\n  name: Kyce\n  perAccount: kyce\nservices:\n  kyce:\n    image: " + digest + "\n",
+		"repo-HEAD/other/compose.yaml": "x-titanos:\n  name: Other\n  perAccount: true\nservices:\n  app:\n    image: example/other:1\n",
+		"repo-HEAD/off/compose.yaml":   "x-titanos:\n  name: Off\n  perAccount: false\nservices:\n  app:\n    image: example/off:1\n",
+		"repo-HEAD/odd/compose.yaml":   "x-titanos:\n  name: Odd\n  perAccount: [x]\nservices:\n  app:\n    image: example/odd:1\n",
+	}
+	apps, _, err := parse(BuiltinID, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, a := range apps {
+		kinds[a.ID] = a.PerAccount
+	}
+	if kinds["kyce"] != "kyce" || kinds["other"] != "other" || kinds["off"] != "" || kinds["odd"] != "" {
+		t.Errorf("perAccount = %v", kinds)
+	}
+	m := NewManager(nil)
+	if _, ok := m.PerAccountImage("kyce"); ok {
+		t.Error("an image before the official source was fetched")
+	}
+	// The same app in a source the administrator added gives nothing.
+	m.states["custom"] = &state{apps: apps}
+	if _, ok := m.PerAccountImage("kyce"); ok {
+		t.Error("an image from a source of the administrator")
+	}
+	m.states[BuiltinID] = &state{apps: apps}
+	if image, ok := m.PerAccountImage("kyce"); !ok || image != digest {
+		t.Errorf("PerAccountImage = %q, %v", image, ok)
+	}
+}

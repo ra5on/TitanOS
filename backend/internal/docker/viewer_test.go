@@ -252,6 +252,9 @@ func TestComposeRefusesViewerNetworks(t *testing.T) {
 		"services:\n  a:\n    image: x\n    networks: [n]\nnetworks:\n  n:\n    name: Titanos-Viewer-abc\n    external: true\n",
 		"services:\n  a:\n    image: x\n    network_mode: container:titanos-viewer-1\n",
 		"services:\n  a:\n    image: x\n    networks:\n      titanos-viewer-x: {}\n",
+		// The internal network of a Kyce instance and its container.
+		"services:\n  a:\n    image: x\n    networks: [k]\nnetworks:\n  k:\n    name: titanos-kyce-0123456789\n    external: true\n",
+		"services:\n  a:\n    image: x\n    network_mode: container:titanos-kyce-0123456789\n",
 	} {
 		if err := refuseViewerNetworks(compose); !errors.Is(err, ErrInvalid) {
 			t.Errorf("accepted:\n%s", compose)

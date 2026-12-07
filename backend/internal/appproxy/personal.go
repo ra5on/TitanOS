@@ -12,6 +12,7 @@ package appproxy
 import (
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 )
 
@@ -23,6 +24,14 @@ type Personal struct {
 	Bearer string
 	// Owner is the account the name belongs to.
 	Owner string
+	// Host is the app's address when it is not on 127.0.0.1: a Kyce
+	// instance sits on an internal Docker network that publishes no port,
+	// so the proxy dials its container address (docs/KYCE-APP.md).
+	Host string
+	// Strict leaves out what Nod needs and nothing else may have: no MCP
+	// answer on the name and no sign-in callback without the pass, so
+	// every request needs the owner's pass (Kyce).
+	Strict bool
 }
 
 // PersonalMCPPath is where a personal name answers TitanOS's MCP itself
@@ -51,12 +60,18 @@ func (m *Manager) SetPersonal(apps map[string]Personal) {
 	m.mu.Lock()
 	routes := map[string]Route{}
 	for app, p := range apps {
-		if !appRE.MatchString(app) || p.Port < 1 || p.Port > 65535 || slices.Contains(m.Reserved, p.Port) || p.Bearer == "" {
+		if !appRE.MatchString(app) || p.Port < 1 || p.Port > 65535 || p.Host == "" && slices.Contains(m.Reserved, p.Port) || p.Bearer == "" {
 			continue
 		}
-		routes[app] = Route{Enabled: true, Name: DNSLabel(app), Port: p.Port, LocalOnly: true}
+		if p.Host != "" {
+			// Only an address on this NAS's Docker networks, never a name.
+			if addr, err := netip.ParseAddr(p.Host); err != nil || !addr.Is4() || !addr.IsPrivate() && !addr.IsLoopback() {
+				continue
+			}
+		}
+		routes[app] = Route{Enabled: true, Name: DNSLabel(app), Host: p.Host, Port: p.Port, LocalOnly: true}
 	}
-	same := maps.EqualFunc(routes, m.personalRoutes, func(a, b Route) bool { return a.Name == b.Name && a.Port == b.Port })
+	same := maps.EqualFunc(routes, m.personalRoutes, func(a, b Route) bool { return a.Name == b.Name && a.Port == b.Port && a.Host == b.Host })
 	m.personal = maps.Clone(apps)
 	m.personalRoutes = routes
 	if !same {
@@ -86,8 +101,8 @@ func (m *Manager) personalFor(app string) (Personal, bool) {
 // personalGate lets a request of a personal name through only with a
 // valid pass of its account; it answers the others itself.
 func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app string) bool {
-	if r.URL.Path == PersonalMCPPath {
-		p, _ := m.personalFor(app)
+	p, _ := m.personalFor(app)
+	if r.URL.Path == PersonalMCPPath && !p.Strict {
 		if m.PersonalMCP == nil || p.Owner == "" {
 			http.NotFound(w, r)
 			return false
@@ -98,7 +113,7 @@ func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app strin
 		m.PersonalMCP(w, in, p.Owner)
 		return false
 	}
-	if r.Method == http.MethodGet && r.URL.Path == PersonalCallbackPath && r.URL.RawPath == "" {
+	if !p.Strict && r.Method == http.MethodGet && r.URL.Path == PersonalCallbackPath && r.URL.RawPath == "" {
 		return true
 	}
 	gate, ok := m.Access.(personalGatekeeper)

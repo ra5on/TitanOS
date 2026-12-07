@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/ra5on/TitanOS/backend/internal/appaccess"
@@ -105,5 +106,113 @@ func TestPersonalName(t *testing.T) {
 	f.m.SetPersonal(nil)
 	if w := do("/", "fetch", cookies[0]); w.Body.String() != "web ui" {
 		t.Errorf("after removal: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// TestKycePersonalStrict: the name of a Kyce instance (Strict, with the
+// container's address) answers no MCP and lets no sign-in return through
+// without the pass; with Anna's pass every request reaches the address
+// with the instance's proxy secret. A name or a public address as Host is
+// never a route.
+func TestKycePersonalStrict(t *testing.T) {
+	f := newGateFixture(t)
+	f.access.Owner = func(app string) (string, bool) { return "anna", app == "kyce-a1b2" }
+	mcp := 0
+	f.m.PersonalMCP = func(w http.ResponseWriter, r *http.Request, owner string) { mcp++ }
+	var seen []string
+	port := upstreamPort(t, func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.Path+"|"+r.Header.Get("Authorization"))
+		io.WriteString(w, "kyce")
+	})
+	f.m.SetPersonal(map[string]Personal{
+		"kyce-a1b2":   {Port: port, Host: "127.0.0.1", Bearer: "ui-secret", Owner: "anna", Strict: true},
+		"kyce-byname": {Port: port, Host: "evil.example", Bearer: "x", Owner: "anna", Strict: true},
+		"kyce-public": {Port: port, Host: "8.8.8.8", Bearer: "x", Owner: "anna", Strict: true},
+	})
+	for _, app := range []string{"kyce-byname", "kyce-public"} {
+		if _, ok := f.m.personalFor(app); ok {
+			t.Errorf("%s became a route", app)
+		}
+	}
+	do := func(method, path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://kyce-a1b2.nas.local"+path, nil)
+		r.RemoteAddr = "192.168.1.5:40000"
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, r)
+		return w
+	}
+	for _, path := range []string{PersonalCallbackPath + "?state=s&code=c", PersonalMCPPath, "/"} {
+		if w := do("GET", path, nil); w.Code != http.StatusForbidden {
+			t.Errorf("%s without a pass: %d", path, w.Code)
+		}
+	}
+	if do("POST", PersonalMCPPath, nil); mcp != 0 || len(seen) != 0 {
+		t.Fatalf("reached without a pass: mcp %d, app %v", mcp, seen)
+	}
+	token, _ := f.access.EnterToken("anna", "kyce-a1b2", auth.SessionID(f.logins["anna"]))
+	cookies := do("GET", EnterPath+"?t="+url.QueryEscape(token), nil).Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("anna did not enter: %v", cookies)
+	}
+	if w := do("GET", PersonalMCPPath, cookies[0]); w.Code != http.StatusOK || mcp != 0 {
+		t.Errorf("MCP path with the pass: %d, mcp %d", w.Code, mcp)
+	}
+	if w := do("GET", "/api/state", cookies[0]); w.Code != http.StatusOK {
+		t.Errorf("with anna's pass: %d", w.Code)
+	}
+	for _, s := range seen {
+		if !strings.HasSuffix(s, "|Bearer ui-secret") {
+			t.Errorf("the instance saw %q", s)
+		}
+	}
+
+	// (1) titand's session and device cookies never reach the instance,
+	// in either spelling; the instance's own cookies do.
+	var cookieSeen []string
+	port2 := upstreamPort(t, func(w http.ResponseWriter, r *http.Request) {
+		cookieSeen = append(cookieSeen, r.Header.Get("Cookie"))
+		io.WriteString(w, "kyce")
+	})
+	f.m.SetPersonal(map[string]Personal{"kyce-a1b2": {Port: port2, Host: "127.0.0.1", Bearer: "ui-secret", Owner: "anna", Strict: true}})
+	r := httptest.NewRequest("GET", "https://kyce-a1b2.nas.local/api/v1/kyce-app/mine", nil)
+	r.RemoteAddr = "192.168.1.5:40000"
+	r.AddCookie(cookies[0])
+	for _, name := range []string{"__Host-titanos_session", "titanos_session", "__Host-titanos_device", "titanos_device"} {
+		r.AddCookie(&http.Cookie{Name: name, Value: "stolen-" + name})
+	}
+	r.AddCookie(&http.Cookie{Name: "kyce_ui", Value: "own"})
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+	// (2) /api/v1 on the instance's name goes to the instance, not to titand.
+	if w.Code != http.StatusOK || w.Body.String() != "kyce" || len(cookieSeen) != 1 {
+		t.Fatalf("/api/v1 on the instance name: %d %q %v", w.Code, w.Body.String(), cookieSeen)
+	}
+	if got := cookieSeen[0]; strings.Contains(got, "titanos") || strings.Contains(got, "stolen") || !strings.Contains(got, "kyce_ui=own") {
+		t.Errorf("the instance saw the cookies %q", got)
+	}
+
+	// (2) Unpublished (stopped, removed), the name answers by itself and
+	// never as titand's web UI or API, with or without a session.
+	f.m.SetPersonal(nil)
+	for _, path := range []string{"/", "/api/v1/kyce-app/mine", "/api/v1/auth/me"} {
+		r := httptest.NewRequest("GET", "https://kyce-a1b2.nas.local"+path, nil)
+		r.RemoteAddr = "192.168.1.5:40000"
+		r.AddCookie(&http.Cookie{Name: "__Host-titanos_session", Value: "s"})
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "web ui") {
+			t.Errorf("unpublished %s: %d %q", path, w.Code, w.Body.String())
+		}
+	}
+	// Other unknown names still reach the web UI as before.
+	r = httptest.NewRequest("GET", "https://other.nas.local/", nil)
+	r.RemoteAddr = "192.168.1.5:40000"
+	w = httptest.NewRecorder()
+	f.h.ServeHTTP(w, r)
+	if w.Body.String() != "web ui" {
+		t.Errorf("unknown name: %d %q", w.Code, w.Body.String())
 	}
 }

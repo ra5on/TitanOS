@@ -32,6 +32,11 @@ import (
 // package nod: nod.Label); titand manages them, they are no apps.
 const NodLabel = "titanos.nod"
 
+// KyceLabel marks the container and network of a Kyce instance of an
+// account (package kyceapp, docs/KYCE-APP.md); titand manages them, they
+// are no apps.
+const KyceLabel = "titanos.kyce"
+
 // NVRLabel marks the container and the network of the NVR.
 const NVRLabel = "titanos.nvr"
 

@@ -87,6 +87,10 @@ type App struct {
 	Icon     string `json:"icon"`
 	Image    string `json:"image"`
 	Services int    `json:"services"`
+	// PerAccount is the kind of an app that runs once per account
+	// (x-titanos.perAccount, e.g. "kyce"): titand installs it for single
+	// accounts itself, never NAS-wide. Empty for every other app.
+	PerAccount string `json:"perAccount,omitempty"`
 
 	compose string
 }
@@ -290,6 +294,25 @@ func (m *Manager) Status() ([]SourceStatus, []App) {
 	}
 	sort.SliceStable(apps, func(i, j int) bool { return strings.ToLower(apps[i].Name) < strings.ToLower(apps[j].Name) })
 	return sources, apps
+}
+
+// PerAccountImage is the image of the app of a per-account kind in the
+// official source only (never a source the administrator added), as its
+// compose file names it; false while that source is not fetched or has
+// no such app.
+func (m *Manager) PerAccountImage(kind string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.states[BuiltinID]
+	if st == nil || kind == "" {
+		return "", false
+	}
+	for _, app := range st.apps {
+		if app.PerAccount == kind && app.Services == 1 {
+			return app.Image, true
+		}
+	}
+	return "", false
 }
 
 // Add fetches a new source and keeps it if it holds apps.
