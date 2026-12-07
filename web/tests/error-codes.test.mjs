@@ -38,6 +38,7 @@ const NOT_SHOWN = new Map([
 	['kyce_model_unset', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
 	['kyce_stopped', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
 	['kyce_tool', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
+	['kyce_unapproved', 'interface of a Kyce instance (kyce_app_api.go), not the UI'],
 	['token_account', 'MCP on the name of a Nod: Nod asks, not the UI'],
 	// Codes of the tool catalog (catalog.go): they go into the tool result
 	// of an MCP client or of the agent's model, never into an API error.

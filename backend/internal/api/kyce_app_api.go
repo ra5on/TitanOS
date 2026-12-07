@@ -98,6 +98,7 @@ func (s *Server) kyceTool(u auth.User, name string, change bool) (*personalModel
 // reach an instance. A new tool is decided here or in kyceV1Excluded
 // (TestKyceAppToolsDecided), never part of v1 by itself.
 var kyceV1Tools = setOf(
+	"docs_search", "docs_read",
 	"files_list", "file_read", "files_search", "file_jobs", "my_shares", "search_all", "document_read",
 	"folder_create", "file_rename", "file_delete", "file_write", "document_edit", "files_move", "files_organize", "file_copy",
 	"mail_folders", "mail_list", "mail_search", "mail_read", "mail_digest", "mail_summarize",
@@ -120,8 +121,6 @@ var kyceV1Tools = setOf(
 
 // kyceV1Excluded are tools of the layer an instance never gets, and why.
 var kyceV1Excluded = map[string]string{
-	"docs_search": "the manual: Kyce brings its own knowledge",
-	"docs_read":   "the manual: Kyce brings its own knowledge",
 	// Routines and the monitoring rules of 1.83 belong to the old agent's
 	// state; Kyce keeps its own routines.
 	"schedule_create": "routines live in Kyce", "schedule_from_template": "routines live in Kyce",
@@ -205,6 +204,9 @@ type kyceAppCall struct {
 	Args json.RawMessage `json:"args"`
 	// Summary is the sentence of the plan the person approved (do only).
 	Summary string `json:"summary"`
+	// Approval is the id the plan returned when the person must approve
+	// (do only): titand runs the change only once they did in TitanOS.
+	Approval string `json:"approval"`
 }
 
 func (s *Server) kyceRead(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -242,7 +244,17 @@ func (s *Server) kycePlan(w http.ResponseWriter, r *http.Request, u auth.User) {
 	}
 	// always: sensitive (send, delete, the NAS) or a share at "edit": Kyce
 	// asks the person whatever its own level says.
-	writeJSON(w, http.StatusOK, map[string]any{"summary": planned.Summary, "args": planned.Args, "always": planned.Always || card})
+	out := map[string]any{"summary": planned.Summary, "args": planned.Args, "always": planned.Always || card}
+	if planned.Always || card {
+		a, ok := s.kyceApprovalAsk(u, c.Tool, planned.Summary, planned.Args)
+		if !ok {
+			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many open approvals")
+			return
+		}
+		out["approval"] = a.ID
+		out["expires"] = a.Expires
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) kycePlanned(ctx context.Context, u auth.User, c kyceAppCall) (personalPlanned, bool, error) {
@@ -268,13 +280,17 @@ func (s *Server) kyceDo(w http.ResponseWriter, r *http.Request, u auth.User) {
 	if !readJSONBody(w, r, &c) {
 		return
 	}
-	planned, _, err := s.kycePlanned(r.Context(), u, c)
+	planned, card, err := s.kycePlanned(r.Context(), u, c)
 	if err != nil {
 		kyceFail(w, err)
 		return
 	}
 	if planned.Summary != c.Summary || !sameJSON(planned.Args, c.Args) {
 		writeError(w, http.StatusConflict, "kyce_changed", "the change is no longer the approved one")
+		return
+	}
+	if (planned.Always || card) && !s.kyceApprovalUse(u, c.Approval, c.Tool, planned.Summary, planned.Args) {
+		writeError(w, http.StatusForbidden, "kyce_unapproved", "the person has not approved this change in TitanOS")
 		return
 	}
 	t, _ := s.personalModelTool(u, c.Tool)
@@ -397,6 +413,7 @@ func (s *Server) registerKyceAppInstance(mux *routeMux) {
 	mux.HandleFunc("POST "+kyceAppPrefix+"read", k(s.kyceRead))
 	mux.HandleFunc("POST "+kyceAppPrefix+"plan", k(s.kycePlan))
 	mux.HandleFunc("POST "+kyceAppPrefix+"do", k(s.kyceDo))
+	mux.HandleFunc("GET "+kyceAppPrefix+"approvals/{id}", k(s.kyceApprovalState))
 	mux.HandleFunc("POST "+kyceAppPrefix+"model", k(s.kyceModelChat))
 	mux.HandleFunc("POST "+kyceAppPrefix+"notify", k(s.kyceNotify))
 }

@@ -141,8 +141,50 @@ func TestKyceAppInstance(t *testing.T) {
 		t.Fatalf("a new file asks for approval: %s", body)
 	}
 	// Changing an existing file at edit: the person must approve.
-	if code, b := call("POST", "plan", tok, map[string]any{"tool": "file_write", "args": map[string]any{"root": "share/Docs", "path": "plan.txt", "content": "neu", "reason": "Agent", "replace": true}}); code != 200 || !strings.Contains(string(b), `"always":true`) {
-		t.Fatalf("overwrite without approval: %d %s", code, b)
+	over := map[string]any{"root": "share/Docs", "path": "plan.txt", "content": "neu", "reason": "Agent", "replace": true}
+	code, body = call("POST", "plan", tok, map[string]any{"tool": "file_write", "args": over})
+	var ask struct {
+		Summary  string          `json:"summary"`
+		Args     json.RawMessage `json:"args"`
+		Always   bool            `json:"always"`
+		Approval string          `json:"approval"`
+	}
+	json.Unmarshal(body, &ask)
+	if code != 200 || !ask.Always || ask.Approval == "" {
+		t.Fatalf("overwrite without approval: %d %s", code, body)
+	}
+	doOver := func(id string) int {
+		c, _ := call("POST", "do", tok, map[string]any{"tool": "file_write", "args": ask.Args, "summary": ask.Summary, "approval": id})
+		return c
+	}
+	// The instance cannot run it, nor approve it (no browser session).
+	if c := doOver(ask.Approval); c != 403 {
+		t.Fatalf("unapproved do: %d", c)
+	}
+	if c, _ := call("POST", "../approvals/"+ask.Approval, tok, map[string]bool{"approve": true}); c == 200 {
+		t.Fatal("the instance approved itself")
+	}
+	if c, b := call("GET", "approvals/"+ask.Approval, tok, nil); c != 200 || !strings.Contains(string(b), `"pending"`) {
+		t.Fatalf("approval state: %d %s", c, b)
+	}
+	// The person sees and approves it in TitanOS: it runs once.
+	if res, b := ts.request("GET", "/api/v1/kyce-app/approvals", nil); res.StatusCode != 200 || !strings.Contains(string(b), ask.Approval) {
+		t.Fatalf("approvals: %d %s", res.StatusCode, b)
+	}
+	if res, _ := ts.request("POST", "/api/v1/kyce-app/approvals/"+ask.Approval, map[string]bool{"approve": true}); res.StatusCode != 200 {
+		t.Fatalf("approve: %d", res.StatusCode)
+	}
+	if c := doOver("falsch"); c != 403 {
+		t.Fatalf("other id: %d", c)
+	}
+	if c := doOver(ask.Approval); c != 200 {
+		t.Fatalf("approved do: %d", c)
+	}
+	if c := doOver(ask.Approval); c != 403 {
+		t.Fatalf("approval used twice: %d", c)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "plan.txt")); string(b) != "neu" {
+		t.Fatalf("overwritten: %q", b)
 	}
 	if code, body = call("POST", "do", tok, map[string]any{"tool": "file_write", "args": plan.Args, "summary": plan.Summary + " (anders)"}); code != 409 {
 		t.Fatalf("changed plan: %d %s", code, body)

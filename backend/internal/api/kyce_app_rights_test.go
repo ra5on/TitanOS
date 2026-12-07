@@ -35,8 +35,8 @@ func TestKyceAppRights(t *testing.T) {
 	if !ts.server.kyceAllows(gast, "mail.search", false) || ts.server.kyceAllows(gast, "mail.new", true) {
 		t.Fatal("read allowed, write not by default")
 	}
-	if !ts.server.kyceAllows(gast, "web.search", false) || !ts.server.kyceAllows(gast, "web.weather", false) || ts.server.kyceAllows(gast, "docs.read", false) {
-		t.Fatal("search and weather through the NAS, no manual")
+	if !ts.server.kyceAllows(gast, "web.search", false) || !ts.server.kyceAllows(gast, "web.weather", false) || !ts.server.kyceAllows(gast, "docs.read", false) {
+		t.Fatal("search, weather and the manual through the NAS")
 	}
 
 	// A user never gets the NAS, also when asked for.

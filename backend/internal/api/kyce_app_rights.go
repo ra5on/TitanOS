@@ -67,6 +67,8 @@ var kyceAreas = []kyceArea{
 	// Search, pages, weather and football through the NAS (owner
 	// 07.12.2026: its search is better); pages only in the public internet.
 	{ID: "web", Default: kyceRead},
+	// The manual of TitanOS: how something works or is set up.
+	{ID: "help", Default: kyceRead},
 	{ID: "home", Admin: true, Default: kyceNever, Write: true},
 	{ID: "nas.view", Admin: true, Default: kyceNever},
 	{ID: "nas.control", Admin: true, Default: kyceNever, Write: true},
@@ -101,6 +103,8 @@ func kyceAreaOfCap(capID string) string {
 		return "reminders"
 	case strings.HasPrefix(capID, "mail."):
 		return "mail"
+	case capID == "docs.read":
+		return "help"
 	case strings.HasPrefix(capID, "web.") && capID != "web.free":
 		return "web"
 	case strings.HasPrefix(capID, "nas."):
@@ -163,6 +167,8 @@ type kyceAppState struct {
 	v      kyceAppSettings
 	// sent counts the messages of an instance per account and day (RAM).
 	sent map[string]int
+	// approvals waiting for or given by the person (kyce_app_approvals.go).
+	approvals map[string]*kyceApproval
 }
 
 // kyceNotifyDaily is how many messages an instance sends a day at most: a
@@ -387,4 +393,9 @@ func (s *Server) registerKyceApp(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/kyce-app/settings", admin(s.kyceAppSettingsRoute))
 	mux.HandleFunc("GET /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
 	mux.HandleFunc("PUT /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
+	// The person approves in a browser signed in as themselves, never with
+	// a token: an instance cannot approve its own change.
+	person := func(h http.HandlerFunc) http.HandlerFunc { return g.user(g.clusterLocal(g.browserOnly(h))) }
+	mux.HandleFunc("GET /api/v1/kyce-app/approvals", person(s.kyceApprovalsMine))
+	mux.HandleFunc("POST /api/v1/kyce-app/approvals/{id}", person(s.kyceApprovalDecide))
 }
