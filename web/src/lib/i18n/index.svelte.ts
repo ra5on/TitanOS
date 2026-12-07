@@ -43,6 +43,7 @@ import type contacts148De from './features/contacts148.de.json';
 import type speech152De from './features/speech152.de.json';
 import type notes156De from './features/notes156.de.json';
 import type nod169De from './features/nod169.de.json';
+import type kyceappDe from './features/kyceapp.de.json';
 
 type Messages = typeof deBase &
 	typeof docsDe &
@@ -73,7 +74,8 @@ type Messages = typeof deBase &
 	typeof contacts148De &
 	typeof speech152De &
 	typeof notes156De &
-	typeof nod169De;
+	typeof nod169De &
+	typeof kyceappDe;
 
 /** The files of a language, in the order they are merged. */
 const FILES = {
@@ -109,6 +111,7 @@ const FILES = {
 			import('./features/speech152.de.json'),
 			import('./features/notes156.de.json'),
 			import('./features/nod169.de.json'),
+			import('./features/kyceapp.de.json'),
 		]),
 	en: () =>
 		Promise.all([
@@ -142,6 +145,7 @@ const FILES = {
 			import('./features/speech152.en.json'),
 			import('./features/notes156.en.json'),
 			import('./features/nod169.en.json'),
+			import('./features/kyceapp.en.json'),
 		]),
 };
 

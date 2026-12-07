@@ -1,0 +1,185 @@
+<script lang="ts">
+	// 1.92 (docs/KYCE-APP.md, owner 07.12.2026): Kyce as an app per account.
+	// Every person chooses per area what their Kyce does below the ceiling
+	// of the administrator – auto (default: "Agent heißt, er macht es"), ask
+	// or never – and approves the changes that wait for them. Administrators
+	// also choose the models of the NAS's Ollama app here.
+	import { page } from '$app/state';
+	import { api } from '#lib/api.ts';
+	import PageHead from '#lib/components/PageHead.svelte';
+	import Segments from '#lib/components/Segments.svelte';
+	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
+	import SettingRow from '#lib/components/settings/SettingRow.svelte';
+	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
+	import KyceModels from '#lib/kyce-app/KyceModels.svelte';
+	import {
+		areaLabel,
+		emptyModels,
+		type Choice,
+		type Level,
+		type Models,
+	} from '#lib/kyce-app/kyce-app.ts';
+	import { session } from '#lib/session.svelte.ts';
+
+	type Area = { id: string; ceiling: Level; choice: Choice };
+	type Approval = { id: string; tool: string; summary: string; created: string; expires: string };
+	const admin = $derived(['owner', 'admin'].includes(session.data?.user?.role ?? ''));
+	let areas = $state<Area[] | null>(null),
+		approvals = $state<Approval[]>([]),
+		busy = $state(false),
+		error = $state('');
+	// A push about an approval opens this page with ?approval=<id>.
+	const wanted = $derived(page.url.searchParams.get('approval') ?? '');
+
+	function fail(e: unknown) {
+		error = apiErrorText(e, { detail: true });
+	}
+	function loadApprovals() {
+		api
+			.get<{ approvals: Approval[] }>('/kyce-app/approvals')
+			.then((v) => (approvals = v.approvals ?? []), fail);
+	}
+	let models = $state<Models | null>(null);
+	$effect(() => {
+		api.get<{ areas: Area[] }>('/kyce-app/mine').then((v) => (areas = v.areas), fail);
+		loadApprovals();
+	});
+	$effect(() => {
+		if (!admin) return;
+		api
+			.get<{ models: Models }>('/kyce-app/settings')
+			.then((v) => (models = v.models ?? emptyModels()), fail);
+	});
+	async function saveModels(next: Models) {
+		busy = true;
+		error = '';
+		try {
+			models = (await api.put<{ models: Models }>('/kyce-app/settings', { models: next })).models;
+		} catch (e) {
+			fail(e);
+		} finally {
+			busy = false;
+		}
+	}
+	async function choose(id: string, choice: Choice) {
+		if (!areas) return;
+		busy = true;
+		error = '';
+		const choices = Object.fromEntries(
+			areas.map((a) => [a.id, a.id === id ? choice : a.choice] as const),
+		);
+		try {
+			areas = (await api.put<{ areas: Area[] }>('/kyce-app/mine', { choices })).areas;
+		} catch (e) {
+			fail(e);
+		} finally {
+			busy = false;
+		}
+	}
+	async function decide(id: string, approve: boolean) {
+		busy = true;
+		error = '';
+		try {
+			await api.post('/kyce-app/approvals/' + encodeURIComponent(id), { approve });
+		} catch (e) {
+			fail(e);
+		} finally {
+			busy = false;
+			loadApprovals();
+		}
+	}
+	const choices = $derived<{ value: Choice; label: string }[]>([
+		{ value: 'auto', label: t('kyceapp.choice.auto') },
+		{ value: 'ask', label: t('kyceapp.choice.ask') },
+		{ value: 'never', label: t('kyceapp.choice.never') },
+	]);
+	const time = (iso: string) =>
+		new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+</script>
+
+<PageHead title={t('kyceapp.title')}>
+	<p class="muted">{t('kyceapp.intro')}</p>
+</PageHead>
+{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+
+<SettingGroup id="kyce-approvals" title={t('kyceapp.approvals')}>
+	{#if approvals.length === 0}
+		<p class="muted empty">{t('kyceapp.approvals.none')}</p>
+	{/if}
+	{#each approvals as a (a.id)}
+		<div class="approval" class:wanted={a.id === wanted}>
+			<p class="summary">{a.summary}</p>
+			<p class="muted">{t('kyceapp.expires', { time: time(a.expires) })}</p>
+			<div class="actions">
+				<button
+					type="button"
+					class="btn btn-primary"
+					disabled={busy}
+					onclick={() => void decide(a.id, true)}>{t('kyceapp.approve')}</button
+				>
+				<button type="button" class="btn" disabled={busy} onclick={() => void decide(a.id, false)}
+					>{t('kyceapp.deny')}</button
+				>
+			</div>
+		</div>
+	{/each}
+</SettingGroup>
+
+{#if areas}
+	<SettingGroup id="kyce-mine" title={t('kyceapp.mine')} desc={t('kyceapp.choice.hint')}>
+		{#each areas as a (a.id)}
+			<SettingRow icon="sparkle" title={areaLabel(a.id)}>
+				{#snippet description()}
+					<p>{t(('kyceapp.ceiling.' + a.ceiling) as 'kyceapp.ceiling.read')}</p>
+				{/snippet}
+				{#snippet control()}
+					<Segments
+						compact
+						label={areaLabel(a.id)}
+						options={choices}
+						value={a.choice}
+						disabled={busy || a.ceiling === 'never'}
+						onchange={(c) => void choose(a.id, c)}
+					/>
+				{/snippet}
+			</SettingRow>
+		{/each}
+	</SettingGroup>
+{/if}
+
+{#if admin && models}
+	<SettingGroup id="kyce-models" title={t('kyceapp.models')} desc={t('kyceapp.models.intro')}>
+		<KyceModels value={models} disabled={busy} onsave={(m) => void saveModels(m)} />
+	</SettingGroup>
+{/if}
+
+<style>
+	.empty {
+		margin: 0;
+		padding: var(--space-2) 0;
+	}
+	.approval {
+		display: grid;
+		gap: var(--space-1);
+		padding: var(--space-3) 0;
+		border-bottom: 1px solid var(--border);
+	}
+	.approval.wanted {
+		outline: 2px solid var(--accent);
+		outline-offset: 4px;
+		border-radius: var(--radius-sm, 8px);
+	}
+	.summary {
+		margin: 0;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.approval .muted {
+		margin: 0;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+</style>

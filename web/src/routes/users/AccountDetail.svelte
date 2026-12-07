@@ -9,6 +9,7 @@
 	import Expander from '#lib/components/explorer/Expander.svelte';
 	import NodSwitch from '#lib/nod/NodSwitch.svelte';
 	import AgentAccess from '#lib/personal-agent/AgentAccess.svelte';
+	import KyceRights from '#lib/kyce-app/KyceRights.svelte';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 
 	import type { UserCameras } from '#lib/nvr/types.ts';
@@ -391,6 +392,8 @@
 
 	<!-- 1.78: what the Agent of this account may do beyond its own data. -->
 	<AgentAccess name={account.name} />
+	<!-- 1.92: what the Kyce app of this account may do at most. -->
+	<KyceRights name={account.name} />
 
 	<Expander icon="folder" title={t('users.shares')} summary={sharesSummary}>
 		{#if shareError}<p class="notice-error part" role="alert">{shareError}</p>{/if}

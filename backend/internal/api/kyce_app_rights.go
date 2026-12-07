@@ -11,6 +11,7 @@ package api
 // once and kept in RAM, and written only when an administrator saves.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -21,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ra5on/TitanOS/backend/internal/agent"
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 )
 
@@ -325,10 +327,13 @@ type kyceAccountView struct {
 	Own    bool              `json:"own"`
 	Models kyceModels        `json:"models"`
 	Shares map[string]string `json:"shares"`
+	// Admin: the account is an owner or administrator (the areas of the NAS
+	// exist only for them).
+	Admin bool `json:"admin"`
 }
 
 func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
-	v := kyceAccountView{Account: u.Name, Areas: map[string]kyceLevel{}, Models: s.kyceModelsFor(u), Shares: s.kyceSharesFor(u)}
+	v := kyceAccountView{Account: u.Name, Areas: map[string]kyceLevel{}, Models: s.kyceModelsFor(u), Shares: s.kyceSharesFor(u), Admin: u.Role.CanAdminister()}
 	for _, a := range kyceAreas {
 		v.Areas[a.ID] = s.kyceCeiling(u, a.ID)
 	}
@@ -417,6 +422,7 @@ func (s *Server) registerKyceApp(mux *routeMux) {
 	admin := func(h http.HandlerFunc) http.HandlerFunc { return g.admin(g.clusterLocal(g.browserOnly(h))) }
 	mux.HandleFunc("GET /api/v1/kyce-app/settings", admin(s.kyceAppSettingsRoute))
 	mux.HandleFunc("PUT /api/v1/kyce-app/settings", admin(s.kyceAppSettingsRoute))
+	mux.HandleFunc("GET /api/v1/kyce-app/models", admin(s.kyceOllamaModels))
 	mux.HandleFunc("GET /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
 	mux.HandleFunc("PUT /api/v1/kyce-app/accounts/{account}", admin(s.kyceAccountRoute))
 	// The person approves in a browser signed in as themselves, never with
@@ -480,4 +486,19 @@ func (s *Server) kyceMineRoute(w http.ResponseWriter, r *http.Request) {
 		out = append(out, area{a.ID, s.kyceCeiling(u, a.ID), s.kyceChoice(u, a.ID)})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"areas": out})
+}
+
+// kyceOllamaModels is GET /api/v1/kyce-app/models: the models installed in
+// the Ollama app of the NAS with what they can (vision, thinking, tools),
+// for the administrator's choice. Empty without the app.
+func (s *Server) kyceOllamaModels(w http.ResponseWriter, r *http.Request) {
+	out := []agent.Model{}
+	if s.personal.localModel != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if list, err := s.personal.localModel.InstalledModels(ctx); err == nil {
+			out = list
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": out, "ollama": s.personal.localModel != nil})
 }

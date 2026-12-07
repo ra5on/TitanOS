@@ -265,6 +265,13 @@ export const settingsAreas: SettingsArea[] = [
 		newSince: { version: '0.48.0', date: '2026-11-05' },
 	},
 	{
+		id: 'kyce',
+		label: 'kyceapp.title',
+		group: 'smarthome',
+		icon: 'sparkle',
+		newSince: { version: '1.92.0', date: '2026-12-07' },
+	},
+	{
 		id: 'speech',
 		label: 'speech.title',
 		group: 'smarthome',
