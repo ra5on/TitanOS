@@ -1,22 +1,31 @@
-import { session } from '../session.svelte.ts';
 import { api } from '../api.ts';
 import { openInProgram } from '../agent/open.ts';
-import { agentAppMode } from '../agent-app.ts';
-import { windowView } from '../desktop/mode.svelte.ts';
-import { openProgram } from '../desktop/programs.svelte.ts';
+import { openKyce, type KyceContext } from '../kyce-app/open.ts';
 import { base, type Handoff, type Job } from './api.ts';
 
+/**
+ * 1.92: the handoffs of Files, Office, the widget and the bell open the
+ * account's own Kyce with what was selected (docs/KYCE-APP.md); without a
+ * running instance Settings › Kyce, where it is started.
+ */
 export async function openPersonalAgent(input: Handoff): Promise<void> {
-	const owner = session.data?.user?.name;
-	const { id } = await api.post<{ id: string }>(base + '/contexts', { ...input });
-	if (!owner || session.data?.user?.name !== owner) return;
-	const href = '/agent?context=' + encodeURIComponent(id);
-	// Office editors and widgets can run in the desktop document itself.
-	// A top-level navigation here would discard every live editor.
-	if (!windowView() && !agentAppMode(new URL(location.href))) {
-		await openProgram('app:agent', { href });
-	} else {
-		openInProgram(href);
+	const kinds = new Set(input.sources.map((s) => s.kind));
+	const from: KyceContext['from'] = kinds.has('office.region')
+		? 'office'
+		: kinds.has('file') || kinds.has('folder')
+			? 'files'
+			: input.tool === 'backup.status'
+				? 'bell'
+				: 'files';
+	const items = input.sources.map((s) => ({
+		kind: s.kind,
+		id: s.id,
+		label: s.label,
+		// Files name their path in the id; Kyce reads it with root and path.
+		ref: s.kind === 'file' || s.kind === 'folder' ? { ...s.ref, path: s.id } : s.ref,
+	}));
+	if (!(await openKyce({ from, items, ...(input.prompt ? { text: input.prompt } : {}) }))) {
+		openInProgram('/settings/kyce');
 	}
 }
 export function consumeSelection(id: string) {

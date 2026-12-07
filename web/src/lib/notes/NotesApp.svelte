@@ -136,7 +136,7 @@
 		type Table,
 	} from './editing.ts';
 	import NavigationGuard from '#lib/operations/NavigationGuard.svelte';
-	import NotesAgent from './NotesAgent.svelte';
+	import KycePanel from '#lib/kyce-app/KycePanel.svelte';
 	import { session } from '#lib/session.svelte.ts';
 
 	let {
@@ -863,7 +863,7 @@
 	let backlinks = $state<Note[]>([]);
 	// 1.63 (PLAN §147): the Agent beside the open note (never a locked one).
 	let agentOpen = $state(false);
-	const withAgent = $derived(!!session.services?.agent);
+	const withAgent = $derived(!!session.services?.kyce);
 	let readingSurface = $state<HTMLElement>();
 	let partEditor = $state<HTMLTextAreaElement>();
 	let passage = $state<NoteSelection | null>(null);
@@ -2965,11 +2965,12 @@
 
 {#snippet agentAside()}
 	{#if note && agentOpen && !isLocked}
-		<NotesAgent
-			note={{ id: note.id, title: titleOf(note) }}
-			quote={agentQuote}
-			onclearquote={() => (agentQuote = '')}
-			onchanged={() => void refresh()}
+		<KycePanel
+			ctx={{
+				from: 'notes',
+				items: [{ kind: 'note', id: note.id, label: titleOf(note), ref: { id: note.id } }],
+				...(agentQuote ? { text: agentQuote } : {}),
+			}}
 			onclose={closeAgent}
 		/>
 	{/if}
