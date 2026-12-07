@@ -608,27 +608,36 @@ func (s *Server) kyceMineRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	type action struct {
-		ID     string `json:"id"`
-		Choice string `json:"choice"`
-	}
-	type area struct {
-		ID      string    `json:"id"`
-		Ceiling kyceLevel `json:"ceiling"`
-		Actions []action  `json:"actions"`
-	}
-	out := []area{}
+	writeJSON(w, http.StatusOK, map[string]any{"areas": s.kyceChoicesOf(u)})
+}
+
+type kyceActionChoice struct {
+	ID     string `json:"id"`
+	Choice string `json:"choice"`
+}
+
+type kyceAreaChoices struct {
+	ID      string             `json:"id"`
+	Ceiling kyceLevel          `json:"ceiling"`
+	Actions []kyceActionChoice `json:"actions"`
+}
+
+// kyceChoicesOf is what u's Kyce does per area and kind of action, with
+// the ceiling above it: for the person's page and for the instance (the
+// phone shows it when it runs through TitanOS).
+func (s *Server) kyceChoicesOf(u auth.User) []kyceAreaChoices {
+	out := []kyceAreaChoices{}
 	for _, a := range kyceAreas {
 		if a.Admin && !u.Role.CanAdminister() {
 			continue
 		}
-		v := area{ID: a.ID, Ceiling: s.kyceCeiling(u, a.ID)}
+		v := kyceAreaChoices{ID: a.ID, Ceiling: s.kyceCeiling(u, a.ID)}
 		for _, act := range kyceAreaActions(a) {
-			v.Actions = append(v.Actions, action{act, s.kyceChoice(u, a.ID, act)})
+			v.Actions = append(v.Actions, kyceActionChoice{act, s.kyceChoice(u, a.ID, act)})
 		}
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"areas": out})
+	return out
 }
 
 // kyceOllamaModels is GET /api/v1/kyce-app/models: the models installed in

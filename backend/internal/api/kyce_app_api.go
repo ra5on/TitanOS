@@ -186,7 +186,7 @@ func (s *Server) kyceAccountInfo(w http.ResponseWriter, _ *http.Request, u auth.
 	v := s.kyceAccountView(u)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version": kyceAppVersion, "account": u.Name, "role": u.Role,
-		"areas": v.Areas, "models": v.Models, "shares": s.kyceSharesFor(u),
+		"areas": v.Areas, "choices": s.kyceChoicesOf(u), "models": v.Models, "shares": s.kyceSharesFor(u),
 	})
 }
 

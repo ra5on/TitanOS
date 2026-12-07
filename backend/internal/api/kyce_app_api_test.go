@@ -170,6 +170,10 @@ func TestKyceAppInstance(t *testing.T) {
 	if c, b := person("PUT", "/api/v1/kyce-app/mine", map[string]any{"choices": map[string]string{"files:delete": "ask"}}); c != 200 || !strings.Contains(string(b), `{"id":"delete","choice":"ask"}`) || !strings.Contains(string(b), `{"id":"write","choice":"auto"}`) {
 		t.Fatalf("choose per action: %d %s", c, b)
 	}
+	// The instance sees the same choices (the phone shows them).
+	if c, b := call("GET", "account", tok, nil); c != 200 || !strings.Contains(string(b), `"choices":[`) || !strings.Contains(string(b), `{"id":"delete","choice":"ask"}`) {
+		t.Fatalf("choices in account: %d %s", c, b)
+	}
 	// A share without a recycle bin: deleting would erase for good, so
 	// Kyce may not (only into the trash).
 	if c, b := call("POST", "plan", tok, map[string]any{"tool": "file_delete", "args": map[string]string{"root": "share/Docs", "path": "neu.txt", "reason": "Agent"}}); c != 400 || !strings.Contains(string(b), "for good") {
