@@ -20,8 +20,11 @@ const tokenFile = "users/api-tokens.json"
 
 // TokenScopes are the scopes a token can have. system:write lets MCP
 // manage the NAS (storage, shares, backups, accounts, plugins, firewall,
-// updates, power, Home Assistant); older versions ignore it.
-var TokenScopes = []string{"system:read", "system:write", "files:read", "files:write", "docker:read", "docker:write", "vms:read", "vms:write", "mcp"}
+// updates, power, Home Assistant); older versions ignore it. pim:read and
+// pim:write (1.93) open the calendar, contact, reminder, mail and note tools
+// of the account over MCP, below the Kyce rights of the account; they open
+// no REST route.
+var TokenScopes = []string{"system:read", "system:write", "files:read", "files:write", "docker:read", "docker:write", "vms:read", "vms:write", "pim:read", "pim:write", "mcp"}
 
 // AdminScope reports whether only owners and administrators may hold a scope.
 func AdminScope(scope string) bool {

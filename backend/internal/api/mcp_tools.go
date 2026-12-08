@@ -83,16 +83,56 @@ type mcpTool struct {
 	Area      string
 	Scope     string
 	Dangerous bool
-	run       func(ctx context.Context, session *mcpSession, args json.RawMessage) (string, int, error)
+	// OpenWorld: the tool reaches other people (a mail, an invitation).
+	OpenWorld bool
+	// MetaArea and Act are the area and the kind of action the client
+	// shows and applies its own rights to (_meta, mcpMeta); set for the PIM
+	// tools, derived for all others.
+	MetaArea, Act string
+	run           func(ctx context.Context, session *mcpSession, args json.RawMessage) (string, int, error)
+}
+
+// The areas a client such as Kyce for Android knows (titanos/area); an
+// unknown value counts as "server" there.
+const (
+	mcpMetaServer = "server"
+	mcpMetaHome   = "home"
+)
+
+// meta is the area and kind of action of a tool for _meta: what the PIM
+// adapter set, else home for Home Assistant and server for everything else;
+// read for reading tools, delete for deleting and dangerous ones, write
+// otherwise.
+func (t mcpTool) meta() (area, act string) {
+	area, act = t.MetaArea, t.Act
+	if area == "" {
+		area = mcpMetaServer
+		if t.Area == toolcatalog.AreaHome {
+			area = mcpMetaHome
+		}
+	}
+	if act == "" {
+		switch {
+		case t.ReadOnly:
+			act = kyceActRead
+		case t.Destructive || strings.Contains(t.Name, "delete") || strings.Contains(t.Name, "remove"):
+			act = kyceActDelete
+		default:
+			act = kyceActWrite
+		}
+	}
+	return area, act
 }
 
 func (t mcpTool) describe() map[string]any {
+	area, act := t.meta()
 	return map[string]any{
 		"name":        t.Name,
 		"title":       t.Title,
 		"description": t.Description,
 		"inputSchema": t.Schema,
-		"annotations": map[string]any{"title": t.Title, "readOnlyHint": t.ReadOnly, "destructiveHint": t.Destructive, "idempotentHint": t.ReadOnly, "openWorldHint": false},
+		"annotations": map[string]any{"title": t.Title, "readOnlyHint": t.ReadOnly, "destructiveHint": t.Destructive, "idempotentHint": t.ReadOnly, "openWorldHint": t.OpenWorld},
+		"_meta":       map[string]any{"titanos/area": area, "titanos/act": act},
 	}
 }
 
@@ -178,6 +218,13 @@ func (s *Server) mcpAvailable(user auth.User, scopes []string) []mcpTool {
 			continue
 		}
 		tools = append(tools, s.routeTool(route))
+	}
+	// Calendar, contacts, reminders, mail and notes of the account (1.93,
+	// mcp_pim.go), below its Kyce rights.
+	for _, tool := range s.mcpPIMTools(user) {
+		if allowed(tool.Scope) {
+			tools = append(tools, tool)
+		}
 	}
 	return tools
 }

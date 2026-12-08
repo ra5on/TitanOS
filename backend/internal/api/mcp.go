@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -112,20 +113,50 @@ func (s *Server) handleMCPSettings(w http.ResponseWriter, r *http.Request) {
 	// opens for users too, 19b). The tools and their switches belong to the
 	// administration of the server: users get an empty list.
 	user := currentUser(r)
+	// spki (1.93) is the pin of the certificate this address serves, so the
+	// person can compare it with what a client such as Kyce fetched.
+	answer := map[string]any{"enabled": settings.Enabled, "path": mcpPath, "protocolVersions": mcpVersions, "scope": mcpScope, "spki": s.mcpSPKI(r), "tools": tools}
 	if !user.Role.CanAdminister() {
-		writeJSON(w, http.StatusOK, map[string]any{"enabled": settings.Enabled, "path": mcpPath, "protocolVersions": mcpVersions, "scope": mcpScope, "tools": tools})
+		writeJSON(w, http.StatusOK, answer)
 		return
 	}
 	// Every tool an account with this role could reach, whatever scopes its
 	// tokens have.
+	have := map[string]bool{}
 	for _, tool := range s.mcpAvailable(user, auth.TokenScopes) {
 		kind := "change"
 		if tool.ReadOnly {
 			kind = "read"
 		}
+		have[tool.Name] = true
 		tools = append(tools, mcpToolView{tool.Name, tool.Area, tool.Scope, kind, tool.Dangerous, settings.mode(tool.Name)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": settings.Enabled, "path": mcpPath, "protocolVersions": mcpVersions, "scope": mcpScope, "tools": tools})
+	// The PIM tools of other accounts are switched here as well, even when
+	// the administrator has no mailbox or Notes of their own.
+	tools = append(tools, mcpPIMViews(have, settings.mode)...)
+	answer["tools"] = tools
+	writeJSON(w, http.StatusOK, answer)
+}
+
+// mcpSPKI is the SHA-256 of the public key of the certificate the NAS
+// serves for the name the request came to, base64url without padding (as
+// in the pairing of the app); "" without a certificate.
+func (s *Server) mcpSPKI(r *http.Request) string {
+	cert := s.appsArea().certificate
+	if cert == nil {
+		return ""
+	}
+	name := ""
+	if r.TLS != nil {
+		name = r.TLS.ServerName
+	} else if host, _, ok := splitServer(r.Host); ok && net.ParseIP(host) == nil {
+		name = host
+	}
+	served, err := cert(name)
+	if err != nil {
+		return ""
+	}
+	return spkiOf(served)
 }
 
 func (s *Server) handleMCPSettingsSet(w http.ResponseWriter, r *http.Request) {
