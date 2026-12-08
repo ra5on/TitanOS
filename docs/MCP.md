@@ -7,7 +7,10 @@ Rechten eines persönlichen API-Tokens und des Kontos dahinter. Seit der
 Entscheidung des Projektinhabers vom 31.10.2026 war MCP der einzige Weg für
 KI-Aktionen am NAS: Er bietet alle Lese- und Aktionswerkzeuge des festen
 Werkzeugkatalogs an. Einen eingebauten Chat oder ein eigenes Modell hat TitanOS
-nicht.
+nicht. Seit 1.93 (Entscheidung des Inhabers vom 09.12.2026) bietet der
+MCP-Server auch Kalender, Kontakte, Erinnerungen, Mail und Notizen des Kontos an
+(„Kalender, Kontakte, Mail und Notizen (PIM)“ unten); darüber erreicht die
+eigenständige Kyce-App für Android TitanOS.
 
 ## Einschalten
 
@@ -23,7 +26,8 @@ nicht.
    zusätzlich `docker:read` und `vms:read`. Schreibrechte (`files:write`,
    `docker:write`, `vms:write` und `system:write` für Verwaltungsaktionen) nur
    bewusst dazunehmen; `system:write`, `docker:*` und `vms:*` gibt es nur für
-   Besitzer/Administratoren. Das Geheimnis erscheint
+   Besitzer/Administratoren. `pim:read` und `pim:write` (Kalender, Kontakte,
+   Erinnerungen, Mail, Notizen) sind nie vorbelegt und für jedes Konto wählbar. Das Geheimnis erscheint
    einmal; der Dialog zeigt dabei den fertigen Befehl für Claude Code.
 3. Den Client mit einem der Ausschnitte von der Seite einrichten (siehe unten).
 
@@ -61,12 +65,13 @@ Sitzung, nie ein Token.
   eigene Anfrage; über dem Limit bekommt sie einzeln den Fehler `-32000`.
 
 Umsetzung: `backend/internal/api/mcp.go` (Transport, Einstellung, Limit,
-Protokoll), `mcp_tools.go` (Werkzeuge), ausschließlich Standardbibliothek.
+Protokoll), `mcp_tools.go` (Werkzeuge), `mcp_pim.go` (PIM-Werkzeuge),
+ausschließlich Standardbibliothek.
 
 ## Werkzeuge
 
 Es gibt keine eigene MCP-Werkzeugliste. Die Werkzeuge entstehen bei jedem
-`tools/list` und `tools/call` aus zwei bestehenden Listen (`mcpAvailable` in
+`tools/list` und `tools/call` aus drei bestehenden Listen (`mcpAvailable` in
 `mcp_tools.go`):
 
 - **Fester Werkzeugkatalog** (`catalogTools` in `api/catalog.go`, Werkzeuge in
@@ -83,6 +88,10 @@ Es gibt keine eigene MCP-Werkzeugliste. Die Werkzeuge entstehen bei jedem
   `docker_container_start|stop|restart`, `docker_app_network`, `vm_start`,
   `vm_shutdown`, `vm_reboot`. Pfadparameter, Abfrage- und Body-Felder werden
   zum Eingabeschema.
+- **PIM-Werkzeuge der Werkzeugschicht** (seit 1.93, `mcp_pim.go`): die
+  Kalender-, Kontakt-, Erinnerungs-, Mail- und Notizwerkzeuge aus
+  `personalModelTools`, die auch die Kyce-Schnittstelle v1 kennt, festgelegt in
+  `mcpPIM` (`TestMCPPIMToolsDecided`). Siehe den eigenen Abschnitt unten.
 
 Doppelte Katalogwerkzeuge lässt MCP aus (`mcpSkip`): `folder_create`,
 `file_rename`, `file_delete` und `container_action`; dafür gibt es
@@ -100,11 +109,76 @@ Welche Werkzeuge ein Token bekommt, entscheiden seine Bereiche und die
 | `files:write` | `file_write`, `document_edit`, `files_move`, `file_copy` und die `files_*`-Routen | alle, nur eigene Wurzeln |
 | `docker:read` / `docker:write` | `docker_list`, `container_logs`, `docker_auto_updates` / `app_action`, `apps_update_all`, `docker_check_updates`, `docker_auto_update` und die `docker_*`-Routen | nur Besitzer/Administratoren |
 | `vms:read` / `vms:write` | `vm_list` / `vm_action` und die `vm_*`-Routen | nur Besitzer/Administratoren |
+| `pim:read` | `calendar_list`, `calendar_search`, `calendar_free`, `contacts_search`, `contacts_duplicates`, `tasks_list`, `mail_folders`, `mail_list`, `mail_search`, `mail_read`, `mail_digest`, `mail_summarize`, `notes_search`, `notes_read` | alle, nur eigene Daten |
+| `pim:write` | `calendar_create`, `calendar_update`, `calendar_delete`, `calendar_invite`, `contacts_create`, `contacts_update`, `contacts_delete`, `tasks_create`, `tasks_update`, `tasks_complete`, `tasks_delete`, `mail_draft`, `mail_move`, `mail_send`, `mail_delete`, `notes_create`, `notes_update` | alle, nur eigene Daten |
 
 Dateiwerkzeuge sehen nur die Wurzeln des Kontos, ohne Stick, ohne `.titanos`,
 `.env` und Teildateien. Die Handler prüfen Rolle, Freigaberechte und Wurzeln bei
 jedem Aufruf erneut. Wird ein Konto herabgestuft, gesperrt, gelöscht oder sein
 Passwort geändert, gilt das sofort auch für MCP.
+
+### Kalender, Kontakte, Mail und Notizen (PIM)
+
+Seit 1.93 laufen die PIM-Werkzeuge als Konto des Tokens auf dessen eigenen
+Daten: eigene Kalender, Adressbücher und Erinnerungslisten (geteilte nur, soweit
+die Werkzeuge sie auch sonst auflösen), die eigenen Postfächer in T-Mail (nur
+wenn Mail für das Konto freigegeben ist) und die eigenen Notizen (nur mit
+installierter Notizen-App). Die Web-Routen von Kalender, Kontakten, Mail und
+Notizen bleiben weiterhin ohne Token und ohne MCP; die Werkzeuge gehen direkt
+über die Manager. Die gelernten Adressen von Mail liest kein Werkzeug.
+`calendar_create`, `contacts_create` und `tasks_create` bieten das volle Schema
+des Werkzeugkastens an (Wiederholung, Erinnerungen, mehrere Nummern und
+Adressen).
+
+**Rechte.** Es gelten die Kyce-Rechte des Kontos aus 1.92
+(`kyce_app_rights.go`), geprüft bei jedem Aufruf auf dem Server und nur am
+Konto festgemacht, nicht an einer Kyce-Instanz: die Obergrenze des
+Administrators je Konto und Bereich (Benutzer › Konto › Kyce; ab Werk *Lesen*
+für Mail, Kalender, Kontakte, Erinnerungen und Notizen) und darunter die Wahl
+der Person je Bereich und Tätigkeit (Lesen, Ändern, Senden, Löschen) unter
+Einstellungen › Kyce. Eine Kyce-Instanz muss dafür nicht installiert sein.
+
+| Wahl | Über MCP |
+|---|---|
+| Obergrenze oder Wahl *Nie* | abgelehnt (`isError`, Meldung nennt Einstellungen › Kyce) |
+| *Nachfragen* (ab Werk für Senden und Löschen) | nur mit `confirm: true`; ohne kommt `isError` mit dem geplanten Satz, den der Client der Person zeigt |
+| *Auto* (ab Werk für Lesen und Ändern) | läuft |
+
+Wie bei gefährlichen Aufrufen setzt der Client `confirm: true` erst, nachdem
+die Person genau diesem Aufruf zugestimmt hat; Kyce für Android fragt dafür
+selbst. Weitere Regeln wie in der Kyce-Schnittstelle: Eine Mail an jemanden,
+der weder in den Kontakten steht noch die beantwortete Mail geschickt hat,
+braucht immer `confirm: true`. Eine Einladung (`calendar_invite`) ist eine Mail
+und folgt zusätzlich der Wahl für *Mail senden*. Höchstens 100 Mails und
+Einladungen je Konto und Tag, zusammen mit Kyce (gezählt erst nach der
+Bestätigung). Gelöscht wird nur in den Papierkorb: Mails in den Papierkorb von
+Mail, Termine, Kontakte und Erinnerungen erst nach einer Kopie im
+Kyce-Papierkorb (Einstellungen › Kyce, 30 Tage; ohne Kopie keine Löschung);
+endgültiges Löschen (aus dem Papierkorb) lehnt TitanOS ab. Notizen lassen sich
+nicht löschen.
+
+Die PIM-Werkzeuge haben auf der MCP-Seite die Schalter *Aus* und *An* (kein
+„auch gefährliche“): Was darüber hinaus erlaubt ist, entscheiden die
+Kyce-Rechte.
+
+### Bereich und Tätigkeit (`_meta`)
+
+Jedes Werkzeug in `tools/list` trägt neben den Annotationen `readOnlyHint`,
+`destructiveHint`, `idempotentHint` und `openWorldHint` (wahr bei
+`mail_send` und `calendar_invite`) ein Feld `_meta`:
+
+```json
+"_meta": { "titanos/area": "calendar", "titanos/act": "delete" }
+```
+
+- `titanos/area`: `mail`, `calendar`, `contacts`, `reminders`, `notes` für die
+  PIM-Werkzeuge, `home` für Home Assistant, `server` für alles andere (System,
+  Dateien, Docker, VMs …). Clients wie Kyce ordnen danach ihre eigenen Rechte
+  zu; die Werte `web` gibt es bei TitanOS derzeit nicht.
+- `titanos/act`: `read`, `write`, `send` (Mail, Einladung) oder `delete`.
+  Werkzeuge des Katalogs mit gefährlichen Aufrufen (`mcpDangerous`) und
+  Werkzeuge mit `delete`/`remove` im Namen gelten als `delete`, damit ein
+  Client eher nachfragt.
 
 ### Schaltung je Werkzeug
 
@@ -124,10 +198,12 @@ Bestätigungswert, den eine Route für zerstörende Aktionen erwartet, setzt der
 Server selbst. Eine weitere Freigabe per Klick oder per Handy gibt es nicht.
 
 `GET /api/v1/system/mcp` (jedes angemeldete Konto) liefert neben `enabled`,
-`path`, `protocolVersions` und `scope` die Liste `tools` mit `name`, `area`,
+`path`, `protocolVersions` und `scope` das Feld `spki` (seit 1.93, siehe
+„Zertifikat prüfen“) und die Liste `tools` mit `name`, `area`,
 `scope`, `kind` (`read`/`change`), `dangerous` und `mode` für alle Werkzeuge,
-die ein Konto dieser Rolle erreichen könnte; für Benutzer ohne Admin-Rechte
-ist die Liste leer. `PUT /api/v1/system/mcp` (nur Besitzer/Administratoren)
+die ein Konto dieser Rolle erreichen könnte, die PIM-Werkzeuge immer
+vollständig (auch ohne eigenes Postfach oder Notizen des Administrators); für
+Benutzer ohne Admin-Rechte ist die Liste leer. `PUT /api/v1/system/mcp` (nur Besitzer/Administratoren)
 speichert `enabled` und `tools`; ungültige Modi ergeben
 `400 invalid_tool_mode`. Wer nur `enabled` schickt, lässt die Werkzeuge, wie
 sie sind. In der Weboberfläche liegen Schalter und Werkzeuge unter
@@ -172,6 +248,36 @@ darin, auch Aufrufe eines Werkzeugs, das der Token nicht hat (Status 403). `init
 Ein-/Ausschalten und die Werkzeugschaltung sind `PUT /api/v1/system/mcp`.
 
 ## Clients einrichten
+
+### Kyce für Android
+
+Die Kyce-App ab 0.25 läuft eigenständig auf dem Handy und erreicht TitanOS
+ausschließlich über diesen MCP-Server.
+
+1. MCP-Server einschalten (Besitzer/Administrator).
+2. „Token für MCP erstellen“ und zusätzlich `pim:read` und, wenn Kyce Termine,
+   Kontakte, Erinnerungen, Mails und Notizen ändern oder senden soll,
+   `pim:write` ankreuzen; für Dateien `files:read`/`files:write`.
+3. Damit Kyce etwas ändern darf, hebt ein Administrator unter Benutzer › Konto ›
+   Kyce die Obergrenze des Bereichs auf *Lesen und ändern*. Die Person wählt
+   unter Einstellungen › Kyce *Auto*, *Nachfragen* oder *Nie*.
+4. In Kyce unter Verbindungen › MCP die Adresse (`https://<nas>/mcp`) und das
+   Token eintragen, „Zertifikat abrufen“ tippen und den angezeigten Pin mit
+   dem Pin auf Einstellungen › MCP-Server vergleichen.
+
+### Zertifikat prüfen
+
+Einstellungen › MCP-Server zeigt unter „Zertifikat (SPKI-Pin)“ den SHA-256 des
+öffentlichen Schlüssels des Zertifikats, das TitanOS für die aufgerufene
+Adresse ausliefert (`RawSubjectPublicKeyInfo`, Base64url ohne Auffüllung, wie
+bei der Kopplung der Android-App), zum Kopieren. Ein Client, der dem
+Zertifikat nicht über eine CA vertraut, vergleicht damit den Pin, den er selbst
+abgerufen hat. Die API liefert ihn als `spki` in `GET /api/v1/system/mcp`
+(jedes angemeldete Konto); ohne Zertifikat (Entwicklungsmodus) ist er leer.
+Ein neues oder erneuertes Zertifikat mit neuem Schlüssel ergibt einen neuen
+Pin.
+
+### Andere Clients
 
 Die Seite zeigt die Ausschnitte mit der Adresse dieses NAS; `<TOKEN>` durch das
 Token ersetzen. Bei selbst signiertem Zertifikat das Zertifikat bzw. dessen CA
@@ -239,8 +345,14 @@ Fremdfreigabe), schreibgeschützte Freigabe, Pfadausbruch aus einer Route,
 Bestätigungspflicht, Werkzeugmodi off/on/all und die Werkzeugliste von
 `GET /api/v1/system/mcp`, Katalogaktionen in-process, Aktivitätseinträge,
 keine geheimen Routen, Rate-Limit und die stdio-Brücke gegen einen
-nachgebauten Server.
+nachgebauten Server. Seit 1.93 (`mcp_pim_test.go`): Bereiche `pim:read` und
+`pim:write`, `_meta` und Annotationen jedes Werkzeugs, Kyce-Rechte über MCP
+(Obergrenze *Lesen*, *Nie*, *Nachfragen* mit und ohne `confirm`, *Auto*,
+Kopie im Kyce-Papierkorb beim Löschen) und der Pin in den Einstellungen.
 
 Nicht geprüft: echte Clients (Claude Desktop, Claude Code, mcp-remote) gegen
 ein echtes NAS, Windows-/macOS-Builds von `titanosctl` und das Verhalten von
 Clients bei `confirm`. Das Rate-Limit beginnt nach einem titand-Neustart neu.
+Für 1.93 nicht geprüft: Kyce für Android gegen ein echtes NAS; die
+Mail-Werkzeuge und Notizen über MCP nicht eigens (nur über die gemeinsame
+Werkzeugschicht in den Kyce- und Mail-Tests).

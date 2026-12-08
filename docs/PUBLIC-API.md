@@ -30,6 +30,7 @@ neu; API-Aufrufe schreiben nicht regelmäßig auf den USB-Stick.
 | `vms:read` | VM-Status |
 | `vms:write` | Start, sauberes Herunterfahren, Neustart |
 | `system:write` | Verwaltungswerkzeuge über MCP (nur Besitzer/Administratoren, siehe [MCP-Server](MCP.md)). Den Not-Aus des persönlichen Agenten (`POST /personal-agent/kill`) gibt es mit dem Agenten seit 1.92 nicht mehr; Kyce-Instanzen hält man in TitanOS unter Einstellungen › Kyce an |
+| `pim:read` / `pim:write` | seit 1.93 nur über MCP: Kalender, Kontakte, Erinnerungen, Mail und Notizen des eigenen Kontos lesen bzw. ändern, senden und löschen, unter den Kyce-Rechten des Kontos (siehe [MCP-Server](MCP.md)); für jedes Konto, öffnet keine `/api/v1`-Route |
 | `mcp` | MCP-Server unter `/mcp` (siehe unten); öffnet allein keine `/api/v1`-Route |
 
 Docker und VM benötigen weiterhin Besitzer-/Administratorrechte. Netzwerk-,
