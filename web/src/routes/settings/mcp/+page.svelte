@@ -48,6 +48,11 @@
 		plugins: 'grid',
 		updates: 'download',
 		home: 'home',
+		mail: 'mail',
+		calendar: 'calendar',
+		contacts: 'person',
+		reminders: 'checklist',
+		notes: 'note',
 	};
 	const AREAS = [
 		'system',
@@ -62,6 +67,11 @@
 		'plugins',
 		'updates',
 		'home',
+		'mail',
+		'calendar',
+		'contacts',
+		'reminders',
+		'notes',
 	];
 
 	let status = $state<Status | null>(null);
@@ -233,6 +243,17 @@
 				>
 			{/snippet}
 		</SettingRow>
+		{#if st.spki}
+			<!-- 1.93: the pin a client such as Kyce compares with what it fetched. -->
+			<SettingRow icon="shield" title={t('mcp.spki')} desc={t('mcp.spkiHint')}>
+				{#snippet control()}
+					<code id="mcp-spki" class="mono spki">{st.spki}</code>
+					<button type="button" class="btn" onclick={() => copy('spki', st.spki ?? '')}
+						>{t(copied === 'spki' ? 'mcp.copied' : 'mcp.copy')}</button
+					>
+				{/snippet}
+			</SettingRow>
+		{/if}
 	</SettingGroup>
 
 	<!-- A tool of the page (tabs and the command to copy): it stands under its
@@ -375,6 +396,12 @@
 	#mcp-endpoint {
 		width: 20rem;
 		max-width: 100%;
+	}
+	/* The pin wraps instead of being cut. */
+	.spki {
+		max-width: 20rem;
+		overflow-wrap: anywhere;
+		user-select: all;
 	}
 	.connect {
 		display: flex;
