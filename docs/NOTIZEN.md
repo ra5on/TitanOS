@@ -64,7 +64,7 @@ Wie bei Kalendern, Erinnerungs-Listen und Adressbüchern (§133, `docs/KALENDER.
 
 ## Kyce
 
-Kyce erreicht Notizen nur über die Werkzeuge `notes_search`, `notes_read`, `notes_create` und `notes_update` der Schnittstelle `/api/v1/kyce-app/v1/` (`docs/KYCE-APP.md`), im Bereich Notizen nach Obergrenze des Administrators und eigener Wahl; geteilte Notizen nur mit den Rechten der Person. Löschen kann Kyce Notizen nicht. Nicht über MCP, API-Tokens oder den Cluster.
+Kyce erreicht Notizen nur über die Werkzeuge `notes_search`, `notes_read`, `notes_create` und `notes_update` (eingebaut seit 1.94, `docs/KYCE.md`; Kyce für Android über MCP mit `pim:read`/`pim:write`, `docs/MCP.md`), im Bereich Notizen nach Obergrenze des Administrators und eigener Wahl; geteilte Notizen nur mit den Rechten der Person. Löschen kann Kyce Notizen nicht. Nicht über andere API-Tokens oder den Cluster.
 
 ## Schnittstelle
 

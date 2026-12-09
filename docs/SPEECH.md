@@ -8,7 +8,7 @@ Seite: Einstellungen › Apps, KI und Smart Home › **Sprache** (`/settings/spe
   - Sprache zu Text: **Whisper (Wyoming)** (Katalog-App `whisper-wyoming`, [faster-whisper](https://github.com/SYSTRAN/faster-whisper), LinuxServer.io-Abbild).
   - Text zu Sprache: **Piper (Wyoming)** (`piper-wyoming`, [Piper](https://github.com/rhasspy/piper)) oder **Phonon** (`phonon`, Gradium).
   - Die Katalog-App „Whisper“ (Speaches) wird **nicht** angeboten (kein Wyoming; sie bleibt im Katalog für Programme mit OpenAI-Schnittstelle).
-- Die Wahl gilt **für das ganze NAS**: Home Assistant, die Uhr-App und alle Konten. Der Schalter „In Kyce“ (Feld `agent`) gibt die Dienste für `/api/v1/agent/speech…` frei oder nimmt sie weg, die Wahl bleibt. Die Anbindung an die Kyce-Instanzen ist noch offen (`docs/KYCE-APP.md`, „Dienste, die ohne Agent in titand bleiben“); der eingebaute KI-Agent, der die Dienste bis 1.91 für Mikrofon, „Vorlesen“ und Sprechmodus nutzte, ist entfernt.
+- Die Wahl gilt **für das ganze NAS**: Home Assistant, die Uhr-App und alle Konten. Der Schalter „In Kyce“ (Feld `agent`) gibt die Dienste für `/api/v1/agent/speech…` frei oder nimmt sie weg, die Wahl bleibt. Die Routen stehen Konten offen, für die ein Kyce-Modell gewählt ist; eine Sprachausgabe des eingebauten Kyce (`docs/KYCE.md`) ist noch offen; der eingebaute KI-Agent, der die Dienste bis 1.91 für Mikrofon, „Vorlesen“ und Sprechmodus nutzte, ist entfernt.
 - Alles über **Wyoming**: titand spricht das Protokoll selbst (`speech/wyoming.go`), für die eigenen Routen wie für die Durchreichung zu Home Assistant.
 
 ## Aufbau

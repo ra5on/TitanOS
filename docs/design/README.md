@@ -56,10 +56,9 @@ mehr oder weniger Karten je Zeile, keine Einzelgrößen). Verworfen: Variante A
 
 Die Seite `/agent` und ihre Entwürfe (PLAN 68 vom 7. November 2026, PLAN 90-4
 vom 14. November 2026) sind mit 1.92 samt dem eingebauten KI-Agenten entfernt.
-Kyce bringt seine Oberfläche selbst mit. Vorgesehen ist, dass sie im Fenster
-von TitanOS die Theme-Variablen von TitanOS lädt (Glas, Zurück auf jeder
-Unterseite, Not-Aus als Gefahrknopf); auf dem Handy bleibt der Kyce-Look (`docs/KYCE-APP.md`,
-„Kyce-Seite“). Rechte, Modelle und Home Assistant stehen in TitanOS unter
+Kyce ist seit 1.94 in titand eingebaut; seine Seite in TitanOS nutzt die
+Theme-Variablen von TitanOS (Glas, Zurück auf jeder Unterseite, Not-Aus als
+Gefahrknopf) auf der API aus `docs/KYCE.md`; auf dem Handy bleibt der Kyce-Look. Rechte, Modelle und Home Assistant stehen in TitanOS unter
 Einstellungen › Kyce.
 
 ### Assist und Sprachdienste (0.84, PLAN 91 und 92)
