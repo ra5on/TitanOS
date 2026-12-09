@@ -20,6 +20,7 @@
 	import { swipeDown } from '../components/sheet.ts';
 	import { settingsGroupOf, settingsMenu } from '../settings-search.ts';
 	import { mailUp } from '../tmail/levels.ts';
+	import { kyceUp } from '../kyce/levels.ts';
 	import { contactsUp } from '../pim/contact-levels.ts';
 	import { largeTitle, pagePath, pageTitle } from '../page-title.svelte.ts';
 	import { phoneBottom } from './phone-home.ts';
@@ -78,6 +79,8 @@
 			return back && back.startsWith('/') && !back.startsWith('//') ? back : '/';
 		}
 		if (path === '/mail' || path.startsWith('/mail/')) return mailUp(page.url);
+		// 1.94: Kyce in levels – settings page › settings › chats › home screen.
+		if (path === '/kyce') return kyceUp(page.url);
 		// 1.13: Kontakte in levels – form › contact › list › books and groups › home screen.
 		if (path === '/contacts') return contactsUp(page.url);
 		if (

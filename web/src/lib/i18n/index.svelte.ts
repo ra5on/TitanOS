@@ -35,6 +35,8 @@ import type contacts148De from './features/contacts148.de.json';
 import type speech152De from './features/speech152.de.json';
 import type notes156De from './features/notes156.de.json';
 import type kyceappDe from './features/kyceapp.de.json';
+// 1.94: the window of the built-in Kyce.
+import type kyceDe from './features/kyce.de.json';
 
 type Messages = typeof deBase &
 	typeof desktopDe &
@@ -59,7 +61,8 @@ type Messages = typeof deBase &
 	typeof contacts148De &
 	typeof speech152De &
 	typeof notes156De &
-	typeof kyceappDe;
+	typeof kyceappDe &
+	typeof kyceDe;
 
 /** The files of a language, in the order they are merged. */
 const FILES = {
@@ -89,6 +92,7 @@ const FILES = {
 			import('./features/speech152.de.json'),
 			import('./features/notes156.de.json'),
 			import('./features/kyceapp.de.json'),
+			import('./features/kyce.de.json'),
 		]),
 	en: () =>
 		Promise.all([
@@ -116,6 +120,7 @@ const FILES = {
 			import('./features/speech152.en.json'),
 			import('./features/notes156.en.json'),
 			import('./features/kyceapp.en.json'),
+			import('./features/kyce.en.json'),
 		]),
 };
 
