@@ -1555,7 +1555,8 @@
 		}
 		if (id !== selected && !(await leaveNote())) return;
 		formatSelection = null;
-		closeAgent();
+		// 1.95: reading the same note again (after Kyce changed it) keeps Kyce's field.
+		if (!(reloadCurrent && id === selected)) closeAgent();
 		taskForm = null;
 		objectMenu = null;
 		manualDraft = false;

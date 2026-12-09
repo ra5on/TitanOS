@@ -220,5 +220,9 @@
 	"kyceapp.manual.examples.title": "Examples",
 	"kyceapp.manual.examples.body": "- “Summarize my mail from today.”\n- “When do I have two hours free next week?”\n- “Make an event dentist on Tuesday at 9.” (with the right to change the calendar)\n- “Find the Telekom invoice from March.”\n- “Turn my note Shopping into a checklist.”\n- “How full are my volumes, and is the backup running?” (administrators, if Kyce may read the NAS)\n- “Remind me every Monday at 8 of the week plan.” (a schedule)",
 	"kyceapp.manual.limits.title": "Limits",
-	"kyceapp.manual.limits.body": "- Kyce is as good as the chosen model. Small models sometimes mix up tools; check changes on the approval card.\n- Per answer at most 16 tool calls and 30 minutes; per account three runs at a time.\n- Kyce exists only in the signed-in web interface, not through API keys. Kyce for Android is an app of its own and reaches TitanOS through the MCP server."
+	"kyceapp.manual.limits.body": "- Kyce is as good as the chosen model. Small models sometimes mix up tools; check changes on the approval card.\n- Per answer at most 16 tool calls and 30 minutes; per account three runs at a time.\n- Kyce exists only in the signed-in web interface, not through API keys. Kyce for Android is an app of its own and reaches TitanOS through the MCP server.",
+	"kyceapp.helper.eventTitle": "Event",
+	"kyceapp.helper.eventWhen": "When",
+	"kyceapp.helper.eventWhere": "Place",
+	"kyceapp.helper.eventAllDay": "{date}, all day"
 }

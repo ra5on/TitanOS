@@ -16,6 +16,7 @@ import {
 	replyHref,
 	takeReply,
 	textHelpers,
+	withoutBlock,
 	whenText,
 	type Helper,
 } from '#lib/kyce-app/helpers.ts';
@@ -58,6 +59,7 @@ test('the reply block and the event block of an answer', () => {
 	expect(extractBlock(answer, 'antwort')).toBe('Hallo Anna,\n\ndanke!');
 	expect(extractBlock('kein Block', 'antwort')).toBe('');
 	expect(extractBlock(undefined, 'antwort')).toBe('');
+	expect(withoutBlock(answer, 'antwort')).toBe('Hier mein Vorschlag:');
 	const ev = eventDraft(
 		'```termin\n{"title":"Lieferung  Sofa","date":"2026-12-15","time":"10:00","end":"12:00","location":"Zuhause","notes":"Klingeln"}\n```',
 	);

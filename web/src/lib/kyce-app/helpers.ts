@@ -76,6 +76,12 @@ export function extractBlock(answer: string | undefined, name: string): string {
 	return m ? m[1].trim() : '';
 }
 
+/** The answer without the ```name block (shown on its own, e.g. as an event). */
+export function withoutBlock(answer: string, name: string): string {
+	const re = new RegExp('```' + name + '[ \\t]*\\r?\\n[\\s\\S]*?\\r?\\n?```', 'i');
+	return answer.replace(re, '').trim();
+}
+
 export type EventDraft = {
 	title: string;
 	date: string;

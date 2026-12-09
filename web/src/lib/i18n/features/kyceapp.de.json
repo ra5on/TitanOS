@@ -220,5 +220,9 @@
 	"kyceapp.manual.examples.title": "Beispiele",
 	"kyceapp.manual.examples.body": "- „Fass meine Mails von heute zusammen.“\n- „Wann habe ich nächste Woche zwei Stunden frei?“\n- „Leg einen Termin Zahnarzt am Dienstag um 9 an.“ (mit dem Recht, den Kalender zu ändern)\n- „Such die Rechnung von der Telekom aus dem März.“\n- „Mach aus meiner Notiz Einkauf eine Checkliste.“\n- „Wie voll sind meine Volumes, und läuft die Sicherung?“ (Administratoren, wenn Kyce das NAS lesen darf)\n- „Erinnere mich jeden Montag um 8 an den Wochenplan.“ (ein Zeitplan)",
 	"kyceapp.manual.limits.title": "Grenzen",
-	"kyceapp.manual.limits.body": "- Kyce ist so gut wie das gewählte Modell. Kleine Modelle verwechseln manchmal Werkzeuge; prüfe Änderungen auf der Freigabekarte.\n- Je Antwort höchstens 16 Werkzeugaufrufe und 30 Minuten; je Konto drei Läufe gleichzeitig.\n- Kyce gibt es nur in der angemeldeten Weboberfläche, nicht über API-Schlüssel. Kyce für Android ist eine eigene App und erreicht TitanOS über den MCP-Server."
+	"kyceapp.manual.limits.body": "- Kyce ist so gut wie das gewählte Modell. Kleine Modelle verwechseln manchmal Werkzeuge; prüfe Änderungen auf der Freigabekarte.\n- Je Antwort höchstens 16 Werkzeugaufrufe und 30 Minuten; je Konto drei Läufe gleichzeitig.\n- Kyce gibt es nur in der angemeldeten Weboberfläche, nicht über API-Schlüssel. Kyce für Android ist eine eigene App und erreicht TitanOS über den MCP-Server.",
+	"kyceapp.helper.eventTitle": "Termin",
+	"kyceapp.helper.eventWhen": "Wann",
+	"kyceapp.helper.eventWhere": "Ort",
+	"kyceapp.helper.eventAllDay": "{date}, ganztägig"
 }

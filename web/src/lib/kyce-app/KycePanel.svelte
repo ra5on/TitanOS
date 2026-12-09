@@ -29,6 +29,8 @@
 		loadHelpers,
 		replyHref,
 		textHelpers,
+		withoutBlock,
+		type EventDraft,
 		type Helper,
 		type HelperFrom,
 		type HelperState,
@@ -69,7 +71,12 @@
 	// builds is for Kyce): the n-th question of the chat.
 	let asked = $state<string[]>([]);
 
-	const run = new HelperRun(() => onchanged?.());
+	// Only a run that may have changed something reads the program again:
+	// a task with the right to change, or an own question.
+	let mayChange = false;
+	const run = new HelperRun(() => {
+		if (mayChange) onchanged?.();
+	});
 	onDestroy(() => run.destroy());
 
 	// A quote handed over starts nothing by itself; a text of the context
@@ -145,6 +152,7 @@
 	async function start(h: Helper, text = '') {
 		if (!canRun || busy) return;
 		const words = text && h.text !== 'data' ? `${label(h)}: ${text}` : label(h);
+		mayChange = h.mode === 'do' || h.text === 'question';
 		const ok = await run.start(h.id, {
 			items: ctx.items,
 			...(text ? { text } : {}),
@@ -164,6 +172,7 @@
 			const full = quote
 				? `${text}\n\n${t('kyceapp.helper.quoteFrame')} ${JSON.stringify(quote)}`
 				: text;
+			mayChange = true;
 			if (await run.ask(full)) {
 				asked = [...asked, text];
 				question = '';
@@ -186,6 +195,20 @@
 	);
 	const replyText = $derived(extractBlock(lastDone, 'antwort'));
 	const event = $derived(eventDraft(lastDone));
+	function eventWhen(ev: EventDraft): string {
+		const day = new Date(ev.date + 'T12:00:00');
+		const date = Number.isNaN(day.getTime())
+			? ev.date
+			: day.toLocaleDateString(i18n.locale, {
+					weekday: 'long',
+					day: 'numeric',
+					month: 'long',
+					year: 'numeric',
+				});
+		const until = ev.endDate && ev.endDate !== ev.date ? ' – ' + ev.endDate : '';
+		if (!ev.time) return t('kyceapp.helper.eventAllDay', { date }) + until;
+		return `${date}, ${ev.time}${ev.end ? '–' + ev.end : ''}${until}`;
+	}
 	const back = () => (typeof location !== 'undefined' ? location.pathname + location.search : '');
 
 	function openReply() {
@@ -200,7 +223,7 @@
 		openInProgram(eventHref(event, back().startsWith('/calendar') ? back() : ''));
 	}
 	async function copy() {
-		const text = replyText || lastDone;
+		const text = replyText || withoutBlock(lastDone, 'termin');
 		if (!text) return;
 		try {
 			await navigator.clipboard.writeText(text);
@@ -354,7 +377,20 @@
 							</p>
 							<StepList steps={turn.steps} live={turn.running} />
 							{#if turn.content}
-								<div class="answer">{@html renderAnswer(turn.content)}</div>
+								{@const ev = turn.running ? null : eventDraft(turn.content)}
+								<div class="answer">
+									{@html renderAnswer(ev ? withoutBlock(turn.content, 'termin') : turn.content)}
+								</div>
+								{#if ev}
+									<dl class="event" data-kyce-event>
+										<dt>{t('kyceapp.helper.eventTitle')}</dt>
+										<dd>{ev.title}</dd>
+										<dt>{t('kyceapp.helper.eventWhen')}</dt>
+										<dd>{eventWhen(ev)}</dd>
+										{#if ev.location}<dt>{t('kyceapp.helper.eventWhere')}</dt>
+											<dd>{ev.location}</dd>{/if}
+									</dl>
+								{/if}
 							{:else if turn.running}
 								<p class="thinking" role="status">
 									<span class="pulse" aria-hidden="true"></span>{t('kyce.chat.working')}
@@ -491,7 +527,12 @@
 	}
 	.items .chip {
 		max-width: 100%;
+		box-sizing: border-box;
+		white-space: normal;
 		overflow-wrap: anywhere;
+		min-width: 0;
+		height: auto;
+		display: inline-block;
 	}
 	.group,
 	.actions {
@@ -518,6 +559,8 @@
 	textarea {
 		width: 100%;
 		box-sizing: border-box;
+		height: auto;
+		min-height: 5.5rem;
 		resize: vertical;
 		overflow-wrap: anywhere;
 	}
@@ -591,6 +634,23 @@
 	.answer :global(:is(th, td)) {
 		border: 1px solid var(--border);
 		padding: 0.25rem 0.45rem;
+		overflow-wrap: anywhere;
+	}
+	.event {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		gap: 0.25rem 0.75rem;
+		margin: 0;
+		padding: 0.6rem 0.75rem;
+		border: 1px solid var(--border);
+		border-radius: 0.6rem;
+		background: var(--surface-2, var(--bg));
+	}
+	.event dt {
+		color: var(--muted);
+	}
+	.event dd {
+		margin: 0;
 		overflow-wrap: anywhere;
 	}
 	.thinking {
