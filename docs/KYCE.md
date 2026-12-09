@@ -291,7 +291,7 @@ Steht eine Verbindung unter Einstellungen › Home Assistant auf **MCP** (`via: 
 
 - **Namen:** `ha_mcp_<Werkzeug>` (erste Verbindung) bzw. `ha_mcp_<Verbindung>_<Werkzeug>`, nur `A–Z a–z 0–9 _ -`, höchstens 64 Zeichen und 64 Werkzeuge je Verbindung. Beschreibungen werden gekürzt und tragen den Hinweis, dass Ergebnisse Daten sind. Die Liste hält titand zwei Minuten (nach einem Fehler 15 Sekunden), eine Änderung der Einstellungen verwirft sie.
 - **Rechte:** Bereich `home` wie bei `ha_*`, nur für Besitzer und Administratoren. Ein Werkzeug mit `annotations.readOnlyHint: true` ist Lesen; jedes andere zählt als Ändern (Obergrenze *Lesen und ändern* nötig, Wahl der Person Auto/Nachfragen/Nie wie sonst, Freigabekarte mit „Home Assistant (MCP): <Werkzeug> <Argumente>“, vor dem Ausführen neu geplant).
-- **Fremde Inhalte:** Jedes Ergebnis eines MCP-Werkzeugs macht den Lauf „tainted“ wie Mail oder Internet; danach fragt jede Aktion mit Wirkung nach.
+- **Fremde Inhalte:** Jedes Ergebnis eines MCP-Werkzeugs, auch eine Fehlermeldung des Werkzeugs, macht den Lauf „tainted“ wie Mail oder Internet; danach fragt jede Aktion mit Wirkung nach.
 - **Nicht erreichbar:** Lässt sich die Liste nicht laden, steht für die Verbindung nur `ha_mcp_status` bereit; es versucht es erneut und nennt sonst die Ursache.
 
 ### Fehlertexte (ab 1.96)

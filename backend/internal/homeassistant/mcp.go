@@ -27,7 +27,7 @@ const MCPPath = "/api/mcp"
 
 // ErrMCPMissing is a Home Assistant without the MCP server: /api/mcp
 // answered 404, the integration is not added.
-var ErrMCPMissing = errors.New("Home Assistant has no MCP server at /api/mcp (404): add the integration \"Model Context Protocol Server\" in Home Assistant or switch back to the API")
+var ErrMCPMissing = errors.New("no MCP server at /api/mcp (404): add the integration \"Model Context Protocol Server\" in Home Assistant or switch back to the API")
 
 // MCPTool is a tool of Home Assistant's MCP server.
 type MCPTool = mcpclient.Tool
@@ -44,6 +44,8 @@ type MCPStatus struct {
 const (
 	mcpListFresh  = 2 * time.Minute
 	mcpListFailed = 15 * time.Second
+	// mcpCallTimeout bounds one request to the MCP server.
+	mcpCallTimeout = 45 * time.Second
 )
 
 type mcpState struct {
@@ -65,7 +67,12 @@ func (m *Manager) mcpClient() (*mcpclient.Client, error) {
 		return nil, ErrOff
 	}
 	if m.mcp.client == nil {
-		m.mcp.client = &mcpclient.Client{URL: s.URL + MCPPath, Token: s.Token, HTTP: m.client, ClientName: "TitanOS Kyce"}
+		// The transport of the REST client (fingerprint, no proxy, no
+		// redirects) with a time limit of its own: a tool may take longer
+		// than a REST call.
+		client := *m.client
+		client.Timeout = mcpCallTimeout
+		m.mcp.client = &mcpclient.Client{URL: s.URL + MCPPath, Token: s.Token, HTTP: &client, ClientName: "TitanOS Kyce"}
 	}
 	return m.mcp.client, nil
 }

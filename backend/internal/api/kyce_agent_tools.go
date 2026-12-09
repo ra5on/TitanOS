@@ -299,7 +299,7 @@ func (b *kyceBox) read(ctx context.Context, t *personalModelTool, args json.RawM
 	defer cancel()
 	text, err := t.read(ctx, b.u, args)
 	if err != nil {
-		return failed(b.serviceError(t, args, err))
+		return b.failedStep(t, args, err, "")
 	}
 	foreign := kyceForeignAreas[area] || t.Web || t.Foreign
 	if foreign {
@@ -363,7 +363,7 @@ func (b *kyceBox) change(ctx context.Context, t *personalModelTool, args json.Ra
 		kept(err == nil)
 	}
 	if err != nil {
-		return kyce.Step{State: "failed", Result: b.serviceError(t, args, err).Error(), Summary: planned.Summary}
+		return b.failedStep(t, args, err, planned.Summary)
 	}
 	b.record(t.Name, planned.Summary)
 	if t.Foreign {
@@ -372,6 +372,18 @@ func (b *kyceBox) change(ctx context.Context, t *personalModelTool, args json.Ra
 		return kyce.Step{State: "done", Result: kyce.Clean(text), Summary: planned.Summary, Foreign: true}
 	}
 	return kyce.Step{State: "done", Result: text, Summary: planned.Summary}
+}
+
+// failedStep is a tool that failed. The error of a tool of another
+// program (Home Assistant's MCP server) can carry its text: it taints the
+// run and is cleaned like a result.
+func (b *kyceBox) failedStep(t *personalModelTool, args json.RawMessage, err error, summary string) kyce.Step {
+	text := b.serviceError(t, args, err).Error()
+	if t.Foreign {
+		b.taint()
+		return kyce.Step{State: "failed", Result: kyce.Clean(text), Summary: summary, Foreign: true}
+	}
+	return kyce.Step{State: "failed", Result: text, Summary: summary}
 }
 
 // serviceError names the service behind a failed tool: a call of Home

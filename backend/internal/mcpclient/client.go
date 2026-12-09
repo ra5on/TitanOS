@@ -20,6 +20,10 @@ import (
 	"time"
 )
 
+// errSessionEnded is a session the server no longer knows (it restarted):
+// the request was not processed, so it is sent again once in a new one.
+var errSessionEnded = errors.New("the session on the server ended; try again")
+
 // Version is the protocol version the client asks for.
 const Version = "2025-06-18"
 
@@ -154,7 +158,7 @@ func (c *Client) send(ctx context.Context, method string, params any, notify boo
 		c.mu.Lock()
 		c.session, c.ready = "", false
 		c.mu.Unlock()
-		return errors.New("the session on the server ended; try again")
+		return errSessionEnded
 	case res.StatusCode >= 300:
 		text, _ := io.ReadAll(io.LimitReader(res.Body, 300))
 		return &StatusError{Code: res.StatusCode, Detail: strings.TrimSpace(string(text))}
@@ -253,6 +257,21 @@ func (c *Client) name() string {
 	return "TitanOS KI-Agent"
 }
 
+// request starts the connection if needed and sends one request; a
+// session that ended on the server is started anew and the request sent
+// once more.
+func (c *Client) request(ctx context.Context, method string, params, out any) error {
+	for try := 0; ; try++ {
+		if err := c.start(ctx); err != nil {
+			return err
+		}
+		err := c.send(ctx, method, params, false, out)
+		if !errors.Is(err, errSessionEnded) || try > 0 {
+			return err
+		}
+	}
+}
+
 // Info starts the connection if needed and says what the server is.
 func (c *Client) Info(ctx context.Context) (Server, error) {
 	if err := c.start(ctx); err != nil {
@@ -265,9 +284,6 @@ func (c *Client) Info(ctx context.Context) (Server, error) {
 
 // Tools lists the tools of the server (at most 200).
 func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
-	if err := c.start(ctx); err != nil {
-		return nil, err
-	}
 	var all []Tool
 	cursor := ""
 	for page := 0; page < 5; page++ {
@@ -279,7 +295,7 @@ func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
 		if cursor != "" {
 			params = map[string]any{"cursor": cursor}
 		}
-		if err := c.send(ctx, "tools/list", params, false, &out); err != nil {
+		if err := c.request(ctx, "tools/list", params, &out); err != nil {
 			return nil, err
 		}
 		all = append(all, out.Tools...)
@@ -296,9 +312,6 @@ func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
 // Call runs a tool and returns the text of its answer; failed reports an
 // error the tool itself returned (isError).
 func (c *Client) Call(ctx context.Context, name string, args json.RawMessage) (text string, failed bool, err error) {
-	if err := c.start(ctx); err != nil {
-		return "", false, err
-	}
 	if len(bytes.TrimSpace(args)) == 0 {
 		args = json.RawMessage(`{}`)
 	}
@@ -310,7 +323,7 @@ func (c *Client) Call(ctx context.Context, name string, args json.RawMessage) (t
 		Structured json.RawMessage `json:"structuredContent"`
 		IsError    bool            `json:"isError"`
 	}
-	if err := c.send(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, false, &out); err != nil {
+	if err := c.request(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, &out); err != nil {
 		return "", false, err
 	}
 	var b strings.Builder

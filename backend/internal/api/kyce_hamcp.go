@@ -56,7 +56,8 @@ func (s *Server) haAPIInUse() bool {
 
 // kyceHAMCPConnections are the connections in use that Kyce reaches over MCP.
 func (s *Server) kyceHAMCPConnections(u auth.User) []*homeassistant.Manager {
-	if !u.Role.CanAdminister() {
+	// Nothing to list for an account whose Kyce may not even read there.
+	if !u.Role.CanAdminister() || s.kyceChoice(u, "home", kyceActRead) == "never" {
 		return nil
 	}
 	hub := s.haArea().hub()
