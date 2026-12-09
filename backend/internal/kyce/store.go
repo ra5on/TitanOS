@@ -21,6 +21,11 @@ import (
 // another volume (volumedata.Home.Use).
 type Opener func(create bool) (root *os.Root, release func(), err error)
 
+// Feature is the folder of Kyce below .titanos on the system data volume:
+// .titanos/kyce-agent/<account>-<id>/. Not .titanos/kyce, which held the
+// data of the Kyce containers of 1.92/1.93 (retired separately).
+const Feature = "kyce-agent"
+
 // ErrNotFound is a chat, skill or schedule that is not there.
 var ErrNotFound = errors.New("kyce: not found")
 
