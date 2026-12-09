@@ -3,6 +3,7 @@ package mcpclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -74,5 +75,24 @@ func TestClient(t *testing.T) {
 			t.Fatalf("wrong token: %v", err)
 		}
 		srv.Close()
+	}
+}
+
+// A server without MCP (404) and a refused sign-in are a StatusError with
+// their code; readOnlyHint is read, a tool without it counts as changing.
+func TestStatusAndAnnotations(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	_, err := (&Client{URL: srv.URL}).Tools(context.Background())
+	var status *StatusError
+	if !errors.As(err, &status) || status.Code != http.StatusNotFound {
+		t.Fatalf("404: %v", err)
+	}
+	var tools []Tool
+	if err := json.Unmarshal([]byte(`[{"name":"a","annotations":{"readOnlyHint":true}},{"name":"b","annotations":{"readOnlyHint":false}},{"name":"c"}]`), &tools); err != nil {
+		t.Fatal(err)
+	}
+	if !tools[0].ReadOnly() || tools[1].ReadOnly() || tools[2].ReadOnly() {
+		t.Fatalf("hints: %+v", tools)
 	}
 }

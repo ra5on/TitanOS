@@ -76,6 +76,8 @@ type haConnectionInfo struct {
 	Enabled bool   `json:"enabled"`
 	Active  bool   `json:"active"`
 	MQTT    bool   `json:"mqtt"`
+	// Via is "mcp" when Kyce talks to it over Home Assistant's MCP server.
+	Via string `json:"via,omitempty"`
 }
 
 func (hass haArea) haConnectionList() []haConnectionInfo {
@@ -87,7 +89,7 @@ func (hass haArea) haConnectionList() []haConnectionInfo {
 	for _, m := range hub.All() {
 		settings, _ := m.Settings()
 		publishing, _ := m.MQTTStatus()
-		list = append(list, haConnectionInfo{ID: m.ID(), Name: settings.Name, URL: settings.URL, Enabled: settings.Enabled, Active: m.Active(), MQTT: publishing})
+		list = append(list, haConnectionInfo{ID: m.ID(), Name: settings.Name, URL: settings.URL, Enabled: settings.Enabled, Active: m.Active(), MQTT: publishing, Via: settings.Via})
 	}
 	return list
 }

@@ -28,6 +28,8 @@ func writeHAError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "ha_off", err.Error())
 	case errors.Is(err, homeassistant.ErrNotAllowed):
 		writeError(w, http.StatusForbidden, "ha_not_allowed", err.Error())
+	case errors.Is(err, homeassistant.ErrMCPMissing):
+		writeError(w, http.StatusBadGateway, "ha_mcp_missing", err.Error())
 	case errors.Is(err, homeassistant.ErrUnreachable):
 		writeError(w, http.StatusBadGateway, "ha_unreachable", err.Error())
 	case errors.Is(err, homeassistant.ErrNotLoaded):
@@ -104,12 +106,41 @@ func (hass haArea) handleHACheck(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	status, err := ha.Check(ctx)
-	if err != nil {
-		writeHAError(w, err)
+	// The way Kyce uses is checked (1.96): the MCP server of Home
+	// Assistant, or the REST API as before.
+	if ha.UsesMCP() {
+		status, err := ha.CheckMCP(ctx)
+		if err != nil {
+			writeHACheckError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"via": homeassistant.ViaMCP, "server": status.Server, "version": status.Version, "tools": status.Tools})
 		return
 	}
-	writeJSON(w, http.StatusOK, status)
+	status, err := ha.Check(ctx)
+	if err != nil {
+		writeHACheckError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"via": homeassistant.ViaAPI, "version": status.Version, "location": status.Location})
+}
+
+// haCheckCodes name the cause of a failed check, so that the page can say
+// it in words (1.96); the message keeps the technical detail.
+var haCheckCodes = map[homeassistant.Problem]string{
+	homeassistant.ProblemMCPMissing:  "ha_mcp_missing",
+	homeassistant.ProblemToken:       "ha_token_refused",
+	homeassistant.ProblemCertificate: "ha_certificate",
+	homeassistant.ProblemTimeout:     "ha_timeout",
+	homeassistant.ProblemUnreachable: "ha_unreachable",
+}
+
+func writeHACheckError(w http.ResponseWriter, err error) {
+	if code, ok := haCheckCodes[homeassistant.Classify(err)]; ok {
+		writeError(w, http.StatusBadGateway, code, err.Error())
+		return
+	}
+	writeHAError(w, err)
 }
 
 // handleHAEntities lists every entity for choosing what to release, or with
@@ -263,6 +294,9 @@ func (hass haArea) haTools(user auth.User) []toolcatalog.Tool {
 			}
 			if !ha.Active() {
 				return nil, homeassistant.ErrOff
+			}
+			if err := haWayRefuses(ctx, ha); err != nil {
+				return nil, err
 			}
 			return f(ctx, ha, rest)
 		}
@@ -446,6 +480,9 @@ func (hass haArea) haTools(user auth.User) []toolcatalog.Tool {
 				if err != nil {
 					return nil, err
 				}
+				if err := haWayRefuses(ctx, ha); err != nil {
+					return nil, err
+				}
 				var q struct {
 					Domain, Service, Reason string
 					Entities                []string
@@ -471,6 +508,16 @@ func (hass haArea) haTools(user auth.User) []toolcatalog.Tool {
 				return withLevel(action, toolcatalog.LevelNormal, "", ""), nil
 			}),
 	}
+}
+
+// haWayRefuses: Kyce never reaches a connection set to MCP through the
+// REST tools ha_* (1.96, never mixed silently); MCP clients of TitanOS and
+// the rest of TitanOS keep using the API.
+func haWayRefuses(ctx context.Context, ha *homeassistant.Manager) error {
+	if kyceCall(ctx) && ha.UsesMCP() {
+		return toolcatalog.Errorf("this Home Assistant connection is set to MCP (Einstellungen › Home Assistant); use its tools ha_mcp_… instead of the ha_* tools")
+	}
+	return nil
 }
 
 // haConnID is the ID a request names a connection by: empty for the first

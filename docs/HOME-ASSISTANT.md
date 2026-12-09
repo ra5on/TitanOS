@@ -30,6 +30,19 @@ TitanOS verbindet sich nur mit genau dieser Adresse. Es folgt keinen Weiterleitu
 
 Das Token bleibt auf dem NAS, in `/config/homeassistant/settings.json`. Die Oberfläche zeigt es nie wieder an, und über MCP oder API-Tokens ist es nicht erreichbar.
 
+### Weg für Kyce: API oder MCP (ab 1.96)
+
+Entscheidung des Inhabers vom 09.12.2026, gleich wie Kyce für Android 0.28.2. In der Verbindung fragt TitanOS „Wie soll TitanOS Home Assistant erreichen?“:
+
+- **API (Standard):** wie bisher. Kyce nutzt die Werkzeuge `ha_*` über die REST- und WebSocket-API mit den Freigaben unter „Geräte für MCP freigeben“.
+- **MCP:** Kyce nutzt den MCP-Server von Home Assistant. Dafür muss in Home Assistant die Integration **„Model Context Protocol Server“** hinzugefügt sein; sie antwortet unter `<Adresse>/api/mcp` (Streamable HTTP, JSON-RPC, Antwort als JSON oder Ereignisstrom). TitanOS schickt dasselbe Long-Lived Token als `Authorization: Bearer`, mit derselben Adresse, demselben Fingerabdruck, ohne Weiterleitungen und ohne Proxy.
+
+Gespeichert wird das Feld `via` in der Datei der Verbindung, nur als `"mcp"`; fehlt es (alle Einstellungen vor 1.96) oder steht dort `"api"`, gilt die API. 1.95 und älter kennen das Feld nicht, lesen die Datei unverändert und bleiben bei der API; speichert 1.95 die Verbindung, fällt das Feld weg. Bei mehreren Verbindungen gilt die Wahl je Verbindung.
+
+**Was MCP ändert und was nicht.** Die Wahl betrifft nur, wie Kyce (und Agenten, die Werkzeuge von TitanOS nutzen; der persönliche Agent bis 1.91 ist entfernt) mit Home Assistant spricht. Bei MCP sieht Kyce, was Home Assistant für Assist freigibt (dort *Einstellungen › Sprachassistenten › Freigeben*); die Freigaben und Richtlinien von TitanOS filtern diese Werkzeuge nicht. Bei der API bleiben alle anderen Teile: der Beobachter (WebSocket), MQTT, der Speicher für Home Assistant, Benachrichtigungen, die Auswahl der Geräte auf dieser Seite, Bedingungen der Kameras und der MCP-Server von TitanOS für fremde Clients (`ha_*` mit den Freigaben von TitanOS). Diese brauchen Entitäten und Dienste, die der MCP-Server von Home Assistant nicht in dieser Form anbietet.
+
+**Verbindung prüfen** prüft den gewählten Weg: bei MCP `initialize` und `tools/list` (Antwort mit `via: "mcp"`, Name und Version des Servers und Zahl der Werkzeuge), sonst `/api/config` wie bisher (`via: "api"`). Die Ursache eines Fehlers steht im Code: `ha_mcp_missing` (404 unter `/api/mcp`: Integration „Model Context Protocol Server“ in Home Assistant hinzufügen oder auf „API (Standard)“ zurückstellen), `ha_token_refused` (401), `ha_certificate` (Zertifikat nicht vertraut oder anderer Fingerabdruck), `ha_timeout`, `ha_unreachable`; die Meldung darunter nennt die technische Einzelheit.
+
 ## Speicher für Home Assistant
 
 Seit dem Wunsch des Projektinhabers vom 29. Oktober 2026 verwaltet TitanOS
@@ -183,8 +196,9 @@ Geprüft mit nachgebauten Servern für REST, WebSocket und MQTT:
 - Zwei Verbindungen nebeneinander (zwei nachgebaute Server): Einstellungen, Aufrufe, Werkzeuge, Mitteilungen und Speicher je Verbindung, Knöpfe mit dem Konto ihrer Verbindung, Entfernen (`api/ha_connections_test.go`, `homeassistant/hub_test.go`, `scripts/test-ui-ha-connections.mjs`)
 
 - Assist an Kyce mit Go-Tests (`api/kyce_app_assist_test.go`, `api/kyce_app_assist_adopt_test.go`)
+- Weg MCP (1.96) mit einem nachgebauten MCP-Server von Home Assistant (`httptest`, `initialize`, `tools/list`, `tools/call`, Antworten als JSON und als Ereignisstrom): Werkzeuge, Zwischenspeicher, Fehler des Werkzeugs, 404 ohne Integration, abgelehntes Token, nicht vertrautes Zertifikat und falscher Fingerabdruck, Zeitüberschreitung, nichts erreichbar, Speichern und Lesen von `via` samt Dateien von 1.95 (`homeassistant/mcp_test.go`, `mcpclient/client_test.go`); Kyce mit MCP-Werkzeugen, Rechten, Freigabekarte, „tainted“, Prüfen beider Wege und Fehlertexten (`api/kyce_hamcp_test.go`); die Wahl auf der Seite im Browser mit nachgestellter API bei 1440 und 390 px (`scripts/test-ui-ha-via.mjs`).
 
-**Nicht geprüft:** ein echtes Home Assistant, ein echter Mosquitto-Broker, die Home-Assistant-App auf einem Smartphone und Assist mit einer echten Kyce-Instanz.
+**Nicht geprüft:** ein echtes Home Assistant (auch nicht dessen MCP-Server und welche Annotationen er seinen Werkzeugen gibt), ein echter Mosquitto-Broker, die Home-Assistant-App auf einem Smartphone und Assist mit einer echten Kyce-Instanz.
 
 Discovery richtet sich nach den offiziellen MQTT-Schemata für
 [Sensoren](https://www.home-assistant.io/integrations/sensor.mqtt/),

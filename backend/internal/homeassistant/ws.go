@@ -29,7 +29,7 @@ func (m *Manager) wsOpen(ctx context.Context) (*websocket.Conn, error) {
 	conn, _, err := websocket.Dial(dialCtx, address, &websocket.DialOptions{HTTPClient: &wsClient})
 	cancel()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	conn.SetReadLimit(wsReadLimit)
 	read := func(v any) error {
@@ -61,7 +61,7 @@ func (m *Manager) wsOpen(ctx context.Context) (*websocket.Conn, error) {
 	}
 	if auth.Type != "auth_ok" {
 		conn.CloseNow()
-		return nil, fmt.Errorf("%w: the token was refused: %s", ErrUnreachable, auth.Message)
+		return nil, fmt.Errorf("%w: %w: %s", ErrUnreachable, ErrToken, auth.Message)
 	}
 	return conn, nil
 }
@@ -111,7 +111,7 @@ func (m *Manager) command(ctx context.Context, timeout time.Duration, cmd map[st
 			return nil, ErrAnswerTooLarge
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 		}
 		var answer struct {
 			ID      int             `json:"id"`

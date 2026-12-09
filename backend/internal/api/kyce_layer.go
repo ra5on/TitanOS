@@ -100,6 +100,12 @@ func (s *Server) kyceToolAsks(u auth.User, tool string, planned personalPlanned)
 	if !ok {
 		return false
 	}
+	return s.kyceToolAsksFor(u, t, planned)
+}
+
+// kyceToolAsksFor is kyceToolAsks for a tool at hand (also one of Home
+// Assistant's MCP server, which the layer does not list).
+func (s *Server) kyceToolAsksFor(u auth.User, t *personalModelTool, planned personalPlanned) bool {
 	// A mail to someone neither the sender of the answered mail nor in the
 	// contacts always waits for the person (owner 07.12.2026), as a mail
 	// the model was talked into writing would.

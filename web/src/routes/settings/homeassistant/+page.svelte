@@ -45,7 +45,16 @@
 		domains: string[];
 		entities: string[];
 		account?: string;
+		/** How Kyce reaches Home Assistant (1.96): left out = API. */
+		via?: '' | 'api' | 'mcp';
 		mqtt: MQTT;
+	};
+	type Checked = {
+		via?: 'api' | 'mcp';
+		version: string;
+		location?: string;
+		server?: string;
+		tools?: number;
 	};
 	type Status = { watching: boolean; watchError: string; mqtt: boolean; mqttError: string };
 	type Answer = {
@@ -95,6 +104,7 @@
 		enabled: boolean;
 		active: boolean;
 		mqtt: boolean;
+		via?: string;
 	};
 	let connections = $state<Connection[]>([]);
 	let maxConnections = $state(8);
@@ -125,7 +135,7 @@
 		draft = null;
 		entities = null;
 		checked = null;
-		checkError = '';
+		checkError = null;
 		saved = false;
 		error = null;
 		api.get<Answer>(on('/homeassistant/settings')).then(take, problem);
@@ -176,8 +186,8 @@
 	let error = $state<{ text: string; detail: string } | null>(null);
 	let saved = $state(false);
 	let busy = $state<'save' | 'check' | 'entities' | null>(null);
-	let checked = $state<{ version: string; location: string } | null>(null);
-	let checkError = $state('');
+	let checked = $state<Checked | null>(null);
+	let checkError = $state<{ text: string; detail: string } | null>(null);
 	let entities = $state<Entity[] | null>(null);
 	let search = $state('');
 	let diagnostics = $state<Answer['diagnostics']>();
@@ -208,6 +218,7 @@
 			token: '',
 			fingerprint: res.settings.fingerprint ?? '',
 			account: res.settings.account ?? '',
+			via: res.settings.via === 'mcp' ? 'mcp' : 'api',
 			mqtt: { ...res.settings.mqtt, password: '' },
 		};
 		tokenSet = res.tokenSet;
@@ -279,16 +290,16 @@
 	async function check() {
 		busy = 'check';
 		checked = null;
-		checkError = '';
+		checkError = null;
 		if (await store()) {
 			try {
-				checked = await api.post<{ version: string; location: string }>(
-					on('/homeassistant/check'),
-					{},
-				);
+				checked = await api.post<Checked>(on('/homeassistant/check'), {});
 			} catch (err) {
+				// The cause in words (code), the technical detail below.
 				checkError =
-					err instanceof ApiError ? `${t('ha.checkFailed')} ${err.message}` : errorText('internal');
+					err instanceof ApiError
+						? { text: errorText(err.code), detail: err.message }
+						: { text: errorText('internal'), detail: '' };
 			}
 		}
 		busy = null;
@@ -374,9 +385,10 @@
 					</button>
 					<div class="srow-ctl">
 						<span class="chip" class:ok={c.active}
-							>{t(c.active ? 'ha.conn.on' : c.url ? 'ha.conn.off' : 'ha.conn.empty')}{c.mqtt
-								? ' · MQTT'
-								: ''}</span
+							>{t(c.active ? 'ha.conn.on' : c.url ? 'ha.conn.off' : 'ha.conn.empty')}{c.via ===
+							'mcp'
+								? ' · MCP'
+								: ''}{c.mqtt ? ' · MQTT' : ''}</span
 						>
 						{#if c.id !== 'main'}
 							<button
@@ -487,16 +499,38 @@
 					/>
 				{/snippet}
 			</SettingSub>
+			<!-- 1.96: how Kyce talks to Home Assistant; everything else of
+			     TitanOS stays on the API. -->
+			<div class="srow-block">
+				<fieldset class="way">
+					<legend>{t('ha.via.title')}</legend>
+					<label class="check"
+						><input type="radio" name="ha-via" value="api" form="ha-form" bind:group={d.via} /><span
+							><strong>{t('ha.via.api')}</strong>
+							<span class="muted">{t('ha.via.apiHint')}</span></span
+						></label
+					>
+					<label class="check"
+						><input type="radio" name="ha-via" value="mcp" form="ha-form" bind:group={d.via} /><span
+							><strong>{t('ha.via.mcp')}</strong>
+							<span class="muted">{t('ha.via.mcpHint')}</span></span
+						></label
+					>
+				</fieldset>
+				{#if d.via === 'mcp'}<p class="muted">{t('ha.via.mcpNote')}</p>{/if}
+			</div>
 			<div class="srow-block test">
 				<button type="button" class="btn" disabled={busy !== null} onclick={check}
 					>{t(busy === 'check' ? 'ha.checking' : 'ha.check')}</button
 				>
 				{#if checked}<p class="notice-ok" role="status">
-						{t('ha.checkOk', { version: checked.version, location: checked.location })}
+						{checked.via === 'mcp'
+							? t('ha.checkOkMcp', { tools: String(checked.tools ?? 0), version: checked.version })
+							: t('ha.checkOk', { version: checked.version, location: checked.location ?? '' })}
 					</p>{/if}
 				{#if checkError}<div class="notice-error" role="alert">
-						{t('ha.checkFailed')}
-						<pre>{checkError}</pre>
+						<p>{t('ha.checkFailed')} {checkError.text}</p>
+						{#if checkError.detail}<pre>{checkError.detail}</pre>{/if}
 					</div>{/if}
 			</div>
 		</SettingRow>
@@ -975,6 +1009,22 @@
 		margin: 0;
 		padding: 0;
 		border: 0;
+	}
+	/* The two ways, each with its line of explanation. */
+	.way {
+		grid-template-columns: 1fr;
+	}
+	.way .check {
+		align-items: flex-start;
+	}
+	.way .check > span {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+	}
+	.way input[type='radio'] {
+		margin: 3px 0 0;
+		flex: none;
 	}
 	legend {
 		grid-column: 1 / -1;

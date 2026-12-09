@@ -3,7 +3,7 @@
 	"kyce.resize": "Breite der Chatliste",
 	"kyce.key.shift": "Umschalt",
 	"kyce.saved": "Gespeichert",
-	"kyce.live.down": "Die Verbindung zu Kyce ist unterbrochen. Neue Antworten erscheinen, sobald sie wieder steht.",
+	"kyce.live.down": "Die Live-Verbindung zwischen diesem Browser und TitanOS ist unterbrochen (Netz oder Neustart von TitanOS); Kyce arbeitet auf dem NAS weiter. Neue Antworten erscheinen, sobald sie wieder steht.",
 	"kyce.back.chats": "Chats",
 	"kyce.back.settings": "Einstellungen",
 	"kyce.blocked.off": "Dein Administrator hat Kyce für dein Konto ausgeschaltet. Nur ein Administrator kann es wieder einschalten.",

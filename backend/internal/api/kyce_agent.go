@@ -15,6 +15,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -621,7 +622,7 @@ func (s *Server) kyceExecute(ctx context.Context, rs *kyceRunState, t kyceTask, 
 	defer release()
 	src := s.kyceModels(ctx)
 	if src == nil {
-		finish(kyce.Outcome{}, "Das Sprachmodell ist nicht erreichbar.")
+		finish(kyce.Outcome{}, "Der Modellserver (Ollama) ist nicht erreichbar: TitanOS findet keine gültige Adresse.")
 		return
 	}
 	c, err := store.Chat(rs.chat)
@@ -666,15 +667,36 @@ func (s *Server) kyceExecute(ctx context.Context, rs *kyceRunState, t kyceTask, 
 	}
 }
 
-// kyceRunError is the German text for an error of a run.
+// kyceRunError is the German text for an error of a run. Only the model
+// server makes a run fail (a failing tool is a result for the model, which
+// names the service, see serviceError): it is named with the cause and the
+// technical detail (1.96), never a bare "connection interrupted".
 func kyceRunError(err error) string {
 	switch {
 	case errors.Is(err, kyce.ErrLoop):
 		return "Kyce hat sich im Kreis gedreht und aufgehört."
 	case errors.Is(err, context.DeadlineExceeded):
-		return "Der Auftrag hat zu lange gedauert."
+		return "Der Auftrag hat zu lange gedauert (Zeitlimit des Laufs); der Modellserver (Ollama) hat nicht rechtzeitig fertig geantwortet."
 	}
-	return "Das Sprachmodell ist nicht erreichbar oder hat einen Fehler gemeldet."
+	return "Der Modellserver (Ollama) " + kyceModelCause(err) + ". Technisch: " + personalLimitText(err.Error(), 400)
+}
+
+// kyceModelCause is the cause of a failed request to the model server.
+func kyceModelCause(err error) string {
+	var netErr net.Error
+	var opErr *net.OpError
+	text := strings.ToLower(err.Error())
+	switch {
+	case errors.As(err, &netErr) && netErr.Timeout(), strings.Contains(text, "timeout"):
+		return "hat nicht rechtzeitig geantwortet (Zeitüberschreitung)"
+	case errors.As(err, &opErr), strings.Contains(text, "connection refused"), strings.Contains(text, "no such host"):
+		return "ist nicht erreichbar (läuft die App Ollama?)"
+	case strings.Contains(text, "not found") && strings.Contains(text, "model"):
+		return "kennt das gewählte Sprachmodell nicht (Einstellungen › Kyce › Modelle)"
+	case strings.Contains(text, "eof"), strings.Contains(text, "connection reset"):
+		return "hat die Verbindung mitten in der Antwort beendet"
+	}
+	return "hat mit einem Fehler geantwortet"
 }
 
 // kyceCompact summarises the older part of a chat when its history no
