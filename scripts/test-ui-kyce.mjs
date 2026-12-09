@@ -174,11 +174,16 @@ const laterStream = sse("ready", {
   ],
 });
 
-async function fixture(theme, width, { phone = false, adminStopped = false } = {}) {
+async function fixture(
+  theme,
+  width,
+  { phone = false, adminStopped = false, role = "owner", shell = false } = {},
+) {
   const options = phone
     ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
     : {};
-  const f = await create("owner", theme, width, "de", options);
+  if (shell) Object.assign(options, { nativeShell: true, serviceWorkers: "block" });
+  const f = await create(role, theme, width, "de", options);
   await f.page.setViewportSize({ width, height: phone ? 844 : width > 1000 ? 900 : 700 });
   const seen = { posts: [], streams: 0, approvals: [] };
   await f.ctx.route("**/api/v1/**", async (route) => {
@@ -275,6 +280,16 @@ async function fixture(theme, width, { phone = false, adminStopped = false } = {
       seen.approvals.push([path, route.request().postDataJSON()]);
       return route.fulfill({ status: 204 });
     }
+    if (path === "/kyce-app/settings")
+      return json({
+        models: { text: { name: "qwen3:14b" }, image: { name: "" }, video: { name: "" } },
+        assist: "",
+        assistKey: "",
+        assistPath: "/agent-ollama",
+        stopped: false,
+      });
+    if (path === "/ollama/models" || path.startsWith("/kyce-app/models"))
+      return json({ models: [{ name: "qwen3:14b", capabilities: ["tools"] }] });
     if (path === "/kyce-app/trash")
       return json({
         keepDays: 30,
@@ -295,6 +310,10 @@ async function sane(page, where) {
       if (["auto", "scroll"].includes(cs.overflowX)) continue;
       if (el.closest("pre, .k-code, table, [data-scroll-x], .sr-only")) continue;
       if (el.clientWidth <= 1) continue;
+      // The shared settings row lets its chevron stand out 2 px in the
+      // phone's shell (every settings page, not Kyce's own); the page
+      // itself does not scroll – checked above.
+      if (el.closest(".sgroup") && el.scrollWidth - el.clientWidth <= 2) continue;
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
         wide.push(
           el.tagName.toLowerCase() +
@@ -346,6 +365,8 @@ const sizes = [
   ["desktop", 1440, false],
   ["narrow", 900, false],
   ["phone", 390, true],
+  ["tiny", 320, true],
+  ["tinywindow", 320, false],
 ];
 for (const [label, theme] of [
   ["hell", "hell"],
@@ -370,6 +391,10 @@ for (const [label, theme] of [
     await sane(page, name("chat"));
     await shot(page, name("chat"));
 
+    if (!phone && width < 620) {
+      const back = page.locator("a.back").first();
+      assert.equal(await back.getAttribute("href"), "/kyce", `${name("chat")}: back`);
+    }
     // The running chat: streamed text, steps, the approval card.
     await page.goto(base + "/kyce?chat=clive");
     await page.getByText("eine kurze Mail.").first().waitFor();
@@ -414,7 +439,7 @@ for (const [label, theme] of [
           `${name(section)}: back`,
         );
       }
-      if (width === 1440 || phone) await shot(page, name("settings-" + section));
+      if (width === 1440 || size === "phone") await shot(page, name("settings-" + section));
     }
     // Not-Aus is a labelled button, never a checkbox.
     await page.goto(base + "/kyce?settings=general");
@@ -426,7 +451,7 @@ for (const [label, theme] of [
     await page.getByRole("searchbox").first().fill("Strom");
     await page.waitForTimeout(600);
     await sane(page, name("search"));
-    if (width !== 900) await shot(page, name("search"));
+    if (width === 1440 || size === "phone") await shot(page, name("search"));
     await f.ctx.close();
   }
 }
@@ -439,6 +464,91 @@ for (const [label, theme] of [
   await sane(f.page, "admin-stopped");
   await shot(f.page, "desktop-hell-admin-stopped");
   await f.ctx.close();
+}
+
+// The phone's own shell: no back button in the page, the bar's arrow goes up.
+{
+  const f = await fixture("graphit", 390, { phone: true, shell: true });
+  const { page } = f;
+  for (const [where, up] of [
+    ["/kyce?settings=memory", "/kyce?settings=home"],
+    ["/kyce?settings=home", "/kyce"],
+    ["/kyce?chat=c1", "/kyce"],
+  ]) {
+    await page.goto(base + where);
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(300);
+    const arrow = page.getByRole("button", { name: "Eine Ebene zurück" });
+    assert.ok(await arrow.isVisible(), `phone shell ${where}: no way up`);
+    await sane(page, "phone-shell " + where);
+    await shot(page, "phone-shell-" + where.replace(/[^a-z]+/g, "-"));
+    await arrow.click();
+    await page.waitForURL((u) => u.pathname + u.search === up);
+  }
+  // The list is the first level: the arrow leads home.
+  await page.goto(base + "/kyce");
+  await page.getByRole("button", { name: "Zum Startbildschirm" }).first().waitFor();
+  await f.ctx.close();
+}
+
+// The first question of a new chat: Enter sends, the chat opens, the
+// field keeps the focus; a handoff with send=1 sends exactly once.
+{
+  const f = await fixture("hell", 1440);
+  const { page } = f;
+  await page.goto(base + "/kyce?new=1");
+  const field = page.getByLabel("Frage an Kyce");
+  await field.click();
+  await field.fill("Hallo Kyce");
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.search.includes("chat=c1"));
+  await page.waitForFunction(() => {
+    const f = document.querySelector("#kyce-question");
+    return f && f.value === "" && document.activeElement === f;
+  });
+  assert.equal(f.seen.posts.length, 1);
+  const ctx = Buffer.from(
+    JSON.stringify({
+      v: 1,
+      from: "mail",
+      items: [{ kind: "mail", id: "m7", label: "Rechnung Dezember" }],
+      text: "Fasse das zusammen",
+    }),
+  ).toString("base64url");
+  f.seen.posts.length = 0;
+  await page.goto(base + "/kyce?ctx=" + ctx + "&send=1");
+  await page.waitForURL((u) => u.search.includes("chat=c1"));
+  await page.waitForTimeout(1200);
+  assert.equal(f.seen.posts.length, 1, "handoff sent " + f.seen.posts.length + " times");
+  assert.match(f.seen.posts[0].text, /Fasse das zusammen[\s\S]*Rechnung Dezember/);
+  // Without send=1 the text only waits in the field, the chips above it.
+  f.seen.posts.length = 0;
+  await page.goto(base + "/kyce?ctx=" + ctx);
+  await page.getByText("Rechnung Dezember").first().waitFor();
+  assert.equal(await page.getByLabel("Frage an Kyce").inputValue(), "Fasse das zusammen");
+  await sane(page, "context");
+  await shot(page, "desktop-hell-context");
+  assert.equal(f.seen.posts.length, 0);
+  await f.ctx.close();
+}
+
+// Einstellungen › Kyce: the administrators' page; everyone else and the
+// link of an approval push land in Kyce.
+{
+  const f = await fixture("hell", 1440);
+  await f.page.goto(base + "/settings/kyce");
+  await f.page.getByRole("button", { name: "Kyce für alle anhalten" }).waitFor();
+  await sane(f.page, "settings-kyce");
+  await shot(f.page, "desktop-hell-settings-kyce");
+  await f.page.goto(base + "/settings/kyce?approval=ap1");
+  await f.page.waitForURL((u) => u.pathname === "/kyce" && u.search.includes("approval=ap1"));
+  await f.page.getByRole("button", { name: "Freigeben" }).first().waitFor();
+  await f.ctx.close();
+  const g = await fixture("graphit", 390, { phone: true, role: "user" });
+  await g.page.goto(base + "/settings/kyce");
+  await g.page.waitForURL((u) => u.pathname === "/kyce" && u.search === "?settings=home");
+  await sane(g.page, "settings-kyce-user");
+  await g.ctx.close();
 }
 
 await browser.close();

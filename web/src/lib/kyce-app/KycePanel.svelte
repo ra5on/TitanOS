@@ -16,9 +16,14 @@
 	}: { ctx: KyceContext; phone?: boolean; onclose: () => void } = $props();
 
 	let question = $state('');
-	// A quote handed over (a passage of a note) starts the question.
+	// A quote handed over (a passage of a note) starts the question – only
+	// when the quote itself changes, not on every new context object.
+	let quoted = '';
 	$effect(() => {
-		question = ctx.text ?? '';
+		const text = ctx.text ?? '';
+		if (text === quoted) return;
+		quoted = text;
+		question = text;
 	});
 	function ask(send: boolean) {
 		const text = question.trim();
