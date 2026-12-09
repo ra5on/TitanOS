@@ -10,7 +10,7 @@ import (
 )
 
 // Problem is the kind of a failed request to Home Assistant, so that
-// Kyce and the check of the connection can name the cause (1.96).
+// Kyce and the check of the connection can name the cause (1.97).
 type Problem string
 
 const (

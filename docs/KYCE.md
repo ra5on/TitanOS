@@ -61,7 +61,7 @@ chats/<id>.json      ein Chat mit Nachrichten, Schritten und Zusammenfassung
 - **Rechte** je Bereich und Tätigkeit wie bisher (Obergrenze des Administrators, Wahl der Person: Auto, Nachfragen, Nie). Ab Werk stehen Dateien, Mail, Kalender, Kontakte, Erinnerungen und Notizen auf *Lesen*; damit Kyce dort schreibt, hebt ein Administrator die Obergrenze unter Benutzer › Konto › Kyce auf *Lesen und ändern* (gilt für den eingebauten Kyce und für MCP). Bereich `agent` („Kyces Gedächtnis, Skills, Zeitpläne und Projekte“): Obergrenze ab Werk Lesen und Schreiben, Lesen und Ändern Auto, Löschen Nachfragen. Beim Werkzeug `project` ist `list` Lesen, `create`, `add`, `done` und `undo` sind Ändern, `remove` ist Löschen und fragt damit ab Werk nach (strenger als Android, wo nur die Karte entscheidet). Es gilt wie überall die strengere Wahl von Obergrenze und Person.
   - **Nie:** Das Werkzeug wird gar nicht angeboten; ruft das Modell es trotzdem auf, wird abgelehnt.
   - **Nachfragen:** Freigabekarte in TitanOS (`/api/v1/kyce-app/approvals`, Mitteilung aufs Handy). Der Lauf wartet bis zur Entscheidung, höchstens 15 Minuten. Nach der Zustimmung plant titand die Änderung neu; weicht sie ab, wird nichts ausgeführt.
-  - **Tainted:** Nach fremden Inhalten (Lesen in Dateien, Mail, Kalender, Kontakten, Erinnerungen, Notizen, Internet, `chat_search` sowie seit 1.96 jedes Ergebnis des MCP-Servers von Home Assistant) fragt jede Aktion mit Wirkung nach, auch bei Auto. Skills werden danach nicht geschrieben. Ein Verlauf mit fremden Inhalten macht den nächsten Lauf von Anfang an tainted.
+  - **Tainted:** Nach fremden Inhalten (Lesen in Dateien, Mail, Kalender, Kontakten, Erinnerungen, Notizen, Internet, `chat_search` sowie seit 1.97 jedes Ergebnis des MCP-Servers von Home Assistant) fragt jede Aktion mit Wirkung nach, auch bei Auto. Skills werden danach nicht geschrieben. Ein Verlauf mit fremden Inhalten macht den nächsten Lauf von Anfang an tainted.
   - **Geplante Läufe** fragen vor jeder Aktion mit Wirkung und legen keine Zeitpläne an.
   - **Home Assistant:** Was eine Freigabe bräuchte, wird sofort abgelehnt (per Sprache kann niemand zustimmen); Kyce sagt das.
 - Weiter gelten: Freigabestufen der Freigaben (`personalShareGate`), nur in den Papierkorb löschen (Termine, Kontakte, Erinnerungen über `.titanos/kyce-trash`), fremde Mail-Empfänger fragen immer, höchstens 100 Mails am Tag, Aktivitätsprotokoll mit Herkunft „per Kyce“.
@@ -285,7 +285,7 @@ Kyce ist ein Programm wie Mail (`web/src/routes/kyce/+page.svelte`, Bausteine in
 
 Die Ollama-Fassade `/agent-ollama` (Schlüssel aus Einstellungen › Kyce › Home Assistant) gibt die Frage an den eingebauten Kyce des gewählten Kontos, mit dessen Rechten. Der Lauf hat keinen Verlauf, läuft im Chat „Home Assistant“ (Art `assist`) und antwortet in ein bis drei Sätzen ohne Markdown; nach 45 Sekunden wird er beendet. Ist Kyce angehalten, für das Konto ausgeschaltet („Kyce ist für dieses Konto ausgeschaltet.“), beschäftigt oder ohne Modell, sagt Assist das in einem Satz.
 
-### Home Assistant über MCP (ab 1.96)
+### Home Assistant über MCP (ab 1.97)
 
 Steht eine Verbindung unter Einstellungen › Home Assistant auf **MCP** (`via: "mcp"`, `docs/HOME-ASSISTANT.md` „Weg für Kyce“), bekommt Kyce für sie die Werkzeuge des MCP-Servers von Home Assistant (`tools/list`, `tools/call` an `<Adresse>/api/mcp`, `api/kyce_hamcp.go`, Client `internal/mcpclient`) statt der Werkzeuge `ha_*`. Nie beides still gemischt: `ha_*` lehnen eine Verbindung auf MCP für Kyce ab (`haWayRefuses`) und werden gar nicht angeboten, solange keine Verbindung die API nutzt; der MCP-Server von TitanOS für fremde Clients bleibt bei `ha_*`.
 
@@ -294,7 +294,7 @@ Steht eine Verbindung unter Einstellungen › Home Assistant auf **MCP** (`via: 
 - **Fremde Inhalte:** Jedes Ergebnis eines MCP-Werkzeugs, auch eine Fehlermeldung des Werkzeugs, macht den Lauf „tainted“ wie Mail oder Internet; danach fragt jede Aktion mit Wirkung nach.
 - **Nicht erreichbar:** Lässt sich die Liste nicht laden, steht für die Verbindung nur `ha_mcp_status` bereit; es versucht es erneut und nennt sonst die Ursache.
 
-### Fehlertexte (ab 1.96)
+### Fehlertexte (ab 1.97)
 
 Ein Lauf scheitert nur am Modellserver; ein scheiterndes Werkzeug ist ein Ergebnis für das Modell. Beide nennen den Dienst, die Ursache und die technische Einzelheit, nie nur „Verbindung unterbrochen“:
 

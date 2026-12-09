@@ -72,7 +72,7 @@ type Settings struct {
 	// Account is the TitanOS account that buttons in Home Assistant act
 	// for. Its rights apply.
 	Account string `json:"account,omitempty"`
-	// Via is how Kyce talks to this Home Assistant (1.96): "" (API, the
+	// Via is how Kyce talks to this Home Assistant (1.97): "" (API, the
 	// default, also for files of older versions) or "mcp" for Home
 	// Assistant's own MCP server at <url>/api/mcp. Only "mcp" is stored;
 	// older versions ignore the field and stay on the API. Everything else

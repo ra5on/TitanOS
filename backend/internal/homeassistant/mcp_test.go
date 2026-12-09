@@ -191,7 +191,7 @@ func TestMCPProblems(t *testing.T) {
 }
 
 // The way is stored only as "mcp": files of 1.95 and older mean the API,
-// "api" is stored as nothing, and 1.95 reading a file of 1.96 ignores it.
+// "api" is stored as nothing, and 1.95 reading a file of 1.97 ignores it.
 func TestViaSetting(t *testing.T) {
 	store := config.Open(t.TempDir())
 	if err := store.WriteJSON(settingsFile, map[string]any{"enabled": true, "url": "http://ha:8123", "token": "t", "domains": []string{}, "entities": []string{}}); err != nil {
@@ -220,7 +220,7 @@ func TestViaSetting(t *testing.T) {
 	if err := m.SetSettings(s); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown way: %v", err)
 	}
-	// 1.95's struct (without Via) reads the file of 1.96 as before.
+	// 1.95's struct (without Via) reads the file of 1.97 as before.
 	data, _ := store.Read(settingsFile)
 	var old struct {
 		Enabled bool   `json:"enabled"`

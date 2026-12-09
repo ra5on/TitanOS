@@ -45,7 +45,7 @@
 		domains: string[];
 		entities: string[];
 		account?: string;
-		/** How Kyce reaches Home Assistant (1.96): left out = API. */
+		/** How Kyce reaches Home Assistant (1.97): left out = API. */
 		via?: '' | 'api' | 'mcp';
 		mqtt: MQTT;
 	};
@@ -499,7 +499,7 @@
 					/>
 				{/snippet}
 			</SettingSub>
-			<!-- 1.96: how Kyce talks to Home Assistant; everything else of
+			<!-- 1.97: how Kyce talks to Home Assistant; everything else of
 			     TitanOS stays on the API. -->
 			<div class="srow-block">
 				<fieldset class="way">
