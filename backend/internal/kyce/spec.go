@@ -50,14 +50,15 @@ func SpecTools() []ToolDef {
 				"query": str("Suchwörter."),
 				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": SearchMaxLimit, "description": "1 bis 5, ab Werk 3."},
 			}, "query")},
-		{Name: "schedule", Description: "Zeitpläne: Aufträge, die du später oder regelmäßig selbst ausführst; das Ergebnis kommt als Benachrichtigung. action create (when, prompt, title, skills), list, pause, resume, remove oder run (id). when: \"in 30m\", \"in 2h\", \"in 1d\", \"every 2h\" (mindestens 15 min), \"daily 07:30\", \"weekdays 07:30\", \"weekly mo 07:30\" oder \"2026-12-24T18:00\". Beispiel: {\"action\":\"create\",\"when\":\"daily 07:30\",\"prompt\":\"Wetter für heute\",\"title\":\"Wetter\"}",
+		{Name: "schedule", Description: "Zeitpläne: Aufträge, die du später oder regelmäßig selbst ausführst; das Ergebnis kommt als Benachrichtigung. action create (when, prompt, title, skills, project), list, pause, resume, remove oder run (id). when: \"in 30m\", \"in 2h\", \"in 1d\", \"every 2h\" (mindestens 15 min), \"daily 07:30\", \"weekdays 07:30\", \"weekly mo,mi,fr 07:30\", \"monthly 1 08:00\", \"monthly last 08:00\" oder \"2026-12-24T18:00\". project: der Lauf geschieht in einem Chat dieses Projekts; im Chat eines Projekts ab Werk dieses, \"\" für keins. Beispiel: {\"action\":\"create\",\"when\":\"daily 07:30\",\"prompt\":\"Wetter für heute\",\"title\":\"Wetter\"}",
 			Params: obj(map[string]any{
-				"action": enum("create, list, pause, resume, remove oder run", "create", "list", "pause", "resume", "remove", "run"),
-				"id":     str("Id des Zeitplans (pause, resume, remove, run)."),
-				"when":   str("Wann (create)."),
-				"prompt": str("Was du dann tun sollst (create)."),
-				"title":  str("Kurzer Titel (create)."),
-				"skills": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Namen von Skills, die vorher geladen werden (create)."},
+				"action":  enum("create, list, pause, resume, remove oder run", "create", "list", "pause", "resume", "remove", "run"),
+				"id":      str("Id des Zeitplans (pause, resume, remove, run)."),
+				"when":    str("Wann (create)."),
+				"prompt":  str("Was du dann tun sollst (create)."),
+				"title":   str("Kurzer Titel (create)."),
+				"skills":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Namen von Skills, die vorher geladen werden (create)."},
+				"project": str("Projekt (Name oder Kennung): der Lauf geschieht in einem Chat dieses Projekts; im Projekt-Chat ab Werk dieses, \"\" für keins (create)."),
 			}, "action")},
 		{Name: "delegate", Description: "Teilaufgaben an Unteragenten geben, die ohne Verlauf nur ihren Auftrag bekommen und nur ihre Antwort zurückgeben; gut für mehrere unabhängige Recherchen. task (eine Aufgabe) oder tasks (1 bis 6). Beispiel: {\"tasks\":[\"Wetter in Berlin morgen\",\"Wetter in Hamburg morgen\"]}",
 			Params: obj(map[string]any{
@@ -92,6 +93,8 @@ func Act(name string, args json.RawMessage) string {
 			return "delete"
 		}
 		return "write"
+	case "project":
+		return ProjectAct(args)
 	case "schedule":
 		switch a.Action {
 		case "list":
@@ -105,7 +108,7 @@ func Act(name string, args json.RawMessage) string {
 }
 
 // NotDelegated are the tools a sub-agent never gets.
-var NotDelegated = map[string]bool{"memory": true, "skill_manage": true, "schedule": true, "delegate": true}
+var NotDelegated = map[string]bool{"memory": true, "skill_manage": true, "schedule": true, "delegate": true, "project": true}
 
 // IsSpecTool tells whether name is a tool of the specification.
 func IsSpecTool(name string) bool {

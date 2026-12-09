@@ -57,13 +57,21 @@ Volltextsuche über alle früheren Chats. Felder: `query`, `limit` (1–5, ab We
 
 ## Zeitpläne · `schedule`
 
-Felder: `action` (`create`|`list`|`pause`|`resume`|`remove`|`run`), `id`, `when`, `prompt`, `title`, `skills` (Namen).
+Felder: `action` (`create`|`list`|`pause`|`resume`|`remove`|`run`), `id`, `when`, `prompt`, `title`, `skills` (Namen), `project` (optional).
 
-- `when`: `in 30m` / `in 2h` / `in 1d`, `every 30m` / `every 2h` (mindestens 15 min), `daily 07:30`, `weekdays 07:30`, `weekly mo 07:30`, ISO-Zeit `2026-12-24T18:00`.
+- `when` (Maschinenform; alle älteren Formen gelten weiter):
+  - einmal: `in 30m` / `in 2h` / `in 1d`, ISO-Zeit `2026-12-24T18:00`
+  - wiederholt: `every 30m` / `every 2h` (mindestens 15 min, höchstens 31 Tage)
+  - `daily 07:30`, `weekdays 07:30` (Mo–Fr)
+  - `weekly mo 07:30`, mehrere Tage mit Komma: `weekly mo,mi,fr 07:30` (Tage `mo di mi do fr sa so`)
+  - `monthly 1 08:00` (Tag 1–31; fehlt der Tag in einem Monat, läuft der Zeitplan am letzten Tag), `monthly last 08:00` (am letzten Tag)
+  - Deutsche Formen werden ebenso verstanden: `alle 2h`, `täglich 07:30`, `werktags 07:30`, `wöchentlich mo,mi,fr 07:30`, `monatlich 1 08:00`, `monatlich letzter 08:00`, `24.12.2026 18:00`.
+- `project`: Name oder Kennung eines Projekts. Der Lauf geschieht dann in einem neuen Chat dieses Projekts (Thread `p_<Projekt>_…`), sodass Notizen und Liste des Projekts gelten. Im Chat eines Projekts gilt ab Werk dieses Projekt; `""` heißt keins. Wird ein Projekt gelöscht, gehen seine Zeitpläne mit (der Löschdialog nennt sie).
 - Höchstens 30 Zeitpläne.
-- Jeder Lauf ist ein frischer Auftrag ohne Verlauf in einem eigenen Chat „Geplant · Titel“; geladene Skills gehen voran. Das Ergebnis kommt als Benachrichtigung.
+- Jeder Lauf ist ein frischer Auftrag ohne Verlauf in einem eigenen Chat „Geplant · Titel“ (mit `project` im Projekt); geladene Skills gehen voran. Das Ergebnis kommt als Benachrichtigung.
 - Ein geplanter Lauf kann keine Zeitpläne anlegen und fragt vor jeder Aktion mit Wirkung (wie heute).
-- Die Person sieht und verwaltet die Zeitpläne in den Einstellungen.
+- Die Person sieht und verwaltet die Zeitpläne unter Projekte: im Seitenmenü direkt unter „Projekte“ der Eintrag „Zeitpläne“ mit allen (ebenso oben in der Projektliste), in jedem Projekt ein Abschnitt „Zeitpläne“ mit dessen eigenen. Angelegt wird mit Auswahl statt Eintippen (Wiederholung, Datum und Uhrzeit, Wochentage, Tag im Monat, Skills). Alles, was die Person sieht, ist deutsch („Täglich um 07:30“, „Mo, Mi, Fr um 18:00“, „Am 24.12.2026 um 18:00“, „Alle 2 Stunden“, „Monatlich am 1. um 08:00“).
+- Android: Sätze wie „Jeden Morgen um 7 das Wetter“ oder „Erinnere mich jeden Freitag um 18 Uhr an den Müll“ legen ebenfalls Zeitpläne an; eine reine Erinnerung zeigt zur Zeit nur ihren Text, ohne Modell.
 
 ## Verdichtung langer Chats
 

@@ -18,8 +18,16 @@ import (
 const kyceScheduleTick = 30 * time.Second
 
 // kyceFire starts the run of a schedule now.
+// With a project the run happens in a new chat of that project (gone
+// meanwhile: in a chat of its own).
 func (s *Server) kyceFire(u auth.User, x kyce.Schedule) (kyceStarted, error) {
-	return s.kyceStart(kyceTask{u: u, kind: kyce.KindScheduled, prompt: x.Prompt, title: "Geplant · " + x.Title, schedule: x.ID, skills: x.Skills})
+	project := x.Project
+	if project != "" {
+		if _, err := s.kyceStore(u).Project(project); err != nil {
+			project = ""
+		}
+	}
+	return s.kyceStart(kyceTask{u: u, kind: kyce.KindScheduled, prompt: x.Prompt, title: "Geplant · " + x.Title, schedule: x.ID, skills: x.Skills, project: project})
 }
 
 func (s *Server) startKyceScheduler() {

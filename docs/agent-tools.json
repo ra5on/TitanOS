@@ -3,7 +3,7 @@
   {"name": "skill_view", "fields": ["name"], "area": "agent", "acts": ["read"]},
   {"name": "skill_manage", "fields": ["action", "name", "content", "old", "new"], "area": "agent", "acts": ["write", "delete"]},
   {"name": "chat_search", "fields": ["query", "limit"], "area": "agent", "acts": ["read"]},
-  {"name": "schedule", "fields": ["action", "id", "when", "prompt", "title", "skills"], "area": "agent", "acts": ["read", "write", "delete"]},
+  {"name": "schedule", "fields": ["action", "id", "when", "prompt", "title", "skills", "project"], "area": "agent", "acts": ["read", "write", "delete"]},
   {"name": "mcp_list", "fields": ["server", "name"], "area": "server", "acts": ["read"]},
   {"name": "mcp_call", "fields": ["server", "name", "arguments"], "area": "server", "acts": ["read", "write", "send", "delete"]},
   {"name": "delegate", "fields": ["id", "task", "tasks"], "area": null, "acts": []}

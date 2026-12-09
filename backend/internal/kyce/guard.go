@@ -57,7 +57,7 @@ var toolCall = regexp.MustCompile(`"tool"\s*:|\{\s*"args"`)
 // secret finds what never belongs into memory: passwords, keys, codes
 // with their value, an IBAN.
 var secret = regexp.MustCompile(`(?i)` +
-	wb + `(?:passwort|password|kennwort|passcode|api.?key|access.?token|secret)` + we + `\s*(?:ist|is|lautet|:|=)` +
+	wb + `(?:passwort|password|kennwort|passcode|api.?key|access.?token|secret)(?:\s*[:=]|\s+(?:ist|is|lautet)` + we + `)` +
 	`|` + wb + `(?:pin|puk|tan|türcode|zugangscode)` + we + `\s*(?:ist|is|lautet|:|=)?\s*\d{3,}` +
 	`|` + wb + `[a-z]{2}\d{2}(?:\s?[a-z0-9]{4}){3,}` + we +
 	`|[A-Za-z0-9/+_-]{40,}`)
