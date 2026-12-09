@@ -122,9 +122,6 @@
 											disabled={busy === p.id || missingRequired(p)}
 											><Icon name="plus" size={16} />{t('kyceapp.preset.create')}</button
 										>
-										{#if made[p.id]}<a class="btn" href="/kyce?settings=schedules"
-												><Icon name="clock" size={16} />{t('kyceapp.preset.toSchedules')}</a
-											>{/if}
 									</div>
 									{#if made[p.id]}<p class="notice-info small" role="status">{made[p.id]}</p>{/if}
 									{#if rowError[p.id]}<p class="notice-error small" role="alert">

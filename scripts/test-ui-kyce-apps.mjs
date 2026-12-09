@@ -414,7 +414,6 @@ for (const [size, width, phone] of [
 ]) {
   // ---- Mail: the tasks of a message, a reply into the editor ----
   {
-    if (process.env.UI_DEBUG) console.log(size, "Mail: the tasks");
   }
   {
     const f = await context(width, phone);
@@ -474,7 +473,6 @@ for (const [size, width, phone] of [
   }
   // ---- Calendar: an event from a pasted text ----
   {
-    if (process.env.UI_DEBUG) console.log(size, "Calendar: an event");
   }
   {
     const f = await context(width, phone);
@@ -517,7 +515,6 @@ for (const [size, width, phone] of [
   }
   // ---- Notes: summarize a note ----
   {
-    if (process.env.UI_DEBUG) console.log(size, "Notes: summarize");
   }
   {
     const f = await context(width, phone);
@@ -550,7 +547,6 @@ for (const [size, width, phone] of [
   }
   // ---- Kyce stopped: the field says why, no task ----
   {
-    if (process.env.UI_DEBUG) console.log(size, "Kyce stopped:");
   }
   {
     const f = await context(width, phone);
@@ -567,7 +563,6 @@ for (const [size, width, phone] of [
   }
   // ---- Kyce's settings: Überwachung und Berichte, Handbuch ----
   {
-    if (process.env.UI_DEBUG) console.log(size, "Kyce's settings:");
   }
   {
     const f = await context(width, phone);
