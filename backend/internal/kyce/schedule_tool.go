@@ -9,21 +9,64 @@ import (
 	"time"
 )
 
-// CreateSchedule adds a schedule (tool or settings).
-func (s *Store) CreateSchedule(a ScheduleArgs, now time.Time, zone *time.Location) (Schedule, error) {
+// CreateSchedule adds a schedule (tool or the person). own is the project
+// of the chat the tool is called in: a.Project nil means that one.
+func (s *Store) CreateSchedule(a ScheduleArgs, own string, now time.Time, zone *time.Location) (Schedule, error) {
+	return s.saveSchedule("", a, own, now, zone)
+}
+
+// UpdateSchedule is the person's change of a schedule: title, task, time,
+// skills and project; its runs so far and its pause stay.
+func (s *Store) UpdateSchedule(id string, a ScheduleArgs, now time.Time, zone *time.Location) (Schedule, error) {
+	return s.saveSchedule(id, a, "", now, zone)
+}
+
+func (s *Store) saveSchedule(id string, a ScheduleArgs, own string, now time.Time, zone *time.Location) (Schedule, error) {
 	var made Schedule
+	exists := func(name string) bool {
+		_, ok, err := lockedSkills{s}.skill(name)
+		return err == nil && ok
+	}
 	err := s.UpdateSchedules(func(list []Schedule) ([]Schedule, bool, error) {
-		var err error
-		made, err = NewSchedule(a, len(list), func(name string) bool {
-			_, ok, err := lockedSkills{s}.skill(name)
-			return err == nil && ok
-		}, now, zone)
+		raw := own
+		if a.Project != nil {
+			raw = *a.Project
+		}
+		project, err := s.resolveProjectLocked(raw)
 		if err != nil {
 			return nil, false, err
 		}
-		return append(list, made), true, nil
+		if id == "" {
+			made, err = NewSchedule(a, len(list), exists, project, now, zone)
+			if err != nil {
+				return nil, false, err
+			}
+			return append(list, made), true, nil
+		}
+		i := slices.IndexFunc(list, func(x Schedule) bool { return x.ID == id })
+		if i < 0 {
+			return nil, false, noSchedule(id)
+		}
+		x := list[i]
+		if err := x.set(a, exists, project, now, zone); err != nil {
+			return nil, false, err
+		}
+		list[i], made = x, x
+		return list, true, nil
 	})
 	return made, err
+}
+
+// ScheduleLine is the line of a schedule for the model, with the name of
+// its project.
+func (s *Store) ScheduleLine(x Schedule, zone *time.Location) string {
+	name := ""
+	if x.Project != "" {
+		if p, err := s.Project(x.Project); err == nil {
+			name = p.Name
+		}
+	}
+	return x.Line(zone, name)
 }
 
 // ScheduleByID finds a schedule.
@@ -86,9 +129,10 @@ func (s *Store) NoteFired(id, chat, errText string, manual bool, now time.Time, 
 }
 
 // ScheduleTool runs the tool schedule. scheduled: the asking run is a
-// scheduled one, which cannot create, resume or start schedules. fire
+// scheduled one, which cannot create, resume or start schedules. own is
+// the project of the chat it is called in (the default of create). fire
 // starts a run of a schedule now and returns its chat.
-func (s *Store) ScheduleTool(raw json.RawMessage, scheduled bool, now time.Time, zone *time.Location, fire func(Schedule) (string, error)) (string, error) {
+func (s *Store) ScheduleTool(raw json.RawMessage, scheduled bool, own string, now time.Time, zone *time.Location, fire func(Schedule) (string, error)) (string, error) {
 	var a ScheduleArgs
 	if err := decodeArgs(raw, &a); err != nil {
 		return "", err
@@ -99,11 +143,11 @@ func (s *Store) ScheduleTool(raw json.RawMessage, scheduled bool, now time.Time,
 	}
 	switch a.Action {
 	case "create":
-		made, err := s.CreateSchedule(a, now, zone)
+		made, err := s.CreateSchedule(a, own, now, zone)
 		if err != nil {
 			return "", err
 		}
-		return "Zeitplan angelegt: " + made.Line(zone), nil
+		return "Zeitplan angelegt: " + s.ScheduleLine(made, zone), nil
 	case "list":
 		list, err := s.Schedules()
 		if err != nil {
@@ -115,7 +159,7 @@ func (s *Store) ScheduleTool(raw json.RawMessage, scheduled bool, now time.Time,
 		var b strings.Builder
 		fmt.Fprintf(&b, "Zeitpläne (%d von %d):", len(list), ScheduleMax)
 		for _, x := range list {
-			b.WriteString("\n- " + x.Line(zone))
+			b.WriteString("\n- " + s.ScheduleLine(x, zone))
 		}
 		return b.String(), nil
 	case "pause", "resume":
@@ -124,9 +168,9 @@ func (s *Store) ScheduleTool(raw json.RawMessage, scheduled bool, now time.Time,
 			return "", err
 		}
 		if a.Action == "pause" {
-			return "Zeitplan pausiert: " + x.Line(zone), nil
+			return "Zeitplan pausiert: " + s.ScheduleLine(x, zone), nil
 		}
-		return "Zeitplan läuft wieder: " + x.Line(zone), nil
+		return "Zeitplan läuft wieder: " + s.ScheduleLine(x, zone), nil
 	case "remove":
 		x, err := s.RemoveSchedule(id)
 		if err != nil {

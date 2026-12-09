@@ -56,6 +56,9 @@ type kyceBox struct {
 	groups map[string][]string
 	loaded map[string]bool
 	all    bool
+	// project of the run's chat ("" none): the default of the tools
+	// project and schedule.
+	project string
 	// tainted, kept in the run state (shared with sub-agents).
 }
 
@@ -116,7 +119,7 @@ func (b *kyceBox) specAllowed(name string) bool {
 
 func (b *kyceBox) Specs() []agent.ToolSpec {
 	var out []agent.ToolSpec
-	for _, t := range kyce.SpecTools() {
+	for _, t := range append(kyce.SpecTools(), kyce.ProjectTool()) {
 		if b.specAllowed(t.Name) {
 			out = append(out, kyce.Spec(t.Name, t.Description, t.Params))
 		}
@@ -155,7 +158,7 @@ func (b *kyceBox) Call(ctx context.Context, name string, args json.RawMessage) k
 		return b.load(args)
 	case name == "notify" && b.kind != "sub":
 		return b.notify(args)
-	case kyce.IsSpecTool(name):
+	case kyce.IsSpecTool(name) || name == "project":
 		if !b.specAllowed(name) {
 			return refused("Dieses Werkzeug gibt es hier nicht.")
 		}
@@ -393,6 +396,8 @@ func specSummary(name string, args json.RawMessage) string {
 			}
 		}
 		return "Kyce möchte den Skill „" + n + "“ " + verb
+	case "project":
+		return kyce.ProjectSummary(args)
 	case "schedule":
 		switch a.Action {
 		case "create":
@@ -412,7 +417,7 @@ func (b *kyceBox) spec(ctx context.Context, name string, args json.RawMessage) k
 	act := kyce.Act(name, args)
 	choice := b.s.kyceChoice(b.u, kyce.AgentArea, act)
 	if choice == "never" {
-		return refused("Nicht erlaubt (Einstellungen › Kyce › Kyces Gedächtnis, Skills und Zeitpläne).")
+		return refused("Nicht erlaubt (Einstellungen › Kyce › Kyces Gedächtnis, Skills, Zeitpläne und Projekte).")
 	}
 	tainted := b.tainted()
 	// Skills are never written after foreign content: say so at once
@@ -434,6 +439,8 @@ func (b *kyceBox) spec(ctx context.Context, name string, args json.RawMessage) k
 	switch name {
 	case "memory":
 		text, err = b.store.MemoryTool(args)
+	case "project":
+		text, err = b.store.ProjectToolRun(args, b.project, now)
 	case "skill_view":
 		text, err = b.store.SkillView(args)
 	case "skill_manage":
@@ -450,7 +457,7 @@ func (b *kyceBox) spec(ctx context.Context, name string, args json.RawMessage) k
 			return kyce.Step{State: "done", Result: text, Foreign: true}
 		}
 	case "schedule":
-		text, err = b.store.ScheduleTool(args, b.kind == kyce.KindScheduled, now, zone, func(x kyce.Schedule) (string, error) {
+		text, err = b.store.ScheduleTool(args, b.kind == kyce.KindScheduled, b.project, now, zone, func(x kyce.Schedule) (string, error) {
 			started, err := b.s.kyceFire(b.u, x)
 			return started.Chat, err
 		})

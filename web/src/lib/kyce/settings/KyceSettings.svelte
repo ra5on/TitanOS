@@ -1,7 +1,8 @@
 <script lang="ts">
 	// 1.94: Kyce's settings inside its window – a list of pages (the look of
 	// the control panel's rows) and the page chosen. The page's bar has the
-	// way back (to the chats, from a page to this list).
+	// way back (to the chats, from a page to this list). 1.95: the schedules
+	// have their own place in the side column (below "Projekte").
 	import SettingGroup from '../../components/settings/SettingGroup.svelte';
 	import SettingRow from '../../components/settings/SettingRow.svelte';
 	import type { IconName } from '../../components/Icon.svelte';
@@ -13,23 +14,21 @@
 	import GeneralPane from './GeneralPane.svelte';
 	import MemoryPane from './MemoryPane.svelte';
 	import RightsPane from './RightsPane.svelte';
-	import SchedulesPane from './SchedulesPane.svelte';
 	import SkillsPane from './SkillsPane.svelte';
+	import PresetsPane from './PresetsPane.svelte';
+	import ManualPane from './ManualPane.svelte';
 
-	let {
-		section,
-		wanted = '',
-		onopenchat,
-	}: { section: Section | 'home'; wanted?: string; onopenchat: (id: string) => void } = $props();
+	let { section, wanted = '' }: { section: Section | 'home'; wanted?: string } = $props();
 
 	const admin = $derived(['owner', 'admin'].includes(session.data?.user?.role ?? ''));
 	const pages: { id: Section; icon: IconName }[] = [
 		{ id: 'general', icon: 'power' },
 		{ id: 'memory', icon: 'memory' },
 		{ id: 'skills', icon: 'book' },
-		{ id: 'schedules', icon: 'clock' },
 		{ id: 'rights', icon: 'shield' },
 		{ id: 'approvals', icon: 'check' },
+		{ id: 'presets', icon: 'eye' },
+		{ id: 'manual', icon: 'info' },
 	];
 	const summary = (id: Section): string | undefined => {
 		const s = kyce.state;
@@ -71,12 +70,14 @@
 		<MemoryPane />
 	{:else if section === 'skills'}
 		<SkillsPane max={kyce.state?.limits?.skillChars} />
-	{:else if section === 'schedules'}
-		<SchedulesPane limit={kyce.state?.limits?.schedules} {onopenchat} />
 	{:else if section === 'rights'}
 		<RightsPane />
 	{:else if section === 'approvals'}
 		<ApprovalsPane {wanted} />
+	{:else if section === 'presets'}
+		<PresetsPane />
+	{:else if section === 'manual'}
+		<ManualPane />
 	{/if}
 </div>
 

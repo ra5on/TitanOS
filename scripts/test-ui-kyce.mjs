@@ -5,6 +5,10 @@
 // no "undefined"/"NaN"/"Invalid Date", no "Sie", each level with its way
 // back, Enter sends with the focus kept, the streamed answer and the
 // approval card appear, no chat twice in the list.
+// 1.95: the projects and the schedules as own places of the side column –
+// list, project with its list, files, chats and schedules, its form and the
+// delete dialog naming the schedules; the schedules chosen instead of typed
+// (repetition chips, weekdays, day of the month) and their rows in German.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
@@ -40,12 +44,86 @@ const chats = [
     schedule: "s1",
   },
   { id: "c5" }, // no title, no dates
+  { id: "cp1", title: "Fliesen fürs Bad", updated: day(8, 12), project: "p1" },
   // Enough chats that the list is longer than the window.
   ...Array.from({ length: 25 }, (_, i) => ({
     id: "old" + i,
     title: "Älterer Chat " + (i + 1),
     updated: day(1 + (i % 4), 8 + (i % 9)),
   })),
+];
+const project = {
+  id: "p1",
+  name: "Badsanierung",
+  color: "#30b0c7",
+  notes:
+    "Altes Bad im ersten Stock, Budget 12.000 €. Fliesen hell, keine Fugen über 3 mm. " +
+    longUrl,
+  items: [
+    { id: "i1", text: "Angebote von drei Fliesenlegern holen" },
+    { id: "i2", text: "Termin mit dem Installateur " + longWord },
+    {
+      id: "i3",
+      text: "Maße nehmen",
+      done: true,
+      at: day(7),
+      by: "Kyce",
+    },
+  ],
+  files: [
+    {
+      id: "f1",
+      root: "share/Dokumente",
+      path: "Haus/Bad/Grundriss-erster-Stock-" + "lang-".repeat(8) + ".pdf",
+      name: "Grundriss-erster-Stock-" + "lang-".repeat(8) + ".pdf",
+      size: 482113,
+      added: day(6),
+    },
+  ],
+  created: day(1),
+  updated: day(8),
+  open: 2,
+  schedules: 1,
+};
+const schedules = [
+  {
+    id: "s1",
+    title: "Morgenbericht",
+    when: "weekdays 07:30",
+    form: { repeat: "weekdays", time: "07:30" },
+    line: "s1 · „Morgenbericht“ · Werktags um 07:30 · nächster Lauf Do\u00a010.12.2026, 07:30",
+    skills: ["wetter"],
+    prompt: "Was steht heute an?",
+    next: day(10, 6),
+    last: day(9, 6),
+    lastChat: "c4",
+    runs: 12,
+  },
+  {
+    id: "s2",
+    when: "in 30m",
+    form: { repeat: "once", date: "2026-12-09", time: "11:00" },
+    paused: true,
+    error: "Das Modell antwortet nicht.",
+  },
+  {
+    id: "s3",
+    title: "Fliesenleger nachfassen",
+    when: "weekly mo,mi,fr 18:00",
+    form: { repeat: "weekly", days: ["mo", "mi", "fr"], time: "18:00" },
+    prompt: "Haben die Fliesenleger geantwortet?",
+    project: "p1",
+    projectName: "Badsanierung",
+    next: day(11, 17),
+  },
+  {
+    id: "s4",
+    title: "Monatsabschluss " + longWord,
+    when: "monthly last 08:00",
+    form: { repeat: "monthly", monthDay: 0, time: "08:00" },
+    prompt: "Fass den Monat zusammen.",
+    next: day(31, 7),
+  },
 ];
 const answer = [
   "Hier ist die Übersicht. Mehr unter " + longUrl,
@@ -205,7 +283,13 @@ async function fixture(
     width,
     height: phone ? 844 : width > 1000 ? 900 : 700,
   });
-  const seen = { posts: [], streams: 0, approvals: [] };
+  const seen = {
+    posts: [],
+    streams: 0,
+    approvals: [],
+    schedules: [],
+    projects: [],
+  };
   await f.ctx.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice(7),
@@ -236,6 +320,9 @@ async function fixture(
           user: 2000,
           skillChars: 20000,
           schedules: 20,
+          projects: 100,
+          projectItems: 200,
+          projectFiles: 50,
           question: 32768,
           title: 120,
         },
@@ -310,30 +397,56 @@ async function fixture(
           "---\nname: stromrechnung-finden\ndescription: Sucht die neueste Stromrechnung.\n---\n\n## Vorgehen\n\n1. " +
           longUrl,
       });
-    if (path === "/kyce/schedules")
+    if (path === "/kyce/schedules" && method === "GET") {
+      const only = url.searchParams.get("project");
       return json({
         zone: "Europe/Berlin",
-        schedules: [
-          {
-            id: "s1",
-            title: "Morgenbericht",
-            when: "weekdays 07:30",
-            line: "s1 · „Morgenbericht“ · weekdays 07:30 · nächster Lauf 2026-12-10 07:30",
-            skills: ["wetter"],
-            prompt: "Was steht heute an?",
-            next: day(10, 6),
-            last: day(9, 6),
-            lastChat: "c4",
-            runs: 12,
-          },
-          {
-            id: "s2",
-            when: "in 30m",
-            paused: true,
-            error: "Das Modell antwortet nicht.",
-          },
+        schedules: only
+          ? schedules.filter((x) => x.project === only)
+          : schedules,
+      });
+    }
+    if (
+      (path === "/kyce/schedules" && method === "POST") ||
+      (path.startsWith("/kyce/schedules/") && method === "PUT")
+    ) {
+      const body = route.request().postDataJSON();
+      seen.schedules.push([method, path, body]);
+      return json({ ...schedules[0], ...body, id: "s9" });
+    }
+    if (path === "/kyce/projects" && method === "GET")
+      return json({
+        projects: [
+          project,
+          { id: "p2", name: "Urlaub " + longWord, color: "#ff9f0a" },
+          { id: "p3" }, // missing fields
+        ],
+        colors: [
+          "#544cf2",
+          "#0a84ff",
+          "#30b0c7",
+          "#34c759",
+          "#ff9f0a",
+          "#ff453a",
+          "#bf5af2",
+          "#8e8e93",
         ],
       });
+    if (path === "/kyce/projects" && method === "POST") {
+      seen.projects.push([method, path, route.request().postDataJSON()]);
+      return json({ ...project, id: "p9" });
+    }
+    if (path.startsWith("/kyce/projects/")) {
+      if (method !== "GET")
+        seen.projects.push([
+          method,
+          path,
+          route.request().postData() ? route.request().postDataJSON() : null,
+        ]);
+      if (method === "DELETE" && path === "/kyce/projects/p1")
+        return json({ schedules: 1 });
+      return json(project);
+    }
     if (path === "/kyce-app/mine")
       return json({
         areas: [
@@ -402,7 +515,7 @@ async function fixture(
 }
 
 // Everything that must never be on a page of Kyce.
-async function sane(page, where) {
+async function sane(page, where, { dialog = false } = {}) {
   const report = await page.evaluate(() => {
     const wide = [];
     for (const el of document.querySelectorAll("main *")) {
@@ -415,7 +528,11 @@ async function sane(page, where) {
       // The shared settings row lets its chevron stand out 2 px in the
       // phone's shell (every settings page, not Kyce's own); the page
       // itself does not scroll – checked above.
-      if (el.closest(".sgroup") && el.scrollWidth - el.clientWidth <= 2)
+      // The same 2 px also show in a box that holds such a group (a project).
+      if (
+        (el.closest(".sgroup") || el.querySelector(".sgroup")) &&
+        el.scrollWidth - el.clientWidth <= 2
+      )
         continue;
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
         wide.push(
@@ -451,7 +568,9 @@ async function sane(page, where) {
     `${where}: old wording`,
   );
   // The foot of the side column (settings) is never covered by the list.
-  const covered = await page.evaluate(() => {
+  // (An open dialog covers it on purpose.)
+  const covered = await page.evaluate((dialog) => {
+    if (dialog) return "";
     const foot = document.querySelector("a.side-link");
     if (!foot) return "";
     const r = foot.getBoundingClientRect();
@@ -463,7 +582,7 @@ async function sane(page, where) {
       : hit
         ? hit.outerHTML.slice(0, 120)
         : "nothing";
-  });
+  }, dialog);
   assert.equal(covered, "", `${where}: side foot covered`);
   const cut = await page.evaluate(cutTextIn);
   assert.deepEqual(cut, [], `${where}: cut text`);
@@ -552,11 +671,16 @@ for (const [label, theme] of [
       const back = page.locator(".cf-bar a.back, a.back").first();
       assert.ok(await back.isVisible(), `${name("settings")}: no way back`);
     }
+    // The schedules are no page of the settings any more.
+    assert.equal(
+      await page.locator('a[href="/kyce?settings=schedules"]').count(),
+      0,
+      `${name("settings")}: schedules still in the settings`,
+    );
     for (const section of [
       "general",
       "memory",
       "skills",
-      "schedules",
       "rights",
       "approvals",
     ]) {
@@ -564,18 +688,6 @@ for (const [label, theme] of [
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(200);
       await sane(page, name("settings-" + section));
-      if (section === "schedules") {
-        // `line` is titand's summary for the model (id, ISO time): not shown.
-        const text = await page.locator("main").innerText();
-        assert.ok(
-          !text.includes("s1 · "),
-          `${name(section)}: model line shown`,
-        );
-        assert.ok(
-          text.includes("weekdays 07:30") && text.includes("Skills: wetter"),
-          `${name(section)}: when/skills`,
-        );
-      }
       if (!phone) {
         const back = page.locator("a.back").first();
         assert.equal(
@@ -587,6 +699,198 @@ for (const [label, theme] of [
       if (width === 1440 || size === "phone")
         await shot(page, name("settings-" + section));
     }
+    // 1.95: projects and schedules, each level with its way back.
+    const pages = [
+      ["projects", "/kyce?projects=1", "Badsanierung", "/kyce"],
+      ["project", "/kyce?project=p1", "Maße nehmen", "/kyce?projects=1"],
+      ["project-edit", "/kyce?project=p1&edit=1", "Farbe", "/kyce?project=p1"],
+      ["project-new", "/kyce?projects=new", "Erste Punkte", "/kyce?projects=1"],
+      ["schedules", "/kyce?schedules=1", "Werktags um 07:30", "/kyce"],
+      [
+        "schedule",
+        "/kyce?schedule=s3&project=p1",
+        "Mo, Mi, Fr um 18:00",
+        "/kyce?project=p1",
+      ],
+      [
+        "schedule-new",
+        "/kyce?schedule=new&project=p1",
+        "Neuer Zeitplan",
+        "/kyce?project=p1",
+      ],
+      [
+        "project-chat",
+        "/kyce?new=1&project=p1",
+        "Projekt „Badsanierung“",
+        "/kyce?project=p1",
+      ],
+    ];
+    for (const [what, where, wait, up] of pages) {
+      await page.goto(base + where);
+      await page.getByText(wait).first().waitFor();
+      await page.waitForLoadState("networkidle");
+      await sane(page, name(what));
+      // The lists of the side column go back to the chats only where one
+      // level shows at a time; every page below them always has its way back.
+      const back = page
+        .locator(
+          what === "schedule-new" ? 'a[aria-label="Schließen"]' : "a.back",
+        )
+        .first();
+      if (!phone && (up !== "/kyce" || width < 900))
+        assert.equal(
+          await back.getAttribute("href"),
+          up,
+          `${name(what)}: back`,
+        );
+      if (width === 1440 || size === "phone") await shot(page, name(what));
+    }
+    {
+      // The rows of the schedules in German, never titand's line for the model.
+      await page.goto(base + "/kyce?schedules=1");
+      await page.getByText("Werktags um 07:30").first().waitFor();
+      const text = await page.locator("main").innerText();
+      assert.ok(!text.includes("s1 · "), `${name("schedules")}: model line`);
+      for (const want of [
+        "Werktags um 07:30 · nächster Lauf Do 10.12.2026, 07:15",
+        "Mo, Mi, Fr um 18:00 · nächster Lauf Fr 11.12.2026, 18:15 · Projekt „Badsanierung“",
+        "Monatlich am letzten Tag um 08:00",
+        "Am 09.12.2026 um 11:00 · pausiert",
+      ])
+        assert.ok(
+          text.replace(/\u00a0/g, " ").includes(want),
+          `${name("schedules")}: ${want}`,
+        );
+      // The side column's foot: Projekte and Zeitpläne above the settings.
+      await page.goto(base + "/kyce");
+      await page.getByText("Angeheftet").first().waitFor();
+      const foot = await page
+        .locator("a.side-link")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+      assert.deepEqual(foot, [
+        "/kyce?projects=1",
+        "/kyce?schedules=1",
+        "/kyce?settings=home",
+      ]);
+    }
+    // The form, like an alarm clock (owner 09.12.2026): the summary on top
+    // follows every tap; weekday circles with quick chips; the other ways
+    // to repeat in a sheet; Fertig in the head.
+    await page.goto(base + "/kyce?schedule=new&project=p1");
+    const card = page.locator(".card .said");
+    const says = async (text) =>
+      page.waitForFunction(
+        (t) => document.querySelector(".card .said")?.textContent.trim() === t,
+        text,
+      );
+    await says("Mo bis Fr um 07:30");
+    await page
+      .getByText(/^Nächster Lauf: /)
+      .first()
+      .waitFor();
+    await page.getByRole("button", { name: "Wochenende", exact: true }).click();
+    await says("Sa und So um 07:30");
+    await page.getByRole("button", { name: "Jeden Tag", exact: true }).click();
+    await says("Jeden Tag um 07:30");
+    await page.getByRole("button", { name: "Mo–Fr", exact: true }).click();
+    await says("Mo bis Fr um 07:30");
+    for (const day of ["Dienstag", "Donnerstag"])
+      await page.getByRole("button", { name: day, exact: true }).click();
+    await says("Mo, Mi und Fr um 07:30");
+    await sane(page, name("schedule-form"));
+    if (width === 1440 || size === "phone")
+      await shot(page, name("schedule-form-weekly"));
+    for (const day of ["Montag", "Mittwoch", "Freitag"])
+      await page.getByRole("button", { name: day, exact: true }).click();
+    await page.getByText("Wähle mindestens einen Tag").first().waitFor();
+    for (const day of ["Montag", "Mittwoch", "Freitag"])
+      await page.getByRole("button", { name: day, exact: true }).click();
+    // The other ways to repeat, chosen in a sheet.
+    const repeat = async (choice) => {
+      await page.locator("button.row", { hasText: "Wiederholung" }).click();
+      const sheet = page.getByRole("dialog");
+      await sheet
+        .getByRole("radio", { name: new RegExp("^" + choice) })
+        .click();
+      await sheet.waitFor({ state: "detached" });
+    };
+    await page.locator("button.row", { hasText: "Wiederholung" }).click();
+    await page.getByRole("dialog").getByRole("radio").first().waitFor();
+    await sane(page, name("schedule-repeat"), { dialog: true });
+    if (width === 1440 || size === "phone")
+      await shot(page, name("schedule-form-repeat"));
+    await page.keyboard.press("Escape");
+    await repeat("Einmal");
+    await page.waitForFunction(() =>
+      /^Am \d\d\.\d\d\.\d{4} um \d\d:\d\d$/.test(
+        document.querySelector(".card .said")?.textContent.trim() ?? "",
+      ),
+    );
+    assert.equal(await page.locator("button.day").count(), 0, "once: circles");
+    await sane(page, name("schedule-once"));
+    if (width === 1440 || size === "phone")
+      await shot(page, name("schedule-form-once"));
+    await repeat("Monatlich");
+    await says("Monatlich am 1. um 07:30");
+    await sane(page, name("schedule-monthly"));
+    if (width === 1440 || size === "phone")
+      await shot(page, name("schedule-form-monthly"));
+    await repeat("Alle");
+    await says("Alle 2 Stunden");
+    assert.equal(await page.locator("button.time").count(), 0, "every: time");
+    await sane(page, name("schedule-every"));
+    await repeat("Wöchentlich");
+    await says("Mo, Mi und Fr um 07:30");
+    // A suggestion fills the task (and the empty name).
+    await page.getByRole("button", { name: "Mein Tag", exact: true }).click();
+    assert.match(
+      await page.getByLabel("Was soll Kyce tun?").inputValue(),
+      /Was steht heute an/,
+    );
+    await page
+      .getByLabel("Was soll Kyce tun?")
+      .fill("Haben die Fliesenleger geantwortet?");
+    assert.ok(
+      (
+        await page.locator("button.row", { hasText: "Projekt" }).innerText()
+      ).includes("Badsanierung"),
+      "project row",
+    );
+    f.seen.schedules.length = 0;
+    await page.getByRole("button", { name: "Fertig", exact: true }).click();
+    await page.waitForURL((u) => u.search.includes("schedule=s9"));
+    assert.deepEqual(f.seen.schedules.at(-1)[2], {
+      when: "weekly mo,mi,fr 07:30",
+      prompt: "Haben die Fliesenleger geantwortet?",
+      title: "Mein Tag",
+      skills: [],
+      project: "p1",
+    });
+    void card;
+    // Deleting a project says that its schedule goes with it.
+    await page.goto(base + "/kyce?project=p1&edit=1");
+    await page.getByRole("button", { name: "Projekt löschen" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText("dazu sein Zeitplan").waitFor();
+    // The dangerous button stands left of "Abbrechen".
+    const order = await dialog
+      .locator(".dialog-actions button")
+      .evaluateAll((els) =>
+        els
+          .map((e) => [e.getBoundingClientRect().left, e.textContent.trim()])
+          .sort((x, y) => x[0] - y[0])
+          .map((x) => x[1]),
+      );
+    assert.deepEqual(
+      order,
+      ["Löschen", "Abbrechen"],
+      `${name("delete")}: order`,
+    );
+    await sane(page, name("project-delete"), { dialog: true });
+    if (width === 1440 || size === "phone")
+      await shot(page, name("project-delete"));
+    await dialog.getByRole("button", { name: "Abbrechen" }).click();
+
     // Not-Aus is a labelled button, never a checkbox.
     await page.goto(base + "/kyce?settings=general");
     await page.getByRole("button", { name: "Kyce anhalten" }).waitFor();
@@ -626,11 +930,21 @@ for (const [label, theme] of [
     ["/kyce?settings=memory", "/kyce?settings=home"],
     ["/kyce?settings=home", "/kyce"],
     ["/kyce?chat=c1", "/kyce"],
+    ["/kyce?schedule=s3&project=p1&edit=1", "/kyce?schedule=s3&project=p1"],
+    ["/kyce?schedule=s3&project=p1", "/kyce?project=p1"],
+    ["/kyce?project=p1", "/kyce?projects=1"],
+    ["/kyce?projects=1", "/kyce"],
+    ["/kyce?schedules=1", "/kyce"],
   ]) {
     await page.goto(base + where);
-    await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(300);
+    // The live stream can keep the network busy under load; the page is
+    // there once its way up is.
+    await page
+      .waitForLoadState("networkidle", { timeout: 5000 })
+      .catch(() => {});
     const arrow = page.getByRole("button", { name: "Eine Ebene zurück" });
+    await arrow.waitFor();
+    await page.waitForTimeout(300);
     assert.ok(await arrow.isVisible(), `phone shell ${where}: no way up`);
     await sane(page, "phone-shell " + where);
     await shot(page, "phone-shell-" + where.replace(/[^a-z]+/g, "-"));
@@ -694,6 +1008,16 @@ for (const [label, theme] of [
   await sane(page, "context");
   await shot(page, "desktop-hell-context");
   assert.equal(f.seen.posts.length, 0);
+  // A new chat of a project sends the project with its first question.
+  await page.goto(base + "/kyce?new=1&project=p1");
+  await page.getByText("Projekt „Badsanierung“").first().waitFor();
+  await page.getByLabel("Frage an Kyce").fill("Was fehlt noch?");
+  await page.keyboard.press("Enter");
+  await page.waitForURL((u) => u.search.includes("chat=c1"));
+  assert.deepEqual(f.seen.posts.at(-1), {
+    text: "Was fehlt noch?",
+    project: "p1",
+  });
   await f.ctx.close();
 }
 

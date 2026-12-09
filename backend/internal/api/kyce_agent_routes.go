@@ -239,7 +239,9 @@ func (s *Server) registerKyce(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/kyce/schedules", person(s.kyceSchedulesRoute))
 	mux.HandleFunc("POST /api/v1/kyce/schedules", person(s.kyceScheduleCreate))
 	mux.HandleFunc("POST /api/v1/kyce/schedules/{id}/{action}", person(s.kyceScheduleAction))
+	mux.HandleFunc("PUT /api/v1/kyce/schedules/{id}", person(s.kyceScheduleUpdate))
 	mux.HandleFunc("DELETE /api/v1/kyce/schedules/{id}", person(s.kyceScheduleDelete))
+	s.registerKyceProjects(mux, person)
 }
 
 // kyceStateRoute is GET /api/v1/kyce/state: what the page needs first.
@@ -263,6 +265,7 @@ func (s *Server) kyceStateRoute(w http.ResponseWriter, r *http.Request) {
 		"limits": map[string]any{
 			"memory": kyce.MemoryLimits["memory"], "user": kyce.MemoryLimits["user"],
 			"skills": kyce.SkillMax, "skillChars": kyce.SkillMaxChars, "schedules": kyce.ScheduleMax,
+			"projects": kyce.ProjectMax, "projectItems": kyce.ProjectItems, "projectFiles": kyce.ProjectFiles,
 			"question": kyce.MaxQuestion, "title": kyce.MaxTitle,
 		},
 	})
@@ -386,8 +389,9 @@ func kyceQuestion(text string) (string, error) {
 func (s *Server) kyceChatCreate(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	var in struct {
-		Title string `json:"title"`
-		Text  string `json:"text"`
+		Title   string `json:"title"`
+		Text    string `json:"text"`
+		Project string `json:"project"`
 	}
 	if !readJSONBody(w, r, &in) {
 		return
@@ -397,13 +401,20 @@ func (s *Server) kyceChatCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "kyce_invalid", "title too long")
 		return
 	}
+	if in.Project != "" {
+		// A chat of a project: its notes and list go with every run.
+		if _, err := s.kyceStore(u).Project(in.Project); err != nil {
+			kyceError(w, err)
+			return
+		}
+	}
 	if strings.TrimSpace(in.Text) != "" {
 		text, err := kyceQuestion(in.Text)
 		if err != nil {
 			kyceError(w, err)
 			return
 		}
-		started, err := s.kyceStart(kyceTask{u: u, kind: kyce.KindChat, prompt: text, title: title})
+		started, err := s.kyceStart(kyceTask{u: u, kind: kyce.KindChat, prompt: text, title: title, project: in.Project})
 		if err != nil {
 			kyceError(w, err)
 			return
@@ -415,7 +426,7 @@ func (s *Server) kyceChatCreate(w http.ResponseWriter, r *http.Request) {
 		title = "Neuer Chat"
 	}
 	c, err := s.kyceStore(u).UpdateChat("", true, func(c *kyce.Chat) error {
-		c.Title, c.Kind = title, kyce.KindChat
+		c.Title, c.Kind, c.Project = title, kyce.KindChat, in.Project
 		return nil
 	})
 	if err != nil {
@@ -637,36 +648,78 @@ func (s *Server) kyceSkillDelete(w http.ResponseWriter, r *http.Request) {
 
 // ---------- schedules ----------
 
-// kyceScheduleView is a schedule with its next run in the NAS's zone.
+// kyceScheduleView is a schedule with what the page shows: the parts of its
+// rhythm (form; the page writes the words), the name of its project and
+// the line for the model.
 type kyceScheduleView struct {
 	kyce.Schedule
-	Line string `json:"line"`
+	Form        kyce.WhenForm `json:"form"`
+	ProjectName string        `json:"projectName,omitempty"`
+	Line        string        `json:"line"`
 }
 
+func (s *Server) kyceScheduleViewOf(store *kyce.Store, x kyce.Schedule, names map[string]string) kyceScheduleView {
+	zone := s.kyceZone()
+	v := kyceScheduleView{Schedule: x}
+	if w, ok := x.Rhythm(zone); ok {
+		v.Form = w.Form(zone)
+	} else {
+		v.Form = kyce.WhenForm{Repeat: "once"}
+	}
+	if x.Project != "" {
+		if names == nil {
+			names = kyceProjectNames(store)
+		}
+		v.ProjectName = names[x.Project]
+	}
+	v.Line = x.Line(zone, v.ProjectName)
+	return v
+}
+
+func kyceProjectNames(store *kyce.Store) map[string]string {
+	names := map[string]string{}
+	list, _ := store.Projects()
+	for _, p := range list {
+		names[p.ID] = p.Name
+	}
+	return names
+}
+
+// kyceSchedulesRoute is GET /api/v1/kyce/schedules[?project=<id>].
 func (s *Server) kyceSchedulesRoute(w http.ResponseWriter, r *http.Request) {
-	list, err := s.kyceStore(currentUser(r)).Schedules()
+	store := s.kyceStore(currentUser(r))
+	list, err := store.Schedules()
 	if err != nil {
 		kyceError(w, err)
 		return
 	}
-	zone := s.kyceZone()
+	only := r.URL.Query().Get("project")
+	names := kyceProjectNames(store)
 	out := []kyceScheduleView{}
 	for _, x := range list {
-		out = append(out, kyceScheduleView{x, x.Line(zone)})
+		if only != "" && x.Project != only {
+			continue
+		}
+		out = append(out, s.kyceScheduleViewOf(store, x, names))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"schedules": out, "zone": zone.String()})
+	writeJSON(w, http.StatusOK, map[string]any{"schedules": out, "zone": s.kyceZone().String()})
 }
 
-// kyceScheduleCreate is POST /api/v1/kyce/schedules {when, prompt, title,
-// skills}.
-func (s *Server) kyceScheduleCreate(w http.ResponseWriter, r *http.Request) {
+// kyceScheduleArgs reads {when, prompt, title, skills, project}.
+func kyceScheduleArgs(w http.ResponseWriter, r *http.Request) (kyce.ScheduleArgs, bool) {
 	var in kyce.ScheduleArgs
 	if !readJSONBody(w, r, &in) {
-		return
+		return in, false
+	}
+	if in.Project == nil {
+		none := ""
+		in.Project = &none
 	}
 	in.Action = "create"
-	zone := s.kyceZone()
-	x, err := s.kyceStore(currentUser(r)).CreateSchedule(in, time.Now(), zone)
+	return in, true
+}
+
+func (s *Server) kyceScheduleSaved(w http.ResponseWriter, store *kyce.Store, x kyce.Schedule, err error, status int) {
 	if err != nil {
 		if !errors.Is(err, kyce.ErrNotFound) {
 			err = kyceInvalid{err.Error()}
@@ -674,7 +727,31 @@ func (s *Server) kyceScheduleCreate(w http.ResponseWriter, r *http.Request) {
 		kyceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, kyceScheduleView{x, x.Line(zone)})
+	writeJSON(w, status, s.kyceScheduleViewOf(store, x, nil))
+}
+
+// kyceScheduleCreate is POST /api/v1/kyce/schedules {when, prompt, title,
+// skills, project}.
+func (s *Server) kyceScheduleCreate(w http.ResponseWriter, r *http.Request) {
+	in, ok := kyceScheduleArgs(w, r)
+	if !ok {
+		return
+	}
+	store := s.kyceStore(currentUser(r))
+	x, err := store.CreateSchedule(in, "", time.Now(), s.kyceZone())
+	s.kyceScheduleSaved(w, store, x, err, http.StatusCreated)
+}
+
+// kyceScheduleUpdate is PUT /api/v1/kyce/schedules/{id} with the fields of
+// POST: the person's change; runs so far stay.
+func (s *Server) kyceScheduleUpdate(w http.ResponseWriter, r *http.Request) {
+	in, ok := kyceScheduleArgs(w, r)
+	if !ok {
+		return
+	}
+	store := s.kyceStore(currentUser(r))
+	x, err := store.UpdateSchedule(r.PathValue("id"), in, time.Now(), s.kyceZone())
+	s.kyceScheduleSaved(w, store, x, err, http.StatusOK)
 }
 
 // kyceScheduleAction is POST /api/v1/kyce/schedules/{id}/pause|resume|run.
@@ -697,7 +774,7 @@ func (s *Server) kyceScheduleAction(w http.ResponseWriter, r *http.Request) {
 				err = store.NoteFired(id, started.Chat, "", true, now, zone)
 				x, _ = store.ScheduleByID(id)
 				if err == nil {
-					writeJSON(w, http.StatusAccepted, map[string]any{"schedule": kyceScheduleView{x, x.Line(zone)}, "chat": started.Chat, "run": started.Run})
+					writeJSON(w, http.StatusAccepted, map[string]any{"schedule": s.kyceScheduleViewOf(store, x, nil), "chat": started.Chat, "run": started.Run})
 					return
 				}
 			}
@@ -710,7 +787,7 @@ func (s *Server) kyceScheduleAction(w http.ResponseWriter, r *http.Request) {
 		kyceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, kyceScheduleView{x, x.Line(zone)})
+	writeJSON(w, http.StatusOK, s.kyceScheduleViewOf(store, x, nil))
 }
 
 func (s *Server) kyceScheduleDelete(w http.ResponseWriter, r *http.Request) {

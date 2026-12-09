@@ -415,7 +415,8 @@
 	};
 
 	// ---- Kyce's panel (1.92) ----
-	const withAgent = $derived(!!session.services.kyce);
+	// 1.95: also while Kyce is stopped or off: the field says why.
+	const withAgent = $derived(!!(session.services.kyce || session.services.kyceApp));
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {

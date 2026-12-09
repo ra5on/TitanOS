@@ -502,7 +502,7 @@ func TestKyceScheduler(t *testing.T) {
 	s := ts.server
 	owner, _ := s.opts.Users.Get("alex")
 	st := s.kyceStore(owner)
-	x, err := st.CreateSchedule(kyce.ScheduleArgs{When: "in 1h", Prompt: "Erinnere mich", Title: "Merker"}, time.Now(), s.kyceZone())
+	x, err := st.CreateSchedule(kyce.ScheduleArgs{When: "in 1h", Prompt: "Erinnere mich", Title: "Merker"}, "", time.Now(), s.kyceZone())
 	if err != nil {
 		t.Fatal(err)
 	}

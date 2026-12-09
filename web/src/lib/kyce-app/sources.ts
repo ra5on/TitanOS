@@ -8,7 +8,15 @@ export type Source = { kind: string; id: string; label?: string; ref?: Record<st
 export type Handoff = { sources: Source[]; tool?: string; prompt?: string };
 
 export function mailSelection(account: string, folder: string, m: Message): Source[] {
-	const ref = { account, folder, uid: String(m.uid), messageId: m.messageId || '', date: m.date };
+	const ref: Record<string, string> = {
+		account,
+		folder,
+		uid: String(m.uid),
+		messageId: m.messageId || '',
+		date: m.date,
+	};
+	// 1.95: the sender's address, for "Absender beobachten" in the Kyce field.
+	if (m.from?.addr) ref.from = m.from.addr;
 	const id = [account, folder, m.uid].map(encodeURIComponent).join('/');
 	return [
 		{ kind: 'mail', id, label: m.subject, ref },

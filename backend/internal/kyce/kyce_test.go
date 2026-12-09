@@ -300,7 +300,7 @@ func TestFormsOfWhen(t *testing.T) {
 }
 
 func TestLimitsOfWhen(t *testing.T) {
-	for _, bad := range []string{"", "every 14m", "every 10m", "daily 25:00", "daily 7", "weekly xy 07:30", "monthly 1 07:00",
+	for _, bad := range []string{"", "every 14m", "every 10m", "daily 25:00", "daily 7", "weekly xy 07:30", "monthly 32 07:00", "monatlich 0 07:00", "wöchentlich mo,xx 07:30", "31.02.2027 10:00",
 		"2026-12-01T10:00", "2028-12-24T18:00", "in 0m", "in 400d", "every 40d", "morgen um 7"} {
 		if _, err := ParseWhen(bad, schedNow, berlin); err == nil {
 			t.Errorf("accepted %q", bad)
@@ -328,7 +328,7 @@ func TestWeekdaysSkipTheWeekendAndKeepLocalTimeAcrossDST(t *testing.T) {
 
 func TestScheduleToolCreatesListsPausesRunsAndRemoves(t *testing.T) {
 	s := testStore(t)
-	out, err := s.ScheduleTool(args("action", "create", "when", "daily 07:30", "prompt", "Wetter in 56170", "title", "Wetter"), false, schedNow, berlin, nil)
+	out, err := s.ScheduleTool(args("action", "create", "when", "daily 07:30", "prompt", "Wetter in 56170", "title", "Wetter"), false, "", schedNow, berlin, nil)
 	if err != nil || !strings.HasPrefix(out, "Zeitplan angelegt: ") {
 		t.Fatal(out, err)
 	}
@@ -337,43 +337,43 @@ func TestScheduleToolCreatesListsPausesRunsAndRemoves(t *testing.T) {
 	if !list[0].Next.Equal(at(2026, 12, 10, 7, 30)) {
 		t.Fatal(list[0].Next)
 	}
-	if out, _ := s.ScheduleTool(args("action", "list"), false, schedNow, berlin, nil); !strings.Contains(out, id+" · „Wetter“ · daily 07:30 · nächster Lauf 2026-12-10 07:30") {
+	if out, _ := s.ScheduleTool(args("action", "list"), false, "", schedNow, berlin, nil); !strings.Contains(out, id+" · „Wetter“ · Täglich um 07:30 · nächster Lauf Do\u00a010.12.2026, 07:30") {
 		t.Fatal(out)
 	}
-	s.ScheduleTool(args("action", "pause", "id", id), false, schedNow, berlin, nil)
-	if out, _ := s.ScheduleTool(args("action", "list"), false, schedNow, berlin, nil); !strings.Contains(out, "pausiert") {
+	s.ScheduleTool(args("action", "pause", "id", id), false, "", schedNow, berlin, nil)
+	if out, _ := s.ScheduleTool(args("action", "list"), false, "", schedNow, berlin, nil); !strings.Contains(out, "pausiert") {
 		t.Fatal(out)
 	}
-	s.ScheduleTool(args("action", "resume", "id", id), false, schedNow, berlin, nil)
+	s.ScheduleTool(args("action", "resume", "id", id), false, "", schedNow, berlin, nil)
 	for _, bad := range []json.RawMessage{
 		args("action", "create", "when", "in 1h", "prompt", "x", "skills", []string{"fehlt"}),
 		args("action", "pause", "id", "nope"),
 		args("action", "edit"),
 		args("action", "create", "when", "in 1h"),
 	} {
-		if _, err := s.ScheduleTool(bad, false, schedNow, berlin, nil); err == nil {
+		if _, err := s.ScheduleTool(bad, false, "", schedNow, berlin, nil); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
 	fired := ""
 	fire := func(x Schedule) (string, error) { fired = x.ID; return "c1", nil }
 	for _, bad := range []json.RawMessage{args("action", "create", "when", "in 1h", "prompt", "x"), args("action", "run", "id", id)} {
-		if _, err := s.ScheduleTool(bad, true, schedNow, berlin, fire); err == nil {
+		if _, err := s.ScheduleTool(bad, true, "", schedNow, berlin, fire); err == nil {
 			t.Fatalf("a scheduled run did %s", bad)
 		}
 	}
-	if _, err := s.ScheduleTool(args("action", "list"), true, schedNow, berlin, nil); err != nil {
+	if _, err := s.ScheduleTool(args("action", "list"), true, "", schedNow, berlin, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := list[0].Next
-	if _, err := s.ScheduleTool(args("action", "run", "id", id), false, schedNow, berlin, fire); err != nil || fired != id {
+	if _, err := s.ScheduleTool(args("action", "run", "id", id), false, "", schedNow, berlin, fire); err != nil || fired != id {
 		t.Fatal(err)
 	}
 	list, _ = s.Schedules()
 	if list[0].Runs != 1 || !list[0].Next.Equal(next) {
 		t.Fatal(list[0])
 	}
-	if out, _ := s.ScheduleTool(args("action", "remove", "id", id), false, schedNow, berlin, nil); !strings.Contains(out, "gelöscht") {
+	if out, _ := s.ScheduleTool(args("action", "remove", "id", id), false, "", schedNow, berlin, nil); !strings.Contains(out, "gelöscht") {
 		t.Fatal(out)
 	}
 	if list, _ := s.Schedules(); len(list) != 0 {
@@ -384,11 +384,11 @@ func TestScheduleToolCreatesListsPausesRunsAndRemoves(t *testing.T) {
 func TestAtMostThirtySchedulesAndOnceIsGoneAfterItsRun(t *testing.T) {
 	s := testStore(t)
 	for i := 0; i < ScheduleMax; i++ {
-		if _, err := s.CreateSchedule(ScheduleArgs{When: "in " + itoa(i+1) + "h", Prompt: "Auftrag"}, schedNow, berlin); err != nil {
+		if _, err := s.CreateSchedule(ScheduleArgs{When: "in " + itoa(i+1) + "h", Prompt: "Auftrag"}, "", schedNow, berlin); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.CreateSchedule(ScheduleArgs{When: "in 1h", Prompt: "einer zu viel"}, schedNow, berlin); err == nil || !strings.Contains(err.Error(), "30") {
+	if _, err := s.CreateSchedule(ScheduleArgs{When: "in 1h", Prompt: "einer zu viel"}, "", schedNow, berlin); err == nil || !strings.Contains(err.Error(), "30") {
 		t.Fatal(err)
 	}
 	list, _ := s.Schedules()

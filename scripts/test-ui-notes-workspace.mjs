@@ -67,7 +67,10 @@ try {
     });
     const shortcuts = [];
     data.prefs.notesworkspace = { entries: shortcuts };
-    await ctx.route("**/api/v1/services/state", (r) => r.fulfill({ json: { notes: true, agent: true } }));
+    // Since 1.92 the field is Kyce's (services.kyce or services.kyceApp).
+    await ctx.route("**/api/v1/services/state", (r) =>
+      r.fulfill({ json: { notes: true, agent: true, kyce: true, kyceApp: true } }),
+    );
     await ctx.route("**/api/v1/notes**", fake.handle);
     await ctx.route("**/api/v1/**/attachments/" + att + "*", (r) =>
       r.fulfill({
@@ -273,8 +276,9 @@ try {
     const agent = p.locator("[data-ask-passage]");
     await agent.waitFor();
     await agent.click();
-    assert.equal(await p.locator("[data-agent-quote]:visible").innerText(), "Kalku");
-    if (touch || (await p.getByRole("dialog", { name: "Agent" }).count()))
+    // The quote shows in the Kyce field (1.95: KycePanel).
+    assert.equal(await p.locator("[data-kyce-field] blockquote:visible").innerText(), "Kalku");
+    if (touch || (await p.getByRole("dialog", { name: /^(Kyce|Agent)$/ }).count()))
       await page.keyboard.press("Escape");
     else await p.locator("[data-agent-open]").click();
     await field.focus();
@@ -299,7 +303,7 @@ try {
     console.log(
       engine,
       mode,
-      "Auswahl an Agent übergeben (Zitat geprüft), Fett, Rückgängig/Wiederholen, Schriftart und Größe",
+      "Auswahl an Kyce übergeben (Zitat geprüft), Fett, Rückgängig/Wiederholen, Schriftart und Größe",
     );
     if (touch) {
       await p.locator(".ncontent>.back:visible").click();

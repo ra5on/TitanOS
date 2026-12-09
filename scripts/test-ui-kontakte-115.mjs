@@ -16,7 +16,7 @@
 // the register (a tap jumps), the contact with its quick buttons, the sheet
 // "Neuer Kontakt" with its green rows; no sideways scroll, no cut text
 // (cutTextIn), 44 px targets in the compact views; "Teilen" gives the card
-// as a .vcf; the KI-Agent is in the phone bar's ⋯ menu. Screenshots into
+// as a .vcf; Kyce (the KI-Agent before 1.92) is in the phone bar's ⋯ menu. Screenshots into
 // UI_OUTPUT and, with UI_BAU, the build pictures kontakte-*.png there.
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5213 UI_OUTPUT=/path node scripts/test-ui-kontakte-115.mjs
 import assert from "node:assert/strict";
@@ -139,6 +139,9 @@ async function open({
           contacts: true,
           mail: state.mail,
           agent: true,
+          // Since 1.92 Kyce: services.kyce or services.kyceApp.
+          kyce: true,
+          kyceApp: true,
         },
       }),
     );
@@ -509,7 +512,7 @@ try {
     await ctx.close();
   }
 
-  // ---- The KI-Agent in the phone bar's ⋯ menu; no bar at the bottom ----
+  // ---- Kyce in the phone bar's ⋯ menu; no bar at the bottom ----
   {
     const { page, ctx } = await open({
       width: 390,
@@ -526,9 +529,9 @@ try {
     );
     await page.locator("header.phone-bar button[aria-haspopup=menu]").click();
     await page
-      // Since 1.42 the entry is called "Agent".
-      .getByRole("menuitemcheckbox", { name: /^(KI-)?Agent$/ })
-      .or(page.getByRole("menuitem", { name: /^(KI-)?Agent$/ }))
+      // Since 1.42 the entry is called "Agent", since 1.92 "Kyce".
+      .getByRole("menuitemcheckbox", { name: /^(Kyce|(KI-)?Agent)$/ })
+      .or(page.getByRole("menuitem", { name: /^(Kyce|(KI-)?Agent)$/ }))
       .first()
       .waitFor();
     // No ⋯ of the page's own then: the bar's menu has the entry.
@@ -545,14 +548,14 @@ try {
   }
 
   {
-    // A narrow window (no phone bar): the page's own ⋯ has the KI-Agent.
+    // A narrow window (no phone bar): the page's own ⋯ has Kyce.
     const { page, ctx } = await open({ width: 420, height: 520, agent: true });
     await page.goto(base + "/contacts");
     await ready(page);
     await page
       .locator('[data-contact-list] .navr .dropdown > button[aria-label="Weitere Aktionen"]')
       .click();
-    await page.getByRole("menuitem", { name: /^(KI-)?Agent$/ }).waitFor();
+    await page.getByRole("menuitem", { name: /^(Kyce|(KI-)?Agent)$/ }).waitFor();
     await sound(page, "420 own menu");
     await ctx.close();
   }

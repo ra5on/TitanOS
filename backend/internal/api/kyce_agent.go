@@ -391,6 +391,8 @@ type kyceTask struct {
 	title, schedule string
 	// skills are loaded before a scheduled task.
 	skills []string
+	// project of a new chat ("" none).
+	project string
 }
 
 // kyceStarted is a run that began.
@@ -453,7 +455,7 @@ func (s *Server) kyceStart(t kyceTask) (kyceStarted, error) {
 			if c.Title == "" {
 				c.Title = kyce.TitleOf(t.prompt)
 			}
-			c.Kind, c.Schedule = t.kind, t.schedule
+			c.Kind, c.Schedule, c.Project = t.kind, t.schedule, t.project
 		}
 		s.kyceSettle(c)
 		c.Messages = append(c.Messages,
@@ -635,10 +637,18 @@ func (s *Server) kyceExecute(ctx context.Context, rs *kyceRunState, t kyceTask, 
 	mem, _ := store.Memory()
 	skills, _ := store.SkillIndex(kyceSkillRoom)
 	box := s.kyceToolbox(u, rs, t.kind, store, emit)
+	box.project = c.Project
 	if history.Foreign {
 		box.taint()
 	}
 	in := kyce.PromptInput{Person: u.Name, Now: time.Now(), Zone: zone, Memory: mem, Skills: skills, Groups: box.groupLines(), Kind: t.kind}
+	if c.Project != "" && t.kind != kyce.KindAssist {
+		// The project's notes and list as they are now (a deleted project:
+		// none; the tool then says so).
+		if p, err := store.Project(c.Project); err == nil {
+			in.Project = kyce.ProjectContext(p, zone)
+		}
+	}
 	if t.kind == kyce.KindScheduled && len(t.skills) > 0 {
 		in.SkillText = store.LoadSkills(t.skills)
 	}
@@ -721,6 +731,11 @@ func (s *Server) kyceCompact(ctx context.Context, u auth.User, chat string, budg
 // kyceScheduledResult tells the person what a scheduled run brought.
 func (s *Server) kyceScheduledResult(u auth.User, t kyceTask, chat, status, answer, failed string) {
 	if s.opts.Notify == nil {
+		return
+	}
+	// A watcher that found nothing says so with kyce.QuietAnswer: no push
+	// (docs/KYCE.md "Überwachung"); a failed run always tells.
+	if status == "done" && kyce.Quiet(answer) {
 		return
 	}
 	level, text := notify.Info, answer

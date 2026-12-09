@@ -72,13 +72,19 @@ export async function openChat(id: string): Promise<void> {
 	}
 }
 
-/** Sends a question: into the open chat, or a new chat. Returns the chat's id. */
-export async function send(text: string, chatId: string): Promise<string> {
+/**
+ * Sends a question: into the open chat, or a new chat (of the project, if
+ * one is given). Returns the chat's id.
+ */
+export async function send(text: string, chatId: string, project = ''): Promise<string> {
 	const reply = chatId
 		? await api.post<{ chat: string; run: string; message: string }>(path(chatId) + '/messages', {
 				text,
 			})
-		: await api.post<{ chat: string; run: string; message: string }>('/kyce/chats', { text });
+		: await api.post<{ chat: string; run: string; message: string }>('/kyce/chats', {
+				text,
+				...(project ? { project } : {}),
+			});
 	const id = reply?.chat || chatId;
 	if (id && reply?.run)
 		applyEvent(kyce.live, {

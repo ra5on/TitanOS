@@ -787,7 +787,7 @@
 		// 1.15: Kyce in the program's ⋯ menu (menus.ts names the entry).
 		'contacts.agent': {
 			run: () => setAgent(!agentOpen),
-			enabled: () => !!session.services.kyce,
+			enabled: () => !!(session.services.kyce || session.services.kyceApp),
 			checked: () => agentOpen,
 		},
 	});
@@ -882,7 +882,8 @@
 	let transfer = $state(false);
 
 	// ---- Kyce's panel (1.92) ----
-	const withAgent = $derived(!!session.services.kyce);
+	// 1.95: also while Kyce is stopped or off: the field says why.
+	const withAgent = $derived(!!(session.services.kyce || session.services.kyceApp));
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {

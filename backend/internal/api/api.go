@@ -480,6 +480,7 @@ func New(opts Options) *Server {
 	s.registerScripts(mux)
 	s.registerKyceApp(mux)
 	s.registerKyce(mux)
+	s.registerKyceHelpers(mux)
 	s.registerMail(mux)
 	s.registerPIM(mux)
 	s.registerNotes(mux)

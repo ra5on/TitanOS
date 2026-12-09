@@ -6,6 +6,8 @@ Eigenes E-Mail-Programm in TitanOS (PLAN §81, Inhaber 13.11. „Eigenes T-Mail�
 
 Wie Kyce mit Mail arbeitet (Werkzeuge, Rechte, Freigaben), steht in [Kyce](KYCE.md).
 
+**Kyce-Feld (ab 1.95):** „Kyce“ im Fuß der Seitenleiste (Handy: in der Leiste der Nachricht) öffnet das Kyce-Feld neben der Nachricht bzw. dem Ordner. Für eine Mail: Zusammenfassen, Antwort vorschlagen (ein Hinweis im Feld wie „kurz und freundlich“ geht mit), Übersetzen, Termin daraus, Erinnerung daraus, Absender als Kontakt; für einen Ordner ein Überblick; dazu eine eigene Frage. „Als Antwort öffnen“ öffnet den Editor mit dem Vorschlag über dem Zitat und einem Hinweis, ihn vor dem Senden zu prüfen (nur für dieselbe Mail, zehn Minuten, einmal); Kyce sendet dabei nichts. „Im Kalender öffnen“ öffnet das Terminfenster vorbefüllt. „Beobachten“ legt einen Zeitplan an, der Mails dieses Absenders meldet oder in drei Tagen nach einer Antwort sieht. Ohne Recht, Erinnerungen oder Kontakte zu ändern, zeigt Kyce das Ergebnis nur in der Antwort. Einzelheiten: [Kyce](KYCE.md) „Kyce in den Programmen“.
+
 ## Umfang der ersten Fassung (Entscheidungen des Inhabers)
 
 - IMAP/SMTP mit Passwort oder App-Passwort (GMX, Web.de, IONOS, T-Online, iCloud, Gmail mit App-Passwort, eigene Domains). **Kein OAuth** (Gmail/Microsoft-Anmeldung später).

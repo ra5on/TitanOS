@@ -19,7 +19,10 @@ type Chat struct {
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 	// Schedule is the schedule a scheduled chat belongs to.
-	Schedule string    `json:"schedule,omitempty"`
+	Schedule string `json:"schedule,omitempty"`
+	// Project is the project the chat belongs to ("" none); it stays when
+	// the project is deleted (the tool project then refuses).
+	Project  string    `json:"project,omitempty"`
 	Messages []Message `json:"messages"`
 	Summary  *Summary  `json:"summary,omitempty"`
 	Pinned   bool      `json:"pinned,omitempty"`
@@ -124,6 +127,7 @@ type ChatInfo struct {
 	Updated  time.Time `json:"updated"`
 	Messages int       `json:"messages"`
 	Schedule string    `json:"schedule,omitempty"`
+	Project  string    `json:"project,omitempty"`
 	Pinned   bool      `json:"pinned,omitempty"`
 	// Running: a run of the chat is going on (set by package api).
 	Running bool `json:"running,omitempty"`
@@ -131,7 +135,7 @@ type ChatInfo struct {
 
 // Info is the chat in the list.
 func (c *Chat) Info() ChatInfo {
-	return ChatInfo{ID: c.ID, Title: c.Title, Kind: c.Kind, Created: c.Created, Updated: c.Updated, Messages: len(c.Messages), Schedule: c.Schedule, Pinned: c.Pinned}
+	return ChatInfo{ID: c.ID, Title: c.Title, Kind: c.Kind, Created: c.Created, Updated: c.Updated, Messages: len(c.Messages), Schedule: c.Schedule, Project: c.Project, Pinned: c.Pinned}
 }
 
 var chatID = regexp.MustCompile(`^[0-9a-f]{16}$`)
