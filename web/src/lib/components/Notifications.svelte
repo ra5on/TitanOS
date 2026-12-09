@@ -30,7 +30,7 @@
 	let trigger = $state<HTMLButtonElement>();
 	async function askAgent() {
 		try {
-			await openKyceWith({ sources: [], tool: 'backup.status' });
+			await openKyceWith({ sources: [], tool: 'backup.status', prompt: t('kyce.handoff.backup') });
 			open = false;
 		} catch (e) {
 			error = apiErrorText(e);

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const roots = ['src/lib/kyce-app'];
+const roots = ['src/lib/kyce-app', 'src/lib/kyce', 'src/routes/kyce'];
 function files(dir) {
 	return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
 		e.isDirectory()

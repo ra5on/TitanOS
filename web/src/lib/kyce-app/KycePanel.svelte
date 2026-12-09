@@ -1,65 +1,73 @@
 <script lang="ts">
-	// The Kyce side panel of Mail, Calendar and Contacts (1.92): the
-	// account's own instance in a frame, opened with what is selected. The
-	// chat exists once, in Kyce; TitanOS only says what the person looks at.
-	import DirectView from '#lib/desktop/DirectView.svelte';
+	// 1.94: the Kyce panel of Mail, Calendar, Contacts and Notizen. It shows
+	// what is selected and takes a question about it; "Fragen" opens Kyce's
+	// window with both and sends the question there, "In Kyce öffnen" only
+	// opens it. The chat exists once, in Kyce; the program only says what the
+	// person looks at.
 	import Icon from '#lib/components/Icon.svelte';
 	import { t } from '#lib/i18n/index.svelte.ts';
-	import { kycePath, myKyce, openKyce, type KyceContext } from './open.ts';
-	import type { Instance } from './kyce-app.ts';
+	import { itemLabel } from '#lib/kyce/logic.ts';
+	import { openKyce, type KyceContext } from './open.ts';
 
 	let {
 		ctx,
 		phone = false,
 		onclose,
 	}: { ctx: KyceContext; phone?: boolean; onclose: () => void } = $props();
-	let inst = $state<Instance | null>(null),
-		loaded = $state(false),
-		fallback = $state(false);
+
+	let question = $state('');
+	// A quote handed over (a passage of a note) starts the question.
 	$effect(() => {
-		myKyce().then((v) => {
-			inst = v;
-			loaded = true;
-		});
+		question = ctx.text ?? '';
 	});
-	const running = $derived(!!inst?.app && inst.state === 'running');
-	const next = $derived(kycePath(ctx));
+	function ask(send: boolean) {
+		const text = question.trim();
+		void openKyce({ ...ctx, ...(text ? { text } : { text: undefined }) }, send && !!text);
+	}
+	function keydown(e: KeyboardEvent) {
+		if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+		e.preventDefault();
+		if (question.trim()) ask(true);
+	}
 </script>
 
 <section class="kyce-panel" class:phone aria-label={t('kyceapp.panel.title')}>
 	<header>
-		<strong><Icon name="sparkle" size={18} /> {t('kyceapp.panel.title')}</strong>
-		{#if running}<button
-				type="button"
-				class="icon"
-				title={t('kyceapp.panel.tab')}
-				aria-label={t('kyceapp.panel.tab')}
-				onclick={() => void openKyce(ctx)}><Icon name="external" size={18} /></button
-			>{/if}<button type="button" class="icon" aria-label={t('common.close')} onclick={onclose}
+		<strong><Icon name="sparkle" size={18} />{t('kyceapp.panel.title')}</strong>
+		<button type="button" class="icon" aria-label={t('common.close')} onclick={onclose}
 			><Icon name="close" size={18} /></button
 		>
 	</header>
 	<div class="body">
-		{#if !loaded}
-			<p class="muted">{t('common.loading')}</p>
-		{:else if !running}
-			<p>{inst ? t('kyceapp.panel.stopped') : t('kyceapp.instance.none')}</p>
-			<a class="btn" href="/settings/kyce">{t('kyceapp.title')}</a>
-		{:else if fallback}
-			<p>{t('kyceapp.panel.noFrame')}</p>
-			<button type="button" class="btn btn-primary" onclick={() => void openKyce(ctx)}
-				>{t('kyceapp.panel.tab')}</button
-			>
-		{:else if inst?.app}
-			{#key next}
-				<DirectView
-					app={inst.app}
-					title={t('kyceapp.panel.title')}
-					{next}
-					onfallback={() => (fallback = true)}
-				/>
-			{/key}
+		{#if ctx.items.length}
+			<p class="muted">{t('kyceapp.panel.about')}</p>
+			<ul class="items">
+				{#each ctx.items as item (item.kind + item.id)}
+					<li class="chip">{itemLabel(item)}</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="muted">{t('kyceapp.panel.nothing')}</p>
 		{/if}
+		<label class="sr-only" for="kyce-panel-question">{t('kyce.composer.label')}</label>
+		<textarea
+			id="kyce-panel-question"
+			class="field"
+			rows="4"
+			placeholder={t('kyceapp.panel.placeholder')}
+			bind:value={question}
+			onkeydown={keydown}></textarea>
+		<div class="actions">
+			<button
+				type="button"
+				class="btn btn-primary"
+				disabled={!question.trim()}
+				onclick={() => ask(true)}><Icon name="send" size={16} />{t('kyceapp.panel.ask')}</button
+			>
+			<button type="button" class="btn" onclick={() => ask(false)}
+				><Icon name="external" size={16} />{t('kyceapp.panel.open')}</button
+			>
+		</div>
 	</div>
 </section>
 
@@ -74,7 +82,8 @@
 		color: var(--text);
 	}
 	.kyce-panel.phone {
-		height: 71dvh;
+		height: auto;
+		max-height: 71dvh;
 	}
 	header {
 		display: flex;
@@ -100,18 +109,44 @@
 		border-radius: 0.7rem;
 	}
 	.body {
-		position: relative;
 		flex: 1;
 		min-height: 0;
+		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
-		align-items: flex-start;
-		gap: var(--space-3);
+		gap: var(--space-2);
 		padding: 0 1rem 1rem;
+	}
+	.body p {
+		margin: 0;
+		overflow-wrap: break-word;
+	}
+	.items {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-1);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.items .chip {
+		max-width: 100%;
 		overflow-wrap: anywhere;
 	}
-	.body :global(.direct) {
-		position: absolute;
-		inset: 0;
+	textarea {
+		width: 100%;
+		box-sizing: border-box;
+		resize: vertical;
+		overflow-wrap: anywhere;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
+	}
+	.actions .btn {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1-5);
 	}
 </style>

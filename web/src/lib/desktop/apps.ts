@@ -364,16 +364,22 @@ export const SYSTEM_APPS: SystemApp[] = [
 		kind: 'system',
 	},
 	{
-		// 1.92: Kyce, the app per account (docs/KYCE.md). The id stays
-		// "agent" so docks and icon places of the old KI-Agent keep it; the
-		// page shows the account's instance with "Öffnen" and the rights.
+		// 1.94: Kyce, built into titand (docs/KYCE.md). The id stays "agent"
+		// so docks and icon places of the old KI-Agent keep it. The page
+		// draws its own column (the chats; settings at its foot); the NAS-wide
+		// settings of administrators stay under /settings/kyce.
 		id: 'agent',
 		label: 'desktop.app.kyce',
 		glyph: 'agent',
 		gradient: 'ember',
-		href: '/settings/kyce',
-		paths: ['/settings/kyce'],
-		side: [],
+		href: '/kyce',
+		paths: ['/kyce', '/settings/kyce'],
+		side: [
+			{ href: '/kyce', label: 'kyce.side.chats', icon: 'chat', page: true, match: ['/kyce'] },
+			{ group: 'desktop.side.settings' },
+			{ href: '/kyce?settings=home', label: 'kyce.settings.title', icon: 'gear', match: [] },
+			{ href: '/settings/kyce', label: 'kyce.settings.nas', icon: 'gear', roles: ADMIN },
+		],
 		service: 'kyce',
 		kind: 'system',
 	},

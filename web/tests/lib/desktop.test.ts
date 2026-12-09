@@ -103,9 +103,9 @@ test('roles and services decide which programs an account sees', () => {
 	const docker = SYSTEM_APPS.find((a) => a.id === 'docker')!;
 	expect(appAllowed(docker, 'user', {})).toBe(false);
 	expect(appAllowed(docker, 'admin', { docker: false })).toBe(false);
-	// 1.92: the program "agent" is Kyce now, shown while the service is on.
+	// 1.94: the program "agent" is the built-in Kyce, shown while the service is on.
 	const kyce = SYSTEM_APPS.find((a) => a.id === 'agent')!;
-	expect(kyce.href).toBe('/settings/kyce');
+	expect(kyce.href).toBe('/kyce');
 	expect(appAllowed(kyce, 'user', { kyce: false })).toBe(false);
 	expect(appAllowed(kyce, 'user', { kyce: true })).toBe(true);
 });
