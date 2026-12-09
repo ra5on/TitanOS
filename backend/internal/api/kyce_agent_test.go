@@ -249,6 +249,23 @@ func TestKyceRunDenied(t *testing.T) {
 	if a.Tool != "memory" || !strings.Contains(a.Summary, "im Profil löschen") {
 		t.Fatalf("card: %+v", a)
 	}
+	// A page that opens the chat while the run waits gets the card from the
+	// live state (seen against the real routes: the step stayed "running").
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		code, body := ts.kyceReq("GET", "/api/v1/kyce/chats/"+started.Chat, nil)
+		var v kyceChatView
+		if code != 200 || json.Unmarshal(body, &v) != nil || v.Live == nil {
+			t.Fatalf("chat: %d %s", code, body)
+		}
+		if len(v.Live.Steps) == 1 && v.Live.Steps[0].State == "asking" && v.Live.Steps[0].Approval == a.ID {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("live steps: %+v", v.Live.Steps)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	ts.kyceReq("POST", "/api/v1/kyce-app/approvals/"+a.ID, map[string]bool{"approve": false})
 	v := ts.kyceWaitRun(started.Chat)
 	if v.Messages[1].Tool.State != "denied" {

@@ -500,6 +500,31 @@ func (s *Server) kyceAcquire(ctx context.Context) (func(), error) {
 	}
 }
 
+// kyceAskingStep puts the step of an approval event in place of the step
+// that waits for it: the last running one of the same tool, else the last
+// running one, else at the end.
+func kyceAskingStep(steps []kyce.Step, asking kyce.Step) []kyce.Step {
+	at := -1
+	for k := len(steps) - 1; k >= 0 && at < 0; k-- {
+		if steps[k].State == "running" && steps[k].Name == asking.Name {
+			at = k
+		}
+	}
+	for k := len(steps) - 1; k >= 0 && at < 0; k-- {
+		if steps[k].State == "running" {
+			at = k
+		}
+	}
+	if at < 0 {
+		return append(steps, asking)
+	}
+	if asking.Args == nil {
+		asking.Args = steps[at].Args
+	}
+	steps[at] = asking
+	return steps
+}
+
 // kyceExecute works through one run and writes its answer.
 func (s *Server) kyceExecute(ctx context.Context, rs *kyceRunState, t kyceTask, answerID string, model kyceModel) {
 	u := t.u
@@ -520,6 +545,13 @@ func (s *Server) kyceExecute(ctx context.Context, rs *kyceRunState, t kyceTask, 
 				} else {
 					rs.steps = append(rs.steps, *e.Step)
 				}
+			}
+		case "approval":
+			// No index: the step that waits is the last one running (of
+			// this tool). A page that opens the chat meanwhile shows the
+			// card from here.
+			if e.Step != nil {
+				rs.steps = kyceAskingStep(rs.steps, *e.Step)
 			}
 		}
 		rs.mu.Unlock()
