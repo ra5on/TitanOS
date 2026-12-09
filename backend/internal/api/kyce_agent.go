@@ -733,6 +733,11 @@ func (s *Server) kyceScheduledResult(u auth.User, t kyceTask, chat, status, answ
 	if s.opts.Notify == nil {
 		return
 	}
+	// A watcher that found nothing says so with kyce.QuietAnswer: no push
+	// (docs/KYCE.md "Überwachung"); a failed run always tells.
+	if status == "done" && kyce.Quiet(answer) {
+		return
+	}
 	level, text := notify.Info, answer
 	if status != "done" {
 		level, text = notify.Warning, "Der geplante Auftrag ist nicht fertig geworden."

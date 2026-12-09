@@ -260,6 +260,7 @@
 	"kyce.schedules.skillsMax": "Höchstens 5 Skills je Zeitplan.",
 	"kyce.schedules.project": "Projekt",
 	"kyce.schedules.noProject": "Kein Projekt",
+	"kyce.schedules.presets": "Fertige Zeitpläne",
 	"kyce.schedules.projectHint": "Mit Projekt läuft der Zeitplan in einem Chat des Projekts und kennt dessen Notizen und Liste.",
 	"kyce.schedules.err.prompt": "Schreib, was Kyce tun soll.",
 	"kyce.schedules.gone": "Diesen Zeitplan gibt es nicht mehr.",

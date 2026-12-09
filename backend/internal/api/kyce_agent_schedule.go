@@ -27,7 +27,7 @@ func (s *Server) kyceFire(u auth.User, x kyce.Schedule) (kyceStarted, error) {
 			project = ""
 		}
 	}
-	return s.kyceStart(kyceTask{u: u, kind: kyce.KindScheduled, prompt: x.Prompt, title: "Geplant · " + x.Title, schedule: x.ID, skills: x.Skills, project: project})
+	return s.kyceStart(kyceTask{u: u, kind: kyce.KindScheduled, prompt: kyce.ExpandPrompt(x, time.Now(), s.kyceZone()), title: "Geplant · " + x.Title, schedule: x.ID, skills: x.Skills, project: project})
 }
 
 func (s *Server) startKyceScheduler() {

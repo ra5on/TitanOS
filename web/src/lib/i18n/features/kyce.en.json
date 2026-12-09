@@ -260,6 +260,7 @@
 	"kyce.schedules.skillsMax": "At most 5 skills per schedule.",
 	"kyce.schedules.project": "Project",
 	"kyce.schedules.noProject": "No project",
+	"kyce.schedules.presets": "Ready schedules",
 	"kyce.schedules.projectHint": "With a project the schedule runs in a chat of the project and knows its notes and list.",
 	"kyce.schedules.err.prompt": "Write what Kyce should do.",
 	"kyce.schedules.gone": "This schedule no longer exists.",

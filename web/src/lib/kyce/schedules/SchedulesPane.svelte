@@ -48,6 +48,9 @@
 				><Icon name="plus" size={16} />{t('kyce.schedules.add')}</a
 			>
 		{/if}
+		<a class="btn add" href="/kyce?settings=presets"
+			><Icon name="eye" size={16} />{t('kyce.schedules.presets')}</a
+		>
 	{/snippet}
 	{#if list === null}
 		<p class="muted" role="status">{t('common.loading')}</p>

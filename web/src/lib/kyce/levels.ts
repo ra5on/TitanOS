@@ -14,7 +14,16 @@
 // the schedules.
 import type { Address } from '../tmail/levels.ts';
 
-export const SECTIONS = ['general', 'memory', 'skills', 'rights', 'approvals'] as const;
+export const SECTIONS = [
+	'general',
+	'memory',
+	'skills',
+	'rights',
+	'approvals',
+	// 1.95: ready schedules and the manual (docs/KYCE.md).
+	'presets',
+	'manual',
+] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export type KycePlace =

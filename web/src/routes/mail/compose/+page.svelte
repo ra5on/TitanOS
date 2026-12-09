@@ -21,6 +21,7 @@
 	import { mailApi, nasFileOf, sendForm } from '#lib/tmail/api.ts';
 	import { createAutosave } from '#lib/tmail/autosave.ts';
 	import { closeCompose } from '#lib/tmail/open.ts';
+	import { takeReply } from '#lib/kyce-app/helpers.ts';
 	import { folderOf, loadFolders, mail } from '#lib/tmail/store.svelte.ts';
 	import {
 		addrOf,
@@ -74,6 +75,7 @@
 	let draftUid = $state(0);
 
 	let loading = $state(!!mode && !!sourceUid);
+	let fromKyceNote = $state(false);
 	let loadError = $state('');
 	let sending = $state(false);
 	let sendError = $state('');
@@ -228,6 +230,15 @@
 		if (!loading) return;
 		try {
 			startFrom(await mailApi.message(accountId, sourceFolder, sourceUid));
+			// 1.95: a reply Kyce suggested in its field ("Als Antwort öffnen"),
+			// once and only for this mail; the person checks and sends it.
+			if (mode === 'reply' || mode === 'replyAll') {
+				const fromKyce = takeReply({ account: accountId, folder: sourceFolder, uid: sourceUid });
+				if (fromKyce) {
+					text = fromKyce + text;
+					fromKyceNote = true;
+				}
+			}
 		} catch (err) {
 			loadError = apiErrorText(err);
 		} finally {
@@ -362,6 +373,9 @@
 </PageHead>
 
 {#if loadError}<p class="notice-error" role="alert">{loadError}</p>{/if}
+{#if fromKyceNote}<p class="notice-info" role="note" data-kyce-reply>
+		{t('kyceapp.helper.replyTaken')}
+	</p>{/if}
 {#if loading}
 	<p class="muted" role="status">{t('common.loading')}</p>
 {:else}

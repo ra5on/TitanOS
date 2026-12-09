@@ -150,7 +150,7 @@ func (s *Server) kyceProjectItemAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	s.kyceProjectItems(w, r, func(items []kyce.ProjectItem) ([]kyce.ProjectItem, error) {
 		if strings.TrimSpace(in.Text) == "" {
-			return nil, errors.New("Der Punkt ist leer")
+			return nil, kyceInvalid{"Der Punkt ist leer"}
 		}
 		return append(items, kyce.ProjectItem{Text: in.Text}), nil
 	})
@@ -250,7 +250,7 @@ func (s *Server) kyceProjectFilesAdd(w http.ResponseWriter, r *http.Request) {
 			p.Files = append(p.Files, f)
 		}
 		if len(p.Files) > kyce.ProjectFiles {
-			return errors.New("Höchstens 50 Dateien je Projekt")
+			return kyceInvalid{"Höchstens 50 Dateien je Projekt"}
 		}
 		p.Updated = now
 		return nil
