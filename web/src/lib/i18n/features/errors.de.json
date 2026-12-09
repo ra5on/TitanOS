@@ -141,6 +141,7 @@
 	"error.kyce_too_many_chats": "Es gibt schon so viele Chats, wie Kyce aufbewahrt. Lösche ältere Chats.",
 	"error.kyce_chat_full": "Dieser Chat ist voll. Fang einen neuen Chat an.",
 	"error.kyce_invalid": "Das passt so nicht. Prüfe die Eingabe.",
+	"error.kyce_denied": "Das darf Kyce für dein Konto nicht lesen. Das stellt ein Administrator unter Benutzer › Konto › Kyce ein.",
 	"error.kyce_not_found": "Das gibt es nicht mehr.",
 	"error.kyce_failed": "Die Daten von Kyce konnten gerade nicht gelesen oder geschrieben werden.",
 	"error.kyce_model_unset": "Für Kyce ist noch kein Sprachmodell gewählt. Ein Administrator wählt es unter Einstellungen › Kyce.",

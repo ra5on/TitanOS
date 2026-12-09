@@ -863,7 +863,8 @@
 	let backlinks = $state<Note[]>([]);
 	// 1.63 (PLAN §147): the Agent beside the open note (never a locked one).
 	let agentOpen = $state(false);
-	const withAgent = $derived(!!session.services?.kyce);
+	// 1.95: also while Kyce is stopped or off: the field says why.
+	const withAgent = $derived(!!(session.services?.kyce || session.services?.kyceApp));
 	let readingSurface = $state<HTMLElement>();
 	let partEditor = $state<HTMLTextAreaElement>();
 	let passage = $state<NoteSelection | null>(null);
@@ -2969,7 +2970,13 @@
 			ctx={{
 				from: 'notes',
 				items: [{ kind: 'note', id: note.id, label: titleOf(note), ref: { id: note.id } }],
-				...(agentQuote ? { text: agentQuote } : {}),
+			}}
+			quote={agentQuote}
+			onclearquote={() => (agentQuote = '')}
+			onchanged={() => {
+				// A change Kyce made (after the card): read the note again,
+				// unless the person is writing in it.
+				if (!editing) void reloadNote();
 			}}
 			onclose={closeAgent}
 		/>

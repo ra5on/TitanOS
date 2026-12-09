@@ -15,6 +15,8 @@
 	import RightsPane from './RightsPane.svelte';
 	import SchedulesPane from './SchedulesPane.svelte';
 	import SkillsPane from './SkillsPane.svelte';
+	import PresetsPane from './PresetsPane.svelte';
+	import ManualPane from './ManualPane.svelte';
 
 	let {
 		section,
@@ -30,6 +32,8 @@
 		{ id: 'schedules', icon: 'clock' },
 		{ id: 'rights', icon: 'shield' },
 		{ id: 'approvals', icon: 'check' },
+		{ id: 'presets', icon: 'eye' },
+		{ id: 'manual', icon: 'info' },
 	];
 	const summary = (id: Section): string | undefined => {
 		const s = kyce.state;
@@ -77,6 +81,10 @@
 		<RightsPane />
 	{:else if section === 'approvals'}
 		<ApprovalsPane {wanted} />
+	{:else if section === 'presets'}
+		<PresetsPane />
+	{:else if section === 'manual'}
+		<ManualPane />
 	{/if}
 </div>
 
