@@ -62,8 +62,6 @@ func (w *titand) wireAPI() error {
 		Docker:             w.containers,
 		AppProxy:           w.routes,
 		AppAccess:          w.appRights,
-		KyceInstances:      w.kyceInstances(),
-		KyceManage:         w.kyceManage(),
 		Catalog:            w.appCatalog,
 		Terminal:           w.shells,
 		Viewer:             w.remoteView,

@@ -9,7 +9,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 )
 
-// The ceilings of the Kyce app per account (docs/KYCE-APP.md): defaults,
+// The ceilings of the Kyce app per account (docs/KYCE.md): defaults,
 // role limits, saving, models of the NAS and of one account.
 func TestKyceAppRights(t *testing.T) {
 	ts := newTestServer(t)

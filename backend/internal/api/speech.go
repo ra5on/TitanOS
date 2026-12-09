@@ -35,8 +35,9 @@ func (s *Server) registerSpeech(mux *routeMux) {
 	// The move from the managed services to the apps (1.52).
 	mux.HandleFunc("POST /api/v1/speech/migrate", s.requireAdmin(s.handleSpeechMigrate))
 	// Reading aloud and the microphone for the apps (watch, phone). Until
-	// 1.91 for the accounts of the KI-Agent; since 1.92 for accounts with a
-	// Kyce instance (the path keeps its name for older apps).
+	// 1.91 for the accounts of the KI-Agent; since 1.92 for accounts with
+	// Kyce (since 1.94: a model is chosen; the path keeps its name for
+	// older apps).
 	mux.HandleFunc("GET /api/v1/agent/speech", s.requireKyceAccount(s.handleAgentSpeech))
 	mux.HandleFunc("POST /api/v1/agent/speech/say", s.requireKyceAccount(s.handleAgentSpeechSay))
 	mux.HandleFunc("POST /api/v1/agent/speech/hear", s.requireKyceAccount(s.handleAgentSpeechHear))
@@ -357,7 +358,7 @@ func (s *Server) handleAgentSpeechHear(w http.ResponseWriter, r *http.Request) {
 	s.speechHear(w, r)
 }
 
-// requireKyceAccount lets an account through that has a Kyce instance.
+// requireKyceAccount lets an account through for which Kyce is ready.
 func (s *Server) requireKyceAccount(next http.HandlerFunc) http.HandlerFunc {
 	return s.requireUser(func(w http.ResponseWriter, r *http.Request) {
 		if on := s.servicesArea().kyceOn; on == nil || !on(currentUser(r)) {

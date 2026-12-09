@@ -39,7 +39,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/hardware"
 	"github.com/ra5on/TitanOS/backend/internal/healthreport"
 	"github.com/ra5on/TitanOS/backend/internal/homeassistant"
-	"github.com/ra5on/TitanOS/backend/internal/kyceapp"
+	"github.com/ra5on/TitanOS/backend/internal/kyce"
 	"github.com/ra5on/TitanOS/backend/internal/letsencrypt"
 	"github.com/ra5on/TitanOS/backend/internal/logkeep"
 	"github.com/ra5on/TitanOS/backend/internal/lxc"
@@ -101,13 +101,9 @@ type titand struct {
 	folders      *shares.Manager
 	routes       *appproxy.Manager
 	appRights    *appaccess.Manager
-	// kyce runs the Kyce instances of the accounts (docs/KYCE-APP.md).
-	kyce *kyceapp.Manager
-	// personal are the proxy names of Nod and Kyce together.
-	personal   personalNames
-	remoteView *viewer.Manager
-	recorder   *nvr.Manager
-	voices     *speech.Manager
+	remoteView   *viewer.Manager
+	recorder     *nvr.Manager
+	voices       *speech.Manager
 	// mail is T-Mail (docs/TMAIL.md).
 	mail *tmail.Manager
 	// pim keeps calendars and address books (TECHNIK 5).
@@ -258,7 +254,7 @@ func (w *titand) wireBase() error {
 			slog.Warn("finished move of system data not noted in /config", "feature", feature, "from", from, "err", err)
 		}
 	}
-	w.systemData.NoLegacy = append(append([]string{sysdata.Monitoring}, pimFeatures...), appphotos.Feature)
+	w.systemData.NoLegacy = append(append([]string{sysdata.Monitoring}, pimFeatures...), appphotos.Feature, kyce.Feature)
 	w.volumes.ReadOnly = w.opts.dev
 	if err := w.volumes.Load(); err != nil {
 		slog.Warn("volumes not readable from /config", "err", err)
@@ -283,7 +279,7 @@ func (w *titand) wireBase() error {
 func (w *titand) wire() error {
 	for _, step := range []func() error{
 		w.wireBase, w.wireShares, w.wireApplications, w.wireNotifications, w.wireAccess, w.wireUpdates,
-		w.wireBackups, w.wireHardware, w.wireFiles, w.wireRemoteAccess, w.wireAppAccess, w.wireViewer, w.wireNVR, w.wireSpeech, w.wireKyce, w.wireWebapps, w.wireNotes, w.wireMail, w.wirePIM, w.wireAppPhotos, w.wireMaintenance, w.wireAPI,
+		w.wireBackups, w.wireHardware, w.wireFiles, w.wireRemoteAccess, w.wireAppAccess, w.wireViewer, w.wireNVR, w.wireSpeech, w.wireWebapps, w.wireNotes, w.wireMail, w.wirePIM, w.wireAppPhotos, w.wireMaintenance, w.wireAPI,
 	} {
 		if err := step(); err != nil {
 			return err

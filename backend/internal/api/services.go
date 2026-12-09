@@ -55,7 +55,8 @@ type servicesArea struct {
 	mailOn func(user auth.User) bool
 	// notesOn says whether Notizen is installed for an account (1.56).
 	notesOn func(user auth.User) bool
-	// kyceOn says whether the account has a Kyce instance (1.92).
+	// kyceOn says whether Kyce is ready for the account: a model is chosen
+	// (built into titand since 1.94).
 	kyceOn func(user auth.User) bool
 }
 
@@ -65,13 +66,7 @@ func (s *Server) servicesArea() servicesArea {
 	return servicesArea{docker: s.opts.Docker, vms: s.opts.VMs, lxc: s.opts.LXC, store: s.opts.Store, storage: s.opts.Storage, state: &s.services,
 		mailOn:  func(user auth.User) bool { return s.opts.Mail != nil && s.opts.Mail.Allowed(user.Name) },
 		notesOn: s.notesArea().notesOn,
-		kyceOn: func(user auth.User) bool {
-			if s.opts.KyceManage == nil {
-				return false
-			}
-			_, ok := s.opts.KyceManage.Status(user.Name)
-			return ok
-		}}
+		kyceOn:  func(user auth.User) bool { return s.kyceModelsFor(user).Text.Name != "" }}
 }
 
 func (a servicesArea) register(mux *routeMux, g guards) {
@@ -155,8 +150,8 @@ func (a servicesArea) handleServicesState(w http.ResponseWriter, r *http.Request
 	out["calendar"], out["contacts"], out["agent"] = pim, pim, pim
 	// 1.56: Notizen once installed in the App-Center (docs/NOTIZEN.md).
 	out["notes"] = a.notesOn != nil && a.notesOn(currentUser(r))
-	// 1.92: Kyce in Mail, Calendar and Contacts once the account has its
-	// instance (docs/KYCE-APP.md).
+	// Kyce in Mail, Calendar and Contacts once a model is chosen for the
+	// account (built in since 1.94, docs/KYCE.md).
 	out["kyce"] = a.kyceOn != nil && a.kyceOn(currentUser(r))
 	writeJSON(w, http.StatusOK, out)
 }

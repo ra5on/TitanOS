@@ -22,7 +22,7 @@ func TestMCPPIMScope(t *testing.T) {
 		}
 	}
 	for name, meta := range mcpPIM {
-		if !kyceV1Tools[name] {
+		if !kyceLayerTools[name] {
 			t.Errorf("%s is not part of the Kyce interface v1", name)
 		}
 		if !slices.Contains([]string{"mail", "calendar", "contacts", "reminders", "notes"}, meta[0]) {
@@ -67,7 +67,7 @@ func TestMCPPIMToolsDecided(t *testing.T) {
 	}
 	for _, tool := range ts.server.personalModelTools(owner) {
 		area := kyceAreaOfCap(tool.Cap)
-		if !kyceV1Tools[tool.Name] || !slices.Contains([]string{"mail", "calendar", "contacts", "reminders", "notes"}, area) {
+		if !kyceLayerTools[tool.Name] || !slices.Contains([]string{"mail", "calendar", "contacts", "reminders", "notes"}, area) {
 			continue
 		}
 		meta, ok := mcpPIM[tool.Name]

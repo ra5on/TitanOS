@@ -10,6 +10,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/appphotos"
 
 	"github.com/ra5on/TitanOS/backend/internal/homeassistant"
+	"github.com/ra5on/TitanOS/backend/internal/kyce"
 	"github.com/ra5on/TitanOS/backend/internal/logkeep"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	"github.com/ra5on/TitanOS/backend/internal/personalagent"
@@ -70,6 +71,8 @@ func (w *titand) wireNotifications() error {
 			features = append(features, pimFeatures...)
 			// So does the index of the Android app's photo backup.
 			features = append(features, appphotos.Feature, personalagent.Feature)
+			// So does the data of the built-in Kyce (1.94).
+			features = append(features, kyce.Feature)
 			w.systemData.Watch(ctx, features)
 		})
 	}

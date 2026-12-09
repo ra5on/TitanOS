@@ -625,7 +625,7 @@ func (s *Server) personalCatalogModelTools(u auth.User) []*personalModelTool {
 		if tool.Read != nil {
 			mt.read = func(ctx context.Context, u auth.User, args json.RawMessage) (string, error) {
 				// Roots at "none" stay out of listings and searches: the
-				// lock of the instance's call (kyceCtx).
+				// lock of Kyce's call (kyceCtx).
 				// The short form the archived agent got (Home Assistant
 				// without all attributes); the release is that of MCP.
 				res, err := tool.Read(context.WithValue(ctx, agentCallKey{}, "personal"), args)

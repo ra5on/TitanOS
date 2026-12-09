@@ -69,7 +69,7 @@ func (s *Server) mcpPIMLayer(u auth.User) []*personalModelTool {
 	var box *agentToolbox
 	out := []*personalModelTool{}
 	for _, t := range all {
-		if _, ok := mcpPIM[t.Name]; !ok || !kyceV1Tools[t.Name] {
+		if _, ok := mcpPIM[t.Name]; !ok || !kyceLayerTools[t.Name] {
 			continue
 		}
 		if t.into != nil {

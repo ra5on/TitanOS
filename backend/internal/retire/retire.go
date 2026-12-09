@@ -1,5 +1,5 @@
 // Package retire takes away what a removed feature of TitanOS left on the
-// NAS (1.92: Nod, the old KI-Agent and the Kyce mirror; docs/KYCE-APP.md),
+// NAS (1.92: Nod, the old KI-Agent and the Kyce mirror; 1.94: the Kyce app per account; docs/KYCE.md),
 // once and only after the release that removed it has proved itself.
 //
 // A fall-back to the release before must still find everything: the work
@@ -32,6 +32,10 @@ const stateFile = "system/retired.json"
 type Step struct {
 	Name string
 	Do   func(ctx context.Context) error
+	// Fresh: the step came with a later release than the first settled
+	// one (1.94: the Kyce containers). Its week starts when it is first
+	// seen on a settled release, not at the Settled of the state.
+	Fresh bool
 }
 
 // Runner does the steps.
@@ -56,6 +60,8 @@ type state struct {
 	// Settled is when this release was first seen settled.
 	Settled time.Time `json:"settled"`
 	Done    []string  `json:"done,omitempty"`
+	// Since is when a fresh step was first seen settled (Step.Fresh).
+	Since map[string]time.Time `json:"since,omitempty"`
 }
 
 func (r *Runner) now() time.Time {
@@ -115,12 +121,32 @@ func (r *Runner) Once(ctx context.Context) bool {
 		}
 		return false
 	}
+	// Fresh steps note when this release first saw them settled.
+	noted := false
+	for _, step := range r.Steps {
+		if step.Fresh && !slices.Contains(s.Done, step.Name) && s.Since[step.Name].IsZero() {
+			if s.Since == nil {
+				s.Since = map[string]time.Time{}
+			}
+			s.Since[step.Name] = now
+			noted = true
+		}
+	}
+	if noted {
+		if err := r.Store.WriteJSON(stateFile, s); err != nil {
+			slog.Warn("retire: state not saved", "err", err)
+		}
+	}
 	if now.Sub(s.Settled) < Grace {
 		return false
 	}
 	left := false
 	for _, step := range r.Steps {
 		if slices.Contains(s.Done, step.Name) {
+			continue
+		}
+		if step.Fresh && now.Sub(s.Since[step.Name]) < Grace {
+			left = true
 			continue
 		}
 		if err := step.Do(ctx); err != nil {

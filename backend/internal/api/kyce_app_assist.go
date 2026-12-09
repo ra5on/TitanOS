@@ -1,28 +1,27 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
-	"io"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ra5on/TitanOS/backend/internal/kyce"
 )
 
 // Home Assistant's questions go to Kyce (owner 07.12.2026). Home Assistant
 // talks through its built-in Ollama integration, so no integration of our
 // own is needed: TitanOS answers the few Ollama routes it uses under
-// /agent-ollama and passes the question on to the instance of the account
-// the administrator chose (Settings › Kyce › Home Assistant). Home
+// /agent-ollama and passes the question on to the built-in Kyce of the
+// account the administrator chose (Settings › Kyce › Home Assistant). Home
 // Assistant shows who it is with the key made there (Authorization:
-// Bearer). titand reaches the instance in its own network with the proxy's
-// secret, as the app proxy does; the instance answers with the rights of
-// its account.
+// Bearer); Kyce answers with the rights of that account.
 //
 // The integration checks certificates, and TitanOS's own one is self
 // signed: /agent-ollama is therefore also answered on the plain HTTP port
@@ -117,58 +116,68 @@ func (s *Server) kyceAssistChat(w http.ResponseWriter, r *http.Request) {
 	_ = enc.Encode(map[string]any{"model": assistModel, "created_at": now, "message": map[string]any{"role": "assistant", "content": ""}, "done": true, "done_reason": "stop"})
 }
 
-// kyceAssistPath is the instance's route for a question of Home Assistant.
-const kyceAssistPath = "/titan/v1/assist"
-
-// kyceAssistClient asks instances; no proxy, no redirects.
-var kyceAssistClient = &http.Client{
-	Transport: &http.Transport{Proxy: nil},
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
-}
-
-// kyceAssist asks the chosen account's Kyce. ok is false when none is
-// chosen. A chosen Kyce that does not
-// answer says so in words Home Assistant reads out.
+// kyceAssist asks the built-in Kyce of the chosen account (as that
+// account, with its rights). ok is false when none is chosen. The run is a
+// fresh one without history in the account's chat "Home Assistant"; what
+// needs the person's approval is refused at once (nobody can approve by
+// voice). A Kyce that cannot answer says so in words Home Assistant reads
+// out.
 func (s *Server) kyceAssist(ctx context.Context, question string) (string, bool) {
 	account := s.kyceApp().Assist
-	if account == "" || s.opts.KyceManage == nil {
+	if account == "" {
 		return "", false
 	}
 	u, ok := s.opts.Users.Get(account)
 	if !ok || u.Disabled {
 		return "Kyce für Home Assistant ist nicht erreichbar.", true
 	}
-	base, secret, ok := s.opts.KyceManage.Endpoint(account)
-	if !ok {
-		return "Kyce für Home Assistant läuft gerade nicht.", true
+	if s.kyceStopped(u) {
+		return "Kyce ist gerade angehalten.", true
 	}
-	ctx, cancel := context.WithTimeout(ctx, assistWait)
-	defer cancel()
-	body, _ := json.Marshal(map[string]string{"text": question, "from": "homeassistant"})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+kyceAssistPath, bytes.NewReader(body))
-	if err != nil {
-		return "Kyce für Home Assistant ist nicht erreichbar.", true
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+secret)
-	res, err := kyceAssistClient.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return "Kyce hat nicht rechtzeitig geantwortet.", true
+	store := s.kyceStore(u)
+	chat := ""
+	if list, err := store.Chats(); err == nil {
+		for _, c := range list {
+			if c.Kind == kyce.KindAssist {
+				chat = c.ID
+				break
+			}
 		}
+	}
+	started, err := s.kyceStart(kyceTask{u: u, chat: chat, kind: kyce.KindAssist, prompt: question, title: "Home Assistant"})
+	switch {
+	case errors.Is(err, errKyceBusy), errors.Is(err, errKyceTooMany):
+		return "Kyce ist gerade beschäftigt. Frag gleich noch einmal.", true
+	case errors.Is(err, errKyceNoModel):
+		return "Für Kyce ist kein Sprachmodell gewählt.", true
+	case err != nil:
 		return "Kyce für Home Assistant ist nicht erreichbar.", true
 	}
-	defer res.Body.Close()
-	var out struct {
-		Text string `json:"text"`
+	wait := time.NewTimer(assistWait)
+	defer wait.Stop()
+	select {
+	case <-started.done:
+	case <-wait.C:
+		s.kyceStopRuns(func(r *kyceRunState) bool { return r.id == started.Run })
+		<-started.done
+		return "Kyce hat nicht rechtzeitig geantwortet.", true
+	case <-ctx.Done():
+		s.kyceStopRuns(func(r *kyceRunState) bool { return r.id == started.Run })
+		return "Kyce hat nicht rechtzeitig geantwortet.", true
 	}
-	data, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
-	if res.StatusCode != http.StatusOK || json.Unmarshal(data, &out) != nil || strings.TrimSpace(out.Text) == "" {
+	c, err := store.Chat(started.Chat)
+	if err != nil {
 		return "Kyce hat keine Antwort gegeben.", true
 	}
-	return plainSpeech(out.Text), true
+	for _, m := range c.Messages {
+		if m.ID == started.Message {
+			if m.Status != "done" || strings.TrimSpace(m.Content) == "" {
+				break
+			}
+			return plainSpeech(m.Content), true
+		}
+	}
+	return "Kyce hat keine Antwort gegeben.", true
 }
 
 // plainSpeech removes Markdown so a voice reads the text well.
