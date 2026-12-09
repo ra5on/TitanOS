@@ -113,7 +113,7 @@ Ereignisse von `GET /api/v1/kyce/events` (je Konto höchstens 6 Ströme, alle 20
 | Route | Anfrage | Antwort |
 |---|---|---|
 | `GET /api/v1/kyce/chats` | – | `{chats:[ChatInfo]}` |
-| `GET /api/v1/kyce/chats?q=…&limit=…` | Volltextsuche (Limit 1–50, ab Werk 20) | `{hits:[{chat, title, time, question, answer, score}]}` |
+| `GET /api/v1/kyce/chats?q=…&limit=…` | Volltextsuche (Limit 1–50, ab Werk 20) | `{hits:[{chat, title, date, time, question, answer, foreign?}]}` (bester Treffer zuerst) |
 | `POST /api/v1/kyce/chats` | `{title?, text?}` | mit `text`: 202 `{chat, run, message}` (Lauf gestartet); ohne: 201 `ChatInfo` |
 | `GET /api/v1/kyce/chats/{id}` | – | `Chat` mit `live: Run` während eines Laufs |
 | `PATCH /api/v1/kyce/chats/{id}` | `{title?, pinned?}` | `ChatInfo` |
@@ -142,8 +142,8 @@ Ereignisse von `GET /api/v1/kyce/events` (je Konto höchstens 6 Ströme, alle 20
 
 | Route | Anfrage | Antwort |
 |---|---|---|
-| `GET /api/v1/kyce/memory` | – | `{memory:{text, entries, chars, limit, percent}, user:{…}}` |
-| `PUT /api/v1/kyce/memory` | `{target:"memory"|"user", text}` (Einträge durch eine Zeile `§` getrennt) | wie GET; 400 `kyce_invalid` über der Grenze oder bei abgelehntem Inhalt |
+| `GET /api/v1/kyce/memory` | – | `{memory:{text, limit, used}, user:{text, limit, used}}` (`used` = Zeichen) |
+| `PUT /api/v1/kyce/memory` | `{target:"memory"|"user", text}` (Einträge durch eine Zeile `§` getrennt, wie `text` im GET) | wie GET; 400 `kyce_invalid` über der Grenze oder bei abgelehntem Inhalt |
 
 ### Skills
 
