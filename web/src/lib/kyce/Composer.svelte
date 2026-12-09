@@ -19,7 +19,7 @@
 		value?: string;
 		/** Kyce answers in this chat: sending waits, "Stoppen" is shown. */
 		running?: boolean;
-		/** Why nothing can be sent now ('' = it can). */
+		/** Why nothing can be sent now ("" = it can); the page shows the reason above. */
 		blocked?: string;
 		/** Longest question in bytes (titand's limit). */
 		max?: number;
@@ -104,7 +104,6 @@
 	</div>
 	<p class="hint" id="kyce-composer-hint">
 		{#if tooLong}<span class="warn">{t('kyce.composer.tooLong')}</span>
-		{:else if blocked}<span>{blocked}</span>
 		{:else if running}<span>{t('kyce.composer.running')}</span>
 		{:else}<span
 				>{t('kyce.composer.keys', {

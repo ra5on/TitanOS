@@ -40,7 +40,7 @@
 
 <div class="kyce-settings">
 	{#if section === 'home'}
-		<SettingGroup id="kyce-settings" title={t('kyce.settings.title')}>
+		<SettingGroup id="kyce-settings">
 			{#each pages as p (p.id)}
 				<SettingRow
 					icon={p.icon}

@@ -154,7 +154,7 @@
 					<ul>
 						{#each g.list as c (c.id)}
 							{@const busy = running.has(c.id) || !!c.running}
-							<li class="line">
+							<li class="line" data-chat={c.id}>
 								<button
 									type="button"
 									class="item"

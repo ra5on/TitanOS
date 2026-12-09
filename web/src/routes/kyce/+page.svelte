@@ -176,16 +176,6 @@
 				? chatTitle(openInfo)
 				: t('desktop.app.kyce'),
 	);
-	const path = $derived(
-		place.view === 'settings'
-			? place.section === 'home'
-				? [{ label: t('desktop.app.kyce'), href: '/kyce' }]
-				: [
-						{ label: t('desktop.app.kyce'), href: '/kyce' },
-						{ label: t('kyce.settings.title'), href: '/kyce?settings=home' },
-					]
-			: undefined,
-	);
 	// The way back of the content's bar: settings always, a chat in the narrow view.
 	const back = $derived.by((): { href: string; label: string } | null => {
 		if (place.view === 'settings')
@@ -202,7 +192,7 @@
 	const openRunning = $derived(!!live || !!openInfo?.running);
 </script>
 
-<PageHead {title} {path} />
+<PageHead {title} />
 
 {#snippet newChat(folded: boolean)}
 	<a
@@ -252,13 +242,9 @@
 	{#if back}
 		<a class="btn back" href={back.href}><Icon name="chevronLeft" size={16} />{back.label}</a>
 	{/if}
+	{#if place.view === 'settings'}<strong class="bar-title">{title}</strong>{/if}
 	<span class="grow"></span>
 	{#if place.view === 'chat' && openInfo}
-		{#if openRunning}
-			<button type="button" class="btn" onclick={() => void stop()}
-				><Icon name="stop" size={16} />{t('kyce.composer.stop')}</button
-			>
-		{/if}
 		<Dropdown label={t('kyce.chat.menu', { title: chatTitle(openInfo) })} icon="more" align="right">
 			{#snippet children(close)}
 				<button
@@ -339,7 +325,7 @@
 	action={newChat}
 	{side}
 	sideFoot={foot}
-	{bar}
+	bar={back || (place.view === 'chat' && openInfo) ? bar : undefined}
 	notices={kyce.stream.down || kyce.stateError || (blocked && place.view !== 'settings')
 		? notices
 		: undefined}
@@ -465,6 +451,11 @@
 	.grow {
 		flex: 1 1 0;
 	}
+	.bar-title {
+		min-width: 0;
+		font-size: var(--text-lg, 1.05rem);
+		overflow-wrap: break-word;
+	}
 	.notice {
 		margin: var(--space-2) var(--space-3);
 		overflow-wrap: break-word;
@@ -536,14 +527,17 @@
 		flex: 1 0 auto;
 	}
 	:global(.kyce.levels) {
+		flex: 1 0 auto;
 		display: flex;
 		flex-direction: column;
-		min-height: 100%;
 	}
 	:global(.kyce.levels .kyce-content) {
 		flex: 1 0 auto;
 		display: flex;
 		flex-direction: column;
+	}
+	:global(.kyce.levels .kyce-content > *) {
+		flex: 1 0 auto;
 	}
 	@media (max-width: 899px) {
 		.new,
