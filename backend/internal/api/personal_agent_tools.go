@@ -51,7 +51,10 @@ type personalModelTool struct {
 	// (personal_agent_net.go). Everything else is account data for the
 	// internet rule.
 	Web, Public, Net bool
-	read             func(ctx context.Context, u auth.User, args json.RawMessage) (string, error)
+	// Foreign (1.96): the result is content of another program, as from
+	// Home Assistant's MCP server: it taints the run like mail or the web.
+	Foreign bool
+	read    func(ctx context.Context, u auth.User, args json.RawMessage) (string, error)
 	// plan checks a change and words it, read-only; it may complete the
 	// arguments (an etag). Always: approval whatever the level says.
 	plan func(ctx context.Context, u auth.User, prompt string, args json.RawMessage) (personalPlanned, error)
@@ -607,6 +610,11 @@ func (s *Server) personalCatalogModelTools(u auth.User) []*personalModelTool {
 			continue
 		}
 		if strings.HasPrefix(tool.Name, "lxc_") && !on["lxc"] || tool.Area == toolcatalog.AreaDocker && !on["docker"] || tool.Area == toolcatalog.AreaVMs && !on["vms"] {
+			continue
+		}
+		// With every connection set to MCP, Kyce gets the tools of Home
+		// Assistant's MCP server instead (kyce_hamcp.go), never both.
+		if strings.HasPrefix(tool.Name, "ha_") && !s.haAPIInUse() {
 			continue
 		}
 		tool := tool

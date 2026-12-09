@@ -46,6 +46,11 @@ var (
 	ErrUnreachable = errors.New("homeassistant: server unreachable")
 	// ErrNotLoaded means /config could not be read; nothing is written then.
 	ErrNotLoaded = errors.New("homeassistant: settings not loaded from /config")
+	// ErrToken is the long-lived token refused by Home Assistant (401); it
+	// comes wrapped with ErrUnreachable, as before.
+	ErrToken = errors.New("the token was refused")
+	// ErrFingerprint is a certificate other than the stored fingerprint.
+	ErrFingerprint = errors.New("the certificate does not match the stored fingerprint")
 )
 
 // Settings is /config/homeassistant/settings.json.
@@ -67,6 +72,12 @@ type Settings struct {
 	// Account is the TitanOS account that buttons in Home Assistant act
 	// for. Its rights apply.
 	Account string `json:"account,omitempty"`
+	// Via is how Kyce talks to this Home Assistant (1.96): "" (API, the
+	// default, also for files of older versions) or "mcp" for Home
+	// Assistant's own MCP server at <url>/api/mcp. Only "mcp" is stored;
+	// older versions ignore the field and stay on the API. Everything else
+	// (watcher, MQTT, storage, TitanOS's own MCP server) uses the API.
+	Via string `json:"via,omitempty"`
 	// MQTT publishes sensors of the NAS to Home Assistant.
 	MQTT MQTT `json:"mqtt"`
 }
@@ -167,6 +178,8 @@ type Manager struct {
 	client   *http.Client
 	// changed is closed and replaced when the settings change, for watchers.
 	changed chan struct{}
+	// mcp is the client of Home Assistant's MCP server and its tools (mcp.go).
+	mcp mcpState
 
 	watch watchState
 }
@@ -204,6 +217,7 @@ func (m *Manager) Load() error {
 	defer m.mu.Unlock()
 	m.settings, m.loaded = settings, true
 	m.client = newClient(settings)
+	m.mcpReset()
 	m.notifyChange()
 	return nil
 }
@@ -241,6 +255,20 @@ func (m *Manager) Settings() (Settings, map[string]bool) {
 	return s, set
 }
 
+// Ways Kyce can reach Home Assistant (Settings.Via).
+const (
+	ViaAPI = "api"
+	ViaMCP = "mcp"
+)
+
+// UsesMCP says whether Kyce reaches this connection over Home Assistant's
+// MCP server instead of the API.
+func (m *Manager) UsesMCP() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.settings.Via == ViaMCP
+}
+
 // Active says whether a server is set up and switched on.
 func (m *Manager) Active() bool {
 	m.mu.Lock()
@@ -272,6 +300,13 @@ func (m *Manager) SetSettings(s Settings, clear ...string) error {
 	}
 	if s.Account != "" && !accountName.MatchString(s.Account) {
 		return invalid("account")
+	}
+	switch s.Via = strings.TrimSpace(s.Via); s.Via {
+	case "", ViaAPI:
+		s.Via = ""
+	case ViaMCP:
+	default:
+		return invalid("way: api or mcp")
 	}
 	s.Name = strings.TrimSpace(s.Name)
 	if len(s.Name) > 40 || strings.ContainsAny(s.Name, "\r\n\t\x00") {
@@ -337,6 +372,7 @@ func (m *Manager) SetSettings(s Settings, clear ...string) error {
 	}
 	m.settings = s
 	m.client = newClient(s)
+	m.mcpReset()
 	m.notifyChange()
 	return nil
 }
@@ -454,7 +490,7 @@ func newClient(s Settings) *http.Client {
 				}
 				sum := sha256.Sum256(raw[0])
 				if hex.EncodeToString(sum[:]) != want {
-					return errors.New("the certificate does not match the stored fingerprint")
+					return ErrFingerprint
 				}
 				return nil
 			},
@@ -513,18 +549,18 @@ func (m *Manager) do(ctx context.Context, method, path string, body, out any) er
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		return fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	if len(data) > maxAnswer {
 		return fmt.Errorf("%w: answer too large", ErrUnreachable)
 	}
 	if res.StatusCode == http.StatusUnauthorized {
-		return fmt.Errorf("%w: the token was refused (401)", ErrUnreachable)
+		return fmt.Errorf("%w: %w (401)", ErrUnreachable, ErrToken)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		detail := strings.TrimSpace(string(data))

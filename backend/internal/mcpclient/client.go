@@ -20,6 +20,10 @@ import (
 	"time"
 )
 
+// errSessionEnded is a session the server no longer knows (it restarted):
+// the request was not processed, so it is sent again once in a new one.
+var errSessionEnded = errors.New("the session on the server ended; try again")
+
 // Version is the protocol version the client asks for.
 const Version = "2025-06-18"
 
@@ -31,6 +35,41 @@ type Tool struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description,omitempty"`
 	InputSchema map[string]any `json:"inputSchema,omitempty"`
+	// Annotations are hints of the server about the tool; they are not
+	// guaranteed and say nothing when left out.
+	Annotations *Annotations `json:"annotations,omitempty"`
+}
+
+// Annotations are the hints of MCP about a tool (2025-03-26 and later).
+type Annotations struct {
+	Title           string `json:"title,omitempty"`
+	ReadOnlyHint    *bool  `json:"readOnlyHint,omitempty"`
+	DestructiveHint *bool  `json:"destructiveHint,omitempty"`
+}
+
+// ReadOnly says whether the server marks the tool as only reading; a tool
+// without the hint counts as one that changes something.
+func (t Tool) ReadOnly() bool {
+	return t.Annotations != nil && t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint
+}
+
+// Server is what initialize said about the server.
+type Server struct {
+	Name, Version, Protocol string
+}
+
+// StatusError is an HTTP answer outside 2xx; Code is its status.
+type StatusError struct {
+	Code   int
+	Detail string
+}
+
+func (e *StatusError) Error() string {
+	switch e.Code {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return fmt.Sprintf("the server refused the sign-in (%d): check the token", e.Code)
+	}
+	return strings.TrimSpace(fmt.Sprintf("the server answered %d %s", e.Code, e.Detail))
 }
 
 // Client talks to one server.
@@ -39,12 +78,15 @@ type Client struct {
 	Token string
 	// HTTP is the client to use; nil takes one with a time limit.
 	HTTP *http.Client
+	// ClientName is the name in initialize; empty is "TitanOS KI-Agent".
+	ClientName string
 
 	mu      sync.Mutex
 	session string
 	version string
 	ready   bool
 	next    int
+	server  Server
 }
 
 type rpcError struct {
@@ -110,16 +152,16 @@ func (c *Client) send(ctx context.Context, method string, params any, notify boo
 	}
 	switch {
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("the server refused the sign-in (%d): check the token", res.StatusCode)
+		return &StatusError{Code: res.StatusCode}
 	case res.StatusCode == http.StatusNotFound && session != "":
 		// The session ended on the server; the next call starts a new one.
 		c.mu.Lock()
 		c.session, c.ready = "", false
 		c.mu.Unlock()
-		return errors.New("the session on the server ended; try again")
+		return errSessionEnded
 	case res.StatusCode >= 300:
 		text, _ := io.ReadAll(io.LimitReader(res.Body, 300))
-		return fmt.Errorf("the server answered %d %s", res.StatusCode, strings.TrimSpace(string(text)))
+		return &StatusError{Code: res.StatusCode, Detail: strings.TrimSpace(string(text))}
 	}
 	if notify {
 		return nil
@@ -188,26 +230,60 @@ func (c *Client) start(ctx context.Context) error {
 	}
 	var init struct {
 		ProtocolVersion string `json:"protocolVersion"`
+		ServerInfo      struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"serverInfo"`
 	}
 	err := c.send(ctx, "initialize", map[string]any{
 		"protocolVersion": Version,
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "TitanOS KI-Agent", "version": "1"},
+		"clientInfo":      map[string]any{"name": c.name(), "version": "1"},
 	}, false, &init)
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
 	c.version, c.ready = init.ProtocolVersion, true
+	c.server = Server{Name: init.ServerInfo.Name, Version: init.ServerInfo.Version, Protocol: init.ProtocolVersion}
 	c.mu.Unlock()
 	return c.send(ctx, "notifications/initialized", nil, true, nil)
 }
 
+func (c *Client) name() string {
+	if c.ClientName != "" {
+		return c.ClientName
+	}
+	return "TitanOS KI-Agent"
+}
+
+// request starts the connection if needed and sends one request; a
+// session that ended on the server is started anew and the request sent
+// once more.
+func (c *Client) request(ctx context.Context, method string, params, out any) error {
+	for try := 0; ; try++ {
+		if err := c.start(ctx); err != nil {
+			return err
+		}
+		err := c.send(ctx, method, params, false, out)
+		if !errors.Is(err, errSessionEnded) || try > 0 {
+			return err
+		}
+	}
+}
+
+// Info starts the connection if needed and says what the server is.
+func (c *Client) Info(ctx context.Context) (Server, error) {
+	if err := c.start(ctx); err != nil {
+		return Server{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.server, nil
+}
+
 // Tools lists the tools of the server (at most 200).
 func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
-	if err := c.start(ctx); err != nil {
-		return nil, err
-	}
 	var all []Tool
 	cursor := ""
 	for page := 0; page < 5; page++ {
@@ -219,7 +295,7 @@ func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
 		if cursor != "" {
 			params = map[string]any{"cursor": cursor}
 		}
-		if err := c.send(ctx, "tools/list", params, false, &out); err != nil {
+		if err := c.request(ctx, "tools/list", params, &out); err != nil {
 			return nil, err
 		}
 		all = append(all, out.Tools...)
@@ -236,9 +312,6 @@ func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
 // Call runs a tool and returns the text of its answer; failed reports an
 // error the tool itself returned (isError).
 func (c *Client) Call(ctx context.Context, name string, args json.RawMessage) (text string, failed bool, err error) {
-	if err := c.start(ctx); err != nil {
-		return "", false, err
-	}
 	if len(bytes.TrimSpace(args)) == 0 {
 		args = json.RawMessage(`{}`)
 	}
@@ -250,7 +323,7 @@ func (c *Client) Call(ctx context.Context, name string, args json.RawMessage) (t
 		Structured json.RawMessage `json:"structuredContent"`
 		IsError    bool            `json:"isError"`
 	}
-	if err := c.send(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, false, &out); err != nil {
+	if err := c.request(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, &out); err != nil {
 		return "", false, err
 	}
 	var b strings.Builder

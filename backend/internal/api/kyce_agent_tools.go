@@ -64,8 +64,12 @@ type kyceBox struct {
 
 func (s *Server) kyceToolbox(u auth.User, rs *kyceRunState, kind string, store *kyce.Store, emit func(kyce.Event)) *kyceBox {
 	b := &kyceBox{s: s, u: u, rs: rs, kind: kind, store: store, emit: emit, tools: map[string]*personalModelTool{}, groups: map[string][]string{}, loaded: map[string]bool{}}
-	for _, t := range s.personalModelTools(u) {
-		if !kyceLayerTools[t.Name] || !s.kyceToolAllowed(u, t) {
+	// The tools of Home Assistant's MCP server for connections set to MCP
+	// (kyce_hamcp.go) stand beside those of the layer.
+	listCtx, cancel := context.WithTimeout(context.Background(), kyceHAMCPList)
+	defer cancel()
+	for _, t := range append(s.personalModelTools(u), s.kyceHAMCPTools(listCtx, u)...) {
+		if !kyceLayerTools[t.Name] && !strings.HasPrefix(t.Name, kyceHAMCPPrefix) || !s.kyceToolAllowed(u, t) {
 			continue
 		}
 		area := kyceAreaOfCap(t.Cap)
@@ -295,9 +299,9 @@ func (b *kyceBox) read(ctx context.Context, t *personalModelTool, args json.RawM
 	defer cancel()
 	text, err := t.read(ctx, b.u, args)
 	if err != nil {
-		return failed(err)
+		return b.failedStep(t, args, err, "")
 	}
-	foreign := kyceForeignAreas[area] || t.Web
+	foreign := kyceForeignAreas[area] || t.Web || t.Foreign
 	if foreign {
 		b.taint()
 	}
@@ -325,9 +329,9 @@ func (b *kyceBox) change(ctx context.Context, t *personalModelTool, args json.Ra
 	}
 	planned, card, err := b.plan(ctx, t, args)
 	if err != nil {
-		return refused(err.Error())
+		return refused(b.serviceError(t, args, err).Error())
 	}
-	ask := card || b.s.kyceToolAsks(b.u, t.Name, planned) || b.asks("", act)
+	ask := card || b.s.kyceToolAsksFor(b.u, t, planned) || b.asks("", act)
 	if ask {
 		step, ok := b.approve(ctx, t.Name, planned.Summary, planned.Args)
 		if !ok {
@@ -338,7 +342,7 @@ func (b *kyceBox) change(ctx context.Context, t *personalModelTool, args json.Ra
 		// what the person approved.
 		again, _, err := b.plan(ctx, t, args)
 		if err != nil {
-			return refused(err.Error())
+			return refused(b.serviceError(t, args, err).Error())
 		}
 		if again.Summary != planned.Summary || !sameJSON(again.Args, planned.Args) {
 			return refused("Das hat sich inzwischen geändert; nicht ausgeführt. Frag die Person erneut.")
@@ -359,10 +363,37 @@ func (b *kyceBox) change(ctx context.Context, t *personalModelTool, args json.Ra
 		kept(err == nil)
 	}
 	if err != nil {
-		return kyce.Step{State: "failed", Result: err.Error(), Summary: planned.Summary}
+		return b.failedStep(t, args, err, planned.Summary)
 	}
 	b.record(t.Name, planned.Summary)
+	if t.Foreign {
+		// What another program answered: data, and the run is tainted.
+		b.taint()
+		return kyce.Step{State: "done", Result: kyce.Clean(text), Summary: planned.Summary, Foreign: true}
+	}
 	return kyce.Step{State: "done", Result: text, Summary: planned.Summary}
+}
+
+// failedStep is a tool that failed. The error of a tool of another
+// program (Home Assistant's MCP server) can carry its text: it taints the
+// run and is cleaned like a result.
+func (b *kyceBox) failedStep(t *personalModelTool, args json.RawMessage, err error, summary string) kyce.Step {
+	text := b.serviceError(t, args, err).Error()
+	if t.Foreign {
+		b.taint()
+		return kyce.Step{State: "failed", Result: kyce.Clean(text), Summary: summary, Foreign: true}
+	}
+	return kyce.Step{State: "failed", Result: text, Summary: summary}
+}
+
+// serviceError names the service behind a failed tool: a call of Home
+// Assistant says which one, the cause and the technical detail (1.96);
+// other errors stay as they are.
+func (b *kyceBox) serviceError(t *personalModelTool, args json.RawMessage, err error) error {
+	if kyceAreaOfCap(t.Cap) != "home" {
+		return err
+	}
+	return kyceHAError(b.s.kyceHAOfArgs(args), err)
 }
 
 // ---------- the tools of the specification ----------

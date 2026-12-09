@@ -3,7 +3,7 @@
 	"kyce.resize": "Width of the chat list",
 	"kyce.key.shift": "Shift",
 	"kyce.saved": "Saved",
-	"kyce.live.down": "The connection to Kyce is interrupted. New answers appear as soon as it is back.",
+	"kyce.live.down": "The live connection between this browser and TitanOS is interrupted (network or TitanOS restarting); Kyce keeps working on the NAS. New answers appear as soon as it is back.",
 	"kyce.back.chats": "Chats",
 	"kyce.back.settings": "Settings",
 	"kyce.blocked.off": "Your administrator has switched Kyce off for your account. Only an administrator can switch it back on.",

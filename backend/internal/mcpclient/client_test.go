@@ -3,10 +3,12 @@ package mcpclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -74,5 +76,68 @@ func TestClient(t *testing.T) {
 			t.Fatalf("wrong token: %v", err)
 		}
 		srv.Close()
+	}
+}
+
+// A server without MCP (404) and a refused sign-in are a StatusError with
+// their code; readOnlyHint is read, a tool without it counts as changing.
+func TestStatusAndAnnotations(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	_, err := (&Client{URL: srv.URL}).Tools(context.Background())
+	var status *StatusError
+	if !errors.As(err, &status) || status.Code != http.StatusNotFound {
+		t.Fatalf("404: %v", err)
+	}
+	var tools []Tool
+	if err := json.Unmarshal([]byte(`[{"name":"a","annotations":{"readOnlyHint":true}},{"name":"b","annotations":{"readOnlyHint":false}},{"name":"c"}]`), &tools); err != nil {
+		t.Fatal(err)
+	}
+	if !tools[0].ReadOnly() || tools[1].ReadOnly() || tools[2].ReadOnly() {
+		t.Fatalf("hints: %+v", tools)
+	}
+}
+
+// A server that restarted forgets the session (404 for it): the client
+// starts a new one and sends the request once more.
+func TestSessionEndedIsSentAgain(t *testing.T) {
+	var mu sync.Mutex
+	session, inits := "s1", 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var msg struct {
+			ID     *int   `json:"id"`
+			Method string `json:"method"`
+		}
+		json.NewDecoder(r.Body).Decode(&msg)
+		mu.Lock()
+		defer mu.Unlock()
+		if msg.Method == "initialize" {
+			inits++
+			w.Header().Set("Mcp-Session-Id", session)
+		} else if r.Header.Get("Mcp-Session-Id") != session {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if msg.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+		result := `{"protocolVersion":"2025-06-18","serverInfo":{"name":"t","version":"1"}}`
+		if msg.Method == "tools/call" {
+			result = `{"content":[{"type":"text","text":"ok"}]}`
+		}
+		fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":%s}`, *msg.ID, result)
+	}))
+	defer srv.Close()
+	c := &Client{URL: srv.URL}
+	if _, err := c.Info(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	session = "s2" // the server restarted
+	mu.Unlock()
+	text, _, err := c.Call(context.Background(), "x", nil)
+	if err != nil || text != "ok" || inits != 2 {
+		t.Fatalf("call after restart: %q %v (initialize %d times)", text, err, inits)
 	}
 }

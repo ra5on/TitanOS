@@ -174,6 +174,11 @@ func (s *Server) kyceAssist(ctx context.Context, question string) (string, bool)
 	}
 	for _, m := range c.Messages {
 		if m.ID == started.Message {
+			if m.Status == "failed" && m.Error != "" {
+				// The cause in words, without the technical detail.
+				cause, _, _ := strings.Cut(m.Error, " Technisch:")
+				return cause, true
+			}
 			if m.Status != "done" || strings.TrimSpace(m.Content) == "" {
 				break
 			}
