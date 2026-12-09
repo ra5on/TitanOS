@@ -56,8 +56,13 @@ type servicesArea struct {
 	// notesOn says whether Notizen is installed for an account (1.56).
 	notesOn func(user auth.User) bool
 	// kyceOn says whether Kyce is ready for the account: a model is chosen
-	// (built into titand since 1.94).
+	// (built into titand since 1.94), Kyce is not switched off for the
+	// account and not stopped (by the person or for the NAS).
 	kyceOn func(user auth.User) bool
+	// kyceApp says whether the program Kyce is shown: a model is chosen.
+	// Also when stopped or off, so the person sees why and can switch
+	// their own stop off again.
+	kyceApp func(user auth.User) bool
 }
 
 // servicesArea is the area of the server; the tools of MCP and of the
@@ -66,7 +71,8 @@ func (s *Server) servicesArea() servicesArea {
 	return servicesArea{docker: s.opts.Docker, vms: s.opts.VMs, lxc: s.opts.LXC, store: s.opts.Store, storage: s.opts.Storage, state: &s.services,
 		mailOn:  func(user auth.User) bool { return s.opts.Mail != nil && s.opts.Mail.Allowed(user.Name) },
 		notesOn: s.notesArea().notesOn,
-		kyceOn:  func(user auth.User) bool { return s.kyceModelsFor(user).Text.Name != "" }}
+		kyceOn:  func(user auth.User) bool { return s.kyceModelsFor(user).Text.Name != "" && !s.kyceStopped(user) },
+		kyceApp: func(user auth.User) bool { return s.kyceModelsFor(user).Text.Name != "" }}
 }
 
 func (a servicesArea) register(mux *routeMux, g guards) {
@@ -153,6 +159,9 @@ func (a servicesArea) handleServicesState(w http.ResponseWriter, r *http.Request
 	// Kyce in Mail, Calendar and Contacts once a model is chosen for the
 	// account (built in since 1.94, docs/KYCE.md).
 	out["kyce"] = a.kyceOn != nil && a.kyceOn(currentUser(r))
+	// The program itself (dock, menu) also while stopped or off: its page
+	// says why (docs/KYCE.md).
+	out["kyceApp"] = a.kyceApp != nil && a.kyceApp(currentUser(r))
 	writeJSON(w, http.StatusOK, out)
 }
 

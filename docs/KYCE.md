@@ -55,7 +55,8 @@ chats/<id>.json      ein Chat mit Nachrichten, Schritten und Zusammenfassung
 - **Werkzeuge der Spezifikation:** `memory`, `skill_view`, `skill_manage`, `chat_search`, `schedule`, `delegate` (Felder und Texte wie Android). `mcp_list`/`mcp_call` gibt es nur in der Android-App (`kyce.AndroidOnly`; TitanOS hat keinen MCP-Client zu sich selbst). Der Test `TestEveryToolOfTheSpecificationIsImplemented` prüft das gegen `docs/agent-tools.json`.
 - Dazu `notify` (Mitteilung an die Geräte des Kontos, Bereich „Mitteilungen“, höchstens 30 am Tag) und `tools_load` (Gruppe laden).
 - **Gruppen:** Sind höchstens 24 Werkzeuge erlaubt, bekommt das Modell alle. Sonst stehen in der Systemanweisung die Gruppen (Bereiche), und `tools_load` lädt eine.
-- **Rechte** je Bereich und Tätigkeit wie bisher (Obergrenze des Administrators, Wahl der Person: Auto, Nachfragen, Nie). Neuer Bereich `agent` („Kyces Gedächtnis, Skills und Zeitpläne“): Obergrenze ab Werk Lesen und Schreiben, Lesen und Ändern Auto, Löschen Nachfragen.
+- **Kyce für dieses Konto** (Administratoren, Benutzer › Konto › Kyce, seit 1.94; Entscheidung des Inhabers vom 09.12.2026, Rechte je Person): Ein Schalter oben auf der Kyce-Karte schaltet Kyce für ein Konto ganz aus (`off` in `kyce-app.json`, ab Werk an). Dann enden die Läufe des Kontos sofort; es starten keine Chats, Zeitpläne und Home-Assistant-Antworten, die Sprach-Routen (`requireKyceAccount`) und das Kyce-Feld in anderen Programmen sind aus (`kyce` in `/services/state` ist `false`), und jedes Werkzeug sowie die PIM-Werkzeuge über MCP werden abgelehnt (`kyceChoice` gibt `never`). Obergrenzen, Gedächtnis, Chats und Zeitpläne bleiben gespeichert. Nur ein Administrator schaltet es wieder ein, beim Besitzer nur ein Besitzer; der Not-Aus der Person (`PUT /api/v1/kyce/stop`) ändert es nie. Das Programm Kyce bleibt sichtbar (`kyceApp` in `/services/state`) und sagt der Person, dass ihr Administrator Kyce ausgeschaltet hat.
+- **Rechte** je Bereich und Tätigkeit wie bisher (Obergrenze des Administrators, Wahl der Person: Auto, Nachfragen, Nie). Ab Werk stehen Dateien, Mail, Kalender, Kontakte, Erinnerungen und Notizen auf *Lesen*; damit Kyce dort schreibt, hebt ein Administrator die Obergrenze unter Benutzer › Konto › Kyce auf *Lesen und ändern* (gilt für den eingebauten Kyce und für MCP). Neuer Bereich `agent` („Kyces Gedächtnis, Skills und Zeitpläne“): Obergrenze ab Werk Lesen und Schreiben, Lesen und Ändern Auto, Löschen Nachfragen.
   - **Nie:** Das Werkzeug wird gar nicht angeboten; ruft das Modell es trotzdem auf, wird abgelehnt.
   - **Nachfragen:** Freigabekarte in TitanOS (`/api/v1/kyce-app/approvals`, Mitteilung aufs Handy). Der Lauf wartet bis zur Entscheidung, höchstens 15 Minuten. Nach der Zustimmung plant titand die Änderung neu; weicht sie ab, wird nichts ausgeführt.
   - **Tainted:** Nach fremden Inhalten (Lesen in Dateien, Mail, Kalender, Kontakten, Erinnerungen, Notizen, Internet sowie `chat_search`) fragt jede Aktion mit Wirkung nach, auch bei Auto. Skills werden danach nicht geschrieben. Ein Verlauf mit fremden Inhalten macht den nächsten Lauf von Anfang an tainted.
@@ -73,6 +74,8 @@ Der Administrator wählt Text-, Bild- und Videomodell unter Einstellungen › Ky
 - **Chat:** `POST /api/v1/kyce/chats/{id}/stop` beendet den laufenden Auftrag.
 - **Konto:** `PUT /api/v1/kyce/stop {"stopped":true}` beendet alle Läufe des Kontos und hält Kyce an (auch Zeitpläne und Home Assistant), bis die Person es wieder ausschaltet. Steht als `stopped` beim Konto in `kyce-app.json`.
 - **NAS:** `PUT /api/v1/kyce-app/settings {"stopped":true}` (Administratoren) beendet alle Läufe und hält Kyce für alle Konten an.
+- **Konto durch den Administrator:** `PUT /api/v1/kyce-app/accounts/{konto} {"off":true}` beendet die Läufe des Kontos und schaltet Kyce dafür aus, bis ein Administrator `{"off":false}` schickt (siehe „Werkzeuge und Rechte“).
+- `kyceOn` (Sprache, Kyce-Feld in anderen Programmen) ist bei jedem dieser Stopps aus; das Programm Kyce bleibt sichtbar, damit die Person den Grund sieht und ihren eigenen Not-Aus wieder ausschalten kann.
 
 ## Zeitpläne
 
@@ -88,9 +91,11 @@ Seite in TitanOS: `/kyce` (baut die Weboberfläche). Mitteilungen geplanter Läu
 
 | Route | Antwort |
 |---|---|
-| `GET /api/v1/kyce/state` | `{stopped, adminStopped, ready, models:{text,image,video:{name,context,think}}, running:[Run], limits:{memory,user,skills,skillChars,schedules,question,title}}` |
+| `GET /api/v1/kyce/state` | `{stopped, adminStopped, off, ready, models:{text,image,video:{name,context,think}}, running:[Run], limits:{memory,user,skills,skillChars,schedules,question,title}}` |
 | `PUT /api/v1/kyce/stop` `{stopped}` | `{stopped, ended}` |
 | `GET /api/v1/kyce/events` | Server-Sent Events, siehe unten |
+
+`stopped` ist der Not-Aus der Person, `adminStopped` der des NAS, `off` der Schalter des Administrators für dieses Konto; `ready` ist nur wahr, wenn keiner davon gilt und ein Textmodell gewählt ist. Die Seite nennt den ersten zutreffenden Grund (`off`, dann NAS, dann eigener Not-Aus, dann fehlendes Modell; `blockedReason` in `lib/kyce/logic.ts`) und bietet „Wieder einschalten“ nur beim eigenen Not-Aus an.
 
 `Run` = `{run, chat, kind, started, content, thinking?, steps:[Step], foreign?}` (Zwischenstand eines laufenden Auftrags).
 
@@ -135,7 +140,7 @@ Ereignisse von `GET /api/v1/kyce/events` (je Konto höchstens 6 Ströme, alle 20
 | `GET /api/v1/kyce-app/trash`, `POST …/trash/{id}/restore` | Von Kyce Gelöschtes |
 | `GET/PUT /api/v1/kyce-app/mine` `{choices:{"<bereich>[:<tätigkeit>]":"auto"|"ask"|"never"}}` | Wahl der Person, Antwort `{areas:[{id, ceiling, actions:[{id, choice}]}]}` |
 | `GET/PUT /api/v1/kyce-app/settings` | Administratoren: `{models, assist, newAssistKey?, stopped?}` → `{models, assist, assistKey, assistPath, areas, stopped}` |
-| `GET/PUT /api/v1/kyce-app/accounts/{konto}` | Administratoren: Obergrenzen, Modelle, Freigabestufen je Konto |
+| `GET/PUT /api/v1/kyce-app/accounts/{konto}` | Administratoren: `{areas?, models?, shares?, off?}` (weggelassen bleibt) → `{account, areas, own, models, shares, admin, off}`; Obergrenzen, Modelle, Freigabestufen und Kyce aus je Konto; den Besitzer ändert nur ein Besitzer (403) |
 | `GET /api/v1/kyce-app/models` | Administratoren: Modelle der Ollama-App `{models, ollama}` |
 
 ### Gedächtnis
@@ -169,7 +174,7 @@ Ereignisse von `GET /api/v1/kyce/events` (je Konto höchstens 6 Ströme, alle 20
 
 ### Fehlercodes
 
-`kyce_busy` (409), `kyce_stopped` (409), `kyce_too_many` (429), `kyce_model_unset` (503), `kyce_no_volume` (503), `kyce_failed` (503), `kyce_not_found` (404), `kyce_invalid` (400), `kyce_too_many_chats` (409), `kyce_chat_full` (409), dazu `origin_refused` (403) von `kyceFromTitanOS`.
+`kyce_busy` (409), `kyce_stopped` (409), `kyce_off` (409, vom Administrator für das Konto ausgeschaltet), `kyce_too_many` (429), `kyce_model_unset` (503), `kyce_no_volume` (503), `kyce_failed` (503), `kyce_not_found` (404), `kyce_invalid` (400), `kyce_too_many_chats` (409), `kyce_chat_full` (409), dazu `origin_refused` (403) von `kyceFromTitanOS`.
 
 ## Oberfläche (`/kyce`, ab 1.94)
 
@@ -185,7 +190,7 @@ Kyce ist ein Programm wie Mail (`web/src/routes/kyce/+page.svelte`, Bausteine in
 
 ## Home Assistant
 
-Die Ollama-Fassade `/agent-ollama` (Schlüssel aus Einstellungen › Kyce › Home Assistant) gibt die Frage an den eingebauten Kyce des gewählten Kontos, mit dessen Rechten. Der Lauf hat keinen Verlauf, läuft im Chat „Home Assistant“ (Art `assist`) und antwortet in ein bis drei Sätzen ohne Markdown; nach 45 Sekunden wird er beendet. Ist Kyce angehalten, beschäftigt oder ohne Modell, sagt Assist das in einem Satz.
+Die Ollama-Fassade `/agent-ollama` (Schlüssel aus Einstellungen › Kyce › Home Assistant) gibt die Frage an den eingebauten Kyce des gewählten Kontos, mit dessen Rechten. Der Lauf hat keinen Verlauf, läuft im Chat „Home Assistant“ (Art `assist`) und antwortet in ein bis drei Sätzen ohne Markdown; nach 45 Sekunden wird er beendet. Ist Kyce angehalten, für das Konto ausgeschaltet („Kyce ist für dieses Konto ausgeschaltet.“), beschäftigt oder ohne Modell, sagt Assist das in einem Satz.
 
 ## Abbau der App je Konto (1.92/1.93)
 
@@ -195,4 +200,4 @@ Die Ollama-Fassade `/agent-ollama` (Schlüssel aus Einstellungen › Kyce › Ho
 
 ## Geprüft
 
-Go-Tests (`internal/kyce`, `internal/retire`, `api/kyce_agent_test.go`): Gedächtnis, Skills, Zeitpläne, Chatsuche und Verdichtung mit den Fällen der Android-Tests; Ablauf mit Fake-Modell (Werkzeug → Freigabekarte → Ergebnis, abgelehnt, Verlauf im zweiten Lauf, Textprotokoll), Rechte (Nie blendet aus, Bereich `agent`, Unteragenten), tainted, Not-Aus je Chat, Konto und NAS, unterbrochene Läufe, Routen für Gedächtnis, Skills, Zeitpläne und Chats, fremder Ursprung, Zeitgeber, HA Assist, Löschen eines Kontos, Abbau der Container. Oberfläche: Vitest für Strom, Live-Zustand, Chatliste, Ebenen und Kontext (`web/tests/lib/kyce.test.ts`), jsdom für Enter/Umschalt+Enter, Fokus und Chats mit fehlenden Feldern (`web/tests/components/kyce-chat.test.ts`), Wortwahl (`web/tests/kyce-wording.test.mjs`); `scripts/test-ui-kyce.mjs` im echten Browser mit nachgestellter API und nachgestelltem Ereignisstrom bei 1440, 900 und 390 px, hell und dunkel (kein waagrechtes Scrollen, kein abgeschnittener Text, kein „undefined“, kein „Sie“, Rückwege, Enter sendet, Freigabekarte, Fuß der Seitenspalte frei). Gegen die echten Routen (09.12.2026, Playwright, 1440/900/390 px): `titand -dev` mit `test/config` (ohne Daten-Volume und ohne Ollama: deutsche Meldungen `kyce_no_volume`/`kyce_model_unset`, Frage bleibt im Feld, kein hängendes „Kyce arbeitet“; Einstellungen › Kyce mit Not-Aus des NAS, Kyce-Karte der Kontoseite) und der Server der Go-Tests mit allen Routen, Ereignisstrom, Daten in einem Temp-Ordner und einem Fake-Modell (gestreamte Antwort, Schritt, Freigabekarte und Freigeben/Ablehnen, Modellfehler, Stoppen, Umbenennen, Anheften, Löschen, Suche, Gedächtnis mit Grenze und abgelehntem Inhalt, Skills anlegen/ändern/löschen und ungültig, Zeitpläne mit `every 10m` abgelehnt, pausieren, fortsetzen, jetzt ausführen, löschen, Rechte nach Neuladen, Freigaben und Papierkorb, Not-Aus des Kontos und des NAS). **Nicht geprüft:** echtes Ollama, Last mit mehreren Konten, das Verhalten kleiner Modelle mit `tools_load`, die Oberfläche auf einem NAS mit echtem Daten-Volume.
+Go-Tests (`internal/kyce`, `internal/retire`, `api/kyce_agent_test.go`): Gedächtnis, Skills, Zeitpläne, Chatsuche und Verdichtung mit den Fällen der Android-Tests; Ablauf mit Fake-Modell (Werkzeug → Freigabekarte → Ergebnis, abgelehnt, Verlauf im zweiten Lauf, Textprotokoll), Rechte (Nie blendet aus, Bereich `agent`, Unteragenten), tainted, Not-Aus je Chat, Konto und NAS, Kyce für ein Konto aus (`TestKyceOffForAccount`: Lauf endet, `kyce_off`, Zustand `off`, eigener Not-Aus ändert es nicht, `kyceOn`, Rechte, Home Assistant, Besitzer nur durch Besitzer; `TestMCPPIMKyceOff`), unterbrochene Läufe, Routen für Gedächtnis, Skills, Zeitpläne und Chats, fremder Ursprung, Zeitgeber, HA Assist, Löschen eines Kontos, Abbau der Container. Oberfläche: Vitest für Strom, Live-Zustand, Chatliste, Ebenen, Kontext und den Grund einer Sperre (`web/tests/lib/kyce.test.ts`), jsdom für Enter/Umschalt+Enter, Fokus und Chats mit fehlenden Feldern (`web/tests/components/kyce-chat.test.ts`), Wortwahl (`web/tests/kyce-wording.test.mjs`); `scripts/test-ui-kyce.mjs` im echten Browser mit nachgestellter API und nachgestelltem Ereignisstrom bei 1440, 900 und 390 px, hell und dunkel (kein waagrechtes Scrollen, kein abgeschnittener Text, kein „undefined“, kein „Sie“, Rückwege, Enter sendet, Freigabekarte, Fuß der Seitenspalte frei). Gegen die echten Routen (09.12.2026, Playwright, 1440/900/390 px): `titand -dev` mit `test/config` (ohne Daten-Volume und ohne Ollama: deutsche Meldungen `kyce_no_volume`/`kyce_model_unset`, Frage bleibt im Feld, kein hängendes „Kyce arbeitet“; Einstellungen › Kyce mit Not-Aus des NAS, Kyce-Karte der Kontoseite) und der Server der Go-Tests mit allen Routen, Ereignisstrom, Daten in einem Temp-Ordner und einem Fake-Modell (gestreamte Antwort, Schritt, Freigabekarte und Freigeben/Ablehnen, Modellfehler, Stoppen, Umbenennen, Anheften, Löschen, Suche, Gedächtnis mit Grenze und abgelehntem Inhalt, Skills anlegen/ändern/löschen und ungültig, Zeitpläne mit `every 10m` abgelehnt, pausieren, fortsetzen, jetzt ausführen, löschen, Rechte nach Neuladen, Freigaben und Papierkorb, Not-Aus des Kontos und des NAS). **Nicht geprüft:** echtes Ollama, Last mit mehreren Konten, das Verhalten kleiner Modelle mit `tools_load`, die Oberfläche auf einem NAS mit echtem Daten-Volume.

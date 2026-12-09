@@ -21,6 +21,8 @@
 	import ChatView from '#lib/kyce/ChatView.svelte';
 	import { kyceHref, kycePlace, type KycePlace } from '#lib/kyce/levels.ts';
 	import {
+		blockedReason,
+		canResume,
 		chatTitle,
 		itemLabel,
 		questionWithContext,
@@ -76,14 +78,7 @@
 
 	const running = $derived(new Set(Object.keys(kyce.live)));
 	const live = $derived(chatId ? kyce.live[chatId] : undefined);
-	const blocked = $derived.by(() => {
-		const s = kyce.state;
-		if (!s) return '';
-		if (s.adminStopped) return t('kyce.blocked.admin');
-		if (s.stopped) return t('kyce.blocked.stopped');
-		if (!s.models?.text?.name) return t('kyce.blocked.noModel');
-		return '';
-	});
+	const blocked = $derived(blockedReason(kyce.state));
 
 	let sending = false;
 	async function sendText(text: string): Promise<boolean> {
@@ -288,7 +283,7 @@
 	{#if blocked && place.view !== 'settings'}
 		<div class="notice-warn notice blocked" role="status">
 			<span>{blocked}</span>
-			{#if kyce.state?.stopped && !kyce.state?.adminStopped}
+			{#if canResume(kyce.state)}
 				<button type="button" class="btn" onclick={() => void setStopped(false)}
 					>{t('kyce.stop.resume')}</button
 				>

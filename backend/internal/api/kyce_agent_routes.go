@@ -180,6 +180,8 @@ func kyceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, kyce.ErrNotFound):
 		writeError(w, http.StatusNotFound, "kyce_not_found", err.Error())
+	case errors.Is(err, errKyceOff):
+		writeError(w, http.StatusConflict, "kyce_off", "an administrator switched Kyce off for this account")
 	case errors.Is(err, errKyceStopped):
 		writeError(w, http.StatusConflict, "kyce_stopped", "Kyce is stopped")
 	case errors.Is(err, errKyceBusy):
@@ -244,17 +246,20 @@ func (s *Server) registerKyce(mux *routeMux) {
 func (s *Server) kyceStateRoute(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	v := s.kyceApp()
-	own := false
+	own, off := false, false
 	if a, ok := v.Accounts[u.Name]; ok && a.Created.Equal(u.Created) {
-		own = a.Stopped
+		own, off = a.Stopped, a.Off
 	}
 	models := s.kyceModelsFor(u)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"stopped":      own,
 		"adminStopped": v.Stopped,
-		"models":       models,
-		"ready":        models.Text.Name != "" && !own && !v.Stopped,
-		"running":      s.kyceRunning(u),
+		// off: an administrator switched Kyce off for this account; the
+		// person cannot switch it on (PUT /kyce/stop leaves it).
+		"off":     off,
+		"models":  models,
+		"ready":   models.Text.Name != "" && !own && !off && !v.Stopped,
+		"running": s.kyceRunning(u),
 		"limits": map[string]any{
 			"memory": kyce.MemoryLimits["memory"], "user": kyce.MemoryLimits["user"],
 			"skills": kyce.SkillMax, "skillChars": kyce.SkillMaxChars, "schedules": kyce.ScheduleMax,
@@ -265,7 +270,8 @@ func (s *Server) kyceStateRoute(w http.ResponseWriter, r *http.Request) {
 
 // kyceStopRoute is PUT /api/v1/kyce/stop {"stopped": bool}: the person's
 // emergency stop. On, it ends the runs of the account and keeps new ones
-// and the schedules from starting until it is off again.
+// and the schedules from starting until it is off again. It never touches
+// the administrator's Off of the account.
 func (s *Server) kyceStopRoute(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	var in struct {

@@ -610,3 +610,110 @@ func TestKyceForgetAccount(t *testing.T) {
 	}
 	_ = auth.User{}
 }
+
+// An administrator switches Kyce off for one account (owner 09.12.2026):
+// its runs end, nothing starts, the state says why, the person's own stop
+// cannot switch it on, speech and the panels follow (kyceOn), Home
+// Assistant says it in words. Only an owner switches an owner.
+func TestKyceOffForAccount(t *testing.T) {
+	m := &fakeKyceModel{replies: []agent.Message{{Content: "WAIT"}}}
+	ts, _ := kyceTestServer(t, m)
+	s := ts.server
+	alex, _ := s.opts.Users.Get("alex")
+	_, body := ts.kyceReq("POST", "/api/v1/kyce/chats", map[string]string{"text": "Lange Aufgabe"})
+	var started kyceStarted
+	json.Unmarshal(body, &started)
+	if !s.servicesArea().kyceOn(alex) {
+		t.Fatal("kyceOn false before")
+	}
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/alex", map[string]any{"off": true}); res.StatusCode != 200 || !strings.Contains(string(b), `"off":true`) {
+		t.Fatalf("switch off: %d %s", res.StatusCode, b)
+	}
+	if v := ts.kyceWaitRun(started.Chat); v.Messages[len(v.Messages)-1].Status != "stopped" {
+		t.Fatalf("run not ended: %+v", v.Messages[len(v.Messages)-1])
+	}
+	if c, b := ts.kyceReq("POST", "/api/v1/kyce/chats", map[string]string{"text": "Hallo"}); c != http.StatusConflict || errorCode(t, b) != "kyce_off" {
+		t.Fatalf("started while off: %d %s", c, b)
+	}
+	if c, b := ts.kyceReq("POST", "/api/v1/kyce/chats/"+started.Chat+"/messages", map[string]string{"text": "Hallo"}); c != http.StatusConflict || errorCode(t, b) != "kyce_off" {
+		t.Fatalf("sent while off: %d %s", c, b)
+	}
+	state := func() map[string]any {
+		t.Helper()
+		_, b := ts.kyceReq("GET", "/api/v1/kyce/state", nil)
+		var v map[string]any
+		if json.Unmarshal(b, &v) != nil {
+			t.Fatalf("state: %s", b)
+		}
+		return v
+	}
+	if v := state(); v["off"] != true || v["ready"] != false || v["stopped"] != false {
+		t.Fatalf("state while off: %v", v)
+	}
+	// The person's stop switches only their own stop.
+	ts.kyceReq("PUT", "/api/v1/kyce/stop", map[string]bool{"stopped": true})
+	if c, b := ts.kyceReq("PUT", "/api/v1/kyce/stop", map[string]bool{"stopped": false}); c != 200 {
+		t.Fatalf("own stop: %d %s", c, b)
+	}
+	if v := state(); v["off"] != true || v["ready"] != false {
+		t.Fatalf("own stop cleared off: %v", v)
+	}
+	if !s.kyceOff(alex) || !s.kyceStopped(alex) {
+		t.Fatal("off not kept")
+	}
+	if s.servicesArea().kyceOn(alex) || !s.servicesArea().kyceApp(alex) {
+		t.Fatal("kyceOn true while off, or the program hidden")
+	}
+	if s.kyceChoice(alex, "calendar", kyceActRead) != "never" || s.kyceAllows(alex, "mail.search", false) {
+		t.Fatal("rights while off")
+	}
+	// The ceilings stay saved and shown.
+	if res, b := ts.request("GET", "/api/v1/kyce-app/accounts/alex", nil); res.StatusCode != 200 || !strings.Contains(string(b), `"mail":"read"`) {
+		t.Fatalf("view: %s", b)
+	}
+	// Speech follows kyceOn.
+	if res, b := ts.request("GET", "/api/v1/services/state", nil); res.StatusCode != 200 || !strings.Contains(string(b), `"kyce":false`) || !strings.Contains(string(b), `"kyceApp":true`) {
+		t.Fatalf("services: %s", b)
+	}
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/settings", map[string]any{"assist": "alex"}); res.StatusCode != 200 {
+		t.Fatalf("assist: %d %s", res.StatusCode, b)
+	}
+	if answer, _ := s.kyceAssist(context.Background(), "Hallo"); answer != "Kyce ist für dieses Konto ausgeschaltet." {
+		t.Fatalf("assist while off: %q", answer)
+	}
+	// Left out stays; false switches on again.
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/alex", map[string]any{"areas": map[string]string{}}); res.StatusCode != 200 || !strings.Contains(string(b), `"off":true`) {
+		t.Fatalf("off left out: %d %s", res.StatusCode, b)
+	}
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/alex", map[string]any{"off": false}); res.StatusCode != 200 || !strings.Contains(string(b), `"off":false`) {
+		t.Fatalf("switch on: %d %s", res.StatusCode, b)
+	}
+	if v := state(); v["off"] != false || v["ready"] != true || !s.servicesArea().kyceOn(alex) {
+		t.Fatalf("state after on: %v", v)
+	}
+	// The own stop and the NAS stop take kyceOn too.
+	ts.kyceReq("PUT", "/api/v1/kyce/stop", map[string]bool{"stopped": true})
+	if s.servicesArea().kyceOn(alex) {
+		t.Fatal("kyceOn true while stopped by the person")
+	}
+	ts.kyceReq("PUT", "/api/v1/kyce/stop", map[string]bool{"stopped": false})
+	ts.request("PUT", "/api/v1/kyce-app/settings", map[string]any{"stopped": true})
+	if s.servicesArea().kyceOn(alex) {
+		t.Fatal("kyceOn true while stopped for the NAS")
+	}
+	ts.request("PUT", "/api/v1/kyce-app/settings", map[string]any{"stopped": false})
+	// An administrator does not switch the owner, but a user.
+	admin := ts.signIn("chris", auth.RoleAdmin)
+	if res, b := ts.do(admin, "PUT", "/api/v1/kyce-app/accounts/alex", map[string]any{"off": true}); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("administrator switched the owner: %d %s", res.StatusCode, b)
+	}
+	if s.kyceOff(alex) {
+		t.Fatal("owner switched off by an administrator")
+	}
+	if _, err := ts.users.Create("gast", testPassword, auth.RoleUser); err != nil {
+		t.Fatal(err)
+	}
+	if res, b := ts.do(admin, "PUT", "/api/v1/kyce-app/accounts/gast", map[string]any{"off": true}); res.StatusCode != 200 || !strings.Contains(string(b), `"off":true`) {
+		t.Fatalf("administrator switched a user: %d %s", res.StatusCode, b)
+	}
+}

@@ -131,6 +131,9 @@ func (s *Server) kyceAssist(ctx context.Context, question string) (string, bool)
 	if !ok || u.Disabled {
 		return "Kyce für Home Assistant ist nicht erreichbar.", true
 	}
+	if s.kyceOff(u) {
+		return "Kyce ist für dieses Konto ausgeschaltet.", true
+	}
 	if s.kyceStopped(u) {
 		return "Kyce ist gerade angehalten.", true
 	}

@@ -6,6 +6,8 @@ import { i18n } from '#lib/i18n/index.svelte.ts';
 import { kyceHref, kycePlace, kyceUp } from '#lib/kyce/levels.ts';
 import {
 	applyEvent,
+	blockedReason,
+	canResume,
 	chatGroups,
 	chatTitle,
 	excerpt,
@@ -230,4 +232,22 @@ test('every level of the narrow view has its way up', () => {
 	expect(kyceUp(at('?chat=c1'))).toBe('/kyce');
 	expect(kyceUp(at(''))).toBe('/');
 	expect(kyceHref({ view: 'chat', chat: 'a b' })).toBe('/kyce?chat=a%20b');
+});
+
+test('why no question can be sent: off for the account first, only the own stop can be resumed', () => {
+	const model = { models: { text: { name: 'fake' } } };
+	expect(blockedReason(null)).toBe('');
+	expect(blockedReason(model)).toBe('');
+	expect(blockedReason({})).toContain('Sprachmodell');
+	expect(blockedReason({ ...model, stopped: true })).toContain('Du hast Kyce angehalten');
+	expect(blockedReason({ ...model, adminStopped: true, stopped: true })).toContain(
+		'auf diesem NAS',
+	);
+	const off = blockedReason({ ...model, off: true, stopped: true, adminStopped: true });
+	expect(off).toContain('Dein Administrator hat Kyce für dein Konto ausgeschaltet');
+	expect(blockedReason({ off: true })).toBe(off);
+	expect(canResume({ stopped: true })).toBe(true);
+	expect(canResume({ stopped: true, off: true })).toBe(false);
+	expect(canResume({ stopped: true, adminStopped: true })).toBe(false);
+	expect(canResume({ off: true })).toBe(false);
 });

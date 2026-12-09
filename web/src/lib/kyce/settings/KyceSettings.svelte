@@ -34,7 +34,11 @@
 	const summary = (id: Section): string | undefined => {
 		const s = kyce.state;
 		if (id !== 'general' || !s) return undefined;
-		return s.stopped || s.adminStopped ? t('kyce.stop.isStopped') : t('kyce.stop.isOn');
+		return s.off
+			? t('kyce.stop.isOff')
+			: s.stopped || s.adminStopped
+				? t('kyce.stop.isStopped')
+				: t('kyce.stop.isOn');
 	};
 </script>
 

@@ -159,6 +159,11 @@ type kyceAccountRights struct {
 	Person map[string]string `json:"person,omitempty"`
 	// Stopped is the person's emergency stop (PUT /api/v1/kyce/stop).
 	Stopped bool `json:"stopped,omitempty"`
+	// Off: an administrator switched Kyce off for this account (owner
+	// 09.12.2026: rights per single person). No runs, no schedules, no Home
+	// Assistant, no speech and no PIM tools over MCP; only an administrator
+	// switches it on again (kyceAccountRoute), never the person's stop.
+	Off bool `json:"off,omitempty"`
 }
 
 type kyceAppSettings struct {
@@ -322,6 +327,11 @@ func (s *Server) kyceChoice(u auth.User, areaID, action string) string {
 	}
 	var person map[string]string
 	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		// Kyce off for the account: nothing at all (also MCP's PIM tools).
+		// The ceilings stay saved for when it is on again.
+		if r.Off {
+			return "never"
+		}
 		person = r.Person
 	}
 	if s.kyceAdminDenies(u, areaID, action) {
@@ -455,6 +465,9 @@ type kyceAccountView struct {
 	// Admin: the account is an owner or administrator (the areas of the NAS
 	// exist only for them).
 	Admin bool `json:"admin"`
+	// Off: Kyce is switched off for the account (Areas keep the ceilings
+	// that apply once it is on again).
+	Off bool `json:"off"`
 }
 
 func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
@@ -462,8 +475,8 @@ func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
 	for _, a := range kyceAreas {
 		v.Areas[a.ID] = s.kyceCeiling(u, a.ID)
 	}
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) && r.Models != nil {
-		v.Own = true
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		v.Own, v.Off = r.Models != nil, r.Off
 	}
 	return v
 }
@@ -486,6 +499,8 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 			Areas  *map[string]kyceLevel `json:"areas"`
 			Models json.RawMessage       `json:"models"`
 			Shares *map[string]string    `json:"shares"`
+			// Off switches Kyce off (true) or on (false) for the account.
+			Off *bool `json:"off"`
 		}
 		if !readJSON(w, r, &body) {
 			return
@@ -538,11 +553,20 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 			if len(body.Models) > 0 {
 				cur.Models = models
 			}
+			if body.Off != nil {
+				cur.Off = *body.Off
+			}
 			v.Accounts[account.Name] = cur
 		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
 			return
+		}
+		if body.Off != nil && *body.Off {
+			n := s.kyceStopRuns(func(x *kyceRunState) bool { return x.account == account.Name })
+			slog.Info("Kyce switched off for an account", "account", account.Name, "by", currentUser(r).Name, "runs", n, "ip", remoteIP(r))
+		} else if body.Off != nil {
+			slog.Info("Kyce switched on for an account", "account", account.Name, "by", currentUser(r).Name, "ip", remoteIP(r))
 		}
 	}
 	writeJSON(w, http.StatusOK, s.kyceAccountView(account))

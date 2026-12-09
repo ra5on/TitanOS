@@ -134,6 +134,7 @@
 	"error.voice_off": "Voice input is switched off.",
 	"error.volume_not_mounted": "The volume is not mounted.",
 	"error.whatif_unavailable": "Playing this through is not possible right now.",
+	"error.kyce_off": "Your administrator has switched Kyce off for your account.",
 	"error.kyce_stopped": "Kyce is stopped (emergency stop). Switch it on again in the settings.",
 	"error.kyce_too_many": "Kyce is already working on several tasks for you. Wait until one is done.",
 	"error.kyce_no_volume": "No data volume for Kyce is mounted right now.",

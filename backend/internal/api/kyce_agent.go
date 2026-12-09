@@ -47,6 +47,7 @@ const (
 
 var (
 	errKyceStopped  = errors.New("kyce stopped")
+	errKyceOff      = errors.New("kyce off for this account")
 	errKyceBusy     = errors.New("kyce busy")
 	errKyceNoModel  = errors.New("kyce has no model")
 	errKyceNoVolume = errors.New("kyce has no volume")
@@ -329,14 +330,22 @@ func kyceThink(level string) any {
 // ---------- stops ----------
 
 // kyceStopped tells whether Kyce may not run for u now: the administrator
-// stopped it for the whole NAS, or the account's emergency stop is on.
+// stopped it for the whole NAS or switched it off for the account, or the
+// account's emergency stop is on.
 func (s *Server) kyceStopped(u auth.User) bool {
 	v := s.kyceApp()
 	if v.Stopped {
 		return true
 	}
 	r, ok := v.Accounts[u.Name]
-	return ok && r.Created.Equal(u.Created) && r.Stopped
+	return ok && r.Created.Equal(u.Created) && (r.Stopped || r.Off)
+}
+
+// kyceOff tells whether an administrator switched Kyce off for u (only an
+// administrator switches it on again; the person's stop is another switch).
+func (s *Server) kyceOff(u auth.User) bool {
+	r, ok := s.kyceApp().Accounts[u.Name]
+	return ok && r.Created.Equal(u.Created) && r.Off
 }
 
 // kyceStopRuns ends the runs that match.
@@ -394,6 +403,9 @@ type kyceStarted struct {
 
 // kyceStart records the question and starts the run in the background.
 func (s *Server) kyceStart(t kyceTask) (kyceStarted, error) {
+	if s.kyceOff(t.u) {
+		return kyceStarted{}, errKyceOff
+	}
 	if s.kyceStopped(t.u) {
 		return kyceStarted{}, errKyceStopped
 	}

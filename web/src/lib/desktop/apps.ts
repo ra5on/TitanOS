@@ -380,7 +380,9 @@ export const SYSTEM_APPS: SystemApp[] = [
 			{ href: '/kyce?settings=home', label: 'kyce.settings.title', icon: 'gear', match: [] },
 			{ href: '/settings/kyce', label: 'kyce.settings.nas', icon: 'gear', roles: ADMIN },
 		],
-		service: 'kyce',
+		// Shown also while stopped or switched off: the page says why
+		// ("kyce" itself is false then and hides the panels in other apps).
+		service: 'kyceApp',
 		kind: 'system',
 	},
 	{

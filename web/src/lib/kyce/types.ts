@@ -76,6 +76,8 @@ export type ModelChoice = { name?: string; context?: number; think?: string };
 export type KyceState = {
 	stopped?: boolean;
 	adminStopped?: boolean;
+	/** An administrator switched Kyce off for this account (only they switch it on). */
+	off?: boolean;
 	ready?: boolean;
 	models?: { text?: ModelChoice; image?: ModelChoice; video?: ModelChoice };
 	running?: Run[];

@@ -2,11 +2,11 @@
 // (each chat once, pinned first, a date to tell equal titles apart), the
 // live state of the runs from the event stream, the steps of a run as
 // short words ("Kalender gelesen") and the dates. Tested in
-// tests/lib/kyce-logic.test.ts.
+// tests/lib/kyce.test.ts.
 import { formatDate, formatDateTime, formatTime } from '../format.ts';
 import { t, tOr } from '../i18n/index.svelte.ts';
 import type { KyceEvent } from './stream.ts';
-import type { ChatInfo, Message, Run, SearchHit, Step } from './types.ts';
+import type { ChatInfo, KyceState, Message, Run, SearchHit, Step } from './types.ts';
 
 // ---------- dates ----------
 
@@ -443,4 +443,25 @@ export function questionWithContext(text: string, ctx: OpenContext | null): stri
 		return `- ${i.label ? i.label + ' ' : ''}${JSON.stringify(ref)}`;
 	});
 	return `${text}\n\n${t('kyce.ctx.preamble', { from: tOr('kyce.ctx.from.' + ctx.from, ctx.from || '-') })}\n${lines.join('\n')}`;
+}
+
+// ---------- why no question can be sent ----------
+
+/**
+ * Why Kyce takes no question now, in words ('' when it does): switched off
+ * for the account by an administrator, stopped for the whole NAS, stopped
+ * by the person, or no model chosen – the first that applies.
+ */
+export function blockedReason(s: KyceState | null | undefined): string {
+	if (!s) return '';
+	if (s.off) return t('kyce.blocked.off');
+	if (s.adminStopped) return t('kyce.blocked.admin');
+	if (s.stopped) return t('kyce.blocked.stopped');
+	if (!s.models?.text?.name) return t('kyce.blocked.noModel');
+	return '';
+}
+
+/** Whether the person can switch Kyce on again themselves (only their own stop). */
+export function canResume(s: KyceState | null | undefined): boolean {
+	return !!s?.stopped && !s.adminStopped && !s.off;
 }

@@ -54,19 +54,22 @@
 					<button
 						type="button"
 						class="btn btn-primary"
-						disabled={busy}
+						disabled={busy || cur.off}
 						onclick={() => void toggle(false)}>{t('kyce.stop.resume')}</button
 					>
 				{:else}
 					<button
 						type="button"
 						class="btn btn-danger"
-						disabled={busy}
+						disabled={busy || cur.off}
 						onclick={() => void toggle(true)}>{t('kyce.stop.stop')}</button
 					>
 				{/if}
 			</div>
 		</div>
+		{#if cur.off}
+			<p class="notice-warn">{t('kyce.blocked.off')}</p>
+		{/if}
 		{#if cur.adminStopped}
 			<p class="notice-warn">{t('kyce.stop.adminStopped')}</p>
 		{/if}

@@ -134,6 +134,7 @@
 	"error.voice_off": "Die Spracheingabe ist ausgeschaltet.",
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
 	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
+	"error.kyce_off": "Dein Administrator hat Kyce für dein Konto ausgeschaltet.",
 	"error.kyce_stopped": "Kyce ist angehalten (Not-Aus). Schalte es in den Einstellungen wieder ein.",
 	"error.kyce_too_many": "Kyce arbeitet schon an mehreren Aufträgen für dich. Warte, bis einer fertig ist.",
 	"error.kyce_no_volume": "Für Kyce ist gerade kein Daten-Volume eingebunden.",
