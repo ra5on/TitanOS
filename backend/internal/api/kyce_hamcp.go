@@ -1,6 +1,6 @@
 package api
 
-// Home Assistant over its own MCP server for Kyce (1.96, owner decision of
+// Home Assistant over its own MCP server for Kyce (1.97, owner decision of
 // 09.12.2026, in step with Kyce for Android 0.28.2; docs/KYCE.md "Home
 // Assistant über MCP"). A connection set to "MCP" (Settings.Via) gives
 // Kyce the tools of Home Assistant's integration "Model Context Protocol

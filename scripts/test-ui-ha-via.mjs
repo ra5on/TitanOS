@@ -1,4 +1,4 @@
-// How TitanOS reaches Home Assistant (1.96, owner decision of 9 Dec 2026):
+// How TitanOS reaches Home Assistant (1.97, owner decision of 9 Dec 2026):
 // Settings › Home Assistant against isolated fixtures. Settings without the
 // field show "API (Standard)"; choosing MCP stores via "mcp" and shows the
 // note; "Verbindung prüfen" reports the MCP way, and a 404 at /api/mcp is

@@ -51,7 +51,7 @@ type personalModelTool struct {
 	// (personal_agent_net.go). Everything else is account data for the
 	// internet rule.
 	Web, Public, Net bool
-	// Foreign (1.96): the result is content of another program, as from
+	// Foreign (1.97): the result is content of another program, as from
 	// Home Assistant's MCP server: it taints the run like mail or the web.
 	Foreign bool
 	read    func(ctx context.Context, u auth.User, args json.RawMessage) (string, error)

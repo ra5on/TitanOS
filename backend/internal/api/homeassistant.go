@@ -106,7 +106,7 @@ func (hass haArea) handleHACheck(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	// The way Kyce uses is checked (1.96): the MCP server of Home
+	// The way Kyce uses is checked (1.97): the MCP server of Home
 	// Assistant, or the REST API as before.
 	if ha.UsesMCP() {
 		status, err := ha.CheckMCP(ctx)
@@ -126,7 +126,7 @@ func (hass haArea) handleHACheck(w http.ResponseWriter, r *http.Request) {
 }
 
 // haCheckCodes name the cause of a failed check, so that the page can say
-// it in words (1.96); the message keeps the technical detail.
+// it in words (1.97); the message keeps the technical detail.
 var haCheckCodes = map[homeassistant.Problem]string{
 	homeassistant.ProblemMCPMissing:  "ha_mcp_missing",
 	homeassistant.ProblemToken:       "ha_token_refused",
@@ -511,7 +511,7 @@ func (hass haArea) haTools(user auth.User) []toolcatalog.Tool {
 }
 
 // haWayRefuses: Kyce never reaches a connection set to MCP through the
-// REST tools ha_* (1.96, never mixed silently); MCP clients of TitanOS and
+// REST tools ha_* (1.97, never mixed silently); MCP clients of TitanOS and
 // the rest of TitanOS keep using the API.
 func haWayRefuses(ctx context.Context, ha *homeassistant.Manager) error {
 	if kyceCall(ctx) && ha.UsesMCP() {

@@ -1,6 +1,6 @@
 package homeassistant
 
-// Home Assistant's own MCP server (1.96, owner decision of 09.12.2026, in
+// Home Assistant's own MCP server (1.97, owner decision of 09.12.2026, in
 // step with Kyce for Android 0.28.2): with Settings.Via "mcp" Kyce talks to
 // this connection through the integration "Model Context Protocol Server"
 // at <url>/api/mcp (Streamable HTTP, the same long-lived token as Bearer)

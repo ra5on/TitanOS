@@ -387,7 +387,7 @@ func (b *kyceBox) failedStep(t *personalModelTool, args json.RawMessage, err err
 }
 
 // serviceError names the service behind a failed tool: a call of Home
-// Assistant says which one, the cause and the technical detail (1.96);
+// Assistant says which one, the cause and the technical detail (1.97);
 // other errors stay as they are.
 func (b *kyceBox) serviceError(t *personalModelTool, args json.RawMessage, err error) error {
 	if kyceAreaOfCap(t.Cap) != "home" {

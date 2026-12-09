@@ -670,7 +670,7 @@ func (s *Server) kyceExecute(ctx context.Context, rs *kyceRunState, t kyceTask, 
 // kyceRunError is the German text for an error of a run. Only the model
 // server makes a run fail (a failing tool is a result for the model, which
 // names the service, see serviceError): it is named with the cause and the
-// technical detail (1.96), never a bare "connection interrupted".
+// technical detail (1.97), never a bare "connection interrupted".
 func kyceRunError(err error) string {
 	switch {
 	case errors.Is(err, kyce.ErrLoop):
