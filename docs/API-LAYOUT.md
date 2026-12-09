@@ -15,7 +15,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | account | `account.go`, `account_data.go`, `account_picture.go` | – | 3 |
 | activity | `activity.go` | `activityArea` | 1 |
 | admission | `admission.go` | – | 0 |
-| agent | `agent.go`, `agent_access.go`, `agent_actions.go`, `agent_assist.go`, `agent_cluster.go`, `agent_code.go`, `agent_docs.go`, `agent_env.go`, `agent_family54.go`, `agent_features.go`, `agent_foresight.go`, `agent_hamask.go`, `agent_initiative.go`, `agent_insight.go`, `agent_mail.go`, `agent_mcp.go`, `agent_media.go`, `agent_own.go`, `agent_pim.go`, `agent_pim_more.go`, `agent_pim_shared.go`, `agent_protect.go`, `agent_provider.go`, `agent_quick.go`, `agent_schedule.go`, `agent_settings.go`, `agent_snapshot.go`, `agent_tasks.go`, `agent_tools.go`, `agent_volume.go` | – | 0 |
+| agent | `agent.go`, `agent_access.go`, `agent_actions.go`, `agent_assist.go`, `agent_cluster.go`, `agent_code.go`, `agent_docs.go`, `agent_env.go`, `agent_family54.go`, `agent_features.go`, `agent_foresight.go`, `agent_hamask.go`, `agent_initiative.go`, `agent_insight.go`, `agent_mail.go`, `agent_mcp.go`, `agent_media.go`, `agent_own.go`, `agent_pim.go`, `agent_pim_more.go`, `agent_pim_shared.go`, `agent_protect.go`, `agent_provider.go`, `agent_quick.go`, `agent_schedule.go`, `agent_settings.go`, `agent_snapshot.go`, `agent_tasks.go`, `agent_tools.go` | – | 0 |
 | api | `api.go` | – | 1 |
 | app | `app_access.go`, `app_icon.go`, `app_proxy.go` | `appAccessArea`, `appIconArea`, `appProxyArea` | 4 |
 | appdevices | `appdevices.go` | `appsArea` | 1 |
@@ -55,7 +55,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | inprocess | `inprocess.go` | – | 0 |
 | intel | `intel_gpu.go` | `intelGucArea`, `uasQuirksArea` | 1 |
 | ipv64 | `ipv64.go`, `ipv64_area.go` | `ipv64Area` | 1 |
-| kyce | `kyce_app_api.go`, `kyce_app_approvals.go`, `kyce_app_assist.go`, `kyce_app_events.go`, `kyce_app_invite.go`, `kyce_app_manage.go`, `kyce_app_phone.go`, `kyce_app_rights.go`, `kyce_app_trash.go`, `kyce_app_watch.go` | `kyceArea`, `kyceManageArea` | 8 |
+| kyce | `kyce_agent.go`, `kyce_agent_routes.go`, `kyce_agent_schedule.go`, `kyce_agent_tools.go`, `kyce_app_approvals.go`, `kyce_app_assist.go`, `kyce_app_invite.go`, `kyce_app_rights.go`, `kyce_app_trash.go`, `kyce_layer.go` | `kyceArea` | 5 |
 | letsencrypt | `letsencrypt.go` | `ddnsArea`, `letsEncryptArea` | 1 |
 | lifecycle | `lifecycle.go` | – | 1 |
 | login | `login_accounts.go`, `login_appearance.go`, `login_device.go` | `loginLookArea` | 2 |
@@ -74,7 +74,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | operations | `operations.go` | `maintenanceArea`, `monitoringArea` | 1 |
 | order | `order_preferences.go` | – | 1 |
 | passkeys | `passkeys.go` | – | 1 |
-| personal | `personal_agent_facts.go`, `personal_agent_loop.go`, `personal_agent_net.go`, `personal_agent_proof.go`, `personal_agent_tools.go`, `personal_agent_web.go`, `personal_approvals.go`, `personal_backup.go`, `personal_cloud.go`, `personal_events.go`, `personal_injection.go`, `personal_insight.go`, `personal_mail_digest.go`, `personal_memory.go`, `personal_memory_rank.go`, `personal_monitor.go`, `personal_notes_tools.go`, `personal_pim_invite.go`, `personal_pim_mail.go`, `personal_pim_model.go`, `personal_pim_native.go`, `personal_pim_secret.go`, `personal_policy.go`, `personal_research.go`, `personal_run_journal.go`, `personal_run_settle.go`, `personal_search.go`, `personal_shares.go`, `personal_store.go`, `personal_task_notes.go`, `personal_tasks.go`, `personal_templates.go`, `personal_tuning.go`, `personal_unattended.go` | – | 2 |
+| personal | `personal_agent_facts.go`, `personal_agent_loop.go`, `personal_agent_net.go`, `personal_agent_proof.go`, `personal_agent_tools.go`, `personal_agent_web.go`, `personal_approvals.go`, `personal_backup.go`, `personal_cloud.go`, `personal_injection.go`, `personal_insight.go`, `personal_mail_digest.go`, `personal_memory_rank.go`, `personal_monitor.go`, `personal_notes_tools.go`, `personal_pim_invite.go`, `personal_pim_mail.go`, `personal_pim_model.go`, `personal_pim_native.go`, `personal_pim_secret.go`, `personal_policy.go`, `personal_research.go`, `personal_run_journal.go`, `personal_search.go`, `personal_shares.go`, `personal_store.go`, `personal_tuning.go`, `personal_unattended.go` | – | 2 |
 | pim | `pim_cache.go`, `pim_data.go`, `pim_live.go`, `pim_share.go` | `pimDataArea`, `pimLiveArea` | 5 |
 | plugins | `plugins.go` | `pluginsArea` | 1 |
 | power | `power_button.go`, `power_container.go` | `powerButtonArea` | 1 |

@@ -1,9 +1,8 @@
-// Opening Kyce with what the person is looking at (docs/KYCE-APP.md
-// "Von TitanOS zur Instanz"): the instance's own page after the app gate,
-// /?ctx=<base64url JSON>. The context names things only (ids, a label to
+// Opening Kyce with what the person is looking at (docs/KYCE.md): the
+// page /kyce?ctx=<base64url JSON>. The context names things only (ids, a label to
 // show); Kyce reads them itself through titand with the person's rights.
-import { api } from '#lib/api.ts';
-import type { Instance } from './kyce-app.ts';
+// The window of Kyce shows them above the question field and sends them
+// with the first question (lib/kyce/logic.ts questionWithContext).
 
 export type KyceItem = { kind: string; id: string; label?: string; ref?: Record<string, string> };
 export type KyceContext = {
@@ -21,7 +20,7 @@ function base64url(text: string): string {
 	return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** The page of the instance for a context ("/" without one). */
+/** The query for a context ("/" without one): "/?ctx=…". */
 export function kycePath(ctx?: KyceContext): string {
 	if (!ctx || (ctx.items.length === 0 && !ctx.text)) return '/';
 	const body = {
@@ -33,38 +32,20 @@ export function kycePath(ctx?: KyceContext): string {
 	return '/?ctx=' + base64url(JSON.stringify(body));
 }
 
-/** The account's own instance, or null without one. */
-export async function myKyce(): Promise<Instance | null> {
-	try {
-		const v = await api.get<{ instance?: Instance & { app?: string } }>('/kyce-app/mine/instance');
-		return v.instance ?? null;
-	} catch {
-		return null;
-	}
+/** The address of Kyce's window for a context; `send`: its text goes out at once. */
+export function kyceHrefFor(ctx?: KyceContext, send = false): string {
+	const query = kycePath(ctx).slice(1);
+	if (!query) return '/kyce?new=1';
+	return '/kyce' + query + (send && ctx?.text ? '&send=1' : '');
 }
 
-/** Opens Kyce in a tab of its own; false if the account has no running instance. */
-export async function openKyce(ctx?: KyceContext): Promise<boolean> {
-	// Opened at once (pop-up blockers), then pointed at the entry.
-	const tab = window.open('about:blank', '_blank');
-	const inst = await myKyce();
-	if (!inst?.app || inst.state !== 'running') {
-		tab?.close();
-		return false;
-	}
-	try {
-		const r = await api.post<{ url: string }>(
-			`/apps/${encodeURIComponent(inst.app)}/window?next=${encodeURIComponent(kycePath(ctx))}`,
-		);
-		if (!tab || !r?.url?.startsWith('https://')) {
-			tab?.close();
-			return false;
-		}
-		tab.opener = null;
-		tab.location.href = r.url;
-		return true;
-	} catch {
-		tab?.close();
-		return false;
-	}
+/**
+ * Opens the built-in Kyce with the context. The window itself says when
+ * Kyce cannot answer now (stopped, no model) and how to change that.
+ */
+export async function openKyce(ctx?: KyceContext, send = false): Promise<void> {
+	// Loaded here: open-program needs the SvelteKit runtime (kycePath is
+	// tested without it).
+	const { openInProgram } = await import('#lib/open-program.ts');
+	openInProgram(kyceHrefFor(ctx, send));
 }

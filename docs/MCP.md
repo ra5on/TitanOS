@@ -137,6 +137,11 @@ Administrators je Konto und Bereich (Benutzer › Konto › Kyce; ab Werk *Lesen
 für Mail, Kalender, Kontakte, Erinnerungen und Notizen) und darunter die Wahl
 der Person je Bereich und Tätigkeit (Lesen, Ändern, Senden, Löschen) unter
 Einstellungen › Kyce. Eine Kyce-Instanz muss dafür nicht installiert sein.
+Hat ein Administrator Kyce für das Konto ausgeschaltet (Benutzer › Konto ›
+Kyce, Schalter „Kyce für dieses Konto“, seit 1.94), lehnt TitanOS jedes
+PIM-Werkzeug des Kontos ab (`isError`, die Meldung nennt den Grund), gleich
+welche Obergrenzen gespeichert sind. Der Not-Aus der Person und der des NAS
+betreffen nur den eingebauten Kyce, nicht MCP.
 
 | Wahl | Über MCP |
 |---|---|
@@ -348,7 +353,8 @@ keine geheimen Routen, Rate-Limit und die stdio-Brücke gegen einen
 nachgebauten Server. Seit 1.93 (`mcp_pim_test.go`): Bereiche `pim:read` und
 `pim:write`, `_meta` und Annotationen jedes Werkzeugs, Kyce-Rechte über MCP
 (Obergrenze *Lesen*, *Nie*, *Nachfragen* mit und ohne `confirm`, *Auto*,
-Kopie im Kyce-Papierkorb beim Löschen) und der Pin in den Einstellungen.
+Kopie im Kyce-Papierkorb beim Löschen) und der Pin in den Einstellungen; seit
+1.94 Kyce für das Konto aus (abgelehnt, wieder an läuft).
 
 Nicht geprüft: echte Clients (Claude Desktop, Claude Code, mcp-remote) gegen
 ein echtes NAS, Windows-/macOS-Builds von `titanosctl` und das Verhalten von

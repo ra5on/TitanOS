@@ -22,7 +22,7 @@ func TestMCPPIMScope(t *testing.T) {
 		}
 	}
 	for name, meta := range mcpPIM {
-		if !kyceV1Tools[name] {
+		if !kyceLayerTools[name] {
 			t.Errorf("%s is not part of the Kyce interface v1", name)
 		}
 		if !slices.Contains([]string{"mail", "calendar", "contacts", "reminders", "notes"}, meta[0]) {
@@ -67,7 +67,7 @@ func TestMCPPIMToolsDecided(t *testing.T) {
 	}
 	for _, tool := range ts.server.personalModelTools(owner) {
 		area := kyceAreaOfCap(tool.Cap)
-		if !kyceV1Tools[tool.Name] || !slices.Contains([]string{"mail", "calendar", "contacts", "reminders", "notes"}, area) {
+		if !kyceLayerTools[tool.Name] || !slices.Contains([]string{"mail", "calendar", "contacts", "reminders", "notes"}, area) {
 			continue
 		}
 		meta, ok := mcpPIM[tool.Name]
@@ -263,5 +263,25 @@ func TestMCPSettingsSPKIAndPIM(t *testing.T) {
 	view.SPKI, view.Tools = "", nil
 	if res.StatusCode != 200 || json.Unmarshal(body, &view) != nil || view.SPKI != want || len(view.Tools) != 0 {
 		t.Fatalf("user: %d %s", res.StatusCode, body)
+	}
+}
+
+// Kyce switched off for the account by an administrator: no PIM tool over
+// MCP, with a reason of its own; on again, they work.
+func TestMCPPIMKyceOff(t *testing.T) {
+	ts, owner := mcpPIMServer(t)
+	token := ts.mcpToken("alex", "mcp", "pim:read", "pim:write")
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"off": true}); res.StatusCode != 200 {
+		t.Fatalf("off: %d %s", res.StatusCode, b)
+	}
+	if text, isErr, _ := ts.mcpCall(token, "calendar_search", map[string]any{"from": "2026-11-01", "to": "2026-12-01"}); !isErr || !strings.Contains(text, "switched Kyce off") {
+		t.Fatalf("search while off: %s", text)
+	}
+	if text, isErr, _ := ts.mcpCall(token, "contacts_create", map[string]any{"first": "Lu", "confirm": true}); !isErr || !strings.Contains(text, "switched Kyce off") {
+		t.Fatalf("create while off: %s", text)
+	}
+	ts.request("PUT", "/api/v1/kyce-app/accounts/"+owner.Name, map[string]any{"off": false})
+	if text, isErr, _ := ts.mcpCall(token, "calendar_search", map[string]any{"from": "2026-11-01", "to": "2026-12-01"}); isErr || !strings.Contains(text, "Zahnarzt") {
+		t.Fatalf("search after on: %s", text)
 	}
 }

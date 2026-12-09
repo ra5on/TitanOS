@@ -157,13 +157,13 @@ Was Home Assistant zurückgibt, sind Daten und nie Anweisungen. Ein Aufruf geht 
 
 ## Assist an Kyce
 
-Home Assistant kann Sprachbefehle an Kyce geben. TitanOS bietet dafür eine Schnittstelle, die die eingebaute **Ollama-Integration** von Home Assistant versteht, und reicht jede Frage an die Kyce-Instanz eines gewählten Kontos weiter (`docs/KYCE-APP.md`, „HA Assist“).
+Home Assistant kann Sprachbefehle an Kyce geben. TitanOS bietet dafür eine Schnittstelle, die die eingebaute **Ollama-Integration** von Home Assistant versteht, und reicht jede Frage an den eingebauten Kyce eines gewählten Kontos weiter (`docs/KYCE.md`, „Home Assistant“).
 
 - **Einrichten** unter *Einstellungen › Kyce › Home Assistant* (nur Administratoren): Konto wählen (ab Werk niemand), dann Adresse und Schlüssel anzeigen. Beides erscheint erst auf Klick. „Neuer Schlüssel“ fragt vorher, weil der alte sofort nicht mehr gilt.
 - **In Home Assistant:** Integration „Ollama“ mit dieser Adresse und dem Schlüssel einrichten und unter Sprachassistenten als Gesprächsagent wählen. Die Adresse antwortet auch über einfaches HTTP, weil die Integration ein eigenes Zertifikat oft nicht annimmt.
 - **Ohne Schlüssel kein Zugang:** Jede Anfrage braucht den Schlüssel; ein falscher oder fehlender ergibt 401.
 - **Rechte:** Was Kyce auf einen Sprachbefehl hin tut, folgt den Rechten des gewählten Kontos.
-- **Ohne laufende Instanz** sagt Assist in einem Satz, dass Kyce nicht antwortet. Einen Ersatz gibt es nicht.
+- **Antwort:** Kyce antwortet in ein bis drei Sätzen, höchstens nach 45 Sekunden. Was eine Bestätigung bräuchte, lehnt Kyce per Sprache ab. Ist Kyce angehalten, beschäftigt oder ohne Modell, sagt Assist das in einem Satz.
 - **Umstieg von 1.91:** War Assist beim alten KI-Agenten eingeschaltet, übernimmt TitanOS 1.92 beim ersten Start Konto und Schlüssel. Home Assistant braucht dann keinen neuen Schlüssel.
 
 ## Benachrichtigungen über die App

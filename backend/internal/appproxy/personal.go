@@ -26,7 +26,7 @@ type Personal struct {
 	Owner string
 	// Host is the app's address when it is not on 127.0.0.1: a Kyce
 	// instance sits on an internal Docker network that publishes no port,
-	// so the proxy dials its container address (docs/KYCE-APP.md).
+	// so the proxy dials its container address (docs/KYCE-APP.md, until 1.93).
 	Host string
 	// Strict leaves out what Nod needs and nothing else may have: no MCP
 	// answer on the name and no sign-in callback without the pass, so

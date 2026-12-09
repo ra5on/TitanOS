@@ -12,10 +12,10 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 )
 
-// Approvals of an instance (owner 07.12.2026: titand enforces them). A
-// change that needs the person ("always" in the plan) runs only with an
-// approval the person gave in TitanOS itself, signed in as themselves: the
-// instance can ask and wait, never approve. One approval is one change:
+// Approvals of Kyce (owner 07.12.2026: titand enforces them). A change
+// that needs the person runs only with an approval the person gave in
+// TitanOS itself, signed in as themselves: the run asks and waits
+// (kyceBox.approve), never approves. One approval is one change:
 // bound to account, tool, summary and arguments, used once, and gone after
 // kyceApprovalTTL. They live in RAM: a restart of titand asks again.
 
@@ -93,25 +93,6 @@ func (s *Server) kyceApprovalUse(u auth.User, id, tool, summary string, args jso
 	}
 	delete(st.approvals, id)
 	return true
-}
-
-// kyceApprovalState is GET …/v1/approvals/{id} for the instance: it waits
-// for the person with this.
-func (s *Server) kyceApprovalState(w http.ResponseWriter, r *http.Request, u auth.User) {
-	st := &s.kyceAppSt
-	st.mu.Lock()
-	s.kyceApprovalsPrune(time.Now())
-	a := st.approvals[r.PathValue("id")]
-	var v kyceApproval
-	if a != nil && a.Account == u.Name {
-		v = *a
-	}
-	st.mu.Unlock()
-	if v.ID == "" {
-		writeError(w, http.StatusNotFound, "not_found", "no such approval")
-		return
-	}
-	writeJSON(w, http.StatusOK, v)
 }
 
 // kyceApprovalsMine is GET /api/v1/kyce-app/approvals: the open approvals

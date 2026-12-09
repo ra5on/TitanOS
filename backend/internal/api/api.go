@@ -168,10 +168,6 @@ type Options struct {
 	// Firewall is the packet filter; nil makes one that is off.
 	Firewall *firewall.Manager
 	Notify   *notify.Manager
-	// KyceInstances are the tokens of the Kyce instances per account (nil: none).
-	KyceInstances KyceInstances
-	// KyceManage installs and runs the instances (nil: not available).
-	KyceManage KyceManager
 	// WebPush reaches subscribed browsers; nil makes one in RAM only.
 	WebPush *webpush.Manager
 	// WireGuard is the VPN server of the NAS; nil makes one that is off.
@@ -246,8 +242,8 @@ type Options struct {
 type Server struct {
 	personal  personalRuntime
 	kyceAppSt kyceAppState
-	kyceEv    kyceEvents
-	kyceWatch kyceWatches
+	// kyce is the built-in Kyce: stores, runs, approvals waited for.
+	kyce      kyceAgentState
 	opts      Options
 	sessions  *auth.Sessions
 	tokens    *auth.Tokens
@@ -434,14 +430,7 @@ func New(opts Options) *Server {
 			s.manual = toolcatalog.NewManual(manual)
 		}
 	}
-	if s.opts.Mail != nil {
-		// New mail reaches the Kyce instances through their event feed.
-		s.opts.Mail.Arrived = s.kyceOnMail
-	}
 	if s.opts.Notify != nil {
-		// 1.76: scheduled tasks of the personal Agent that start on messages.
-		// Kyce instances get them through their event feed.
-		s.opts.Notify.Events = s.kyceOnMessage
 		s.opts.Notify.SetPersonalDataDir(s.notifyDir)
 		if home := s.opts.SystemData; home != nil {
 			s.opts.Notify.SetPersonalDataHold(func() (func(), bool) { return home.Hold("notify") })
@@ -490,9 +479,7 @@ func New(opts Options) *Server {
 	s.registerTerminal(mux)
 	s.registerScripts(mux)
 	s.registerKyceApp(mux)
-	s.registerKyceAppPhone(mux)
-	s.registerKyceAppInstance(mux)
-	s.kyceManageArea().register(mux, s.guards())
+	s.registerKyce(mux)
 	s.registerMail(mux)
 	s.registerPIM(mux)
 	s.registerNotes(mux)

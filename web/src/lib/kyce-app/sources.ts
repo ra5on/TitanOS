@@ -1,7 +1,7 @@
 // What Mail, Calendar, Contacts, Files and Office hand to Kyce: references
 // (kind, id, a label to show, the fields that find it again), never the
 // content. Kyce reads the content itself through titand with the person's
-// rights (docs/KYCE-APP.md).
+// rights (docs/KYCE.md).
 import type { Message } from '#lib/tmail/types.ts';
 
 export type Source = { kind: string; id: string; label?: string; ref?: Record<string, string> };

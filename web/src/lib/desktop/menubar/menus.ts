@@ -484,9 +484,13 @@ const PROGRAMS: Record<string, Menu[]> = {
 			go('contacts.go.iphone', 'calendar.side.iphone', '/contacts/iphone'),
 		]),
 	],
-	// 1.92: Kyce, the app per account (docs/KYCE-APP.md).
+	// 1.94: Kyce, built into titand (docs/KYCE.md).
 	agent: [
-		menu('view', 'menubar.menu.view', [go('agent.go.kyce', 'desktop.app.kyce', '/settings/kyce')]),
+		menu('file', 'menubar.menu.file', [go('agent.new', 'kyce.newChat', '/kyce?new=1')]),
+		menu('view', 'menubar.menu.view', [
+			go('agent.go.chats', 'kyce.side.chats', '/kyce'),
+			go('agent.go.settings', 'kyce.settings.title', '/kyce?settings=home'),
+		]),
 	],
 	// 1.56: Notizen (docs/NOTIZEN.md); the page registers the commands.
 	notes: [
@@ -664,7 +668,7 @@ const DOCS: Record<string, string> = {
 	mail: 'TMAIL.md',
 	calendar: 'KALENDER.md',
 	contacts: 'KALENDER.md',
-	agent: 'KYCE-APP.md',
+	agent: 'KYCE.md',
 	notes: 'NOTIZEN.md',
 	appcenter: 'PLUGINS.md',
 	backup: 'REPLICATION.md',

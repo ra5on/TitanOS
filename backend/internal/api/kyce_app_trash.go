@@ -25,7 +25,7 @@ import (
 // an event, a contact or a reminder, titand keeps a copy of the object for
 // kyceTrashKeepFor, and the person can put it back in Settings › Kyce. No
 // copy, no delete. The copies lie with the private data of TitanOS
-// (.titanos/kyce-trash/<account>/), never in the instance's own folder.
+// (.titanos/kyce-trash/<account>/), next to Kyce's own data.
 
 const (
 	kyceTrashKeepFor = 30 * 24 * time.Hour

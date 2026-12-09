@@ -60,7 +60,7 @@ type template struct {
 		Category    string    `yaml:"category"`
 		Description localized `yaml:"description"`
 		// PerAccount marks an app that runs once per account instead of
-		// once per NAS (docs/KYCE-APP.md): "kyce" names its kind, true
+		// once per NAS (docs/KYCE.md): "kyce" names its kind, true
 		// takes the app's own name.
 		PerAccount yaml.Node `yaml:"perAccount"`
 	} `yaml:"x-titanos"`

@@ -18,6 +18,8 @@
 		models: Models;
 		shares: Record<string, string>;
 		admin: boolean;
+		/** Kyce switched off for the account (1.94, owner 09.12.2026). */
+		off?: boolean;
 	};
 	let { name }: { name: string } = $props();
 	let view = $state<View | null>(null),
@@ -47,12 +49,14 @@
 	});
 	const areas = $derived(catalog.filter((a) => !a.admin || view?.admin));
 	const summary = $derived(
-		view
-			? areas
-					.filter((a) => view!.areas[a.id] !== 'never')
-					.map((a) => areaLabel(a.id))
-					.join(' · ')
-			: '',
+		view?.off
+			? t('kyceapp.off.short')
+			: view
+				? areas
+						.filter((a) => view!.areas[a.id] !== 'never')
+						.map((a) => areaLabel(a.id))
+						.join(' · ')
+				: '',
 	);
 	async function save(change: Record<string, unknown>) {
 		busy = true;
@@ -80,86 +84,111 @@
 {#if view}
 	<Expander icon="sparkle" title={t('kyceapp.rights')} {summary} bind:open>
 		<div class="rights">
-			<p class="muted">{t('kyceapp.rights.intro')}</p>
-			{#each areas as a (a.id)}
-				<div class="line">
-					<span class="name">{areaLabel(a.id)}</span>
-					<Segments
-						compact
-						label={areaLabel(a.id)}
-						options={levels(a)}
-						value={view.areas[a.id] ?? a.default}
-						disabled={busy}
-						onchange={(l) => void save({ areas: { ...view!.areas, [a.id]: l } })}
-					/>
-				</div>
-				{#if a.write && view.areas[a.id] === 'write'}
-					{#each actionsOf(a) as act (act)}
-						<label class="line sub">
-							<input
-								type="checkbox"
-								class="switch"
-								role="switch"
-								checked={view.areas[a.id + ':' + act] !== 'never'}
-								disabled={busy}
-								onchange={(e) => {
-									const next = { ...view!.areas };
-									if (e.currentTarget.checked) delete next[a.id + ':' + act];
-									else next[a.id + ':' + act] = 'never';
-									void save({ areas: next });
-								}}
-							/>
-							<span>{t(('kyceapp.action.' + act) as 'kyceapp.action.read')}</span>
-						</label>
-					{/each}
-				{/if}
-			{/each}
-
-			{#if shareNames.length}
-				<h4>{t('kyceapp.shares')}</h4>
-				<p class="muted">{t('kyceapp.shares.intro')}</p>
-				{#each shareNames as share (share)}
-					{@const key = 'share/' + share}
-					<label class="line">
-						<span class="name">{share}</span>
-						<select
-							class="field"
-							value={view.shares[key] ?? 'read'}
-							disabled={busy}
-							onchange={(e) => {
-								const next = { ...view!.shares, [key]: e.currentTarget.value };
-								if (next[key] === 'read') delete next[key];
-								void save({ shares: next });
-							}}
-						>
-							{#each shareLevels as l (l)}
-								<option value={l}>{t(('kyceapp.share.' + l) as 'kyceapp.share.read')}</option>
-							{/each}
-						</select>
-					</label>
-				{/each}
-			{/if}
-
-			<label class="line own">
+			<label class="line own top">
 				<input
 					type="checkbox"
 					class="switch"
 					role="switch"
-					checked={view.own}
+					checked={!view.off}
 					disabled={busy}
-					onchange={(e) =>
-						void save({ models: e.currentTarget.checked ? (view!.models ?? emptyModels()) : null })}
+					onchange={(e) => void save({ off: !e.currentTarget.checked })}
 				/>
 				<span class="text"
-					><span class="name">{t('kyceapp.ownModels')}</span><span class="muted"
-						>{t('kyceapp.ownModels.note')}</span
+					><span class="name">{t('kyceapp.off')}</span><span class="muted"
+						>{view.off ? t('kyceapp.off.offText') : t('kyceapp.off.on')}</span
 					></span
 				>
 			</label>
-			{#if view.own}
-				<KyceModels value={view.models} disabled={busy} onsave={(m) => void save({ models: m })} />
+			{#if view.off}
+				{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+			{:else}
+				<p class="muted">{t('kyceapp.rights.intro')}</p>
+				{#each areas as a (a.id)}
+					<div class="line">
+						<span class="name">{areaLabel(a.id)}</span>
+						<Segments
+							compact
+							label={areaLabel(a.id)}
+							options={levels(a)}
+							value={view.areas[a.id] ?? a.default}
+							disabled={busy}
+							onchange={(l) => void save({ areas: { ...view!.areas, [a.id]: l } })}
+						/>
+					</div>
+					{#if a.write && view.areas[a.id] === 'write'}
+						{#each actionsOf(a) as act (act)}
+							<label class="line sub">
+								<input
+									type="checkbox"
+									class="switch"
+									role="switch"
+									checked={view.areas[a.id + ':' + act] !== 'never'}
+									disabled={busy}
+									onchange={(e) => {
+										const next = { ...view!.areas };
+										if (e.currentTarget.checked) delete next[a.id + ':' + act];
+										else next[a.id + ':' + act] = 'never';
+										void save({ areas: next });
+									}}
+								/>
+								<span>{t(('kyceapp.action.' + act) as 'kyceapp.action.read')}</span>
+							</label>
+						{/each}
+					{/if}
+				{/each}
+
+				{#if shareNames.length}
+					<h4>{t('kyceapp.shares')}</h4>
+					<p class="muted">{t('kyceapp.shares.intro')}</p>
+					{#each shareNames as share (share)}
+						{@const key = 'share/' + share}
+						<label class="line">
+							<span class="name">{share}</span>
+							<select
+								class="field"
+								value={view.shares[key] ?? 'read'}
+								disabled={busy}
+								onchange={(e) => {
+									const next = { ...view!.shares, [key]: e.currentTarget.value };
+									if (next[key] === 'read') delete next[key];
+									void save({ shares: next });
+								}}
+							>
+								{#each shareLevels as l (l)}
+									<option value={l}>{t(('kyceapp.share.' + l) as 'kyceapp.share.read')}</option>
+								{/each}
+							</select>
+						</label>
+					{/each}
+				{/if}
+
+				<label class="line own">
+					<input
+						type="checkbox"
+						class="switch"
+						role="switch"
+						checked={view.own}
+						disabled={busy}
+						onchange={(e) =>
+							void save({
+								models: e.currentTarget.checked ? (view!.models ?? emptyModels()) : null,
+							})}
+					/>
+					<span class="text"
+						><span class="name">{t('kyceapp.ownModels')}</span><span class="muted"
+							>{t('kyceapp.ownModels.note')}</span
+						></span
+					>
+				</label>
+				{#if view.own}
+					<KyceModels
+						value={view.models}
+						disabled={busy}
+						onsave={(m) => void save({ models: m })}
+					/>
+				{/if}
+				{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 			{/if}
-			{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 		</div>
 	</Expander>
 {/if}
@@ -189,8 +218,14 @@
 	.own {
 		justify-content: flex-start;
 		align-items: flex-start;
+		flex-wrap: nowrap;
 		cursor: pointer;
 		margin-top: var(--space-2);
+	}
+	.own.top {
+		margin-top: 0;
+		padding-bottom: var(--space-2);
+		border-bottom: 1px solid var(--border);
 	}
 	.text {
 		display: grid;

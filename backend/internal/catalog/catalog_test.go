@@ -340,8 +340,9 @@ func TestSourcesNeverReachLoopback(t *testing.T) {
 }
 
 // TestKyceCatalogPerAccount: x-titanos.perAccount names the kind of an app
-// that runs once per account ("kyce" or true for its own name), and only
-// the official source gives its image.
+// that runs once per account ("kyce" or true for its own name); such an
+// app is never installed for the whole NAS (since 1.94 Kyce is built into
+// titand; the entry of an older catalog stays uninstallable).
 func TestKyceCatalogPerAccount(t *testing.T) {
 	const digest = "ghcr.io/ra5on/kyce-server@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	files := map[string]string{
@@ -362,18 +363,7 @@ func TestKyceCatalogPerAccount(t *testing.T) {
 		t.Errorf("perAccount = %v", kinds)
 	}
 	m := NewManager(nil)
-	if _, ok := m.PerAccountImage("kyce"); ok {
-		t.Error("an image before the official source was fetched")
-	}
-	// The same app in a source the administrator added gives nothing.
-	m.states["custom"] = &state{apps: apps}
-	if _, ok := m.PerAccountImage("kyce"); ok {
-		t.Error("an image from a source of the administrator")
-	}
 	m.states[BuiltinID] = &state{apps: apps}
-	if image, ok := m.PerAccountImage("kyce"); !ok || image != digest {
-		t.Errorf("PerAccountImage = %q, %v", image, ok)
-	}
 	// Never installed for the whole NAS: the App Center gets no compose file.
 	if _, err := m.Compose(BuiltinID, "kyce"); !errors.Is(err, ErrPerAccount) {
 		t.Errorf("Compose of a per-account app: %v", err)

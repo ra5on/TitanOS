@@ -44,7 +44,7 @@ const keywords: Record<string, string> = {
 	services:
 		'dienste services docker vm vms virtuelle maschinen lxc container ausschalten abschalten aus off',
 	mcp: 'mcp model context protocol ki ai claude desktop code client clients agent llm werkzeuge tools',
-	kyce: 'kyce ki agent assistent ai instanz instance modell model ollama konten benutzer rechte permissions mail dateien kalender kontakte',
+	kyce: 'kyce ki agent assistent ai modell model ollama home assistant not-aus emergency stop konten benutzer rechte permissions',
 	proxy:
 		'proxy reverse https name namen domain mdns avahi app apps adresse address docker zertifikat certificate automatisch automatic webui zertifizierungsstelle certificate authority ca installieren install',
 	viewer:

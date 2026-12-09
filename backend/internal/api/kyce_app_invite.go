@@ -64,7 +64,7 @@ func (s *Server) kyceInviteModelTool(u auth.User) *personalModelTool {
 			if err != nil {
 				return personalPlanned{}, err
 			}
-			if kyceInstanceCall(ctx) && s.kyceChoice(u, "mail", kyceActSend) == "never" {
+			if kyceCall(ctx) && s.kyceChoice(u, "mail", kyceActSend) == "never" {
 				return personalPlanned{}, errKyceDenied
 			}
 			p, _, _, err := s.invitePlan(ctx, u, a.request())

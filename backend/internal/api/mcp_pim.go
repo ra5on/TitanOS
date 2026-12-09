@@ -69,7 +69,7 @@ func (s *Server) mcpPIMLayer(u auth.User) []*personalModelTool {
 	var box *agentToolbox
 	out := []*personalModelTool{}
 	for _, t := range all {
-		if _, ok := mcpPIM[t.Name]; !ok || !kyceV1Tools[t.Name] {
+		if _, ok := mcpPIM[t.Name]; !ok || !kyceLayerTools[t.Name] {
 			continue
 		}
 		if t.into != nil {
@@ -147,6 +147,9 @@ func (s *Server) mcpPIMTool(t *personalModelTool) mcpTool {
 
 // mcpPIMRun applies the Kyce rights of the account to one call and runs it.
 func (s *Server) mcpPIMRun(ctx context.Context, u auth.User, t *personalModelTool, area, act string, args json.RawMessage, confirmed bool) (string, int, error) {
+	if s.kyceOff(u) {
+		return "", http.StatusForbidden, toolcatalog.Errorf("%s is not allowed for this account: an administrator switched Kyce off for it (Users › account › Kyce). / Für dieses Konto nicht erlaubt: Ein Administrator hat Kyce für das Konto ausgeschaltet (Benutzer › Konto › Kyce).", t.Name)
+	}
 	if s.mcpPIMDenied(u, t, area, act) {
 		return "", http.StatusForbidden, toolcatalog.Errorf("%s is not allowed for this account: the administrator or the person set %s to never (Settings › Kyce). / Für dieses Konto nicht erlaubt: Administrator oder Person haben „Nie“ gewählt (Einstellungen › Kyce).", t.Name, area+":"+act)
 	}

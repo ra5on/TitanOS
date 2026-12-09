@@ -1448,12 +1448,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/homeassistant', k: 'ha.mqttInterval', kind: 'sub', in: ['ha.mqtt'] },
 	{ p: '/settings/homeassistant', k: 'ha.accountLabel', kind: 'sub', in: ['ha.mqtt'] },
 	{ p: '/settings/homeassistant', k: 'ha.release', kind: 'row', id: 'release' },
-	{ p: '/settings/kyce', k: 'kyceapp.instance.mine', kind: 'group', id: 'kyce-instance' },
-	{ p: '/settings/kyce', k: 'kyceapp.instance.mine', kind: 'row', in: ['kyceapp.instance.mine'] },
-	{ p: '/settings/kyce', k: 'kyceapp.approvals', kind: 'group', id: 'kyce-approvals' },
-	{ p: '/settings/kyce', k: 'kyceapp.mine', kind: 'group', id: 'kyce-mine' },
-	{ p: '/settings/kyce', k: 'kyceapp.trash', kind: 'group', id: 'kyce-trash' },
-	{ p: '/settings/kyce', k: 'kyceapp.instances', kind: 'group', id: 'kyce-instances', admin: true },
+	{ p: '/settings/kyce', k: 'kyceapp.nasStop', kind: 'group', id: 'kyce-nas-stop', admin: true },
 	{ p: '/settings/kyce', k: 'kyceapp.assist', kind: 'group', id: 'kyce-assist', admin: true },
 	{
 		p: '/settings/kyce',

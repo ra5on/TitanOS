@@ -28,6 +28,8 @@ func (s *Server) Start(ctx context.Context) error {
 	s.startAppVPN()
 	// 1.13: the reminders of events, planned from the store (RAM only).
 	s.startReminders()
+	// Kyce: the schedules of the accounts.
+	s.startKyceScheduler()
 	return errors.Join(errs...)
 }
 

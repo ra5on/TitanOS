@@ -125,7 +125,7 @@ Wer einen Knoten verwaltet, kann alle verwalten. Wer einen Knoten übernimmt, al
 
 ## Kyce im Cluster
 
-Kyce-Instanzen laufen je Knoten. Verwaltung, Rechte und die Schnittstelle der Instanz gelten nur auf dem Knoten, auf dem die Instanz läuft (`clusterLocal`); über den Cluster geht nichts davon. Den geteilten KI-Agenten über das Modell des Admin-Knotens (PLAN 47) gibt es mit dem eingebauten KI-Agenten seit 1.92 nicht mehr. Einzelheiten: [Kyce als App je Konto](KYCE-APP.md).
+Kyce läuft je Knoten in titand. Chats, Gedächtnis, Skills, Zeitpläne, Rechte und Freigaben gelten nur auf dem Knoten, an dem die Person angemeldet ist (`clusterLocal`); über den Cluster geht nichts davon. Den geteilten KI-Agenten über das Modell des Admin-Knotens (PLAN 47) gibt es seit 1.92 nicht mehr. Einzelheiten: [Kyce](KYCE.md).
 
 ## Backups zwischen Knoten
 

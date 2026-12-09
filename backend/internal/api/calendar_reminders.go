@@ -85,10 +85,7 @@ type reminderDeps struct {
 	prefs  func(user string) reminderPrefs
 	hidden func(user string) []string
 	push   func(user string, r firedReminder)
-	// fired is told of every reminder that comes due, whatever the
-	// account chose for hints and pushes (the event feed of Kyce).
-	fired func(user string, r firedReminder)
-	now   func() time.Time
+	now    func() time.Time
 	// available: the calendars' volume is there (nil: ask the store).
 	available func() bool
 }
@@ -353,8 +350,8 @@ func (c *calendarReminders) fire() {
 				}
 				c.fired[user] = list
 			}
-			if (prefs.push && d.push != nil) || d.fired != nil {
-				pushes = append(pushes, out{user, r, prefs.push && d.push != nil})
+			if prefs.push && d.push != nil {
+				pushes = append(pushes, out{user, r, true})
 			}
 		}
 		if i == len(plan) {
@@ -367,9 +364,6 @@ func (c *calendarReminders) fire() {
 	for _, p := range pushes {
 		if p.push {
 			d.push(p.user, p.r)
-		}
-		if d.fired != nil {
-			d.fired(p.user, p.r)
 		}
 	}
 }
@@ -468,7 +462,7 @@ func (s *Server) startReminders() {
 	if s.opts.PIM == nil {
 		return
 	}
-	d := &reminderDeps{store: s.opts.PIM, now: time.Now, prefs: s.reminderPrefsOf, hidden: s.pimDataArea().hiddenCalendars, fired: s.kyceOnReminder}
+	d := &reminderDeps{store: s.opts.PIM, now: time.Now, prefs: s.reminderPrefsOf, hidden: s.pimDataArea().hiddenCalendars}
 	d.users = func() []string {
 		if s.opts.Users == nil {
 			return nil

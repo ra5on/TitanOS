@@ -375,13 +375,13 @@ Entscheidungen des Inhabers vom 29.11.2026 (PLAN 133): „dass ich einen Kalende
 
 ## Kyce und Home Assistant
 
-Kurzfassung; Einzelheiten in `docs/KYCE-APP.md`. Der eingebaute KI-Agent ist mit 1.92 entfernt.
+Kurzfassung; Einzelheiten in `docs/KYCE.md`. Kyce ist seit 1.94 wieder in titand eingebaut.
 
-- **Programme:** Ist Kyce für das Konto installiert, öffnen Kalender und Kontakte Kyce neben der Ansicht (⋯-Menü, Befehle `calendar.agent` und `contacts.agent`), mit der aktuellen Auswahl als Kontext. Die Unterhaltung führt die Kyce-Instanz. Mit einer echten Instanz noch nicht geprüft.
-- **Werkzeuge** (`calendar_list`, `calendar_search`, `calendar_free`, `calendar_create`, `calendar_update`, `calendar_delete`, `calendar_invite`, `contacts_search`, `contacts_duplicates`, `contacts_create`, `contacts_update`, `contacts_delete`, `tasks_*`) gibt es nur über `/api/v1/kyce-app/v1/` für das eigene Konto der Instanz, nicht im MCP-Katalog.
+- **Programme:** Ist für das Konto ein Modell gewählt, öffnen Kalender und Kontakte Kyce (⋯-Menü, Befehle `calendar.agent` und `contacts.agent`), mit der aktuellen Auswahl als Kontext.
+- **Werkzeuge** (`calendar_list`, `calendar_search`, `calendar_free`, `calendar_create`, `calendar_update`, `calendar_delete`, `calendar_invite`, `contacts_search`, `contacts_duplicates`, `contacts_create`, `contacts_update`, `contacts_delete`, `tasks_*`) nutzt der eingebaute Kyce für das eigene Konto; Kyce für Android erreicht sie über MCP (`pim:read`/`pim:write`, `docs/MCP.md`).
 - **Rechte:** Bereiche Kalender, Kontakte und Erinnerungen mit Obergrenze des Administrators und eigener Wahl je Tätigkeit (Auto, Nachfragen, Nie; ab Werk Auto für Lesen und Ändern, Nachfragen für Senden und Löschen). `calendar_invite` braucht zum Senden zusätzlich „Mail: Schreiben“.
 - **Löschen:** Bevor Kyce einen Termin, Kontakt oder eine Erinnerung löscht, legt titand eine Kopie unter `.titanos/kyce-trash/<konto>/` ab (30 Tage, höchstens 500 je Konto); ohne Kopie keine Löschung. Zurückholen unter Einstellungen › Kyce › „Von Kyce gelöscht“; dabei prüft TitanOS die Rechte am Kalender, an der Liste oder am Adressbuch erneut und überschreibt nichts, was inzwischen neu angelegt oder geändert wurde.
-- **Home Assistant (Assist)** geht an die Kyce-Instanz eines gewählten Kontos; was sie aus Kalender und Kontakten liest, folgt den Rechten dieses Kontos (`docs/HOME-ASSISTANT.md`).
+- **Home Assistant (Assist)** geht an Kyce eines gewählten Kontos; was sie aus Kalender und Kontakten liest, folgt den Rechten dieses Kontos (`docs/HOME-ASSISTANT.md`).
 - Die gelernten Adressen von T-Mail erreicht kein Werkzeug.
 
 ## Sicherheit

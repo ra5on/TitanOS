@@ -4,7 +4,7 @@
 
 Eigenes E-Mail-Programm in TitanOS (PLAN §81, Inhaber 13.11. „Eigenes T-Mail“, Fragerunde 16.11.2026). Dieses Dokument ist der Vertrag zwischen Backend (`backend/internal/tmail`, `backend/internal/api/tmail*.go`) und Oberfläche (`web/src/routes/mail/`, `web/src/lib/tmail*`). Abweichungen werden hier eingetragen, bevor sie gebaut werden. Was das Backend genauer festgelegt oder geändert hat, steht im Abschnitt „Festlegungen des Backends“ (17.11.2026); er geht den Zeilen darüber vor.
 
-Wie Kyce mit Mail arbeitet (Werkzeuge, Rechte, Freigaben), steht in [Kyce als App je Konto](KYCE-APP.md).
+Wie Kyce mit Mail arbeitet (Werkzeuge, Rechte, Freigaben), steht in [Kyce](KYCE.md).
 
 ## Umfang der ersten Fassung (Entscheidungen des Inhabers)
 

@@ -1,9 +1,10 @@
 package api
 
-// Kyce as an app per account (docs/KYCE-APP.md, owner 07.12.2026): an
-// administrator sets for every account and area what its Kyce may at most
-// (never, read, read and write), and which models of the NAS it uses.
-// titand applies the ceiling on every call of the instance. Below it the
+// The rights of Kyce per account (docs/KYCE.md, owner 07.12.2026; built
+// into titand again since 1.94): an administrator sets for every account
+// and area what its Kyce may at most (never, read, read and write), and
+// which models of the NAS it uses. titand applies the ceiling on every
+// call of a tool. Below it the
 // person chooses per area: auto (default: what is allowed runs at once,
 // owner 07.12.2026 "Agent heißt, er macht es, ohne jedes Mal zu fragen"),
 // ask (a change runs only after the person approved it in TitanOS) or
@@ -68,6 +69,9 @@ var kyceAreas = []kyceArea{
 	{ID: "home", Admin: true, Default: kyceNever, Write: true},
 	{ID: "nas.view", Admin: true, Default: kyceNever},
 	{ID: "nas.control", Admin: true, Default: kyceNever, Write: true},
+	// Kyce's own memory, skills and schedules (docs/KYCE-AGENT-SPEC.md):
+	// reading and changing auto, deleting ask (kyceChoice).
+	{ID: "agent", Default: kyceWrite, Write: true},
 }
 
 func kyceAreaByID(id string) (kyceArea, bool) {
@@ -80,8 +84,8 @@ func kyceAreaByID(id string) (kyceArea, bool) {
 }
 
 // kyceAreaOfCap is the area of a capability of the tool layer
-// (personalAgentCaps); "" means the instance never gets it from titand
-// (the manual, the rules of the old agent). Search, pages, weather and
+// (personalAgentCaps); "" means Kyce never gets it (the rules of the old
+// agent). Search, pages, weather and
 // football go through titand: the container has no internet of its own.
 func kyceAreaOfCap(capID string) string {
 	switch {
@@ -153,6 +157,13 @@ type kyceAccountRights struct {
 	// Person are the choices of the person per area: auto, ask, never
 	// (missing: auto). Only the person sets them (kyceMineRoute).
 	Person map[string]string `json:"person,omitempty"`
+	// Stopped is the person's emergency stop (PUT /api/v1/kyce/stop).
+	Stopped bool `json:"stopped,omitempty"`
+	// Off: an administrator switched Kyce off for this account (owner
+	// 09.12.2026: rights per single person). No runs, no schedules, no Home
+	// Assistant, no speech and no PIM tools over MCP; only an administrator
+	// switches it on again (kyceAccountRoute), never the person's stop.
+	Off bool `json:"off,omitempty"`
 }
 
 type kyceAppSettings struct {
@@ -164,6 +175,9 @@ type kyceAppSettings struct {
 	// integration (Authorization: Bearer); made when an account is chosen.
 	AssistKey string                       `json:"assistKey,omitempty"`
 	Accounts  map[string]kyceAccountRights `json:"accounts,omitempty"`
+	// Stopped is the administrator's stop for the whole NAS: no runs, no
+	// schedules, no Home Assistant answers until it is off again.
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 type kyceAppState struct {
@@ -313,6 +327,11 @@ func (s *Server) kyceChoice(u auth.User, areaID, action string) string {
 	}
 	var person map[string]string
 	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		// Kyce off for the account: nothing at all (also MCP's PIM tools).
+		// The ceilings stay saved for when it is on again.
+		if r.Off {
+			return "never"
+		}
 		person = r.Person
 	}
 	if s.kyceAdminDenies(u, areaID, action) {
@@ -348,13 +367,13 @@ func (s *Server) kyceAdminDenies(u auth.User, areaID, action string) bool {
 	return false
 }
 
-// kyceToolAllowed tells whether the instance may use the tool at all.
+// kyceToolAllowed tells whether Kyce may use the tool at all.
 func (s *Server) kyceToolAllowed(u auth.User, t *personalModelTool) bool {
 	area := kyceAreaOfCap(t.Cap)
 	return area != "" && s.kyceChoice(u, area, kyceToolAction(t)) != "never"
 }
 
-// kyceAllows tells whether the instance of an account may read through a
+// kyceAllows tells whether the Kyce of an account may read through a
 // capability (change: write in its area).
 func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
 	area := kyceAreaOfCap(capID)
@@ -394,6 +413,8 @@ func (s *Server) kyceAppSettingsRoute(w http.ResponseWriter, r *http.Request) {
 			Assist *string     `json:"assist"`
 			// NewAssistKey makes a new key; the old one stops working.
 			NewAssistKey bool `json:"newAssistKey"`
+			// Stopped stops Kyce on the whole NAS (and ends its runs).
+			Stopped *bool `json:"stopped"`
 		}
 		if !readJSON(w, r, &body) {
 			return
@@ -418,13 +439,20 @@ func (s *Server) kyceAppSettingsRoute(w http.ResponseWriter, r *http.Request) {
 			if v.Assist != "" && (v.AssistKey == "" || body.NewAssistKey) {
 				v.AssistKey = newAssistKey()
 			}
+			if body.Stopped != nil {
+				v.Stopped = *body.Stopped
+			}
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
 			return
 		}
+		if body.Stopped != nil && *body.Stopped {
+			n := s.kyceStopRuns(func(*kyceRunState) bool { return true })
+			slog.Info("Kyce stopped on the whole NAS", "by", currentUser(r).Name, "runs", n, "ip", remoteIP(r))
+		}
 	}
 	v := s.kyceApp()
-	writeJSON(w, http.StatusOK, map[string]any{"models": v.Models, "assist": v.Assist, "assistKey": v.AssistKey, "assistPath": assistPrefix, "areas": kyceAreas})
+	writeJSON(w, http.StatusOK, map[string]any{"models": v.Models, "assist": v.Assist, "assistKey": v.AssistKey, "assistPath": assistPrefix, "areas": kyceAreas, "stopped": v.Stopped})
 }
 
 type kyceAccountView struct {
@@ -437,6 +465,9 @@ type kyceAccountView struct {
 	// Admin: the account is an owner or administrator (the areas of the NAS
 	// exist only for them).
 	Admin bool `json:"admin"`
+	// Off: Kyce is switched off for the account (Areas keep the ceilings
+	// that apply once it is on again).
+	Off bool `json:"off"`
 }
 
 func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
@@ -444,8 +475,8 @@ func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
 	for _, a := range kyceAreas {
 		v.Areas[a.ID] = s.kyceCeiling(u, a.ID)
 	}
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) && r.Models != nil {
-		v.Own = true
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+		v.Own, v.Off = r.Models != nil, r.Off
 	}
 	return v
 }
@@ -468,6 +499,8 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 			Areas  *map[string]kyceLevel `json:"areas"`
 			Models json.RawMessage       `json:"models"`
 			Shares *map[string]string    `json:"shares"`
+			// Off switches Kyce off (true) or on (false) for the account.
+			Off *bool `json:"off"`
 		}
 		if !readJSON(w, r, &body) {
 			return
@@ -520,11 +553,20 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 			if len(body.Models) > 0 {
 				cur.Models = models
 			}
+			if body.Off != nil {
+				cur.Off = *body.Off
+			}
 			v.Accounts[account.Name] = cur
 		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
 			return
+		}
+		if body.Off != nil && *body.Off {
+			n := s.kyceStopRuns(func(x *kyceRunState) bool { return x.account == account.Name })
+			slog.Info("Kyce switched off for an account", "account", account.Name, "by", currentUser(r).Name, "runs", n, "ip", remoteIP(r))
+		} else if body.Off != nil {
+			slog.Info("Kyce switched on for an account", "account", account.Name, "by", currentUser(r).Name, "ip", remoteIP(r))
 		}
 	}
 	writeJSON(w, http.StatusOK, s.kyceAccountView(account))
@@ -613,8 +655,7 @@ type kyceAreaChoices struct {
 }
 
 // kyceChoicesOf is what u's Kyce does per area and kind of action, with
-// the ceiling above it: for the person's page and for the instance (the
-// phone shows it when it runs through TitanOS).
+// the ceiling above it, for the person's page.
 func (s *Server) kyceChoicesOf(u auth.User) []kyceAreaChoices {
 	out := []kyceAreaChoices{}
 	for _, a := range kyceAreas {
@@ -635,21 +676,22 @@ func (s *Server) kyceChoicesOf(u auth.User) []kyceAreaChoices {
 // for the administrator's choice. Empty without the app.
 func (s *Server) kyceOllamaModels(w http.ResponseWriter, r *http.Request) {
 	out := []agent.Model{}
-	if s.personal.localModel != nil {
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-		if list, err := s.personal.localModel.InstalledModels(ctx); err == nil {
-			out = list
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	reached := false
+	if src := s.kyceModels(ctx); src != nil {
+		if list, err := src.Models(ctx); err == nil {
+			out, reached = list, true
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": out, "ollama": s.personal.localModel != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"models": out, "ollama": reached})
 }
 
 // kyceFromTitanOS lets a change of the person's choices or approvals through
-// only from a page of TitanOS itself. The instance's own UI runs on
-// kyce-<id>.<nas>: same site as TitanOS, so the session cookie (SameSite)
-// would go along with a request its script sends, and a container could
-// approve its own change or turn "ask" back into "auto". Browsers send
+// only from a page of TitanOS itself. Apps of the app proxy run on
+// <app>.<nas>: same site as TitanOS, so the session cookie (SameSite)
+// would go along with a request their script sends, and a container could
+// approve a change of Kyce or turn "ask" back into "auto". Browsers send
 // Origin with every POST and PUT; it must name the host the request went
 // to, and Sec-Fetch-Site, where sent, must say same-origin.
 func kyceFromTitanOS(next http.HandlerFunc) http.HandlerFunc {
