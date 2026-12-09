@@ -22,6 +22,8 @@
 		'docker:write': 'api.scope.dockerWrite',
 		'vms:read': 'api.scope.vmsRead',
 		'vms:write': 'api.scope.vmsWrite',
+		'pim:read': 'api.scope.pimRead',
+		'pim:write': 'api.scope.pimWrite',
 		mcp: 'api.scope.mcp',
 	};
 	let tokens = $state<Token[]>([]),

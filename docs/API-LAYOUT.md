@@ -60,7 +60,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | lifecycle | `lifecycle.go` | – | 1 |
 | login | `login_accounts.go`, `login_appearance.go`, `login_device.go` | `loginLookArea` | 2 |
 | lxc | `lxc.go` | `lxcArea` | 1 |
-| mcp | `mcp.go`, `mcp_tools.go` | – | 2 |
+| mcp | `mcp.go`, `mcp_pim.go`, `mcp_tools.go` | – | 3 |
 | media | `media.go` | `mediaArea` | 0 |
 | memory | `memory_policy.go` | `memoryArea` | 0 |
 | monitoring | `monitoring_export.go` | – | 0 |

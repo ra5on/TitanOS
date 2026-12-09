@@ -1505,6 +1505,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/mcp', k: 'mcp.callsToday', kind: 'row', in: ['mcp.status'], admin: true },
 	{ p: '/settings/mcp', k: 'mcp.tokens', kind: 'row', in: ['mcp.status'] },
 	{ p: '/settings/mcp', k: 'mcp.endpoint', kind: 'row', in: ['mcp.status'] },
+	{ p: '/settings/mcp', k: 'mcp.spki', kind: 'row', in: ['mcp.status'] },
 	{ p: '/settings/mcp', k: 'mcp.connect', kind: 'group', id: 'mcp-connect' },
 	{ p: '/settings/mcp', k: 'mcp.tools', kind: 'group', id: 'mcp-tools', admin: true },
 	{ p: '/settings/mcp', k: 'mcp.recent', kind: 'group', id: 'mcp-recent', admin: true },

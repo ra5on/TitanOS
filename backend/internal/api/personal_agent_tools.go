@@ -452,31 +452,47 @@ func (s *Server) personalPIMModelTools(u auth.User) []*personalModelTool {
 			}
 		} else {
 			mt.Change = true
-			mt.plan = func(ctx context.Context, u auth.User, prompt string, args json.RawMessage) (personalPlanned, error) {
-				b := s.personalPIMBox(u)
-				t := b.tools[lt.name]
-				en := personalEnglishOf(prompt)
-				chat := &agent.Chat{Entries: []agent.Entry{{Role: "user", Content: prompt}}}
-				p := agent.Prepared{Tool: lt.name, Args: args}
-				mode, err := t.prepare(ctx, chat, lt.name, args, &p)
-				if err != nil {
-					return personalPlanned{}, err
-				}
-				planned := personalPlanned{Summary: p.Summary, Args: p.Args, Always: mode == agent.ModeAsk, English: en, Destroy: p.Level == toolcatalog.LevelDestroy}
-				if lt.name == "mail_send" {
-					planned.Warn = s.personalMailRecipientWarn(ctx, u, args)
-				}
-				return planned, nil
-			}
-			mt.do = func(ctx context.Context, u auth.User, planned personalPlanned) (string, error) {
-				b := s.personalPIMBox(u)
-				res, err := b.tools[lt.name].own(ctx, nil, planned.Args)
-				return res.Text, err
-			}
+			mt.plan, mt.do = s.personalPIMPlan(lt.name), s.personalPIMDo(lt.name)
 		}
 		out = append(out, mt)
 	}
 	return out
+}
+
+// personalPIMPlan checks a change of a PIM tool of the toolbox and words
+// it, read-only (the etag goes into the arguments).
+func (s *Server) personalPIMPlan(name string) func(ctx context.Context, u auth.User, prompt string, args json.RawMessage) (personalPlanned, error) {
+	return func(ctx context.Context, u auth.User, prompt string, args json.RawMessage) (personalPlanned, error) {
+		b := s.personalPIMBox(u)
+		t := b.tools[name]
+		if t == nil || t.prepare == nil {
+			return personalPlanned{}, toolcatalog.Errorf("%s is not available right now", name)
+		}
+		en := personalEnglishOf(prompt)
+		chat := &agent.Chat{Entries: []agent.Entry{{Role: "user", Content: prompt}}}
+		p := agent.Prepared{Tool: name, Args: args}
+		mode, err := t.prepare(ctx, chat, name, args, &p)
+		if err != nil {
+			return personalPlanned{}, err
+		}
+		planned := personalPlanned{Summary: p.Summary, Args: p.Args, Always: mode == agent.ModeAsk, English: en, Destroy: p.Level == toolcatalog.LevelDestroy}
+		if name == "mail_send" {
+			planned.Warn = s.personalMailRecipientWarn(ctx, u, args)
+		}
+		return planned, nil
+	}
+}
+
+// personalPIMDo runs a planned change of a PIM tool of the toolbox.
+func (s *Server) personalPIMDo(name string) func(ctx context.Context, u auth.User, planned personalPlanned) (string, error) {
+	return func(ctx context.Context, u auth.User, planned personalPlanned) (string, error) {
+		t := s.personalPIMBox(u).tools[name]
+		if t == nil {
+			return "", toolcatalog.Errorf("%s is not available right now", name)
+		}
+		res, err := t.own(ctx, nil, planned.Args)
+		return res.Text, err
+	}
 }
 
 func personalEventCreateSchema() map[string]any {

@@ -6,6 +6,8 @@ export type MCPStatus = {
 	path: string;
 	protocolVersions: string[];
 	scope: string;
+	/** SHA-256 of the public key of the certificate served here, base64url (1.93). */
+	spki?: string;
 };
 
 /** Stands in for the secret in snippets until a token was just created. */
