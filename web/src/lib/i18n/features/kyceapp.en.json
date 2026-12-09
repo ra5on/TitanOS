@@ -94,7 +94,6 @@
 	"kyceapp.nasStop.stop": "Stop Kyce for everyone",
 	"kyceapp.nasStop.resume": "Switch Kyce back on for everyone",
 	"kyceapp.panel.about": "Your question is about:",
-	"kyceapp.panel.nothing": "Nothing selected. Kyce answers your question anyway.",
 	"kyceapp.panel.placeholder": "What should Kyce do with it?",
 	"kyceapp.panel.ask": "Ask",
 	"kyceapp.panel.open": "Open in Kyce",
