@@ -6,6 +6,8 @@
 	// window one level at a time, kept in the address (lib/kyce/levels.ts);
 	// every level has its way back. Live over GET /kyce/events: the answer
 	// streams in, steps and approval cards appear as they come.
+	// 1.95: "Projekte" and "Zeitpläne" as own places at the foot of the side
+	// column, above the settings (owner 09.12.2026).
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -16,10 +18,11 @@
 	import Icon from '#lib/components/Icon.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
+	import { api } from '#lib/api.ts';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
 	import ChatList from '#lib/kyce/ChatList.svelte';
 	import ChatView from '#lib/kyce/ChatView.svelte';
-	import { kyceHref, kycePlace, type KycePlace } from '#lib/kyce/levels.ts';
+	import { kyceHref, kycePlace, kyceUp, scheduleBack, type KycePlace } from '#lib/kyce/levels.ts';
 	import {
 		blockedReason,
 		canResume,
@@ -29,6 +32,12 @@
 		readContext,
 		type OpenContext,
 	} from '#lib/kyce/logic.ts';
+	import ProjectEdit from '#lib/kyce/projects/ProjectEdit.svelte';
+	import ProjectsPane from '#lib/kyce/projects/ProjectsPane.svelte';
+	import ProjectView from '#lib/kyce/projects/ProjectView.svelte';
+	import ScheduleDetail from '#lib/kyce/schedules/ScheduleDetail.svelte';
+	import ScheduleForm from '#lib/kyce/schedules/ScheduleForm.svelte';
+	import SchedulesPane from '#lib/kyce/schedules/SchedulesPane.svelte';
 	import KyceSettings from '#lib/kyce/settings/KyceSettings.svelte';
 	import {
 		deleteChat,
@@ -41,7 +50,7 @@
 		startKyce,
 		stopChat,
 	} from '#lib/kyce/store.svelte.ts';
-	import type { ChatInfo } from '#lib/kyce/types.ts';
+	import type { ChatInfo, Project } from '#lib/kyce/types.ts';
 	import Confirm from '#lib/nvr/Confirm.svelte';
 
 	const place = $derived<KycePlace>(kycePlace(page.url));
@@ -50,6 +59,11 @@
 	const columns = $derived(!compact);
 	const level = $derived<FrameLevel>(place.view === 'list' ? 'side' : 'content');
 	const chatId = $derived(place.view === 'chat' ? place.chat : '');
+	// The project of a new chat (?new=1&project=…), sent with its first question.
+	const newProject = $derived(place.view === 'new' ? (place.project ?? '') : '');
+	const inProjects = $derived(place.view === 'projects' || place.view === 'project');
+	const inSchedules = $derived(place.view === 'schedules' || place.view === 'schedule');
+	const pageView = $derived(inProjects || inSchedules);
 
 	onMount(() => startKyce());
 
@@ -86,7 +100,7 @@
 		sending = true;
 		sendError = '';
 		try {
-			const id = await send(questionWithContext(text, ctx), chatId);
+			const id = await send(questionWithContext(text, ctx), chatId, newProject);
 			ctx = null;
 			draft = '';
 			if (id && id !== chatId)
@@ -162,15 +176,41 @@
 		return info;
 	});
 	const sectionTitle = (s: string) => t(('kyce.settings.' + s) as 'kyce.settings.memory');
-	const title = $derived(
-		place.view === 'settings'
-			? place.section === 'home'
-				? t('kyce.settings.title')
-				: sectionTitle(place.section)
-			: place.view === 'chat'
-				? chatTitle(openInfo)
-				: t('desktop.app.kyce'),
-	);
+	const title = $derived.by(() => {
+		switch (place.view) {
+			case 'settings':
+				return place.section === 'home' ? t('kyce.settings.title') : sectionTitle(place.section);
+			case 'chat':
+				return chatTitle(openInfo);
+			case 'projects':
+				return t('kyce.projects.title');
+			case 'project':
+				if (!place.project) return t('kyce.projects.new');
+				if (place.edit) return t('kyce.projects.editTitle');
+				return projectName || t('kyce.projects.untitled');
+			case 'schedules':
+				return t('kyce.schedules.title');
+			case 'schedule':
+				if (place.schedule === 'new') return t('kyce.schedules.add');
+				return place.edit ? t('kyce.schedules.edit') : t('kyce.schedules.untitled');
+		}
+		return t('desktop.app.kyce');
+	});
+	// The name of the level one up, for the back button of the projects and schedules.
+	const upLabel = $derived.by(() => {
+		const up = kycePlace(new URL(kyceUp(page.url), page.url.origin));
+		switch (up.view) {
+			case 'project':
+				return projectName || t('kyce.back.project');
+			case 'projects':
+				return t('kyce.back.projects');
+			case 'schedules':
+				return t('kyce.back.schedules');
+			case 'schedule':
+				return t('kyce.back.schedule');
+		}
+		return t('kyce.back.chats');
+	});
 	// The way back of the content's bar: settings always, a chat in the narrow view.
 	const back = $derived.by((): { href: string; label: string } | null => {
 		if (place.view === 'settings')
@@ -180,11 +220,50 @@
 						label: t('kyce.back.chats'),
 					}
 				: { href: '/kyce?settings=home', label: t('kyce.back.settings') };
+		if (pageView) {
+			// The list of projects or schedules is a page of the side column like
+			// the settings: wide, it goes back to the chats only in the narrow view.
+			if ((place.view === 'projects' || place.view === 'schedules') && columns) return null;
+			return { href: kyceUp(page.url), label: upLabel };
+		}
+		if (place.view === 'new' && place.project)
+			return { href: kyceUp(page.url), label: projectName || t('kyce.back.project') };
 		if (!columns && !phone && place.view !== 'list')
 			return { href: '/kyce', label: t('kyce.back.chats') };
 		return null;
 	});
 	const openRunning = $derived(!!live || !!openInfo?.running);
+
+	// The name of the project the place is about (title, chip of a new chat,
+	// the chip of a project's chat).
+	const aboutProject = $derived(
+		place.view === 'project' || place.view === 'new' || place.view === 'schedule'
+			? (place.project ?? '')
+			: place.view === 'chat'
+				? (openInfo?.project ?? '')
+				: '',
+	);
+	let project = $state<Project | null>(null);
+	$effect(() => {
+		const id = aboutProject;
+		if (!id) return;
+		let gone = false;
+		untrack(() => {
+			if (project?.id !== id) project = null;
+		});
+		api.get<Project>('/kyce/projects/' + encodeURIComponent(id)).then(
+			(p) => {
+				if (!gone) project = p;
+			},
+			() => {
+				if (!gone) project = null;
+			},
+		);
+		return () => (gone = true);
+	});
+	const projectName = $derived(
+		aboutProject && project?.id === aboutProject ? (project.name ?? '') : '',
+	);
 </script>
 
 <PageHead {title} />
@@ -221,7 +300,28 @@
 	/>
 {/snippet}
 
+{#snippet footLink(
+	folded: boolean,
+	href: string,
+	icon: 'gear' | 'checklist' | 'clock',
+	label: string,
+	on: boolean,
+)}
+	<a
+		class="side-link"
+		class:icon={folded}
+		class:on
+		{href}
+		title={folded ? label : undefined}
+		aria-label={folded ? label : undefined}
+		aria-current={on ? 'page' : undefined}
+		><Icon name={icon} size={17} />{#if !folded}<span>{label}</span>{/if}</a
+	>
+{/snippet}
+
 {#snippet foot(folded: boolean)}
+	{@render footLink(folded, '/kyce?projects=1', 'checklist', t('kyce.projects.title'), inProjects)}
+	{@render footLink(folded, '/kyce?schedules=1', 'clock', t('kyce.schedules.title'), inSchedules)}
 	<a
 		class="side-link"
 		class:icon={folded}
@@ -238,7 +338,7 @@
 	{#if back}
 		<a class="btn back" href={back.href}><Icon name="chevronLeft" size={16} />{back.label}</a>
 	{/if}
-	{#if place.view === 'settings'}<strong class="bar-title">{title}</strong>{/if}
+	{#if place.view === 'settings' || pageView}<strong class="bar-title">{title}</strong>{/if}
 	<span class="grow"></span>
 	{#if place.view === 'chat' && openInfo}
 		<Dropdown label={t('kyce.chat.menu', { title: chatTitle(openInfo) })} icon="more" align="right">
@@ -305,6 +405,16 @@
 			>
 		</div>
 	{/if}
+	{#if (newProject || openInfo?.project) && projectName}
+		<div class="ctx" role="group" aria-label={t('kyce.projects.chipHint')}>
+			<a class="chip project-chip" href={kyceHref({ view: 'project', project: aboutProject })}
+				><Icon name="checklist" size={14} /><span
+					>{t('kyce.projects.chip', { name: projectName })}</span
+				></a
+			>
+			{#if newProject}<span class="ctx-title">{t('kyce.projects.chipHint')}</span>{/if}
+		</div>
+	{/if}
 	{#if sendError}<p class="notice-error send-error" role="alert">{sendError}</p>{/if}
 {/snippet}
 
@@ -327,11 +437,60 @@
 		: undefined}
 >
 	{#if place.view === 'settings'}
-		<KyceSettings
-			section={place.section}
-			wanted={page.url.searchParams.get('approval') ?? ''}
-			onopenchat={(id) => void goto(kyceHref({ view: 'chat', chat: id }))}
-		/>
+		<KyceSettings section={place.section} wanted={page.url.searchParams.get('approval') ?? ''} />
+	{:else if place.view === 'projects'}
+		<div class="kyce-page"><ProjectsPane limit={kyce.state?.limits?.projects} /></div>
+	{:else if place.view === 'project' && (place.edit || !place.project)}
+		{@const id = place.project}
+		<div class="kyce-page">
+			<ProjectEdit
+				{id}
+				backHref={id ? kyceHref({ view: 'project', project: id }) : '/kyce?projects=1'}
+				onsaved={(p) => void goto(kyceHref({ view: 'project', project: p.id }), { replace: true })}
+				ondeleted={() => void goto('/kyce?projects=1', { replace: true })}
+			/>
+		</div>
+	{:else if place.view === 'project'}
+		<div class="kyce-page">
+			<ProjectView
+				id={place.project}
+				chats={kyce.chats}
+				maxFiles={kyce.state?.limits?.projectFiles}
+			/>
+		</div>
+	{:else if place.view === 'schedules'}
+		<div class="kyce-page"><SchedulesPane limit={kyce.state?.limits?.schedules} /></div>
+	{:else if place.view === 'schedule' && (place.edit || place.schedule === 'new')}
+		{@const where = place}
+		<div class="kyce-page">
+			<ScheduleForm
+				id={where.schedule}
+				project={where.project}
+				backHref={where.schedule === 'new'
+					? scheduleBack(where)
+					: kyceHref({ ...where, edit: false })}
+				onsaved={(s) =>
+					void goto(
+						kyceHref({
+							view: 'schedule',
+							schedule: s.id,
+							...(where.project ? { project: where.project } : {}),
+						}),
+						{ replace: true },
+					)}
+			/>
+		</div>
+	{:else if place.view === 'schedule'}
+		{@const where = place}
+		<div class="kyce-page">
+			<ScheduleDetail
+				id={where.schedule}
+				project={where.project}
+				backHref={scheduleBack(where)}
+				onopenchat={(id) => void goto(kyceHref({ view: 'chat', chat: id }))}
+				ongone={() => void goto(scheduleBack(where), { replace: true })}
+			/>
+		</div>
 	{:else}
 		<ChatView
 			chat={chatId ? (kyce.chat?.id === chatId ? kyce.chat : null) : null}
@@ -500,6 +659,31 @@
 		font: inherit;
 		font-size: var(--text-sm);
 		cursor: pointer;
+	}
+	.project-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		max-width: 100%;
+		color: inherit;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+	.kyce-page {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-4);
+		width: 100%;
+		max-width: 52rem;
+		margin: 0 auto;
+		padding: var(--space-4);
+		box-sizing: border-box;
+		min-width: 0;
+	}
+	@media (max-width: 619px) {
+		.kyce-page {
+			padding: var(--space-3);
+		}
 	}
 	.send-error {
 		margin: 0;

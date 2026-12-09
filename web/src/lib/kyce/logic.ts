@@ -308,6 +308,7 @@ const AREAS: [RegExp, string][] = [
 	[/^skill_/, 'skills'],
 	[/^chat_search$/, 'chats'],
 	[/^schedule$/, 'schedules'],
+	[/^project$/, 'projects'],
 	[/^delegate$/, 'delegate'],
 	[/^notify$/, 'notify'],
 	[/^tools_load$/, 'tools'],
@@ -327,6 +328,14 @@ export function stepKind(name: string, args?: unknown): 'read' | 'write' | 'dele
 		args && typeof args === 'object' && typeof (args as { action?: unknown }).action === 'string'
 			? (args as { action: string }).action
 			: '';
+	// 1.95: the project tool names its operation `op` (as Kyce for Android).
+	if (name === 'project') {
+		const op =
+			args && typeof args === 'object' && typeof (args as { op?: unknown }).op === 'string'
+				? (args as { op: string }).op
+				: '';
+		return op === 'list' ? 'read' : op === 'remove' ? 'delete' : 'write';
+	}
 	if (['memory', 'skill_manage', 'schedule'].includes(name)) {
 		if (/^(list|view|read|get)$/.test(action)) return 'read';
 		if (/^(delete|remove)$/.test(action)) return 'delete';

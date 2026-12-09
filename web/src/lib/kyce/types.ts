@@ -39,6 +39,8 @@ export type ChatInfo = {
 	updated?: string;
 	messages?: number;
 	schedule?: string;
+	/** 1.95: the project the chat belongs to. */
+	project?: string;
 	pinned?: boolean;
 	running?: boolean;
 };
@@ -87,6 +89,9 @@ export type KyceState = {
 		skills?: number;
 		skillChars?: number;
 		schedules?: number;
+		projects?: number;
+		projectItems?: number;
+		projectFiles?: number;
 		question?: number;
 		title?: number;
 	};
@@ -120,6 +125,33 @@ export type Schedule = {
 	runs?: number;
 	error?: string;
 	line?: string;
+	/** 1.95: the parts of the rhythm (the page writes the words). */
+	form?: import('./schedule.ts').WhenForm;
+	project?: string;
+	projectName?: string;
+};
+
+export type ProjectItem = { id: string; text?: string; done?: boolean; at?: string; by?: string };
+export type ProjectFile = {
+	id: string;
+	root?: string;
+	path?: string;
+	name?: string;
+	size?: number;
+	added?: string;
+};
+export type Project = {
+	id: string;
+	name?: string;
+	color?: string;
+	notes?: string;
+	items?: ProjectItem[];
+	files?: ProjectFile[];
+	created?: string;
+	updated?: string;
+	/** Points not done yet, schedules of the project (titand counts them). */
+	open?: number;
+	schedules?: number;
 };
 
 export type Approval = {
