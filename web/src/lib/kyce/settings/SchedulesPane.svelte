@@ -196,7 +196,12 @@
 							<strong class="name">{s.title || s.prompt || t('kyce.schedules.untitled')}</strong>
 							{#if s.paused}<span class="chip">{t('kyce.schedules.paused')}</span>{/if}
 						</div>
-						{#if s.line || s.when}<p class="line">{s.line || s.when}</p>{/if}
+						<!-- `line` is the summary for the model (id, ISO time); the page shows the
+						     expression and the skills itself. -->
+						{#if s.when}<p class="line">{s.when}</p>{/if}
+						{#if s.skills?.length}<p class="skills-of">
+								{t('kyce.schedules.withSkills', { list: s.skills.join(', ') })}
+							</p>{/if}
 						{#if s.prompt && s.title}<p class="prompt">{s.prompt}</p>{/if}
 						<p class="meta">
 							{#if !s.paused && longDate(s.next)}<span
@@ -206,7 +211,9 @@
 									>{t('kyce.schedules.last', { date: longDate(s.last) })}</span
 								>{/if}
 							{#if typeof s.runs === 'number' && s.runs > 0}<span
-									>{t('kyce.schedules.runs', { n: String(s.runs) })}</span
+									>{s.runs === 1
+										? t('kyce.schedules.runsOne')
+										: t('kyce.schedules.runs', { n: String(s.runs) })}</span
 								>{/if}
 						</p>
 						{#if s.error}<p class="notice-error small">{s.error}</p>{/if}
@@ -350,6 +357,10 @@
 	}
 	.line {
 		font-family: var(--font-mono);
+		font-size: var(--text-sm);
+		overflow-wrap: anywhere;
+	}
+	.skills-of {
 		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
 	}

@@ -4,7 +4,7 @@
 // after a gap everything is read anew.
 import { api } from '../api.ts';
 import { apiErrorText } from '../i18n/index.svelte.ts';
-import { applyEvent, liveFrom, uniqueChats, type LiveRun } from './logic.ts';
+import { applyEvent, liveFrom, runEnded, uniqueChats, type LiveRun } from './logic.ts';
 import { watchKyce, type KyceEvent, type StreamState } from './stream.ts';
 import type { Chat, ChatInfo, KyceState } from './types.ts';
 
@@ -60,6 +60,10 @@ export async function openChat(id: string): Promise<void> {
 		if (c.live?.run) {
 			const had = kyce.live[id];
 			if (!had || had.run !== c.live.run) kyce.live[id] = liveFrom({ ...c.live, chat: id });
+		} else if (kyce.live[id] && runEnded(c, kyce.live[id])) {
+			// The run ended before its start was known here (a quick failure:
+			// `done` came before the answer to the POST); titand's chat is right.
+			delete kyce.live[id];
 		}
 	} catch (e) {
 		if (token !== chatToken) return;

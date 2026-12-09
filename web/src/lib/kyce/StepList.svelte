@@ -36,8 +36,12 @@
 			<summary
 				><Icon name="tool" size={15} /><span
 					>{live && done < steps.length
-						? t('kyce.steps.working', { n: String(steps.length) })
-						: t('kyce.steps.count', { n: String(steps.length) })}</span
+						? steps.length === 1
+							? t('kyce.steps.workingOne')
+							: t('kyce.steps.working', { n: String(steps.length) })
+						: steps.length === 1
+							? t('kyce.steps.countOne')
+							: t('kyce.steps.count', { n: String(steps.length) })}</span
 				></summary
 			>
 			<ol>

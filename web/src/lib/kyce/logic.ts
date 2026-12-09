@@ -202,6 +202,25 @@ export function applyEvent(live: Record<string, LiveRun>, e: KyceEvent): Followu
 	return {};
 }
 
+/**
+ * Has the run of `live` ended according to the chat titand sent? True when
+ * the chat has no run going on and the answer of the run is there and no
+ * longer running.
+ */
+export function runEnded(
+	chat: { live?: Run | null; messages?: Message[] },
+	live: LiveRun,
+): boolean {
+	if (chat.live?.run) return false;
+	return (chat.messages ?? []).some(
+		(m) =>
+			!!m &&
+			m.role === 'assistant' &&
+			m.status !== 'running' &&
+			((!!live.message && m.id === live.message) || (!!m.run && m.run === live.run)),
+	);
+}
+
 // ---------- a chat's messages as the page shows them ----------
 
 export type Turn =
@@ -258,7 +277,10 @@ export function turns(messages: Message[] | undefined, live?: LiveRun): Turn[] {
 			pending = [];
 		}
 	}
-	if (live && !usedLive)
+	// A live run whose answer is already there and finished (it ended before
+	// the page knew it began) is not shown a second time.
+	const ended = !!live && runEnded({ messages }, live);
+	if (live && !usedLive && !ended)
 		out.push({
 			kind: 'answer',
 			message: { id: live.message || live.run, role: 'assistant', status: 'running' },

@@ -96,7 +96,7 @@
 			draft = '';
 			if (id && id !== chatId)
 				await goto(kyceHref({ view: 'chat', chat: id }), {
-					replaceState: place.view === 'new',
+					replace: place.view === 'new',
 				});
 			return true;
 		} catch (e) {
@@ -210,6 +210,7 @@
 	{#if kyce.listError}<p class="notice-error small" role="alert">{kyce.listError}</p>{/if}
 	<ChatList
 		chats={kyce.chats}
+		failed={!!kyce.listError}
 		active={chatId}
 		{running}
 		onopen={(id) => void goto(kyceHref({ view: 'chat', chat: id }))}

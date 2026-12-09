@@ -14,6 +14,7 @@ import {
 	longDate,
 	questionWithContext,
 	readContext,
+	runEnded,
 	sharedTitles,
 	shortDate,
 	stepLabel,
@@ -137,6 +138,38 @@ test('the live answer replaces the running one; finished turns keep their steps'
 	expect(list[1]).toMatchObject({ content: 'Antwort', running: true });
 	// Without the message of the run yet: a stand-in answer.
 	expect(turns([messages[0]], { ...live, message: '' }).length).toBe(2);
+});
+
+// Seen against titand: a run that fails at once sends `done` before the
+// answer to the POST arrives; the POST then marks the run live again. The
+// chat from titand (answer `failed`, no `live`) must win: no second answer
+// with the same key, no "Kyce arbeitet" that never ends.
+test('a run that ended before its start was known is not shown twice', () => {
+	const messages: Message[] = [
+		{ id: 'q', role: 'user', content: 'Frage', run: 'r1' },
+		{ id: 'a', role: 'assistant', run: 'r1', status: 'failed', error: 'Modell weg' },
+	];
+	const live: LiveRun = {
+		run: 'r1',
+		chat: 'c1',
+		message: 'a',
+		content: '',
+		thinking: '',
+		steps: [],
+		foreign: false,
+	};
+	const list = turns(messages, live);
+	expect(list.map((x) => x.message.id)).toEqual(['q', 'a']);
+	expect(list[1]).toMatchObject({ running: false });
+	expect(runEnded({ messages }, live)).toBe(true);
+	expect(runEnded({ messages }, { ...live, message: '' })).toBe(true);
+	// While titand still runs it, or the answer still runs, it is live.
+	expect(runEnded({ messages, live: { run: 'r1', chat: 'c1' } }, live)).toBe(false);
+	expect(runEnded({ messages: [messages[0], { ...messages[1], status: 'running' }] }, live)).toBe(
+		false,
+	);
+	// Another run's finished answer does not end this one.
+	expect(runEnded({ messages }, { ...live, run: 'r2', message: 'b' })).toBe(false);
 });
 
 test('no chat twice in the list; a date tells same titles apart', () => {

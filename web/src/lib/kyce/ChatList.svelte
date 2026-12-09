@@ -2,7 +2,9 @@
 	// 1.94: the side column of Kyce (docs/KYCE.md) – the search over all
 	// chats (GET /kyce/chats?q=), then pinned and recent chats, each once,
 	// with its date (chats with the same title also with the time) and its
-	// menu: rename, pin, delete. A chat that runs says so in words.
+	// menu: rename, pin, delete. A chat that runs says so in words. Titles
+	// end after two lines with "…" (data-cut="excerpt"); the tooltip, the
+	// window title of the open chat and the rename dialog have them whole.
 	import { api } from '../api.ts';
 	import Dropdown from '../components/Dropdown.svelte';
 	import Icon, { type IconName } from '../components/Icon.svelte';
@@ -20,6 +22,7 @@
 
 	let {
 		chats,
+		failed = false,
 		active = '',
 		running,
 		onopen,
@@ -28,6 +31,8 @@
 		ondelete,
 	}: {
 		chats: ChatInfo[] | null;
+		/** The list could not be read (the page says why): no "no chats yet". */
+		failed?: boolean;
 		active?: string;
 		/** Chats with a run going on (the live state of the stream). */
 		running: Set<string>;
@@ -126,7 +131,7 @@
 							onclick={() => onopen(h.chat)}
 						>
 							<span class="text">
-								<span class="title">{chatTitle(h)}</span>
+								<span class="title" title={chatTitle(h)} data-cut="excerpt">{chatTitle(h)}</span>
 								{#if shortDate(h.time || h.date)}<span class="meta"
 										>{shortDate(h.time || h.date)}</span
 									>{/if}
@@ -142,7 +147,7 @@
 	{:else}
 		{#if chats === null}
 			<p class="muted small" role="status">{t('common.loading')}</p>
-		{:else if !chats.length}
+		{:else if !chats.length && !failed}
 			<p class="muted small">{t('kyce.list.empty')}</p>
 		{/if}
 		{#each [{ key: 'pinned', list: groups.pinned }, { key: 'recent', list: groups.recent }] as g (g.key)}
@@ -164,7 +169,8 @@
 								>
 									<Icon name={kindIcon(c)} size={17} />
 									<span class="text">
-										<span class="title">{chatTitle(c)}</span>
+										<span class="title" title={chatTitle(c)} data-cut="excerpt">{chatTitle(c)}</span
+										>
 										<span class="meta">
 											{#if dateOf(c)}<span>{dateOf(c)}</span>{/if}
 											{#if busy}<span class="running"
@@ -339,8 +345,16 @@
 		gap: 1px;
 		min-width: 0;
 	}
+	/* At most two lines with "…" (decision of 09.12.2026); the whole title is
+	   in the tooltip, the window title of the open chat and the rename
+	   dialog. Long words break anywhere, so nothing sticks out sideways. */
 	.title {
-		overflow-wrap: break-word;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+		overflow-wrap: anywhere;
 		hyphens: auto;
 	}
 	.meta {

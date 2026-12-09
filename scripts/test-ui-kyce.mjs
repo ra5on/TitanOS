@@ -259,7 +259,7 @@ async function fixture(
       return json({
         zone: "Europe/Berlin",
         schedules: [
-          { id: "s1", title: "Morgenbericht", when: "weekdays 07:30", line: "Montag bis Freitag um 7:30", prompt: "Was steht heute an?", next: day(10, 6), last: day(9, 6), lastChat: "c4", runs: 12 },
+          { id: "s1", title: "Morgenbericht", when: "weekdays 07:30", line: "s1 · „Morgenbericht“ · weekdays 07:30 · nächster Lauf 2026-12-10 07:30", skills: ["wetter"], prompt: "Was steht heute an?", next: day(10, 6), last: day(9, 6), lastChat: "c4", runs: 12 },
           { id: "s2", when: "in 30m", paused: true, error: "Das Modell antwortet nicht." },
         ],
       });
@@ -382,6 +382,15 @@ for (const [label, theme] of [
     // No chat twice: c2 came twice from titand.
     const rows = await page.locator('[data-chat="c2"]').count();
     assert.equal(rows, 1, `${name("list")}: chat c2 shown ${rows} times`);
+    // Long titles end after two lines with "…"; the tooltip has them whole,
+    // and a long word never pushes the row sideways (checked by sane()).
+    const long = await page.locator('[data-chat="c3"] .title').evaluate((el) => ({
+      lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+      title: el.getAttribute("title"),
+      text: el.textContent,
+    }));
+    assert.ok(long.lines <= 2, `${name("list")}: long title on ${long.lines} lines`);
+    assert.equal(long.title, long.text, `${name("list")}: title attribute`);
     await sane(page, name("list"));
     await shot(page, name("list"));
 
@@ -431,6 +440,12 @@ for (const [label, theme] of [
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(200);
       await sane(page, name("settings-" + section));
+      if (section === "schedules") {
+        // `line` is titand's summary for the model (id, ISO time): not shown.
+        const text = await page.locator("main").innerText();
+        assert.ok(!text.includes("s1 · "), `${name(section)}: model line shown`);
+        assert.ok(text.includes("weekdays 07:30") && text.includes("Skills: wetter"), `${name(section)}: when/skills`);
+      }
       if (!phone) {
         const back = page.locator("a.back").first();
         assert.equal(
