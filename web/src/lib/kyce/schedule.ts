@@ -4,6 +4,10 @@
 // titand answers each schedule with its parts (`form`), from which the page
 // writes the rhythm in words ("Täglich um 07:30", "Mo, Mi, Fr um 18:00") and
 // the next run ("Do 10.12.2026, 07:30") in the zone of the NAS.
+//
+// The form (owner 09.12.2026, like an alarm clock): the weekday circles are
+// the normal case – all seven are "daily", Mo–Fr "weekdays", else "weekly
+// mo,mi,…"; Einmal, Alle … and Monatlich are the other ways to repeat.
 import { t, type MessageKey } from '../i18n/index.svelte.ts';
 
 export const REPEATS = ['once', 'every', 'daily', 'weekdays', 'weekly', 'monthly'] as const;
@@ -33,6 +37,12 @@ export type WhenState = {
 	monthDay: number;
 };
 
+/** The ways to repeat the form offers; 'weekly' are the weekday circles. */
+export const MODES = ['weekly', 'once', 'every', 'monthly'] as const;
+export type Mode = (typeof MODES)[number];
+export const WORKDAYS: Day[] = ['mo', 'di', 'mi', 'do', 'fr'];
+export const WEEKEND: Day[] = ['sa', 'so'];
+
 export const MIN_MINUTES = 15;
 const two = (n: number) => String(n).padStart(2, '0');
 export const isoDay = (d: Date) =>
@@ -41,17 +51,21 @@ export const isoDay = (d: Date) =>
 /** The form's start: the schedule's own parts, else daily at 07:30 (once: in an hour). */
 export function startState(form: WhenForm | undefined | null, now = new Date()): WhenState {
 	const soon = new Date(now.getTime() + 3600e3);
-	const repeat = (REPEATS as readonly string[]).includes(form?.repeat ?? '')
+	let repeat: Repeat = (REPEATS as readonly string[]).includes(form?.repeat ?? '')
 		? (form!.repeat as Repeat)
-		: 'daily';
-	const days = (form?.days ?? []).filter((d): d is Day => (DAYS as readonly string[]).includes(d));
+		: 'weekly';
+	let days = (form?.days ?? []).filter((d): d is Day => (DAYS as readonly string[]).includes(d));
+	// Täglich and Werktags are weekday circles too.
+	if (repeat === 'daily') days = [...DAYS];
+	if (repeat === 'weekdays') days = [...WORKDAYS];
+	if (repeat === 'daily' || repeat === 'weekdays') repeat = 'weekly';
 	return {
 		repeat,
 		date: form?.date || isoDay(soon),
 		time: form?.time || (repeat === 'once' ? `${two(soon.getHours())}:00` : '07:30'),
 		every: form?.every && form.every > 0 ? form.every : 2,
 		unit: form?.unit === 'm' ? 'm' : 'h',
-		days: days.length ? days : ['mo'],
+		days: days.length ? days : [...WORKDAYS],
 		monthDay: typeof form?.monthDay === 'number' ? form.monthDay : 1,
 	};
 }
@@ -95,6 +109,8 @@ export function whenOf(s: WhenState, now = new Date()): string {
 	if (s.repeat === 'weekly') {
 		const days = DAYS.filter((d) => s.days.includes(d));
 		if (!days.length) throw new WhenError('kyce.when.err.days');
+		if (days.length === 7) return `daily ${s.time}`;
+		if (days.join() === WORKDAYS.join()) return `weekdays ${s.time}`;
 		return `weekly ${days.join(',')} ${s.time}`;
 	}
 	if (s.repeat === 'monthly')
@@ -200,4 +216,82 @@ export function monthDays(): { value: number; label: string }[] {
 		})),
 		{ value: 0, label: t('kyce.when.lastDay') },
 	];
+}
+
+/** The same days, in any order. */
+export const sameDays = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && b.every((d) => a.includes(d));
+
+/**
+ * The summary on top of the form, in plain words: "Mo bis Fr um 07:30",
+ * "Jeden Tag um 07:30", "Sa und So um 07:30", "Jeden Montag um 07:30",
+ * "Mo, Mi und Fr um 07:30"; '' while no weekday is chosen.
+ */
+export function summary(s: WhenState): string {
+	switch (s.repeat) {
+		case 'once':
+			return rhythm({ repeat: 'once', date: s.date, time: s.time });
+		case 'every':
+			return rhythm({ repeat: 'every', every: s.every, unit: s.unit });
+		case 'monthly':
+			return rhythm({ repeat: 'monthly', monthDay: s.monthDay, time: s.time });
+	}
+	const days = DAYS.filter((d) => s.days.includes(d));
+	const time = s.time;
+	if (!days.length) return '';
+	if (days.length === 7) return t('kyce.sum.daily', { time });
+	if (sameDays(days, WORKDAYS)) return t('kyce.sum.workdays', { time });
+	if (days.length === 1) return t('kyce.when.everyWeekday', { day: dayLong(days[0]), time });
+	const names = days.map(dayShort);
+	return t('kyce.sum.days', {
+		days: t('kyce.sum.and', { list: names.slice(0, -1).join(', '), last: names.at(-1)! }),
+		time,
+	});
+}
+
+const at = (d: Date, time: string) => {
+	const [h, m] = time.split(':').map(Number);
+	return new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
+};
+
+/**
+ * When the form's choice would run next, in the browser's clock (the NAS
+ * counts again in its own zone); null when it cannot (no day, in the past).
+ */
+export function nextRun(s: WhenState, now = new Date()): Date | null {
+	let when: string;
+	try {
+		when = whenOf(s, now);
+	} catch {
+		return null;
+	}
+	if (s.repeat === 'once') return new Date(when);
+	if (s.repeat === 'every')
+		return new Date(now.getTime() + (s.unit === 'h' ? s.every * 60 : s.every) * 60e3);
+	if (s.repeat === 'monthly') {
+		for (let i = 0; i < 14; i++) {
+			const first = new Date(now.getFullYear(), now.getMonth() + i, 1);
+			const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+			const day = s.monthDay === 0 ? last : Math.min(s.monthDay, last);
+			const run = at(new Date(first.getFullYear(), first.getMonth(), day), s.time);
+			if (run > now) return run;
+		}
+		return null;
+	}
+	for (let i = 0; i < 8; i++) {
+		const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+		const run = at(d, s.time);
+		if (s.days.includes(DAYS[(d.getDay() + 6) % 7]) && run > now) return run;
+	}
+	return null;
+}
+
+/** "Do 10.12., 07:30" for the summary of the form. */
+export function shortMoment(d: Date): string {
+	return t('kyce.sum.moment', {
+		day: dayShort(DAYS[(d.getDay() + 6) % 7]),
+		d: two(d.getDate()),
+		m: two(d.getMonth() + 1),
+		time: `${two(d.getHours())}:${two(d.getMinutes())}`,
+	});
 }

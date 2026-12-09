@@ -220,6 +220,8 @@
 						label: t('kyce.back.chats'),
 					}
 				: { href: '/kyce?settings=home', label: t('kyce.back.settings') };
+		// The form of a schedule has its own head (Schließen, title, Fertig).
+		if (place.view === 'schedule' && (place.edit || place.schedule === 'new')) return null;
 		if (pageView) {
 			// The list of projects or schedules is a page of the side column like
 			// the settings: wide, it goes back to the chats only in the narrow view.

@@ -1,33 +1,41 @@
 <script lang="ts">
-	// 1.95: create or change a schedule, chosen instead of typed (as Kyce for
-	// Android 0.27): the repetition as chips (Einmal, Alle …, Täglich,
-	// Werktags, Wöchentlich, Monatlich), then date and time with a tap, the
-	// stepper of "Alle …", the weekdays as chips, the day of the month; the
-	// skills as chips (at most 5) and the project. The form builds the
-	// machine form of `when` (lib/kyce/schedule.ts); titand checks it again
-	// and answers in German.
+	// 1.95: create or change a schedule like an alarm clock (owner
+	// 09.12.2026): Schließen and Fertig in the head, on top the summary in
+	// plain words with the next run (it follows every tap), the task with
+	// suggestions, the big time, the weekday circles (all seven are "every
+	// day", Mo–Fr the workdays) with quick chips, then quiet rows for the
+	// repetition (Einmal, Alle …, Monatlich), the project and the skills.
+	// The form builds the machine form of `when` (lib/kyce/schedule.ts);
+	// titand checks it again and answers in German.
 	import { untrack } from 'svelte';
 	import { api } from '../../api.ts';
-	import Stepper from '../../components/Stepper.svelte';
+	import Dialog from '../../components/Dialog.svelte';
+	import Icon from '../../components/Icon.svelte';
 	import Segments from '../../components/Segments.svelte';
+	import Stepper from '../../components/Stepper.svelte';
 	import { apiErrorText, t } from '../../i18n/index.svelte.ts';
 	import {
 		DAYS,
-		REPEATS,
+		MODES,
+		WEEKEND,
+		WORKDAYS,
 		WhenError,
 		dayText,
 		isoDay,
 		monthDays,
-		rhythm,
+		nextRun,
+		sameDays,
+		shortMoment,
 		startState,
 		stepEvery,
+		summary,
 		whenOf,
-		type Repeat,
+		type Day,
+		type Mode,
 		type WhenState,
 	} from '../schedule.ts';
 	import type { Project, Schedule, SkillInfo } from '../types.ts';
 	import ChoiceChips from './ChoiceChips.svelte';
-	import PickField from './PickField.svelte';
 
 	let {
 		id,
@@ -55,12 +63,19 @@
 		chosenSkills = $state<string[]>([]),
 		chosenProject = $state(''),
 		w = $state<WhenState>(startState(null)),
-		skillsFull = $state(false);
+		skillsFull = $state(false),
+		sheet = $state<'' | 'repeat' | 'project' | 'skills'>(''),
+		now = $state(new Date());
 
 	$effect(() => {
 		const which = id;
 		const start = project;
 		untrack(() => void load(which, start));
+	});
+	// The next run follows the clock.
+	$effect(() => {
+		const timer = setInterval(() => (now = new Date()), 30_000);
+		return () => clearInterval(timer);
 	});
 	async function load(which: string, start: string) {
 		loaded = false;
@@ -95,12 +110,21 @@
 		}
 	}
 
-	const repeatOptions = $derived(
-		REPEATS.map((r) => ({ value: r, label: t(('kyce.repeat.' + r) as 'kyce.repeat.once') })),
+	const mode = $derived<Mode>(
+		w.repeat === 'once' || w.repeat === 'every' || w.repeat === 'monthly' ? w.repeat : 'weekly',
 	);
-	const dayOptions = $derived(
-		DAYS.map((d) => ({ value: d, label: t(('kyce.day.' + d) as 'kyce.day.mo') })),
-	);
+	const modeName = (m: Mode) => t(('kyce.repeat.' + m) as 'kyce.repeat.once');
+	const said = $derived(summary(w));
+	const next = $derived(nextRun(w, now));
+	const nextLine = $derived.by(() => {
+		if (mode === 'weekly' && !w.days.length) return t('kyce.sum.pickDay');
+		try {
+			whenOf(w, now);
+		} catch (err) {
+			return err instanceof WhenError ? t(err.key) : '';
+		}
+		return next ? t('kyce.sum.next', { when: shortMoment(next) }) : '';
+	});
 	const everyText = $derived(
 		w.unit === 'm'
 			? t('kyce.when.everyMinutes', { n: String(w.every) })
@@ -108,34 +132,45 @@
 				? t('kyce.when.everyHour')
 				: t('kyce.when.everyHours', { n: String(w.every) }),
 	);
-	// What the choice says, in words, as the list will show it.
-	const preview = $derived.by(() => {
-		try {
-			whenOf(w);
-		} catch {
-			return '';
-		}
-		return rhythm({
-			repeat: w.repeat,
-			date: w.date,
-			time: w.time,
-			every: w.every,
-			unit: w.unit,
-			days: w.days,
-			monthDay: w.monthDay,
-		});
-	});
+	const projectName = $derived(
+		chosenProject
+			? (projects.find((p) => p.id === chosenProject)?.name ?? '') || t('kyce.projects.untitled')
+			: t('kyce.schedules.noProject'),
+	);
+	const SUGGESTIONS = ['weather', 'day', 'mail', 'week'] as const;
+	const QUICK = [
+		['all', DAYS],
+		['workdays', WORKDAYS],
+		['weekend', WEEKEND],
+	] as const;
 
-	function setRepeat(r: Repeat) {
-		// What was chosen (time, date) stays across a change.
-		w = { ...w, repeat: r };
+	function toggleDay(d: Day) {
+		w = { ...w, days: w.days.includes(d) ? w.days.filter((x) => x !== d) : [...w.days, d] };
+	}
+	const setDays = (days: readonly Day[]) => (w = { ...w, days: [...days] });
+	function setMode(m: Mode) {
+		w = { ...w, repeat: m };
+		if (m === 'once' && w.date < isoDay(new Date())) w = { ...w, date: isoDay(new Date()) };
+		sheet = '';
 	}
 	function setUnit(u: 'm' | 'h') {
 		w = { ...w, unit: u, every: u === 'm' ? 30 : 2 };
 	}
 
-	async function save(e: SubmitEvent) {
-		e.preventDefault();
+	let timeInput = $state<HTMLInputElement>(),
+		dateInput = $state<HTMLInputElement>();
+	function openPicker(el: HTMLInputElement | undefined) {
+		if (!el) return;
+		try {
+			el.showPicker();
+		} catch {
+			el.focus();
+			el.click();
+		}
+	}
+
+	async function save(e?: Event) {
+		e?.preventDefault();
 		formError = '';
 		if (!prompt.trim()) {
 			formError = t('kyce.schedules.err.prompt');
@@ -169,6 +204,7 @@
 		}
 	}
 	const today = isoDay(new Date());
+	const heading = $derived(id === 'new' ? t('kyce.schedules.newTitle') : t('kyce.schedules.edit'));
 </script>
 
 {#if error}
@@ -177,48 +213,50 @@
 {:else if !loaded}
 	<p class="muted" role="status">{t('common.loading')}</p>
 {:else}
-	<form class="sform" onsubmit={save}>
+	<form class="alarm" onsubmit={save} aria-labelledby="kyce-schedule-heading">
+		<div class="head">
+			<a
+				class="btn icon-btn"
+				href={backHref}
+				aria-label={t('kyce.sum.close')}
+				title={t('kyce.sum.close')}><Icon name="close" size={18} /></a
+			>
+			<h2 id="kyce-schedule-heading">{heading}</h2>
+			<button type="submit" class="btn btn-primary done" disabled={busy}
+				>{t('kyce.sum.done')}</button
+			>
+		</div>
+
+		<div class="card" aria-live="polite">
+			<strong class="said">{said || t('kyce.sum.noDay')}</strong>
+			{#if nextLine}<span class="next">{nextLine}</span>{/if}
+			{#if zone}<span class="zone">{t('kyce.schedules.zone', { zone })}</span>{/if}
+		</div>
+
 		<label class="field-row">
-			<span>{t('kyce.schedules.titleField')}</span>
-			<input class="field" bind:value={title} maxlength="80" />
-		</label>
-		<label class="field-row">
-			<span>{t('kyce.schedules.prompt')}</span>
+			<span class="label">{t('kyce.sum.task')}</span>
 			<textarea
 				class="field"
-				rows="4"
+				rows="3"
 				bind:value={prompt}
 				maxlength="4000"
 				placeholder={t('kyce.schedules.promptExample')}></textarea>
 		</label>
+		<div class="suggest" role="group" aria-label={t('kyce.sum.suggestions')}>
+			{#each SUGGESTIONS as k (k)}
+				<button
+					type="button"
+					class="chip-btn"
+					onclick={() => {
+						prompt = t(('kyce.sum.suggest.' + k + 'Text') as 'kyce.sum.suggest.dayText');
+						if (!title.trim()) title = t(('kyce.sum.suggest.' + k) as 'kyce.sum.suggest.day');
+					}}>{t(('kyce.sum.suggest.' + k) as 'kyce.sum.suggest.day')}</button
+				>
+			{/each}
+		</div>
 
-		<fieldset>
-			<legend>{t('kyce.schedules.repeat')}</legend>
-			<ChoiceChips
-				label={t('kyce.schedules.repeat')}
-				options={repeatOptions}
-				bind:value={() => w.repeat, (r) => setRepeat(r as Repeat)}
-			/>
-		</fieldset>
-
-		<div class="when">
-			{#if w.repeat === 'once'}
-				<div class="pair">
-					<PickField
-						type="date"
-						label={t('kyce.when.dateLabel')}
-						min={today}
-						bind:value={w.date}
-						text={dayText(w.date) || t('kyce.when.pickDate')}
-					/>
-					<PickField
-						type="time"
-						label={t('kyce.when.timeLabel')}
-						bind:value={w.time}
-						text={w.time ? t('kyce.when.timeText', { time: w.time }) : t('kyce.when.pickTime')}
-					/>
-				</div>
-			{:else if w.repeat === 'every'}
+		{#if mode === 'every'}
+			<div class="block">
 				<Segments
 					label={t('kyce.when.unit')}
 					options={[
@@ -228,105 +266,253 @@
 					value={w.unit}
 					onchange={(u) => setUnit(u as 'm' | 'h')}
 				/>
-				<div class="stepper-row">
-					<Stepper
-						label={t('kyce.when.interval')}
-						value={everyText}
-						ondown={() => (w = { ...w, every: stepEvery(w, -1) })}
-						onup={() => (w = { ...w, every: stepEvery(w, 1) })}
-						canDown={stepEvery(w, -1) !== w.every}
-						canUp={stepEvery(w, 1) !== w.every}
-					/>
-				</div>
-				<p class="muted hint">{t('kyce.when.minHint')}</p>
-			{:else}
-				{#if w.repeat === 'weekly'}
-					<fieldset>
-						<legend>{t('kyce.when.weekdays')}</legend>
-						<ChoiceChips
-							label={t('kyce.when.weekdays')}
-							multiple
-							max={7}
-							options={dayOptions}
-							bind:values={() => w.days, (d) => (w = { ...w, days: d })}
-						/>
-					</fieldset>
-				{/if}
-				{#if w.repeat === 'monthly'}
-					<label class="field-row">
-						<span>{t('kyce.when.monthDay')}</span>
-						<select
-							class="field"
-							bind:value={() => w.monthDay, (v) => (w = { ...w, monthDay: Number(v) })}
-						>
-							{#each monthDays() as d (d.value)}
-								<option value={d.value}>{d.label}</option>
-							{/each}
-						</select>
-					</label>
-					<p class="muted hint">{t('kyce.when.monthHint')}</p>
-				{/if}
-				<div class="pair">
-					<PickField
-						type="time"
-						label={t('kyce.when.timeLabel')}
-						bind:value={w.time}
-						text={w.time ? t('kyce.when.timeText', { time: w.time }) : t('kyce.when.pickTime')}
-					/>
-				</div>
-			{/if}
-			{#if preview}<p class="preview">{preview}</p>{/if}
-			{#if zone}<p class="muted hint">{t('kyce.schedules.zone', { zone })}</p>{/if}
-		</div>
-
-		{#if skills.length}
-			<fieldset>
-				<legend>{t('kyce.schedules.skills')}</legend>
-				<ChoiceChips
-					label={t('kyce.schedules.skills')}
-					multiple
-					max={5}
-					options={skills.map((s) => ({ value: s.name, label: s.name }))}
-					bind:values={chosenSkills}
-					onfull={() => (skillsFull = true)}
+				<Stepper
+					label={t('kyce.when.interval')}
+					value={everyText}
+					ondown={() => (w = { ...w, every: stepEvery(w, -1) })}
+					onup={() => (w = { ...w, every: stepEvery(w, 1) })}
+					canDown={stepEvery(w, -1) !== w.every}
+					canUp={stepEvery(w, 1) !== w.every}
 				/>
-				{#if skillsFull}<p class="muted hint" role="status">{t('kyce.schedules.skillsMax')}</p>{/if}
-			</fieldset>
+				<p class="hint">{t('kyce.when.minHint')}</p>
+			</div>
+		{:else}
+			<div class="clock">
+				<button
+					type="button"
+					class="time"
+					onclick={() => openPicker(timeInput)}
+					aria-label={t('kyce.sum.timeAria', { time: w.time || '–' })}>{w.time || '--:--'}</button
+				>
+				<input
+					bind:this={timeInput}
+					class="hidden-input"
+					type="time"
+					step="60"
+					bind:value={w.time}
+					tabindex="-1"
+					aria-hidden="true"
+				/>
+			</div>
+			{#if mode === 'weekly'}
+				<div class="days" role="group" aria-label={t('kyce.when.weekdays')}>
+					{#each DAYS as d (d)}
+						<button
+							type="button"
+							class="day"
+							class:on={w.days.includes(d)}
+							aria-pressed={w.days.includes(d)}
+							aria-label={t(('kyce.dayLong.' + d) as 'kyce.dayLong.mo')}
+							title={t(('kyce.dayLong.' + d) as 'kyce.dayLong.mo')}
+							onclick={() => toggleDay(d)}
+							>{t(('kyce.dayLetter.' + d) as 'kyce.dayLetter.mo')}</button
+						>
+					{/each}
+				</div>
+				<div class="quick" role="group" aria-label={t('kyce.sum.quickLabel')}>
+					{#each QUICK as [k, days] (k)}
+						<button
+							type="button"
+							class="chip-btn"
+							class:on={sameDays(w.days, days)}
+							aria-pressed={sameDays(w.days, days)}
+							onclick={() => setDays(days)}
+							>{t(('kyce.sum.quick.' + k) as 'kyce.sum.quick.all')}</button
+						>
+					{/each}
+				</div>
+			{:else if mode === 'once'}
+				<div class="rows">
+					<button type="button" class="row" onclick={() => openPicker(dateInput)}>
+						<span class="row-name">{t('kyce.when.dateLabel')}</span>
+						<span class="row-value">{dayText(w.date) || t('kyce.when.pickDate')}</span>
+						<Icon name="chevronRight" size={16} />
+					</button>
+					<input
+						bind:this={dateInput}
+						class="hidden-input"
+						type="date"
+						min={today}
+						bind:value={w.date}
+						tabindex="-1"
+						aria-hidden="true"
+					/>
+				</div>
+			{:else if mode === 'monthly'}
+				<label class="field-row">
+					<span class="label">{t('kyce.when.monthDay')}</span>
+					<select
+						class="field"
+						bind:value={() => w.monthDay, (v) => (w = { ...w, monthDay: Number(v) })}
+					>
+						{#each monthDays() as d (d.value)}
+							<option value={d.value}>{d.label}</option>
+						{/each}
+					</select>
+				</label>
+				<p class="hint">{t('kyce.when.monthHint')}</p>
+			{/if}
 		{/if}
 
+		<div class="rows">
+			<button type="button" class="row" onclick={() => (sheet = 'repeat')}>
+				<span class="row-name">{t('kyce.schedules.repeat')}</span>
+				<span class="row-value">{modeName(mode)}</span>
+				<Icon name="chevronRight" size={16} />
+			</button>
+			<button type="button" class="row" onclick={() => (sheet = 'project')}>
+				<span class="row-name">{t('kyce.schedules.project')}</span>
+				<span class="row-value">{projectName}</span>
+				<Icon name="chevronRight" size={16} />
+			</button>
+			<button type="button" class="row" onclick={() => (sheet = 'skills')}>
+				<span class="row-name">{t('kyce.schedules.skillsLabel')}</span>
+				<span class="row-value"
+					>{chosenSkills.length ? chosenSkills.join(', ') : t('kyce.sum.noSkills')}</span
+				>
+				<Icon name="chevronRight" size={16} />
+			</button>
+		</div>
+
 		<label class="field-row">
-			<span>{t('kyce.schedules.project')}</span>
-			<select class="field" bind:value={chosenProject}>
-				<option value="">{t('kyce.schedules.noProject')}</option>
-				{#each projects as p (p.id)}
-					<option value={p.id}>{p.name}</option>
-				{/each}
-			</select>
+			<span class="label">{t('kyce.schedules.titleField')}</span>
+			<input class="field" bind:value={title} maxlength="80" />
 		</label>
-		<p class="muted hint">{t('kyce.schedules.projectHint')}</p>
 
 		{#if formError}<p class="notice-error pre" role="alert">{formError}</p>{/if}
-		<div class="actions">
-			<a class="btn" href={backHref}>{t('common.cancel')}</a>
-			<button type="submit" class="btn btn-primary" disabled={busy}
-				>{id === 'new' ? t('kyce.schedules.create') : t('common.save')}</button
-			>
-		</div>
 	</form>
 {/if}
 
+{#if sheet === 'repeat'}
+	<Dialog title={t('kyce.schedules.repeat')} dismiss onclose={() => (sheet = '')}>
+		<div class="choices" role="radiogroup" aria-label={t('kyce.schedules.repeat')}>
+			{#each MODES as m (m)}
+				<button
+					type="button"
+					role="radio"
+					class="row"
+					aria-checked={mode === m}
+					onclick={() => setMode(m)}
+				>
+					<span class="row-name">{modeName(m)}</span>
+					<span class="row-value">{t(('kyce.sum.mode.' + m) as 'kyce.sum.mode.once')}</span>
+					{#if mode === m}<Icon name="check" size={18} />{/if}
+				</button>
+			{/each}
+		</div>
+	</Dialog>
+{:else if sheet === 'project'}
+	<Dialog title={t('kyce.schedules.project')} dismiss onclose={() => (sheet = '')}>
+		<div class="choices" role="radiogroup" aria-label={t('kyce.schedules.project')}>
+			{#each [{ id: '', name: t('kyce.schedules.noProject') }, ...projects] as p (p.id)}
+				<button
+					type="button"
+					role="radio"
+					class="row"
+					aria-checked={chosenProject === p.id}
+					onclick={() => {
+						chosenProject = p.id;
+						sheet = '';
+					}}
+				>
+					<span class="row-name">{p.name || t('kyce.projects.untitled')}</span>
+					{#if chosenProject === p.id}<Icon name="check" size={18} />{/if}
+				</button>
+			{/each}
+		</div>
+		<p class="hint">{t('kyce.schedules.projectHint')}</p>
+	</Dialog>
+{:else if sheet === 'skills'}
+	<Dialog title={t('kyce.schedules.skills')} dismiss onclose={() => (sheet = '')}>
+		{#if skills.length}
+			<ChoiceChips
+				label={t('kyce.schedules.skills')}
+				multiple
+				max={5}
+				options={skills.map((s) => ({ value: s.name, label: s.name }))}
+				bind:values={chosenSkills}
+				onfull={() => (skillsFull = true)}
+			/>
+			{#if skillsFull}<p class="hint" role="status">{t('kyce.schedules.skillsMax')}</p>{/if}
+		{:else}
+			<p class="hint">{t('kyce.sum.noSkillsYet')}</p>
+		{/if}
+		<div class="dialog-actions">
+			<button type="button" class="btn btn-primary" onclick={() => (sheet = '')}
+				>{t('kyce.sum.done')}</button
+			>
+		</div>
+	</Dialog>
+{/if}
+
 <style>
-	.sform {
+	.alarm {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-4);
 		min-width: 0;
+		max-width: 36rem;
+		width: 100%;
+		margin: 0 auto;
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+	.head h2 {
+		flex: 1 1 auto;
+		min-width: 0;
+		margin: 0;
+		font-size: var(--text-lg, 1.05rem);
+		text-align: center;
+		overflow-wrap: break-word;
+	}
+	.icon-btn {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		min-height: 40px;
+		padding: 0;
+	}
+	.done {
+		flex: none;
+	}
+	.card {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		padding: var(--space-3) var(--space-4);
+		border-radius: calc(14px * var(--radius-scale, 1));
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
+		border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+		min-width: 0;
+	}
+	.said {
+		font-size: var(--text-lg, 1.1rem);
+		overflow-wrap: break-word;
+	}
+	.next {
+		overflow-wrap: break-word;
+	}
+	.zone,
+	.hint {
+		margin: 0;
+		color: var(--muted);
+		font-size: var(--text-sm);
+		overflow-wrap: break-word;
 	}
 	.field-row {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
 		min-width: 0;
+	}
+	.label {
+		font-weight: 600;
 	}
 	.field {
 		width: 100%;
@@ -336,61 +522,161 @@
 		resize: vertical;
 		overflow-wrap: anywhere;
 	}
-	fieldset {
-		margin: 0;
-		padding: 0;
-		border: 0;
-		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-1-5);
-	}
-	legend {
-		margin-bottom: var(--space-1-5);
-		padding: 0;
-	}
-	.when {
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-3);
-		padding: var(--space-3);
-		border: 1px solid var(--border);
-		border-radius: calc(12px * var(--radius-scale, 1));
-		min-width: 0;
-	}
-	.pair {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-		gap: var(--space-3);
-	}
-	.stepper-row {
+	.suggest,
+	.quick {
 		display: flex;
 		flex-wrap: wrap;
-		align-items: center;
+		gap: var(--space-1-5);
+		margin-top: calc(-1 * var(--space-2));
+	}
+	.quick {
+		justify-content: center;
+		margin-top: calc(-1 * var(--space-1));
+	}
+	.chip-btn {
+		min-height: 34px;
+		padding: var(--space-1) var(--space-3);
+		border: 1px solid var(--border);
+		border-radius: 999px;
+		background: transparent;
+		color: var(--text);
+		font: inherit;
+		font-size: var(--text-sm);
+		cursor: pointer;
+		overflow-wrap: anywhere;
+	}
+	.chip-btn:hover {
+		background: color-mix(in srgb, var(--text) 7%, transparent);
+	}
+	.chip-btn.on {
+		border-color: var(--accent);
+		background: color-mix(in srgb, var(--accent) 16%, transparent);
+		font-weight: 600;
+	}
+	.clock {
+		position: relative;
+		display: flex;
+		justify-content: center;
+	}
+	.time {
+		min-height: 72px;
+		padding: 0 var(--space-4);
+		border: 0;
+		border-radius: calc(14px * var(--radius-scale, 1));
+		background: transparent;
+		color: var(--text);
+		font: inherit;
+		font-size: 52px;
+		font-weight: 300;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.1;
+		cursor: pointer;
+	}
+	.time:hover {
+		background: color-mix(in srgb, var(--text) 7%, transparent);
+	}
+	.days {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
 		gap: var(--space-2);
 	}
-	.hint {
-		margin: 0;
-		font-size: var(--text-sm);
+	.day {
+		width: 42px;
+		height: 42px;
+		border: 1px solid var(--border);
+		border-radius: 50%;
+		background: transparent;
+		color: var(--text);
+		font: inherit;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.day.on {
+		border-color: var(--accent);
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+	.block {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--space-3);
+	}
+	.rows,
+	.choices {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		border-top: 1px solid var(--border);
+	}
+	.row {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		min-height: 48px;
+		padding: var(--space-2) var(--space-1);
+		border: 0;
+		border-bottom: 1px solid var(--border);
+		background: transparent;
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+		min-width: 0;
+	}
+	.row:hover {
+		background: color-mix(in srgb, var(--text) 5%, transparent);
+	}
+	.row-name {
+		flex: none;
+		max-width: 50%;
 		overflow-wrap: break-word;
 	}
-	.preview {
-		margin: 0;
-		font-weight: 600;
-		overflow-wrap: break-word;
+	.row-value {
+		flex: 1 1 auto;
+		min-width: 0;
+		color: var(--muted);
+		text-align: right;
+		overflow-wrap: anywhere;
+	}
+	.choices .row-name {
+		flex: 1 1 auto;
+		max-width: none;
+	}
+	.choices .row-value {
+		flex: 0 1 auto;
+		font-size: var(--text-sm);
+	}
+	.hidden-input {
+		position: absolute;
+		left: 50%;
+		bottom: 0;
+		width: 1px;
+		height: 1px;
+		opacity: 0;
+		pointer-events: none;
+		border: 0;
+		padding: 0;
 	}
 	.pre {
 		white-space: pre-wrap;
 	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: var(--space-2);
+	:is(.day, .time, .row, .chip-btn):focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
-	.actions .btn {
-		display: inline-flex;
-		align-items: center;
-		text-decoration: none;
+	@media (max-width: 899px) {
+		.icon-btn {
+			width: 44px;
+			min-height: 44px;
+		}
+		.chip-btn {
+			min-height: 44px;
+		}
+		.day {
+			width: 44px;
+			height: 44px;
+		}
 	}
 </style>
