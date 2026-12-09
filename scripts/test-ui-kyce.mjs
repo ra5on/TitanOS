@@ -89,7 +89,13 @@ const chatDetail = {
         },
       },
       { id: "m3", role: "tool", run: "r0", tool: { name: "mail_send" } },
-      { id: "m4", role: "assistant", run: "r0", time: day(9, 9), content: answer },
+      {
+        id: "m4",
+        role: "assistant",
+        run: "r0",
+        time: day(9, 9),
+        content: answer,
+      },
       { id: "m5", role: "user", content: "Und das Wasser?" },
       {
         id: "m6",
@@ -104,7 +110,12 @@ const chatDetail = {
     title: "Mail an Anna",
     running: true,
     messages: [
-      { id: "q1", role: "user", time: day(9, 10), content: "Schreib Anna, dass ich später komme." },
+      {
+        id: "q1",
+        role: "user",
+        time: day(9, 10),
+        content: "Schreib Anna, dass ich später komme.",
+      },
       { id: "a1", role: "assistant", run: "r1", status: "running" },
     ],
     live: { run: "r1", chat: "clive", content: "", steps: [] },
@@ -121,7 +132,8 @@ const chatDetail = {
 };
 
 // The live stream: the run of "clive" streams, asks for approval, and stays.
-const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+const sse = (event, data) =>
+  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 const firstStream = [
   sse("ready", { running: [{ run: "r1", chat: "clive" }] }),
   sse("run", { chat: "clive", run: "r1", message: "a1" }),
@@ -142,7 +154,11 @@ const firstStream = [
     chat: "clive",
     run: "r1",
     index: 1,
-    step: { name: "mail_send", state: "running", args: { to: "anna@example.org" } },
+    step: {
+      name: "mail_send",
+      state: "running",
+      args: { to: "anna@example.org" },
+    },
   }),
   sse("approval", {
     chat: "clive",
@@ -182,15 +198,20 @@ async function fixture(
   const options = phone
     ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
     : {};
-  if (shell) Object.assign(options, { nativeShell: true, serviceWorkers: "block" });
+  if (shell)
+    Object.assign(options, { nativeShell: true, serviceWorkers: "block" });
   const f = await create(role, theme, width, "de", options);
-  await f.page.setViewportSize({ width, height: phone ? 844 : width > 1000 ? 900 : 700 });
+  await f.page.setViewportSize({
+    width,
+    height: phone ? 844 : width > 1000 ? 900 : 700,
+  });
   const seen = { posts: [], streams: 0, approvals: [] };
   await f.ctx.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice(7),
       method = route.request().method();
-    const json = (value, status = 200) => route.fulfill({ status, json: value });
+    const json = (value, status = 200) =>
+      route.fulfill({ status, json: value });
     if (path === "/services/state")
       return json({ kyce: true, docker: true, vms: true, mail: true });
     if (path === "/kyce/events") {
@@ -210,14 +231,32 @@ async function fixture(
           text: { name: "qwen3:14b", context: 32768, think: "low" },
           image: { name: "" },
         },
-        limits: { memory: 4000, user: 2000, skillChars: 20000, schedules: 20, question: 32768, title: 120 },
+        limits: {
+          memory: 4000,
+          user: 2000,
+          skillChars: 20000,
+          schedules: 20,
+          question: 32768,
+          title: 120,
+        },
       });
     if (path === "/kyce/chats" && method === "GET") {
       if (url.searchParams.get("q"))
         return json({
           hits: [
-            { chat: "c1", title: "Wetter", date: day(9, 9), question: "Wo ist meine Stromrechnung? " + longUrl, answer: "Hier ist die Übersicht." },
-            { chat: "c1", title: "Wetter", date: day(9, 9), question: "Und das Wasser?" },
+            {
+              chat: "c1",
+              title: "Wetter",
+              date: day(9, 9),
+              question: "Wo ist meine Stromrechnung? " + longUrl,
+              answer: "Hier ist die Übersicht.",
+            },
+            {
+              chat: "c1",
+              title: "Wetter",
+              date: day(9, 9),
+              question: "Und das Wasser?",
+            },
             { chat: "c3", question: longWord },
           ],
         });
@@ -237,13 +276,27 @@ async function fixture(
     }
     if (path === "/kyce/memory")
       return json({
-        memory: { text: "Der NAS heißt titan.\n§\nBackups laufen nachts.", limit: 4000, used: 45 },
-        user: { text: "Alex mag kurze Antworten. " + longUrl, limit: 2000, used: 1800 },
+        memory: {
+          text: "Der NAS heißt titan.\n§\nBackups laufen nachts.",
+          limit: 4000,
+          used: 45,
+        },
+        user: {
+          text: "Alex mag kurze Antworten. " + longUrl,
+          limit: 2000,
+          used: 1800,
+        },
       });
     if (path === "/kyce/skills")
       return json({
         skills: [
-          { name: "stromrechnung-finden", description: "Sucht die neueste Stromrechnung in den Dokumenten.", version: "2", chars: 840, updated: day(8) },
+          {
+            name: "stromrechnung-finden",
+            description: "Sucht die neueste Stromrechnung in den Dokumenten.",
+            version: "2",
+            chars: 840,
+            updated: day(8),
+          },
           { name: "x" }, // missing fields
         ],
       });
@@ -253,27 +306,63 @@ async function fixture(
         description: "Sucht die neueste Stromrechnung.",
         version: "2",
         updated: day(8),
-        content: "---\nname: stromrechnung-finden\ndescription: Sucht die neueste Stromrechnung.\n---\n\n## Vorgehen\n\n1. " + longUrl,
+        content:
+          "---\nname: stromrechnung-finden\ndescription: Sucht die neueste Stromrechnung.\n---\n\n## Vorgehen\n\n1. " +
+          longUrl,
       });
     if (path === "/kyce/schedules")
       return json({
         zone: "Europe/Berlin",
         schedules: [
-          { id: "s1", title: "Morgenbericht", when: "weekdays 07:30", line: "s1 · „Morgenbericht“ · weekdays 07:30 · nächster Lauf 2026-12-10 07:30", skills: ["wetter"], prompt: "Was steht heute an?", next: day(10, 6), last: day(9, 6), lastChat: "c4", runs: 12 },
-          { id: "s2", when: "in 30m", paused: true, error: "Das Modell antwortet nicht." },
+          {
+            id: "s1",
+            title: "Morgenbericht",
+            when: "weekdays 07:30",
+            line: "s1 · „Morgenbericht“ · weekdays 07:30 · nächster Lauf 2026-12-10 07:30",
+            skills: ["wetter"],
+            prompt: "Was steht heute an?",
+            next: day(10, 6),
+            last: day(9, 6),
+            lastChat: "c4",
+            runs: 12,
+          },
+          {
+            id: "s2",
+            when: "in 30m",
+            paused: true,
+            error: "Das Modell antwortet nicht.",
+          },
         ],
       });
     if (path === "/kyce-app/mine")
       return json({
         areas: [
-          { id: "mail", ceiling: "write", actions: [{ id: "read", choice: "auto" }, { id: "send", choice: "ask" }] },
-          { id: "files", ceiling: "read", actions: [{ id: "read", choice: "auto" }] },
+          {
+            id: "mail",
+            ceiling: "write",
+            actions: [
+              { id: "read", choice: "auto" },
+              { id: "send", choice: "ask" },
+            ],
+          },
+          {
+            id: "files",
+            ceiling: "read",
+            actions: [{ id: "read", choice: "auto" }],
+          },
         ],
       });
     if (path === "/kyce-app/approvals" && method === "GET")
       return json({
         approvals: [
-          { id: "ap1", tool: "mail_send", summary: "Mail an anna@example.org: „Ich komme später“", state: "pending", created: day(9, 10), expires: day(9, 11) },
+          {
+            id: "ap1",
+            tool: "mail_send",
+            summary: "Mail an anna@example.org: „Ich komme später“",
+            state: "pending",
+            created: day(9, 10),
+            expires: day(9, 11),
+          },
         ],
       });
     if (path.startsWith("/kyce-app/approvals/")) {
@@ -282,7 +371,11 @@ async function fixture(
     }
     if (path === "/kyce-app/settings")
       return json({
-        models: { text: { name: "qwen3:14b" }, image: { name: "" }, video: { name: "" } },
+        models: {
+          text: { name: "qwen3:14b" },
+          image: { name: "" },
+          video: { name: "" },
+        },
         assist: "",
         assistKey: "",
         assistPath: "/agent-ollama",
@@ -293,7 +386,15 @@ async function fixture(
     if (path === "/kyce-app/trash")
       return json({
         keepDays: 30,
-        trash: [{ id: "t1", kind: "calendar", summary: "Zahnarzt " + longWord, deleted: day(8) }, { id: "t2" }],
+        trash: [
+          {
+            id: "t1",
+            kind: "calendar",
+            summary: "Zahnarzt " + longWord,
+            deleted: day(8),
+          },
+          { id: "t2" },
+        ],
       });
     return route.fallback();
   });
@@ -308,12 +409,14 @@ async function sane(page, where) {
       const cs = getComputedStyle(el);
       if (cs.display === "none" || cs.visibility === "hidden") continue;
       if (["auto", "scroll"].includes(cs.overflowX)) continue;
-      if (el.closest("pre, .k-code, table, [data-scroll-x], .sr-only")) continue;
+      if (el.closest("pre, .k-code, table, [data-scroll-x], .sr-only"))
+        continue;
       if (el.clientWidth <= 1) continue;
       // The shared settings row lets its chevron stand out 2 px in the
       // phone's shell (every settings page, not Kyce's own); the page
       // itself does not scroll – checked above.
-      if (el.closest(".sgroup") && el.scrollWidth - el.clientWidth <= 2) continue;
+      if (el.closest(".sgroup") && el.scrollWidth - el.clientWidth <= 2)
+        continue;
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0)
         wide.push(
           el.tagName.toLowerCase() +
@@ -334,10 +437,19 @@ async function sane(page, where) {
   });
   assert.ok(report.page <= 1, `${where}: horizontal scroll ${report.page}`);
   assert.deepEqual(report.wide, [], `${where}: overflowing elements`);
-  assert.ok(!/undefined|NaN|Invalid Date/.test(report.text), `${where}: undefined in text`);
-  assert.ok(!/>[^<]*\b(undefined|NaN)\b[^<]*</.test(report.html), `${where}: undefined in markup`);
+  assert.ok(
+    !/undefined|NaN|Invalid Date/.test(report.text),
+    `${where}: undefined in text`,
+  );
+  assert.ok(
+    !/>[^<]*\b(undefined|NaN)\b[^<]*</.test(report.html),
+    `${where}: undefined in markup`,
+  );
   assert.ok(!/\b(Sie|Ihnen|Ihre?)\b/.test(report.text), `${where}: "Sie"`);
-  assert.ok(!/App-Center|Instanz|Handy|gekoppelt/.test(report.text), `${where}: old wording`);
+  assert.ok(
+    !/App-Center|Instanz|Handy|gekoppelt/.test(report.text),
+    `${where}: old wording`,
+  );
   // The foot of the side column (settings) is never covered by the list.
   const covered = await page.evaluate(() => {
     const foot = document.querySelector("a.side-link");
@@ -346,7 +458,11 @@ async function sane(page, where) {
     if (r.width === 0 || r.bottom <= 0 || r.top >= innerHeight) return "";
     const y = Math.min(r.top + r.height / 2, innerHeight - 1);
     const hit = document.elementFromPoint(r.left + r.width / 2, y);
-    return hit && foot.contains(hit) ? "" : hit ? hit.outerHTML.slice(0, 120) : "nothing";
+    return hit && foot.contains(hit)
+      ? ""
+      : hit
+        ? hit.outerHTML.slice(0, 120)
+        : "nothing";
   });
   assert.equal(covered, "", `${where}: side foot covered`);
   const cut = await page.evaluate(cutTextIn);
@@ -382,15 +498,12 @@ for (const [label, theme] of [
     // No chat twice: c2 came twice from titand.
     const rows = await page.locator('[data-chat="c2"]').count();
     assert.equal(rows, 1, `${name("list")}: chat c2 shown ${rows} times`);
-    // Long titles end after two lines with "…"; the tooltip has them whole,
-    // and a long word never pushes the row sideways (checked by sane()).
-    const long = await page.locator('[data-chat="c3"] .title').evaluate((el) => ({
-      lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
-      title: el.getAttribute("title"),
-      text: el.textContent,
-    }));
-    assert.ok(long.lines <= 2, `${name("list")}: long title on ${long.lines} lines`);
-    assert.equal(long.title, long.text, `${name("list")}: title attribute`);
+    // Long titles stay whole (nothing is cut off) and a long word never
+    // pushes the row sideways (checked by sane()).
+    const long = await page
+      .locator('[data-chat="c3"] .title')
+      .evaluate((el) => getComputedStyle(el).webkitLineClamp);
+    assert.ok(!long || long === "none", `${name("list")}: title is clamped`);
     await sane(page, name("list"));
     await shot(page, name("list"));
 
@@ -402,7 +515,11 @@ for (const [label, theme] of [
 
     if (!phone && width < 620) {
       const back = page.locator("a.back").first();
-      assert.equal(await back.getAttribute("href"), "/kyce", `${name("chat")}: back`);
+      assert.equal(
+        await back.getAttribute("href"),
+        "/kyce",
+        `${name("chat")}: back`,
+      );
     }
     // The running chat: streamed text, steps, the approval card.
     await page.goto(base + "/kyce?chat=clive");
@@ -435,7 +552,14 @@ for (const [label, theme] of [
       const back = page.locator(".cf-bar a.back, a.back").first();
       assert.ok(await back.isVisible(), `${name("settings")}: no way back`);
     }
-    for (const section of ["general", "memory", "skills", "schedules", "rights", "approvals"]) {
+    for (const section of [
+      "general",
+      "memory",
+      "skills",
+      "schedules",
+      "rights",
+      "approvals",
+    ]) {
       await page.goto(base + "/kyce?settings=" + section);
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(200);
@@ -443,8 +567,14 @@ for (const [label, theme] of [
       if (section === "schedules") {
         // `line` is titand's summary for the model (id, ISO time): not shown.
         const text = await page.locator("main").innerText();
-        assert.ok(!text.includes("s1 · "), `${name(section)}: model line shown`);
-        assert.ok(text.includes("weekdays 07:30") && text.includes("Skills: wetter"), `${name(section)}: when/skills`);
+        assert.ok(
+          !text.includes("s1 · "),
+          `${name(section)}: model line shown`,
+        );
+        assert.ok(
+          text.includes("weekdays 07:30") && text.includes("Skills: wetter"),
+          `${name(section)}: when/skills`,
+        );
       }
       if (!phone) {
         const back = page.locator("a.back").first();
@@ -454,12 +584,16 @@ for (const [label, theme] of [
           `${name(section)}: back`,
         );
       }
-      if (width === 1440 || size === "phone") await shot(page, name("settings-" + section));
+      if (width === 1440 || size === "phone")
+        await shot(page, name("settings-" + section));
     }
     // Not-Aus is a labelled button, never a checkbox.
     await page.goto(base + "/kyce?settings=general");
     await page.getByRole("button", { name: "Kyce anhalten" }).waitFor();
-    assert.equal(await page.locator('#kyce-stop input[type="checkbox"]').count(), 0);
+    assert.equal(
+      await page.locator('#kyce-stop input[type="checkbox"]').count(),
+      0,
+    );
 
     // Search groups the hits by chat.
     await page.goto(base + "/kyce");
@@ -475,7 +609,10 @@ for (const [label, theme] of [
 {
   const f = await fixture("hell", 1440, { adminStopped: true });
   await f.page.goto(base + "/kyce?new=1");
-  await f.page.getByText("Ein Administrator hat Kyce auf diesem NAS angehalten").first().waitFor();
+  await f.page
+    .getByText("Ein Administrator hat Kyce auf diesem NAS angehalten")
+    .first()
+    .waitFor();
   await sane(f.page, "admin-stopped");
   await shot(f.page, "desktop-hell-admin-stopped");
   await f.ctx.close();
@@ -502,7 +639,10 @@ for (const [label, theme] of [
   }
   // The list is the first level: the arrow leads home.
   await page.goto(base + "/kyce");
-  await page.getByRole("button", { name: "Zum Startbildschirm" }).first().waitFor();
+  await page
+    .getByRole("button", { name: "Zum Startbildschirm" })
+    .first()
+    .waitFor();
   await f.ctx.close();
 }
 
@@ -534,13 +674,23 @@ for (const [label, theme] of [
   await page.goto(base + "/kyce?ctx=" + ctx + "&send=1");
   await page.waitForURL((u) => u.search.includes("chat=c1"));
   await page.waitForTimeout(1200);
-  assert.equal(f.seen.posts.length, 1, "handoff sent " + f.seen.posts.length + " times");
-  assert.match(f.seen.posts[0].text, /Fasse das zusammen[\s\S]*Rechnung Dezember/);
+  assert.equal(
+    f.seen.posts.length,
+    1,
+    "handoff sent " + f.seen.posts.length + " times",
+  );
+  assert.match(
+    f.seen.posts[0].text,
+    /Fasse das zusammen[\s\S]*Rechnung Dezember/,
+  );
   // Without send=1 the text only waits in the field, the chips above it.
   f.seen.posts.length = 0;
   await page.goto(base + "/kyce?ctx=" + ctx);
   await page.getByText("Rechnung Dezember").first().waitFor();
-  assert.equal(await page.getByLabel("Frage an Kyce").inputValue(), "Fasse das zusammen");
+  assert.equal(
+    await page.getByLabel("Frage an Kyce").inputValue(),
+    "Fasse das zusammen",
+  );
   await sane(page, "context");
   await shot(page, "desktop-hell-context");
   assert.equal(f.seen.posts.length, 0);
@@ -552,21 +702,29 @@ for (const [label, theme] of [
 {
   const f = await fixture("hell", 1440);
   await f.page.goto(base + "/settings/kyce");
-  await f.page.getByRole("button", { name: "Kyce für alle anhalten" }).waitFor();
+  await f.page
+    .getByRole("button", { name: "Kyce für alle anhalten" })
+    .waitFor();
   await sane(f.page, "settings-kyce");
   await shot(f.page, "desktop-hell-settings-kyce");
   await f.page.goto(base + "/settings/kyce?approval=ap1");
-  await f.page.waitForURL((u) => u.pathname === "/kyce" && u.search.includes("approval=ap1"));
+  await f.page.waitForURL(
+    (u) => u.pathname === "/kyce" && u.search.includes("approval=ap1"),
+  );
   await f.page.getByRole("button", { name: "Freigeben" }).first().waitFor();
   await f.ctx.close();
   const g = await fixture("graphit", 390, { phone: true, role: "user" });
   await g.page.goto(base + "/settings/kyce");
-  await g.page.waitForURL((u) => u.pathname === "/kyce" && u.search === "?settings=home");
+  await g.page.waitForURL(
+    (u) => u.pathname === "/kyce" && u.search === "?settings=home",
+  );
   await sane(g.page, "settings-kyce-user");
   await g.ctx.close();
 }
 
 await browser.close();
-const relevant = errors.filter((e) => !/favicon|ERR_ABORTED|net::ERR/.test(String(e)));
+const relevant = errors.filter(
+  (e) => !/favicon|ERR_ABORTED|net::ERR/.test(String(e)),
+);
 assert.deepEqual(relevant, [], "browser errors");
 console.log(`ok: ${shots.length} screenshots in ${out}`);

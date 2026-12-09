@@ -3,8 +3,7 @@
 	// chats (GET /kyce/chats?q=), then pinned and recent chats, each once,
 	// with its date (chats with the same title also with the time) and its
 	// menu: rename, pin, delete. A chat that runs says so in words. Titles
-	// end after two lines with "…" (data-cut="excerpt"); the tooltip, the
-	// window title of the open chat and the rename dialog have them whole.
+	// stay whole and wrap.
 	import { api } from '../api.ts';
 	import Dropdown from '../components/Dropdown.svelte';
 	import Icon, { type IconName } from '../components/Icon.svelte';
@@ -131,7 +130,7 @@
 							onclick={() => onopen(h.chat)}
 						>
 							<span class="text">
-								<span class="title" title={chatTitle(h)} data-cut="excerpt">{chatTitle(h)}</span>
+								<span class="title">{chatTitle(h)}</span>
 								{#if shortDate(h.time || h.date)}<span class="meta"
 										>{shortDate(h.time || h.date)}</span
 									>{/if}
@@ -169,8 +168,7 @@
 								>
 									<Icon name={kindIcon(c)} size={17} />
 									<span class="text">
-										<span class="title" title={chatTitle(c)} data-cut="excerpt">{chatTitle(c)}</span
-										>
+										<span class="title">{chatTitle(c)}</span>
 										<span class="meta">
 											{#if dateOf(c)}<span>{dateOf(c)}</span>{/if}
 											{#if busy}<span class="running"
@@ -345,15 +343,9 @@
 		gap: 1px;
 		min-width: 0;
 	}
-	/* At most two lines with "…" (decision of 09.12.2026); the whole title is
-	   in the tooltip, the window title of the open chat and the rename
-	   dialog. Long words break anywhere, so nothing sticks out sideways. */
+	/* Titles stay whole (docs/rules/WEB-UI.md: nothing is cut off); long
+	   words break anywhere, so nothing sticks out sideways. */
 	.title {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		overflow: hidden;
 		overflow-wrap: anywhere;
 		hyphens: auto;
 	}
