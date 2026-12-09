@@ -1,5 +1,5 @@
 <script lang="ts">
-	// 1.92 (docs/KYCE-APP.md, owner 07.12.2026): Kyce as an app per account.
+	// 1.92 (docs/KYCE.md, owner 07.12.2026): Kyce as an app per account.
 	// Every person chooses per area what their Kyce does below the ceiling
 	// of the administrator – auto (default: "Agent heißt, er macht es"), ask
 	// or never – and approves the changes that wait for them. Administrators
@@ -12,8 +12,6 @@
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
-	import KyceInstance from '#lib/kyce-app/KyceInstance.svelte';
-	import KyceInstances from '#lib/kyce-app/KyceInstances.svelte';
 	import KyceModels from '#lib/kyce-app/KyceModels.svelte';
 	import {
 		areaLabel,
@@ -194,10 +192,6 @@
 </PageHead>
 {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 
-<SettingGroup id="kyce-instance" title={t('kyceapp.instance.mine')}>
-	<KyceInstance onerror={(text) => (error = text)} />
-</SettingGroup>
-
 <SettingGroup id="kyce-approvals" title={t('kyceapp.approvals')}>
 	{#if approvals.length === 0}
 		<p class="muted empty">{t('kyceapp.approvals.none')}</p>
@@ -275,13 +269,6 @@
 </SettingGroup>
 
 {#if admin}
-	<SettingGroup
-		id="kyce-instances"
-		title={t('kyceapp.instances')}
-		desc={t('kyceapp.instances.intro')}
-	>
-		<KyceInstances onerror={(text) => (error = text)} />
-	</SettingGroup>
 	<SettingGroup id="kyce-assist" title={t('kyceapp.assist')} desc={t('kyceapp.assist.intro')}>
 		<SettingRow icon="home" title={t('kyceapp.assist.account')}>
 			<select

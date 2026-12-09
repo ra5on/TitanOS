@@ -1,6 +1,5 @@
-// Opening Kyce with what the person is looking at (docs/KYCE-APP.md
-// "Von TitanOS zur Instanz"): the instance's own page after the app gate,
-// /?ctx=<base64url JSON>. The context names things only (ids, a label to
+// Opening Kyce with what the person is looking at (docs/KYCE.md): the
+// page /kyce?ctx=<base64url JSON>. The context names things only (ids, a label to
 // show); Kyce reads them itself through titand with the person's rights.
 import { api } from '#lib/api.ts';
 import type { Instance } from './kyce-app.ts';
@@ -33,38 +32,26 @@ export function kycePath(ctx?: KyceContext): string {
 	return '/?ctx=' + base64url(JSON.stringify(body));
 }
 
-/** The account's own instance, or null without one. */
+/**
+ * Since 1.94 there is no instance per account any more (Kyce is built
+ * into titand, docs/KYCE.md); kept for the side panel until it shows the
+ * built-in Kyce.
+ */
 export async function myKyce(): Promise<Instance | null> {
-	try {
-		const v = await api.get<{ instance?: Instance & { app?: string } }>('/kyce-app/mine/instance');
-		return v.instance ?? null;
-	} catch {
-		return null;
-	}
+	return null;
 }
 
-/** Opens Kyce in a tab of its own; false if the account has no running instance. */
+/** Opens the built-in Kyce with the context; false if Kyce is not ready for the account. */
 export async function openKyce(ctx?: KyceContext): Promise<boolean> {
-	// Opened at once (pop-up blockers), then pointed at the entry.
-	const tab = window.open('about:blank', '_blank');
-	const inst = await myKyce();
-	if (!inst?.app || inst.state !== 'running') {
-		tab?.close();
-		return false;
-	}
 	try {
-		const r = await api.post<{ url: string }>(
-			`/apps/${encodeURIComponent(inst.app)}/window?next=${encodeURIComponent(kycePath(ctx))}`,
-		);
-		if (!tab || !r?.url?.startsWith('https://')) {
-			tab?.close();
-			return false;
-		}
-		tab.opener = null;
-		tab.location.href = r.url;
-		return true;
+		const v = await api.get<{ ready?: boolean }>('/kyce/state');
+		if (!v.ready) return false;
 	} catch {
-		tab?.close();
 		return false;
 	}
+	// Loaded here: open-program needs the SvelteKit runtime (kycePath is
+	// tested without it).
+	const { openInProgram } = await import('#lib/open-program.ts');
+	openInProgram('/kyce' + kycePath(ctx).slice(1));
+	return true;
 }

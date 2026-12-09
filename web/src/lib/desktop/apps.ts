@@ -364,7 +364,7 @@ export const SYSTEM_APPS: SystemApp[] = [
 		kind: 'system',
 	},
 	{
-		// 1.92: Kyce, the app per account (docs/KYCE-APP.md). The id stays
+		// 1.92: Kyce, the app per account (docs/KYCE.md). The id stays
 		// "agent" so docks and icon places of the old KI-Agent keep it; the
 		// page shows the account's instance with "Öffnen" and the rights.
 		id: 'agent',

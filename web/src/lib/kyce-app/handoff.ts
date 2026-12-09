@@ -4,7 +4,7 @@ import type { Handoff } from './sources.ts';
 
 /**
  * 1.92: the handoffs of Files, Office and the bell open the account's own
- * Kyce with what was selected (docs/KYCE-APP.md); without a running
+ * Kyce with what was selected (docs/KYCE.md); without a running
  * instance Settings › Kyce, where it is started.
  */
 export async function openKyceWith(input: Handoff): Promise<void> {

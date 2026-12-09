@@ -1,4 +1,4 @@
-// Kyce as an app per account (docs/KYCE-APP.md): shared types and labels of
+// Kyce as an app per account (docs/KYCE.md): shared types and labels of
 // the settings, the account's ceilings and the person's choices.
 import { t } from '#lib/i18n/index.svelte.ts';
 

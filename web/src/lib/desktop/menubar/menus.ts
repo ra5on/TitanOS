@@ -484,7 +484,7 @@ const PROGRAMS: Record<string, Menu[]> = {
 			go('contacts.go.iphone', 'calendar.side.iphone', '/contacts/iphone'),
 		]),
 	],
-	// 1.92: Kyce, the app per account (docs/KYCE-APP.md).
+	// 1.92: Kyce, the app per account (docs/KYCE.md).
 	agent: [
 		menu('view', 'menubar.menu.view', [go('agent.go.kyce', 'desktop.app.kyce', '/settings/kyce')]),
 	],
@@ -664,7 +664,7 @@ const DOCS: Record<string, string> = {
 	mail: 'TMAIL.md',
 	calendar: 'KALENDER.md',
 	contacts: 'KALENDER.md',
-	agent: 'KYCE-APP.md',
+	agent: 'KYCE.md',
 	notes: 'NOTIZEN.md',
 	appcenter: 'PLUGINS.md',
 	backup: 'REPLICATION.md',
