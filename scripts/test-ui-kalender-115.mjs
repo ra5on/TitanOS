@@ -17,8 +17,8 @@
 // request; draft 33 "Neues Ereignis" (Abbrechen · Neues Ereignis ·
 // Hinzufügen, calendar and alerts in sheets, the request), editing (Fertig,
 // "Ereignis löschen"), draft 35 the event's page ("‹ Di., 17. Nov.",
-// "Bearbeiten", "Ereignis löschen", no Schließen); the KI-Agent in the ⋯ menu of the head (opens it; off without
-// the agent). One window resized while open (wide, lower, compact, wide
+// "Bearbeiten", "Ereignis löschen", no Schließen); Kyce (the KI-Agent
+// before 1.92) in the ⋯ menu of the head (opens it; off without Kyce). One window resized while open (wide, lower, compact, wide
 // again). Once in a real desktop window. Screenshots to UI_SHOTS (the
 // Baustand: Entwuerfe/115-mail-handy/bau/kalender-*.png) and UI_OUTPUT.
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5191 node scripts/test-ui-kalender-115.mjs
@@ -693,7 +693,9 @@ try {
     await ctx.close();
   }
 
-  // ---- The KI-Agent: in the ⋯ menu of the head, not among the pills ----
+  // ---- Kyce: in the ⋯ menu of the head, not among the pills ----
+  // Since 1.92 the entry is called "Kyce" and needs services.kyce or
+  // services.kyceApp (the old names stay allowed).
   {
     const { page, ctx } = await open({
       width: 390,
@@ -708,6 +710,8 @@ try {
           vms: true,
           lxc: true,
           agent: true,
+          kyce: true,
+          kyceApp: true,
           calendar: true,
           contacts: true,
         },
@@ -718,7 +722,7 @@ try {
     assert.equal(
       await page
         .locator(".pills")
-        .getByRole("button", { name: /^(KI-)?Agent$/ })
+        .getByRole("button", { name: /^(Kyce|(KI-)?Agent)$/ })
         .count(),
       0,
       "no agent among the pills",
@@ -726,13 +730,13 @@ try {
     await page.locator('header.phone-bar button[aria-haspopup="menu"]').click();
     const item = page
       .locator('header.phone-bar [role="menu"]')
-      .getByText(/^(KI-)?Agent$/);
+      .getByText(/^(Kyce|(KI-)?Agent)$/);
     await item.waitFor();
     await sound(page, "⋯ menu");
     await keep(page, "agent-menue-handy-graphit");
     await item.click();
     // The open state of the panel is not stored in the browser any more.
-    await page.locator("[role=dialog] .pim-agent").waitFor();
+    await page.locator("[role=dialog] [data-kyce-field]").waitFor();
     await ctx.close();
   }
   {
@@ -748,7 +752,7 @@ try {
     await page.locator('header.phone-bar button[aria-haspopup="menu"]').click();
     const off = page
       .locator('header.phone-bar [role="menu"] [role^="menuitem"]')
-      .filter({ hasText: /^(KI-)?Agent$/ });
+      .filter({ hasText: /^(Kyce|(KI-)?Agent)$/ });
     await off.waitFor();
     assert.ok(
       (await off.isDisabled()) ||
