@@ -252,7 +252,7 @@ func TestDesktopAddresses(t *testing.T) {
 		return out
 	}
 	// Opened by the address in the home network: that one first.
-	got := urls(DesktopAddresses(netip.MustParseAddr("192.168.1.20"), 8753, []string{"thor.tail1.ts.net"}, []string{"nas.example.org", "*.example.org"}))
+	got := urls(DesktopAddresses("192.168.1.20", netip.MustParseAddr("192.168.1.20"), 8753, []string{"thor.tail1.ts.net"}, []string{"nas.example.org", "*.example.org"}))
 	want := []string{
 		"ip https://192.168.1.20:8753",
 		"tailscale https://100.70.1.2:8753",
@@ -264,13 +264,18 @@ func TestDesktopAddresses(t *testing.T) {
 		t.Errorf("from the home network:\n got %v\nwant %v", got, want)
 	}
 	// Opened through Tailscale: its address first.
-	got = urls(DesktopAddresses(ts, 8753, nil, nil))
+	got = urls(DesktopAddresses("", ts, 8753, nil, nil))
 	if len(got) != 3 || got[0] != "tailscale https://100.70.1.2:8753" || got[1] != "ip https://192.168.1.20:8753" {
 		t.Errorf("from Tailscale: %v", got)
 	}
+	// Opened by Tailscale's name: that name first, it needs nothing.
+	got = urls(DesktopAddresses("THOR.tail1.ts.net:443", ts, 8753, []string{"thor.tail1.ts.net"}, nil))
+	if got[0] != "tailnet https://thor.tail1.ts.net:8753 trusted" || got[1] != "tailscale https://100.70.1.2:8753" || len(got) != 4 {
+		t.Errorf("by the tailnet name: %v", got)
+	}
 	// Opened on the NAS itself or by a public address: never those.
 	for _, local := range []string{"127.0.0.1", "203.0.113.4", "::1"} {
-		got = urls(DesktopAddresses(netip.MustParseAddr(local), 8753, nil, nil))
+		got = urls(DesktopAddresses("", netip.MustParseAddr(local), 8753, nil, nil))
 		if got[0] != "ip https://192.168.1.20:8753" || slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, local) }) {
 			t.Errorf("opened by %s: %v", local, got)
 		}

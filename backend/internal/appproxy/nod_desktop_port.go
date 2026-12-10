@@ -231,7 +231,10 @@ var primaryAddr = func() netip.Addr {
 // certificate Windows trusts without anything installed (Tailscale's name
 // of the NAS, Let's Encrypt). tailnet and domains are those names;
 // wildcards are left out.
-func DesktopAddresses(local netip.Addr, port int, tailnet, domains []string) []DesktopAddress {
+//
+// opened is the name the person reached TitanOS by: when it is one of
+// those trusted names, it goes first (it works on that device already).
+func DesktopAddresses(opened string, local netip.Addr, port int, tailnet, domains []string) []DesktopAddress {
 	out := []DesktopAddress{}
 	seen := map[string]bool{}
 	add := func(host, kind string, trusted bool) {
@@ -259,6 +262,17 @@ func DesktopAddresses(local netip.Addr, port int, tailnet, domains []string) []D
 			return ""
 		}
 		return a.String()
+	}
+	opened = hostOnly(opened)
+	for _, list := range []struct {
+		names []string
+		kind  string
+	}{{tailnet, "tailnet"}, {domains, "domain"}} {
+		for _, name := range list.names {
+			if opened != "" && strings.EqualFold(name, opened) {
+				add(opened, list.kind, true)
+			}
+		}
 	}
 	add(ipv4(local), kindOf(local.Unmap()), false)
 	add(ipv4(primaryAddr()), "ip", false)

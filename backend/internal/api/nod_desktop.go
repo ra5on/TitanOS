@@ -62,7 +62,7 @@ func (s *Server) nodDesktopOut(r *http.Request, info nod.DesktopInfo) map[string
 			if s.opts.Certificate != nil {
 				tailnet, domains = s.opts.Certificate.TrustedNames()
 			}
-			out["addresses"] = appproxy.DesktopAddresses(local, port, tailnet, domains)
+			out["addresses"] = appproxy.DesktopAddresses(r.Host, local, port, tailnet, domains)
 		}
 	}
 	return out
