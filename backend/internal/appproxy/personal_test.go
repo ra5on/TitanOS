@@ -216,3 +216,66 @@ func TestKycePersonalStrict(t *testing.T) {
 		t.Errorf("unknown name: %d %q", w.Code, w.Body.String())
 	}
 }
+
+// 1.98: the pages of a Nod's name carry the bridge for links (desktop.go),
+// its script answers there with the pass, and a model provider's sign-in
+// comes back without it; a Kyce name gets none of that.
+func TestPersonalDesktopBridge(t *testing.T) {
+	f := newGateFixture(t)
+	f.access.Owner = func(app string) (string, bool) { return "anna", app == "nod-a1b2" || app == "kyce-x" }
+	var seen []string
+	port := upstreamPort(t, func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.Path+"|"+r.Header.Get("Accept-Encoding"))
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, "<!doctype html><html><head><title>Nod</title></head><body></body></html>")
+	})
+	f.m.SetPersonal(map[string]Personal{"nod-a1b2": {Port: port, Bearer: "secret-of-anna"}})
+	token, _ := f.access.EnterToken("anna", "nod-a1b2", auth.SessionID(f.logins["anna"]))
+	enter := httptest.NewRequest("GET", "https://nod-a1b2.nas.local"+EnterPath+"?t="+url.QueryEscape(token), nil)
+	enter.RemoteAddr = "192.168.1.5:40000"
+	ew := httptest.NewRecorder()
+	f.h.ServeHTTP(ew, enter)
+	pass := ew.Result().Cookies()
+	if len(pass) != 1 {
+		t.Fatalf("enter: %d", ew.Code)
+	}
+	get := func(path string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "https://nod-a1b2.nas.local"+path, nil)
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		r.Header.Set("Sec-Fetch-Dest", "iframe")
+		r.Header.Set("Accept-Encoding", "gzip, br")
+		r.RemoteAddr = "192.168.1.5:40000"
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, r)
+		return w
+	}
+	w := get("/", pass[0])
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `<head><script src="/.titanos/desktop.js"></script><title>`) {
+		t.Fatalf("page: %d %s", w.Code, w.Body.String())
+	}
+	// The browser's encodings are dropped (Go's transport asks for gzip
+	// itself and unpacks it).
+	if len(seen) != 1 || strings.Contains(seen[0], "br") {
+		t.Errorf("the page was asked in the browser's encodings: %v", seen)
+	}
+	if w := get(PersonalDesktopPath, pass[0]); w.Code != 200 || !strings.Contains(w.Body.String(), "openExternal") || len(seen) != 1 {
+		t.Errorf("script: %d %v", w.Code, seen)
+	}
+	if w := get(PersonalDesktopPath, nil); w.Code == 200 {
+		t.Errorf("script without the pass: %d", w.Code)
+	}
+	if w := get("/api/models/oauth/callback?code=c&state=s", nil); w.Code != 200 || len(seen) != 2 {
+		t.Errorf("model sign-in return: %d %v", w.Code, seen)
+	}
+	// Kyce's strict name: no bridge, no return without the pass.
+	f.m.SetPersonal(map[string]Personal{"nod-a1b2": {Port: port, Bearer: "secret-of-anna", Strict: true}})
+	if w := get("/", pass[0]); strings.Contains(w.Body.String(), "desktop.js") {
+		t.Errorf("strict name got the bridge: %s", w.Body.String())
+	}
+	if w := get("/api/models/oauth/callback?code=c", nil); w.Code == 200 {
+		t.Errorf("strict name let the return in: %d", w.Code)
+	}
+}

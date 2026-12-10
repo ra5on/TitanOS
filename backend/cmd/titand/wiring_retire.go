@@ -36,7 +36,6 @@ func (w *titand) startRetire() {
 			return !status.Unconfirmed && status.Pending == nil && !status.App.Trial
 		},
 		Steps: []retire.Step{
-			retire.Nod(w.store, command.Exec{}, w.containers.DataRoot, w.handler.RevokeToken),
 			retire.Agent(w.store, func() ([]string, int) {
 				mounted := w.volumes.Mounted()
 				points := make([]string, 0, len(mounted))
@@ -47,6 +46,8 @@ func (w *titand) startRetire() {
 			}),
 			retire.KyceApp(w.store, command.Exec{}, command.Exec{}, w.containers.DataRoot),
 		},
+		// 1.98: Nod is back; 1.92–1.97 must not take it away after a fall-back.
+		Kept: []string{"nod"},
 	}
 	w.background(func() { r.Run(ctx) })
 }

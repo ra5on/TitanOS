@@ -74,6 +74,9 @@ func fakeNod(t *testing.T, host string) *httptest.Server {
 		}
 		io.WriteString(w, `<!doctype html><title>Nod</title><p id=ok>Nod da</p><p id=ws>-</p><p id=open>-</p><img src="/slow" alt=""><script>
 if (window.nodDesktop) window.nodDesktop.openExternal("https://accounts.google.com/o/oauth2/auth?x=1").then(() => { document.getElementById("open").textContent = "angefragt"; });
+const link = document.createElement("a"); link.href = "https://example.org/quelle"; link.target = "_blank"; document.body.append(link); link.click();
+window.open("https://auth.openai.com/authorize?y=2", "signin", "popup");
+window.open("/intern");
 const s = new WebSocket("wss://" + location.host + "/ws");
 s.onopen = () => s.send("aus Chromium");
 s.onmessage = (e) => { document.getElementById("ws").textContent = e.data; };
@@ -235,6 +238,23 @@ func TestUpstreamRealChromium(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatalf("no sign-in asked for: %s", out)
+	}
+	// 1.98: a link to another site and a window Nod opens go there too;
+	// a window of Nod's own pages stays in the view.
+	for _, want := range []string{"https://example.org/quelle", "https://auth.openai.com/authorize?y=2"} {
+		select {
+		case got := <-openRequests:
+			if got != want {
+				t.Errorf("open %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("not asked for %s", want)
+		}
+	}
+	select {
+	case got := <-openRequests:
+		t.Errorf("own page sent to the device: %q", got)
+	case <-time.After(500 * time.Millisecond):
 	}
 }
 

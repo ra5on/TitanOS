@@ -45,7 +45,7 @@
 	"viewer.image.title": "Fernansicht wird eingerichtet",
 	"viewer.insecure.text": "Die Fernansicht braucht eine sichere Verbindung. Öffne TitanOS über https:// (z. B. mit Let's Encrypt, Tailscale oder dem HTTPS-Namen des NAS).",
 	"viewer.keyboard": "Tastatur",
-	"viewer.open.title": "{app} möchte eine Anmeldeseite öffnen: {host}",
+	"viewer.open.title": "{app} möchte eine Seite öffnen: {host}",
 	"viewer.open.text": "Die Seite öffnet sich in einem neuen Tab auf diesem Gerät.",
 	"viewer.open.open": "Öffnen",
 	"viewer.keyboardField": "Eingabe für die App",

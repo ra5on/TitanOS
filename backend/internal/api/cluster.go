@@ -60,6 +60,8 @@ type clusterArea struct {
 	mailForgetUser func(name string)
 	// mailRoleChanged: the role decides where T-Mail may connect.
 	mailRoleChanged func(name string)
+	// nodRoleChanged: the scopes of Nod's token follow the role (1.98).
+	nodRoleChanged func(user auth.User)
 	// appVPNPrune: WireGuard devices of apps follow the account's role and lock.
 	appVPNPrune func()
 	// devicesRevokeAll and pimForgetUser as in usersArea: the device
@@ -77,7 +79,7 @@ func (s *Server) clusterArea() clusterArea {
 		notify: s.opts.Notify, shares: s.opts.Shares, ssh: s.opts.SSH, sessions: s.sessionStore, tokens: s.tokens, prefs: s.prefs,
 		requireUser: s.requireUser, sessionToken: s.authArea().sessionToken, reconfirmProof: s.authArea().reconfirmProof, forgetWebDAV: s.davArea().forgetWebDAV,
 		nvrForgetUser: s.nvrArea().nvrForgetUser, whileLoginHolds: s.whileLoginHolds,
-		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged, appVPNPrune: s.appVPNPrune,
+		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged, nodRoleChanged: s.nodRightsSaved, appVPNPrune: s.appVPNPrune,
 		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser}
 }
 
@@ -595,6 +597,9 @@ func (a clusterArea) clusterApplied(before auth.User, existed bool, after auth.U
 		a.mailForgetUser(name)
 	} else if a.mailRoleChanged != nil && existed && (before.Role != after.Role || before.Disabled != after.Disabled) {
 		a.mailRoleChanged(name)
+	}
+	if a.nodRoleChanged != nil && existed && !deleted && before.Role != after.Role {
+		a.nodRoleChanged(after)
 	}
 	if a.appVPNPrune != nil && existed && (before.Role != after.Role || before.Disabled != after.Disabled) {
 		a.appVPNPrune()

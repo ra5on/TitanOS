@@ -1,5 +1,6 @@
 import type { MessageKey } from '#lib/i18n/index.svelte.ts';
 import type { IconName } from '#lib/components/Icon.svelte';
+import { kyceVisible } from '#lib/kyce/visible.ts';
 
 const keywords: Record<string, string> = {
 	users:
@@ -44,6 +45,7 @@ const keywords: Record<string, string> = {
 	services:
 		'dienste services docker vm vms virtuelle maschinen lxc container ausschalten abschalten aus off',
 	mcp: 'mcp model context protocol ki ai claude desktop code client clients agent llm werkzeuge tools',
+	nod: 'nod agent ki ai assistent assistant rechte permissions nachfragen ask bestätigen confirm erlauben allow updates n8n',
 	kyce: 'kyce ki agent assistent ai modell model ollama home assistant not-aus emergency stop konten benutzer rechte permissions',
 	proxy:
 		'proxy reverse https name namen domain mdns avahi app apps adresse address docker zertifikat certificate automatisch automatic webui zertifizierungsstelle certificate authority ca installieren install',
@@ -256,6 +258,13 @@ export const settingsAreas: SettingsArea[] = [
 	{ id: 'memory', label: 'memoryPolicy.title', group: 'hardware', icon: 'memory', admin: true },
 	{ id: 'homeassistant', label: 'ha.title', group: 'smarthome', icon: 'home', admin: true },
 	{
+		id: 'nod',
+		label: 'nod198.title',
+		group: 'smarthome',
+		icon: 'sparkle',
+		newSince: { version: '1.98.0', date: '2026-12-10' },
+	},
+	{
 		id: 'kyce',
 		label: 'kyceapp.title',
 		group: 'smarthome',
@@ -310,7 +319,16 @@ export type SettingsEntry = {
 
 /** The pages an account may open, in the fixed order. */
 export function settingsPages(admin: boolean): SettingsArea[] {
-	return settingsAreas.filter((area) => !area.admin || admin);
+	return settingsAreas.filter((area) => (!area.admin || admin) && settingsAreaListed(area.id));
+}
+
+/**
+ * Whether a settings page appears in lists, tiles and searches. 1.98
+ * (owner 10.12.2026): Einstellungen › Kyce is hidden with Kyce; its
+ * address keeps working (kyce/visible.ts).
+ */
+export function settingsAreaListed(id: string): boolean {
+	return kyceVisible || id !== 'kyce';
 }
 
 /**

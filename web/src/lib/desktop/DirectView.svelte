@@ -11,6 +11,8 @@
 	import { api } from '../api.ts';
 	import { t } from '../i18n/index.svelte.ts';
 	import AppWaiting from './AppWaiting.svelte';
+	import OpenAsk from './OpenAsk.svelte';
+	import { openURL } from './remote.ts';
 	import { DIRECT_RETRY_MS, DIRECT_WAIT_MS, directAnswer } from './direct.ts';
 
 	let {
@@ -35,9 +37,19 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let retry: ReturnType<typeof setTimeout> | undefined;
 	let gone = false;
+	let frame = $state<HTMLIFrameElement>();
+	/** 1.98: a page the app asks to open on this device (desktop.js of the
+	 * app proxy, when the browser blocked the app's own new tab). */
+	let openAsk = $state('');
 
 	function hello(event: MessageEvent) {
 		if (!origin || event.origin !== origin) return;
+		const data = event.data as { titanos?: unknown; url?: unknown } | null;
+		if (data && typeof data === 'object' && data.titanos === 'open') {
+			// Only from this window's own frame, only https.
+			if (frame && event.source === frame.contentWindow) openAsk = openURL(data.url);
+			return;
+		}
 		const answer = directAnswer(event.data);
 		if (!answer) return;
 		clearTimeout(timer);
@@ -91,6 +103,7 @@
 	{#if src}
 		{#key src}
 			<iframe
+				bind:this={frame}
 				{src}
 				{title}
 				class:hidden={!ready}
@@ -98,6 +111,9 @@
 				allow="clipboard-read; clipboard-write; fullscreen; autoplay; microphone"
 			></iframe>
 		{/key}
+	{/if}
+	{#if openAsk}
+		<OpenAsk url={openAsk} app={title} onclose={() => (openAsk = '')} />
 	{/if}
 	{#if waiting && !ready}
 		<AppWaiting

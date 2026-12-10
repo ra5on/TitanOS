@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { activeNode } from '#lib/cluster-node.ts';
 	import type { FileEntry, FileRoot } from '#lib/api.ts';
 	import ContextMenu from '#lib/components/ContextMenu.svelte';
@@ -341,7 +342,7 @@
 						oncommand('zip', entry),
 					)}{/if}
 				{@render item('download', t('files.download'), () => oncommand('download', entry))}
-				{#if session.services.kyce && !stick && !activeNode()}
+				{#if kyceVisible && session.services.kyce && !stick && !activeNode()}
 					{@render item('sparkle', t('files.withAgent'), () => oncommand('agent', entry))}
 				{/if}
 			</div>

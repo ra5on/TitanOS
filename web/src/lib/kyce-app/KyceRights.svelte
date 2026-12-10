@@ -22,6 +22,14 @@
 		off?: boolean;
 	};
 	let { name }: { name: string } = $props();
+	/**
+	 * 1.98: the NAS sends a map it never filled as null (an account whose
+	 * rights were saved without shares): empty maps, never a crash.
+	 */
+	function viewOf(v: View | null | undefined): View | null {
+		if (!v || typeof v !== 'object') return null;
+		return { ...v, areas: v.areas ?? {}, shares: v.shares ?? {} };
+	}
 	let view = $state<View | null>(null),
 		catalog = $state<AreaInfo[]>([]),
 		shareNames = $state<string[]>([]),
@@ -36,11 +44,11 @@
 		// No answer (an older NAS, the owner seen by an administrator): no part.
 		api
 			.get<View>(p)
-			.then((v) => p === path && (view = v))
+			.then((v) => p === path && (view = viewOf(v)))
 			.catch(() => {});
 		api
 			.get<{ areas: AreaInfo[] }>('/kyce-app/settings')
-			.then((v) => (catalog = v.areas ?? []))
+			.then((v) => (catalog = Array.isArray(v?.areas) ? v.areas : []))
 			.catch(() => {});
 		api
 			.get<{ name: string }[]>('/shares')
@@ -62,7 +70,7 @@
 		busy = true;
 		error = '';
 		try {
-			view = await api.put<View>(path, change);
+			view = viewOf(await api.put<View>(path, change));
 		} catch (e) {
 			error = apiErrorText(e, { detail: true });
 		} finally {

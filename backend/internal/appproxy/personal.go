@@ -47,6 +47,11 @@ const PersonalMCPPath = "/.titanos/mcp"
 // path, and the name stays reachable from the home network only.
 const PersonalCallbackPath = "/api/apps/callback"
 
+// PersonalCallbackPaths are the sign-ins that come back to Nod in a tab of
+// the person's browser without the pass (1.98: also a model provider's,
+// e.g. OpenRouter; Nod checks its state and PKCE there).
+var PersonalCallbackPaths = []string{PersonalCallbackPath, "/api/models/oauth/callback"}
+
 // personalGatekeeper is the gate of personal names: the pass of a browser
 // and the account it was made for (appaccess.Manager.AdmitUser).
 type personalGatekeeper interface {
@@ -113,7 +118,7 @@ func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app strin
 		m.PersonalMCP(w, in, p.Owner)
 		return false
 	}
-	if !p.Strict && r.Method == http.MethodGet && r.URL.Path == PersonalCallbackPath && r.URL.RawPath == "" {
+	if !p.Strict && r.Method == http.MethodGet && slices.Contains(PersonalCallbackPaths, r.URL.Path) && r.URL.RawPath == "" {
 		return true
 	}
 	gate, ok := m.Access.(personalGatekeeper)

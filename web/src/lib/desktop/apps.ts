@@ -11,6 +11,7 @@ import {
 	settingsGroupLabel,
 	settingsGroups,
 } from '../settings-search.ts';
+import { kyceVisible } from '../kyce/visible.ts';
 
 export type SideItem =
 	| { group: MessageKey }
@@ -534,6 +535,8 @@ export const SYSTEM_APPS: SystemApp[] = [
 
 /** Whether an account and the NAS's services allow a program. */
 export function appAllowed(app: SystemApp, role: Role, services: Record<string, boolean>): boolean {
+	// 1.98: Kyce is hidden in TitanOS (kyce/visible.ts).
+	if (app.id === 'agent' && !kyceVisible) return false;
 	if (app.roles && !app.roles.includes(role)) return false;
 	if (app.optIn) return services[app.id] === true;
 	return !app.service || services[app.service] !== false;

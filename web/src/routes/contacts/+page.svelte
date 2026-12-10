@@ -35,6 +35,7 @@
 	// and the window's menu bar, command "contacts.agent") – and, where
 	// neither shows it, in a ⋯ of the page's own; at the side bar's foot
 	// in the columns as before.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -883,7 +884,8 @@
 
 	// ---- Kyce's panel (1.92) ----
 	// 1.95: also while Kyce is stopped or off: the field says why.
-	const withAgent = $derived(!!(session.services.kyce || session.services.kyceApp));
+	// 1.98: hidden with Kyce (kyce/visible.ts).
+	const withAgent = $derived(kyceVisible && !!(session.services.kyce || session.services.kyceApp));
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {

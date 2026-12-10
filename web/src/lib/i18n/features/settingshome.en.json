@@ -86,5 +86,6 @@
 	"settingshome.todo.none": "Nothing to do",
 	"settingshome.todo.unknown": "Some of it could not be checked.",
 	"settingshome.users.count": "{n} accounts",
-	"settingshome.users.locked": "{n} locked"
+	"settingshome.users.locked": "{n} locked",
+	"settingshome.desc.nod": "What your own Nod may do at the NAS and what it asks first; Nod updates"
 }

@@ -1,6 +1,6 @@
 import type { MessageKey } from './i18n/index.svelte.ts';
 import type { DockerContainer, Role } from './api.ts';
-import { settingsAreas, settingsKeywords } from './settings-search.ts';
+import { settingsAreaListed, settingsAreas, settingsKeywords } from './settings-search.ts';
 import { findSettings, type SettingsIndexEntry } from './settings-find.ts';
 
 export type PaletteEntry = { href: string; label: string; section: string; terms?: string };
@@ -52,7 +52,7 @@ export function palettePages(role: Role, translate: (key: MessageKey) => string)
 				section: translate('palette.pages'),
 			})),
 		...settingsAreas
-			.filter((s) => !s.admin || admin)
+			.filter((s) => (!s.admin || admin) && settingsAreaListed(s.id))
 			.map((s) => ({
 				href: `/settings/${s.id}`,
 				label: translate(s.label),

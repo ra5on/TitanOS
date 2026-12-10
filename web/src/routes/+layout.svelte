@@ -48,9 +48,12 @@
 	import { wallpaperCss } from '#lib/desktop/wallpapers.ts';
 	import { THEMES } from '#lib/theme/themes.ts';
 	import { registerServiceWorker } from '#lib/web-push.ts';
+	import ApprovalCards from '#lib/nod/ApprovalCards.svelte';
 
 	// 1.56: Notizen has a manifest and a symbol of its own (/notizen).
 	const notesRoute = $derived(isNotesPath(page.url.pathname));
+	// 1.80: the account's own Nod as a page of its own (routes/nod).
+	const nodRoute = $derived(page.url.pathname === '/nod' || page.url.pathname.startsWith('/nod/'));
 	// PLAN 64: the login page shows the wallpaper of the account last logged in here.
 	$effect(() => {
 		if (session.data?.user && !inWindow)
@@ -202,11 +205,13 @@
 	const homeApp = $derived(
 		notesRoute
 			? { manifest: '/notizen.webmanifest', icon: '/icons/notes-180.png', title: 'Notizen' }
-			: {
-					manifest: i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest',
-					icon: '/icons/app-180.png',
-					title: 'TitanOS',
-				},
+			: nodRoute
+				? { manifest: '/nod.webmanifest', icon: '/icons/nod-180.png', title: 'Nod' }
+				: {
+						manifest: i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest',
+						icon: '/icons/app-180.png',
+						title: 'TitanOS',
+					},
 	);
 	$effect(() => {
 		const set = (selector: string, attribute: string, value: string) => {
@@ -301,6 +306,9 @@
 			     SettingRow); the collapsible tiles of style E3 are gone. -->
 			{@render children()}</Shell
 		>
+		<!-- 1.98: the approvals Nod waits for, in every view; not in windows
+		     (the page around them shows them). -->
+		{#if !inWindow && !session.data.locked}<ApprovalCards />{/if}
 		<!-- Once for the owner: confirm the disclaimer (23 Nov 2026). Not in windows. -->
 		{#if !inWindow && session.data.user.role === 'owner'}<DisclaimerAsk />{/if}
 		<!-- PLAN 61: the lock screen of the session, above everything. -->

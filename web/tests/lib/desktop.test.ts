@@ -1,6 +1,7 @@
 // PLAN 61: the desktop's stored settings, its programs and their pages.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { kyceVisible } from '#lib/kyce/visible.ts';
 import { expect, test } from 'vitest';
 import {
 	appAllowed,
@@ -85,7 +86,7 @@ test('every page of TitanOS belongs to a program', () => {
 	const unowned = routes
 		// /welcome and /share (PLAN 70, files shared to the phone app) stand alone,
 		// so does /nod (1.80: the account's own Nod as a page of its own).
-		.filter((r) => !r.includes('[') && !['/welcome', '/share', '/'].includes(r))
+		.filter((r) => !r.includes('[') && !['/welcome', '/share', '/nod', '/'].includes(r))
 		.filter((r) => !appForPath(r));
 	expect(unowned).toEqual([]);
 	expect(appForPath('/docker/networks')?.id).toBe('docker');
@@ -109,7 +110,8 @@ test('roles and services decide which programs an account sees', () => {
 	const kyce = SYSTEM_APPS.find((a) => a.id === 'agent')!;
 	expect(kyce.href).toBe('/kyce');
 	expect(appAllowed(kyce, 'user', { kyceApp: false })).toBe(false);
-	expect(appAllowed(kyce, 'user', { kyceApp: true, kyce: false })).toBe(true);
+	// 1.98 (owner 10.12.2026): hidden in TitanOS while kyceVisible is false.
+	expect(appAllowed(kyce, 'user', { kyceApp: true, kyce: false })).toBe(kyceVisible);
 });
 
 test('German and English texts have the same keys', () => {

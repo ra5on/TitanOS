@@ -97,12 +97,17 @@ func newChoiceEnv(t *testing.T) (*env, *releases) {
 func TestVersionTagsFromTheFloorOn(t *testing.T) {
 	feed := []byte(`<a href="https://x/releases/tag/v0.46.3"/><a href="https://x/releases/tag/v0.46.4-beta.1"/>` +
 		`<a href="https://x/releases/tag/v0.45.1"/><a href="https://x/releases/tag/v0.46.2"/><a href="https://x/releases/tag/v0.46.3"/>` +
-		`<a href="https://x/releases/tag/nightly"/><a href="https://x/releases/tag/v0.46.10"/>`)
+		`<a href="https://x/releases/tag/nightly"/><a href="https://x/releases/tag/nod-v0.10.11"/><a href="https://x/releases/tag/nod-stable"/><a href="https://x/releases/tag/v0.46.10"/>`)
 	if got := strings.Join(versionTags(feed, ChannelStable), " "); got != "v0.46.10 v0.46.3 v0.46.2" {
 		t.Errorf("stable: %s", got)
 	}
 	if got := strings.Join(versionTags(feed, ChannelBeta), " "); got != "v0.46.10 v0.46.4-beta.1 v0.46.3 v0.46.2" {
 		t.Errorf("beta: %s", got)
+	}
+	// The newest release of the feed for the beta channel is a TitanOS
+	// release, never one of the Nod channel (1.98, docs/NOD.md).
+	if m := feedTag.FindSubmatch([]byte(`<a href="https://x/releases/tag/nod-v0.10.11"/><a href="https://x/releases/tag/nod-stable"/><a href="https://x/releases/tag/v1.98.0"/>`)); m == nil || string(m[1]) != "v1.98.0" {
+		t.Errorf("newest of the feed: %q", m)
 	}
 }
 
@@ -252,5 +257,14 @@ func TestChosenVersionSurvivesACheckMeanwhile(t *testing.T) {
 	}
 	if pending := e.m.Status().Pending; pending == nil || pending.Version != "1.1.0" {
 		t.Fatalf("pending: %+v", pending)
+	}
+}
+
+// 1.98: the Nod channel signs with the same keys; its manifest is never
+// a TitanOS update (no channel, no files, a nod-v tag).
+func TestNodManifestIsNoUpdate(t *testing.T) {
+	nod := []byte(`{"schema":1,"kind":"titanos-nod","version":"0.10.11","tag":"nod-v0.10.11","commit":"11ace5a96be7979a4b62e2db326939078dca6b9f","minTitanOS":"1.98.0","published":"2026-12-10T10:52:02Z","images":{"server":"ghcr.io/ra5on/titanos-nod-server@sha256:0e2124866967e7003105e28631a6ab9206e8e11f93398b5e9d2640ae619b0b50","browser":"ghcr.io/ra5on/titanos-nod-browser@sha256:c3afb3dd4781b703e37945d35b9a803375379ccf13d40b9acd745a0face8d962","workspace":"ghcr.io/ra5on/titanos-nod-workspace@sha256:394e56e4591ba6cfcea855ce3e9440c422808c4d00abf6b52eb34eea03c2c16c"}}`)
+	if _, err := parseManifest(nod); !errors.Is(err, ErrManifest) {
+		t.Fatalf("a Nod manifest parsed as a TitanOS update: %v", err)
 	}
 }

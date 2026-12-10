@@ -1,4 +1,4 @@
-import { settingsAreas } from './settings-search.ts';
+import { settingsAreaListed, settingsAreas } from './settings-search.ts';
 
 const maxOpened = 3;
 
@@ -18,7 +18,11 @@ function read(user: string): string[] {
 
 export function recentlyOpened(user: string, admin: boolean) {
 	return read(user)
-		.flatMap((id) => settingsAreas.filter((area) => area.id === id && (admin || !area.admin)))
+		.flatMap((id) =>
+			settingsAreas.filter(
+				(area) => area.id === id && (admin || !area.admin) && settingsAreaListed(area.id),
+			),
+		)
 		.slice(0, maxOpened);
 }
 

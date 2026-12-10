@@ -45,7 +45,7 @@
 	"viewer.image.title": "Setting up the remote view",
 	"viewer.insecure.text": "The remote view needs a secure connection. Open TitanOS via https:// (e.g. with Let's Encrypt, Tailscale or the NAS's HTTPS name).",
 	"viewer.keyboard": "Keyboard",
-	"viewer.open.title": "{app} wants to open a sign-in page: {host}",
+	"viewer.open.title": "{app} wants to open a page: {host}",
 	"viewer.open.text": "The page opens in a new tab on this device.",
 	"viewer.open.open": "Open",
 	"viewer.keyboardField": "Input for the app",

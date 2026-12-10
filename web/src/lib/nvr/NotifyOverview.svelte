@@ -4,6 +4,7 @@
 	// window – with a way to the camera's own rows. The NAS checks the
 	// accounts again for every message; a chosen account that would get
 	// nothing now is said here plainly.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { onMount } from 'svelte';
 	import { api } from '../api.ts';
 	import SettingGroup from '../components/settings/SettingGroup.svelte';
@@ -99,7 +100,7 @@
 		}
 		const also = [
 			...(n.homeAssistant ? [t('nvr.notify.homeAssistant')] : []),
-			...(n.agent ? [t('nvr.notify.agent')] : []),
+			...(kyceVisible && n.agent ? [t('nvr.notify.agent')] : []),
 		];
 		if (also.length) out.push(t('nvr.notify.overviewAlso', { list: also.join(', ') }));
 		out.push(

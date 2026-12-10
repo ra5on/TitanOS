@@ -7,6 +7,7 @@
 	// them into the chosen app and restarts it; the graphics card, the volume
 	// of the models, Home Assistant's ports and who may reach them stay here.
 	// Until "Zu Apps umziehen" the managed services of 0.84 run on unchanged.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Icon, { type IconName } from '#lib/components/Icon.svelte';
@@ -927,24 +928,24 @@
 				/>
 			</div>
 		</SettingRow>
-		<SettingRow
-			icon="sparkle"
-			title={t('speech.agent')}
-			desc={t('speech.agentDesc')}
-			for="speech-agent"
-		>
-			{#snippet control()}
-				<input
-					id="speech-agent"
-					type="checkbox"
-					class="switch"
-					role="switch"
-					checked={s.agent}
-					disabled={busy}
-					onchange={(e) => save({ agent: e.currentTarget.checked })}
-				/>
-			{/snippet}
-		</SettingRow>
+		{#if kyceVisible}<SettingRow
+				icon="sparkle"
+				title={t('speech.agent')}
+				desc={t('speech.agentDesc')}
+				for="speech-agent"
+			>
+				{#snippet control()}
+					<input
+						id="speech-agent"
+						type="checkbox"
+						class="switch"
+						role="switch"
+						checked={s.agent}
+						disabled={busy}
+						onchange={(e) => save({ agent: e.currentTarget.checked })}
+					/>
+				{/snippet}
+			</SettingRow>{/if}
 	</SettingGroup>
 {:else if !error}
 	<p class="muted">{t('agent.loading')}</p>

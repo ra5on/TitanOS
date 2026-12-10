@@ -5,6 +5,7 @@
 	// camera, the pause and the window. The NAS checks the accounts again
 	// for every message; the form offers only accounts that may see the
 	// camera and says plainly why a way would not arrive.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { onMount, untrack } from 'svelte';
 	import { api } from '../api.ts';
 	import SettingGroup from '../components/settings/SettingGroup.svelte';
@@ -264,17 +265,21 @@
 			/>
 		{/snippet}
 	</SettingRow>
-	<SettingRow icon="sparkle" title={t('nvr.notify.agent')} desc={t('nvr.notify.agentHint')}>
-		{#snippet control()}
-			<input
-				type="checkbox"
-				role="switch"
-				class="switch"
-				aria-label={t('nvr.notify.agent')}
-				bind:checked={notify.agent}
-			/>
-		{/snippet}
-	</SettingRow>
+	{#if kyceVisible}<SettingRow
+			icon="sparkle"
+			title={t('nvr.notify.agent')}
+			desc={t('nvr.notify.agentHint')}
+		>
+			{#snippet control()}
+				<input
+					type="checkbox"
+					role="switch"
+					class="switch"
+					aria-label={t('nvr.notify.agent')}
+					bind:checked={notify.agent}
+				/>
+			{/snippet}
+		</SettingRow>{/if}
 	<SettingRow
 		icon="pause"
 		title={t('nvr.notify.pauseTitle')}

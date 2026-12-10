@@ -10,7 +10,7 @@ Werkzeugkatalogs an. Einen eingebauten Chat oder ein eigenes Modell hat TitanOS
 nicht. Seit 1.93 (Entscheidung des Inhabers vom 09.12.2026) bietet der
 MCP-Server auch Kalender, Kontakte, Erinnerungen, Mail und Notizen des Kontos an
 („Kalender, Kontakte, Mail und Notizen (PIM)“ unten); darüber erreicht die
-eigenständige Kyce-App für Android TitanOS.
+eigenständige Kyce-App für Android TitanOS. Seit 1.98 verbindet sich auch Nod (der Agent je Konto, `docs/NOD.md`) mit einem eigenen Token; es sieht die Werkzeuge des eingebauten Kyce unter den Rechten von Nod (Erlauben/Nachfragen/Nie, Nachfragen mit Bestätigung in TitanOS, `docs/rules/API.md` „Nod über MCP“).
 
 ## Einschalten
 

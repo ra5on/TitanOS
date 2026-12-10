@@ -120,3 +120,15 @@ func kyceAppDir(dockerRoot string) string {
 	}
 	return filepath.Join(parent, kyceDir)
 }
+
+func unique(list []string) []string {
+	seen := map[string]bool{}
+	out := list[:0]
+	for _, v := range list {
+		if !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	return out
+}

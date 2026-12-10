@@ -3,10 +3,6 @@ package retire
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -50,73 +46,29 @@ func TestRunnerWaitsForSettledAndGrace(t *testing.T) {
 	}
 }
 
-type fakeDocker struct{ calls []string }
-
-func (f *fakeDocker) Run(_ context.Context, _ string, name string, args ...string) (string, error) {
-	line := strings.Join(args, " ")
-	f.calls = append(f.calls, line)
-	switch {
-	case strings.HasPrefix(line, "ps -aq"):
-		return "c1\nc2\n", nil
-	case line == "network ls -q --filter name=titanos-nod-":
-		return "n1\n", nil
-	case strings.HasPrefix(line, "image ls -q --no-trunc ghcr.io/ra5on/titanos-nod-server"):
-		return "sha256:a\nsha256:a\n", nil
-	}
-	return "", nil
-}
-
-func TestNodStep(t *testing.T) {
-	cfg := t.TempDir()
-	store := config.Open(cfg)
-	if err := store.WriteJSON(nodSettings, map[string]any{"accounts": []map[string]string{{"user": "anna", "id": "ab12", "mcpToken": "tok1"}}}); err != nil {
+// 1.98: a step for a feature that came back is noted as done at once, even
+// on trial, so that 1.92–1.97 after a fall-back skip it (their runner reads
+// the same file and does only what is not done).
+func TestRunnerNotesKeptStepsAtOnce(t *testing.T) {
+	store := config.Open(t.TempDir())
+	if err := store.WriteJSON(stateFile, state{Done: []string{"agent"}}); err != nil {
 		t.Fatal(err)
 	}
-	vol := t.TempDir()
-	root := filepath.Join(vol, ".titanos", "docker")
-	nodDir := filepath.Join(vol, ".titanos", "nod", "ab12")
-	if err := os.MkdirAll(nodDir, 0o700); err != nil {
+	r := &Runner{Store: store, Settled: func() bool { return false }, Kept: []string{"nod"},
+		Steps: []Step{{Name: "kyce-app", Do: func(context.Context) error { return nil }}}}
+	r.Once(context.Background())
+	var st state
+	if err := store.ReadJSON(stateFile, &st); err != nil {
 		t.Fatal(err)
 	}
-	kept := filepath.Join(vol, ".titanos", "kyce-trash")
-	if err := os.MkdirAll(kept, 0o700); err != nil {
-		t.Fatal(err)
+	if len(st.Done) != 2 || st.Done[0] != "agent" || st.Done[1] != "nod" {
+		t.Fatalf("done: %v", st.Done)
 	}
-	d := &fakeDocker{}
-	var revoked []string
-	step := Nod(store, d, func() string { return root }, func(user, id string) error {
-		revoked = append(revoked, user+"/"+id)
-		return nil
-	})
-	if err := step.Do(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"rm -f c1 c2", "network rm n1", "image rm -f sha256:a"} {
-		if !slices.Contains(d.calls, want) {
-			t.Errorf("missing docker %q in %q", want, d.calls)
-		}
-	}
-	if n := strings.Count(strings.Join(d.calls, "\n"), "image rm"); n != 1 {
-		t.Errorf("image removed %d times", n)
-	}
-	if !slices.Equal(revoked, []string{"anna/tok1"}) {
-		t.Errorf("revoked %q", revoked)
-	}
-	if _, err := os.Stat(filepath.Join(vol, ".titanos", "nod")); !os.IsNotExist(err) {
-		t.Errorf("nod folder still there: %v", err)
-	}
-	if _, err := os.Stat(kept); err != nil {
-		t.Errorf("other data touched: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(cfg, "nod")); !os.IsNotExist(err) {
-		t.Errorf("settings still there: %v", err)
-	}
-	// Again: nothing there, still fine.
-	if err := step.Do(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	// Without Docker's volume it waits.
-	if err := Nod(store, d, func() string { return "" }, nil).Do(context.Background()); err == nil {
-		t.Fatal("no error without docker's volume")
+	// A runner of 1.97 with its step "nod" leaves the Nod alone.
+	ran := false
+	old := &Runner{Store: store, Settled: func() bool { return true }, Now: func() time.Time { return time.Now().Add(30 * 24 * time.Hour) },
+		Steps: []Step{{Name: "nod", Do: func(context.Context) error { ran = true; return nil }}}}
+	if !old.Once(context.Background()) || ran {
+		t.Fatalf("the old step ran (%v)", ran)
 	}
 }

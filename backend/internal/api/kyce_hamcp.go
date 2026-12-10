@@ -60,6 +60,12 @@ func (s *Server) kyceHAMCPConnections(u auth.User) []*homeassistant.Manager {
 	if !u.Role.CanAdminister() || s.kyceChoice(u, "home", kyceActRead) == "never" {
 		return nil
 	}
+	return s.haMCPConnections()
+}
+
+// haMCPConnections are the connections in use that are set to MCP (Kyce
+// and Nod alike; each checks its own rights first).
+func (s *Server) haMCPConnections() []*homeassistant.Manager {
 	hub := s.haArea().hub()
 	if hub == nil {
 		return nil
@@ -153,9 +159,14 @@ func (s *Server) kyceHAOfArgs(args json.RawMessage) *homeassistant.Manager {
 // account, of every connection set to MCP. A connection whose tools do
 // not list gets one tool that says why, so that Kyce can tell the person.
 func (s *Server) kyceHAMCPTools(ctx context.Context, u auth.User) []*personalModelTool {
+	return haMCPToolsOf(ctx, s.kyceHAMCPConnections(u))
+}
+
+// haMCPToolsOf are the tools of these connections' MCP servers.
+func haMCPToolsOf(ctx context.Context, conns []*homeassistant.Manager) []*personalModelTool {
 	var out []*personalModelTool
 	seen := map[string]bool{}
-	for _, m := range s.kyceHAMCPConnections(u) {
+	for _, m := range conns {
 		listCtx, cancel := context.WithTimeout(ctx, kyceHAMCPList)
 		tools, err := m.MCPTools(listCtx)
 		cancel()

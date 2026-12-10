@@ -25,9 +25,11 @@ const (
 )
 
 type kyceApproval struct {
-	ID      string          `json:"id"`
-	Account string          `json:"-"`
-	Tool    string          `json:"tool"`
+	ID      string `json:"id"`
+	Account string `json:"-"`
+	Tool    string `json:"tool"`
+	// By is who asks: "kyce" or "nod" (1.98, an account's Nod over MCP).
+	By      string          `json:"by"`
 	Summary string          `json:"summary"`
 	Args    json.RawMessage `json:"-"`
 	State   string          `json:"state"` // pending, approved, denied
@@ -46,6 +48,11 @@ func (s *Server) kyceApprovalsPrune(now time.Time) {
 // kyceApprovalAsk records a pending approval for a planned change and tells
 // the devices of the account. An open one for the same change is reused.
 func (s *Server) kyceApprovalAsk(u auth.User, tool, summary string, args json.RawMessage) (kyceApproval, bool) {
+	return s.approvalAsk(u, "kyce", tool, summary, args)
+}
+
+// approvalAsk is kyceApprovalAsk for an agent: kyce or nod.
+func (s *Server) approvalAsk(u auth.User, by, tool, summary string, args json.RawMessage) (kyceApproval, bool) {
 	st := &s.kyceAppSt
 	now := time.Now()
 	st.mu.Lock()
@@ -55,15 +62,20 @@ func (s *Server) kyceApprovalAsk(u auth.User, tool, summary string, args json.Ra
 	s.kyceApprovalsPrune(now)
 	open := 0
 	for _, a := range st.approvals {
-		if a.Account != u.Name || a.State != "pending" {
+		if a.Account != u.Name || a.State == "denied" || a.State != "pending" && by != nodAgent {
 			continue
 		}
-		if a.Tool == tool && a.Summary == summary && sameJSON(a.Args, args) {
+		// The same change asked again: its open card, or for Nod also its
+		// approval given meanwhile (1.98: Nod repeats a call that waited;
+		// Kyce waits for the decision itself and asks pending ones only).
+		if a.By == by && a.Tool == tool && a.Summary == summary && sameJSON(a.Args, args) {
 			v := *a
 			st.mu.Unlock()
 			return v, true
 		}
-		open++
+		if a.State == "pending" {
+			open++
+		}
 	}
 	if open >= kyceApprovalPending {
 		st.mu.Unlock()
@@ -71,14 +83,27 @@ func (s *Server) kyceApprovalAsk(u auth.User, tool, summary string, args json.Ra
 	}
 	b := make([]byte, 16)
 	rand.Read(b)
-	a := &kyceApproval{ID: hex.EncodeToString(b), Account: u.Name, Tool: tool, Summary: summary, Args: args, State: "pending", Created: now, Expires: now.Add(kyceApprovalTTL)}
+	a := &kyceApproval{ID: hex.EncodeToString(b), Account: u.Name, By: by, Tool: tool, Summary: summary, Args: args, State: "pending", Created: now, Expires: now.Add(kyceApprovalTTL)}
 	st.approvals[a.ID] = a
 	v := *a
 	st.mu.Unlock()
 	if s.opts.Notify != nil {
-		s.opts.Notify.NotifyTo(notify.Info, "kyce", "Kyce: "+personalLimitText(summary, 300), []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "kyce-approval-" + v.ID, Link: "/settings/kyce?approval=" + v.ID})
+		if by == nodAgent {
+			// 1.98: the card opens wherever TitanOS is (ApprovalCards).
+			s.opts.Notify.NotifyTo(notify.Info, "nod", "Nod fragt: "+personalLimitText(summary, 300), []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "nod-approval-" + v.ID, Link: "/?approval=" + v.ID})
+		} else {
+			s.opts.Notify.NotifyTo(notify.Info, "kyce", "Kyce: "+personalLimitText(summary, 300), []notify.Target{{User: u.Name, Push: true}}, false, notify.About{Ref: "kyce-approval-" + v.ID, Link: "/settings/kyce?approval=" + v.ID})
+		}
 	}
 	return v, true
+}
+
+// kyceApprovalDrop forgets a decided approval (a denial was answered).
+func (s *Server) kyceApprovalDrop(id string) {
+	st := &s.kyceAppSt
+	st.mu.Lock()
+	delete(st.approvals, id)
+	st.mu.Unlock()
 }
 
 // kyceApprovalUse consumes the approval of exactly this change.

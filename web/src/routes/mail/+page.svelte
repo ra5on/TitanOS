@@ -15,6 +15,7 @@
 	// bar's look, folding to a rail; folders sorted per account. The
 	// folders' counts change at once and the NAS is asked for them once the
 	// changes rest (store.svelte.ts refreshFolders), not on every event.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -110,7 +111,8 @@
 	// (a column of the frame), compact a sheet from below; open or not is
 	// kept per device. The open mail goes with each message as a reference.
 	// 1.95: also while Kyce is stopped or off: the field says why.
-	const withAgent = $derived(!!(session.services.kyce || session.services.kyceApp));
+	// 1.98: hidden with Kyce (kyce/visible.ts).
+	const withAgent = $derived(kyceVisible && !!(session.services.kyce || session.services.kyceApp));
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {
