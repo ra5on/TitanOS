@@ -1,11 +1,9 @@
+<a href="https://ko-fi.com/B7G22C734L"><img align="right" src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Auf Ko-fi unterstützen"></a>
+
 <p align="center"><img src="docs/readme/hero.svg" alt="TitanOS – Deine Daten. Deine Apps. Dein Server." width="100%"></p>
 
 <p align="center">
   <a href="https://github.com/ra5on/TitanOS/releases/latest"><img src="docs/brand/download-stable.svg" alt="Aktuelle TitanOS-Version herunterladen" width="350" height="54"></a>
-</p>
-
-<p align="center">
-  <a href="https://ko-fi.com/B7G22C734L"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="TitanOS auf Ko-fi unterstützen"></a>
 </p>
 
 <p align="center">
