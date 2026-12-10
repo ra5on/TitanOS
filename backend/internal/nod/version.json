@@ -1,10 +1,10 @@
 {
-  "version": "0.10.11",
-  "tag": "nod-v0.10.11",
-  "commit": "11ace5a96be7979a4b62e2db326939078dca6b9f",
+  "version": "0.10.13",
+  "tag": "nod-v0.10.13",
+  "commit": "4740700850d6cd698ec4225dec09dbcb6337d65e",
   "images": {
-    "server": "ghcr.io/ra5on/titanos-nod-server@sha256:0e2124866967e7003105e28631a6ab9206e8e11f93398b5e9d2640ae619b0b50",
-    "browser": "ghcr.io/ra5on/titanos-nod-browser@sha256:c3afb3dd4781b703e37945d35b9a803375379ccf13d40b9acd745a0face8d962",
-    "workspace": "ghcr.io/ra5on/titanos-nod-workspace@sha256:394e56e4591ba6cfcea855ce3e9440c422808c4d00abf6b52eb34eea03c2c16c"
+    "server": "ghcr.io/ra5on/titanos-nod-server@sha256:fcbf29105da8d92968059deaff3261487473057ce16f5235973ed3b8c70b7f44",
+    "browser": "ghcr.io/ra5on/titanos-nod-browser@sha256:3a354f1ac6800426f77a6eea1ecad11913efb6a0621809a15a2733f6eff6bdee",
+    "workspace": "ghcr.io/ra5on/titanos-nod-workspace@sha256:dca4ed00ea55347fc52f881eec52ec866bcb2fa58e3318beada42b82b5d672d0"
   }
 }
