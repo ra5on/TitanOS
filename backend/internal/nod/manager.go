@@ -76,7 +76,8 @@ type Entry struct {
 
 type settings struct {
 	Accounts map[string]Entry `json:"accounts"`
-	// Channel: the Nod chosen over the signed channel (1.98, channel.go).
+	// Channel: the newest Nod chosen or brought to (store.go; the name
+	// and shape of 1.98, which reads it after a fallback).
 	Channel channelSaved `json:"channel,omitzero"`
 }
 
@@ -144,8 +145,9 @@ type Manager struct {
 	CA func() []byte
 	// Version is the pinned Nod; Pinned() if zero.
 	Version Version
-	// Channel offers newer Nods than the pinned one (1.98); nil: none.
-	Channel *Channel
+	// Catalog offers newer Nods than the pinned one from the App Store
+	// (1.99, store.go); nil: none.
+	Catalog *Catalog
 
 	mu      sync.Mutex
 	loaded  bool
@@ -577,6 +579,8 @@ func (m *Manager) bring(ctx context.Context, user string, wait, copied bool) {
 		m.entries[user] = cur
 		_ = m.save()
 	}
+	// 1.99: kept as chosen, so that an older TitanOS keeps it too.
+	m.remember(v)
 	if r := m.state[user]; r != nil {
 		r.ollama = ollama
 	}
