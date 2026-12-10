@@ -8,8 +8,10 @@
 	// A level the ceiling locks is disabled with a lock and a line of text,
 	// never by colour alone. The rows send the whole map; values hidden by
 	// the ceiling or by "Lesen: Nie" go back unchanged.
-	import Icon from '../components/Icon.svelte';
+	import Icon, { type IconName } from '../components/Icon.svelte';
 	import Segments from '../components/Segments.svelte';
+	import SettingGroup from '../components/settings/SettingGroup.svelte';
+	import SettingRow from '../components/settings/SettingRow.svelte';
 	import { t } from '../i18n/index.svelte.ts';
 	import {
 		actionKey,
@@ -27,16 +29,40 @@
 		areas,
 		mode,
 		busy = false,
+		title,
+		desc,
+		group,
 		onchange,
 	}: {
 		areas: NodArea[];
 		mode: 'mine' | 'max';
 		busy?: boolean;
+		/** Heading and sentence of the first group (with "Alles auf"). */
+		title?: string;
+		desc?: string;
+		/** The id of the first group (anchor of the settings search). */
+		group?: string;
 		/** The whole map {"area:action": level} to save. */
 		onchange: (values: Record<string, Choice>) => void;
 	} = $props();
 
 	const LEVELS: Choice[] = ['never', 'ask', 'auto'];
+	// The symbol of an area on its card (Phosphor, as in the rest of TitanOS).
+	const AREA_ICON: Record<string, IconName> = {
+		files: 'folder',
+		mail: 'mail',
+		calendar: 'calendar',
+		contacts: 'person',
+		reminders: 'checklist',
+		notes: 'note',
+		notify: 'bell',
+		web: 'globe',
+		help: 'book',
+		home: 'home',
+		docker: 'box',
+		vms: 'monitor',
+		system: 'drives',
+	};
 	const levelLabel = (c: Choice) => t(('nod202.level.' + c) as 'nod202.level.never');
 
 	/** What is stored per action: the person's pick or the ceiling. */
@@ -107,124 +133,80 @@
 	const allLabel = $derived(t('nod202.all'));
 </script>
 
-<div class="nod-levels">
-	<div class="lrow all">
-		<div class="name">
-			<span class="act-name">{allLabel}</span>
-			<span class="all-hint">{t(mode === 'mine' ? 'nod202.all.mine' : 'nod202.all.max')}</span>
-		</div>
-		<Segments
-			compact
-			label={allLabel}
-			options={LEVELS.map((c) => ({ value: c, label: levelLabel(c) }))}
-			value={all}
-			disabled={busy}
-			onchange={setAll}
-		/>
-	</div>
+<div class="nod-levels" data-nod-levels={mode}>
+	<SettingGroup id={group} {title} {desc}>
+		<SettingRow
+			id="nod-{mode}-all-row"
+			icon="sparkle"
+			title={allLabel}
+			desc={t(mode === 'mine' ? 'nod202.all.mine' : 'nod202.all.max')}
+		>
+			{#snippet control()}
+				<Segments
+					compact
+					label={allLabel}
+					options={LEVELS.map((c) => ({ value: c, label: levelLabel(c) }))}
+					value={all}
+					disabled={busy}
+					onchange={setAll}
+				/>
+			{/snippet}
+		</SettingRow>
+	</SettingGroup>
 	{#each areas as a (a.id)}
-		<section class="area" aria-labelledby="nod-area-{mode}-{a.id}">
-			<h3 id="nod-area-{mode}-{a.id}">{nodAreaLabel(a.id)}</h3>
+		<SettingGroup id="nod-{mode}-{a.id}">
+			<SettingRow
+				id="nod-{mode}-{a.id}-head"
+				icon={AREA_ICON[a.id] ?? 'sparkle'}
+				title={nodAreaLabel(a.id)}
+			/>
 			{#each a.actions ?? [] as act (act.id)}
 				{@const why = lock(a, act)}
-				<div class="lrow" data-row={actionKey(a, act)}>
-					<span class="name act-name">{nodActionLabel(act.id)}</span>
-					<Segments
-						compact
-						label={nodAreaLabel(a.id) + ': ' + nodActionLabel(act.id)}
-						options={options(a, act)}
-						value={shown(a, act)}
-						disabled={busy}
-						onchange={(c) => set(actionKey(a, act), c)}
-					/>
-					{#if why}
-						<p class="note">
-							<span class="lock" data-lock><Icon name="lock" size={13} /></span>{t(
-								('nod202.' + why) as 'nod202.locked',
-							)}
-						</p>
-					{/if}
-				</div>
+				<SettingRow id="nod-{mode}-{a.id}-{act.id}" title={nodActionLabel(act.id)}>
+					{#snippet description()}
+						{#if why}
+							<span class="note" data-lock
+								><Icon name="lock" size={13} /><span>{t(('nod202.' + why) as 'nod202.locked')}</span
+								></span
+							>
+						{/if}
+					{/snippet}
+					{#snippet control()}
+						<Segments
+							compact
+							label={nodAreaLabel(a.id) + ': ' + nodActionLabel(act.id)}
+							options={options(a, act)}
+							value={shown(a, act)}
+							disabled={busy}
+							onchange={(c) => set(actionKey(a, act), c)}
+						/>
+					{/snippet}
+				</SettingRow>
 			{/each}
-		</section>
+		</SettingGroup>
 	{/each}
 </div>
 
 <style>
 	.nod-levels {
 		display: grid;
-		gap: var(--space-4);
-		container-type: inline-size;
-	}
-	.area {
-		display: grid;
-		gap: var(--space-1);
-	}
-	.area h3 {
-		margin: 0 0 var(--space-1);
-		font-size: var(--text-base);
-		font-weight: 600;
-		overflow-wrap: anywhere;
-	}
-	.lrow {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		align-items: center;
-		gap: var(--space-1) var(--space-3);
-		padding: var(--space-1) 0;
-		border-bottom: 1px solid var(--border);
-	}
-	.area .lrow:last-child {
-		border-bottom: 0;
-	}
-	.lrow.all {
-		padding-bottom: var(--space-3);
-	}
-	.name {
-		display: grid;
+		gap: var(--space-5, 1.25rem);
 		min-width: 0;
-		overflow-wrap: anywhere;
 	}
-	.act-name {
-		font-size: var(--text-sm);
-	}
-	.all-hint {
-		color: var(--muted);
-		font-size: var(--text-sm);
-	}
-	.lrow > :global(.segments) {
-		justify-self: end;
-	}
-	.lrow.all .act-name {
+	/* The first row of a card names the area: a little heavier than its actions. */
+	.nod-levels :global(.srow:has(> .srow-head > .srow-ico) .srow-title) {
 		font-weight: 600;
 	}
 	.note {
-		grid-column: 1 / -1;
-		justify-self: end;
-		display: flex;
+		display: inline-flex;
 		align-items: flex-start;
 		gap: 4px;
-		margin: 0;
 		color: var(--muted);
 		font-size: var(--text-sm);
-		text-align: right;
 		overflow-wrap: anywhere;
 	}
-	.lock {
-		display: inline-flex;
+	.note :global(svg) {
+		flex: none;
 		margin-top: 2px;
-	}
-	/* Narrow (phone, 390 px): the name above its levels. */
-	@container (max-width: 30rem) {
-		.lrow {
-			grid-template-columns: minmax(0, 1fr);
-		}
-		.lrow > :global(.segments) {
-			justify-self: start;
-		}
-		.note {
-			justify-self: start;
-			text-align: left;
-		}
 	}
 </style>

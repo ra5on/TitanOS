@@ -5,7 +5,6 @@
 	// "Nachfragen" makes Nod wait for a confirmation in TitanOS
 	// (ApprovalCards), for reading too.
 	import { api } from '../api.ts';
-	import SettingGroup from '../components/settings/SettingGroup.svelte';
 	import { apiErrorText, t } from '../i18n/index.svelte.ts';
 	import NodRightsList from './NodRightsList.svelte';
 	import { nodAreas, type Choice, type NodArea } from './nod.ts';
@@ -47,9 +46,15 @@
 	<p class="muted" role="status">{t('common.loading')}</p>
 {:else}
 	{#if !has}<p class="muted" data-nod-none>{t('nod198.mine.none')}</p>{/if}
-	<SettingGroup id="nod-mine" title={t('nod198.mine.title')} desc={t('nod202.mine.hint')}>
-		<div class="srow-block wide" data-nod-mine>
-			<NodRightsList {areas} mode="mine" {busy} onchange={(v) => void save(v)} />
-		</div>
-	</SettingGroup>
+	<div data-nod-mine>
+		<NodRightsList
+			{areas}
+			mode="mine"
+			group={'nod-mine'}
+			{busy}
+			title={t('nod198.mine.title')}
+			desc={t('nod202.mine.hint')}
+			onchange={(v) => void save(v)}
+		/>
+	</div>
 {/if}

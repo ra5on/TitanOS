@@ -155,10 +155,10 @@ for (const lang of langs) {
       assert.deepEqual(await send.getByRole("radio").allTextContents(), [L.never, L.ask, L.auto].map((s) => s), name + ": three levels");
       assert.equal(await send.getByRole("radio", { name: L.ask }).getAttribute("aria-checked"), "true", name + ": ask applies");
       assert.equal(await send.getByRole("radio", { name: L.auto }).isDisabled(), true, name + ": auto locked");
-      await mine.locator('[data-row="mail:send"]').getByText(L.atMost).waitFor();
-      await mine.locator('[data-row="calendar:write"]').getByText(L.locked).waitFor();
-      await mine.locator('[data-row="contacts:write"]').getByText(L.needsRead).waitFor();
-      assert.equal(await mine.locator('[data-row="calendar:write"] [data-lock]').count() > 0, true, name + ": lock icon");
+      await mine.locator('#nod-mine-mail-send').getByText(L.atMost).waitFor();
+      await mine.locator('#nod-mine-calendar-write').getByText(L.locked).waitFor();
+      await mine.locator('#nod-mine-contacts-write').getByText(L.needsRead).waitFor();
+      assert.equal(await mine.locator('#nod-mine-calendar-write [data-lock]').count() > 0, true, name + ": lock icon");
       assert.equal(await mine.locator('input[type="checkbox"]').count(), 0, name + ": no check boxes");
       await noClipping(page, "[data-nod-mine]", name);
       // A choice: the other rows keep their stored choices.
@@ -239,6 +239,64 @@ for (const lang of langs) {
       assert.ok(Object.values(sent[1].max).every((c) => c === "ask"), name + ": all ask");
     }
     await page.close();
+  }
+}
+
+// 3. Screenshots as the owner sees the pages (standard look, glass): the
+// whole page in a window of the desktop (maximized, tall screen), the page
+// alone, and the phone (390 px), German. SHOTS=0 skips them.
+async function routes(page) {
+  await page.route(/\/api\/v1\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas(), nod: true } }));
+  await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
+  await page.route(/\/api\/v1\/users\/[^/]+\/mail$/, (r) => r.fulfill({ json: { enabled: true } }));
+  await page.route(/\/api\/v1\/users\/sam\/nod$/, (r) => r.fulfill({ json: nodInfo }));
+  await page.route(/\/api\/v1\/users\/sam\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas() } }));
+}
+async function openRights(scope) {
+  await scope.locator('[data-account="sam"]').first().click();
+  const apps = scope.locator("button[aria-expanded]", { hasText: "Mail an" }).first();
+  for (let i = 0; i < 10 && (await apps.getAttribute("aria-expanded")) !== "true"; i++) {
+    await apps.click();
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  const exp = scope.locator("button[aria-expanded]", { hasText: "Rechte von Nod" }).first();
+  await exp.waitFor();
+  if ((await exp.getAttribute("aria-expanded")) !== "true") await exp.click();
+  await scope.locator("[data-nod-rights]").waitFor();
+}
+if (process.env.SHOTS !== "0") {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const [what, path] of [["settings-nod", "/settings/nod"], ["account-rights", "/users"]]) {
+    // In a window of the desktop.
+    {
+      const { page } = await create("owner", "graphit", 1440, "de", { nativeShell: true });
+      await routes(page);
+      await page.goto(base + path);
+      const win = page.locator("section.win").first();
+      await win.waitFor().catch(async (e) => {
+        await page.screenshot({ path: `${out}/${phase}-window-fail.png` });
+        throw e;
+      });
+      await win.getByRole("button", { name: "Maximieren" }).first().click();
+      const frame = page.frameLocator("section.win iframe").first();
+      if (what === "settings-nod") await frame.locator("#nod-mine, [data-nod-mine]").first().waitFor({ timeout: 20000 });
+      else await openRights(frame);
+      await page.setViewportSize({ width: 1440, height: 2700 });
+      await wait(1500);
+      await page.screenshot({ path: `${out}/${phase}-window-de-${what}.png` });
+      await page.close();
+    }
+    // The page alone and on the phone.
+    for (const [label, width, phone] of [["page", 1280, false], ["phone", 390, true]]) {
+      const { page } = await create("owner", "graphit", width, "de", phone ? { ...phoneOpts(width), nativeShell: true } : {});
+      await routes(page);
+      await page.goto(base + path);
+      if (what === "settings-nod") await page.locator("#nod-mine, [data-nod-mine]").first().waitFor({ timeout: 20000 });
+      else await openRights(page);
+      await wait(1000);
+      await page.screenshot({ path: `${out}/${phase}-${label}-de-${what}.png`, fullPage: true });
+      await page.close();
+    }
   }
 }
 
