@@ -7,7 +7,7 @@ Nod ist ein persönlicher Agent mit eigenem Rechner von n8n labs (Apache-2.0, Re
 - Nod ist zurück (Stand 1.69–1.91 auf main portiert); `internal/retire` räumt Nod nicht mehr ab und vermerkt den Schritt `nod` in `/config/system/retired.json` beim Start als erledigt (`Runner.Kept`), damit 1.92–1.97 nach einem Rückfall die in 1.98 angelegten Nods nicht löschen (`TestRunnerNotesKeptStepsAtOnce`). Nod ist der Agent in TitanOS.
 - Kyce ist in der Weboberfläche ausgeblendet (Arbeitsplatz, Startseite, Kyce-Felder in Mail, Kalender, Kontakten, Notizen, Einstellungen › Kyce, Kyce-Rechte in der Benutzerverwaltung; ein Schalter `kyceVisible` in `web/src/lib/kyce/visible.ts`). Code und Daten bleiben; Kyce für Android und die PIM-Werkzeuge des MCP-Servers (`pim:read`/`pim:write`) arbeiten weiter.
 - Nod bekommt über MCP alle Werkzeuge, die der eingebaute Kyce hat (unten „Werkzeuge“), unter eigenen Rechten je Bereich und Tätigkeit mit **Erlauben/Nachfragen/Nie** (unten „Rechte und Nachfragen“).
-- Nod-Versionen kommen über einen eigenen signierten Kanal, unabhängig von TitanOS-Releases (unten „Updates über den Nod-Kanal“).
+- Nod-Versionen kommen seit 2.01 über den App Store (TitanOS-Apps, `nod/nod.json`), unabhängig von TitanOS-Releases (unten „Nod aus dem App Store“).
 - Der Einschaltdialog prüft das Modell über titand (unten „Modellprüfung“).
 - Links, Pop-ups und Anmeldungen aus Nod öffnen sich im Fenster und in der Fernansicht (unten „Links und Anmeldungen“).
 
@@ -15,12 +15,13 @@ Nod ist ein persönlicher Agent mit eigenem Rechner von n8n labs (Apache-2.0, Re
 
 n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Release-Tag und veröffentlicht sie unter `ghcr.io/ra5on/titanos-nod-server`, `…-browser` und `…-workspace`.
 
-- **Nächtlicher Lauf** `.github/workflows/nod-images.yml` (auch von Hand mit Tag):
-  1. Er vergleicht das neueste Nod-Release mit `backend/internal/nod/version.json`.
+- **Nächtlicher Lauf** `.github/workflows/nod.yml` in ra5on/TitanOS-Apps (seit 2.01; vorher `nod-images.yml` hier), auch von Hand mit Tag:
+  1. Er vergleicht das neueste Nod-Release mit `nod/nod.json`.
   2. Er baut die drei Images aus dem Tag.
-  3. Er prüft sie mit `scripts/nod/probe.py`.
-  4. Er schreibt die Paketlisten nach `build/nod/packages/`.
-  5. Er lädt die Images hoch und öffnet einen PR mit den Digests.
+  3. Er prüft sie mit `scripts/nod/probe.py` aus TitanOS.
+  4. Er schreibt Paketlisten und Lizenzen nach `nod/packages/` und `nod/licenses.json`.
+  5. Er lädt die Images hoch und legt den Zweig `nod/<Version>` mit der neuen Beschreibung samt Issue an (unten „Nod aus dem App Store“).
+  `build/nod/packages/` in TitanOS gehört zur festgenagelten Version eines TitanOS-Release.
 - **Probe:**
   - Sie startet einen Nod mit `build/nod/probe-compose.yaml`. Daneben laufen Stellvertreter für einen Modell-Server mit OpenAI-Schnittstelle und einen MCP-Server (`scripts/nod/fake_upstreams.py`).
   - Über Nods Schnittstelle macht sie genau das, was titand für ein Konto macht:
@@ -30,11 +31,11 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
     - eine Nachricht, bei der das Modell ein Werkzeug aufruft und das Ergebnis zurückbekommt.
   - Diese Routen sind bei Nod nicht dokumentiert. Eine Version, deren Probe scheitert, wird nicht übernommen. Der Lauf öffnet dann ein Issue mit dem Label `nod-images`.
 - **Festgenagelt:**
-  - titand startet nur Digests, die es kennt: die aus `backend/internal/nod/version.json` seines eigenen Releases (Mindest- und Rückfallversion) oder die aus einem Manifest des Nod-Kanals, dessen Signatur es mit den Update-Schlüsseln von TitanOS geprüft hat. Kein anderes Image.
-  - Dass die Images aus einer Registry kommen, folgt dem Vorbild von Frigate, Whisper und Piper. Der Digest im signierten titand bzw. im signierten Manifest ist die Prüfsumme.
+  - titand startet nur Digests, die es kennt: die aus `backend/internal/nod/version.json` seines eigenen Releases (Mindest- und Rückfallversion) oder die aus `nod/nod.json` der eingebauten App-Store-Quelle, die es streng geprüft hat. Kein anderes Image.
+  - Dass die Images aus einer Registry kommen, folgt dem Vorbild von Frigate, Whisper und Piper. Der Digest im signierten titand bzw. in der geprüften Beschreibung ist die Prüfsumme.
   - 2.00 nagelt Nod 0.10.13 fest (`nod-v0.10.13`, Commit `47407008…`); die drei Images hat CI gebaut und die Probe bestanden (Lauf 48600866589 vom 10.12.2026; das Signieren für den Kanal schlug mangels Schlüssel fehl, die Images selbst sind öffentlich). 1.98 hatte 0.10.11.
   - Zwischen 0.10.11 und 0.10.13 geprüft, was titand nutzt: alle Routen der Probe und von `client.go` gibt es weiter, `access.ts` kennt nur zusätzlich die Seite `/settings/skills`, das Desktop-Objekt bekam nur ein optionales `botId`. Neu sind „Bots“, die Nod per `docker exec --user <uid>:1003 --env …` startet; Nods eigener Docker-Proxy und das Tor von titand (`gate.go`) lassen das nicht zu, Bots gehen deshalb in TitanOS nicht (Grenze von Nod, das Tor wird dafür nicht geöffnet).
-- **Lauf seit 1.98:** kein Lauf mehr bei jedem Push; nächtlich und von Hand. Veröffentlichen (Images, Manifest, Release `nod-v<Version>` und `nod-stable`) darf nur ein Lauf auf `main` in der Umgebung `nod-release`; ein fehlgeschlagener Lauf schreibt in ein einziges Issue mit dem Label `nod-images`, statt jedes Mal ein neues zu öffnen.
+- **Lauf:** nächtlich und von Hand; ein fehlgeschlagener Lauf schreibt in ein einziges Issue mit dem Label `nod-images`, statt jedes Mal ein neues zu öffnen.
 - **Lizenzen und Quellen:**
   - Mit den Images verteilt TitanOS deren Inhalt: Debian-Pakete (darunter GPL), npm-Pakete (darunter GPL/LGPL, z. B. `@spelling-creator/spellophone`, `@audio/decode-*`), Python-Pakete und Nod selbst.
   - `scripts/nod/inventory.py` listet sie je Image.
@@ -110,7 +111,7 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
   - Mit Löschen gehen Daten, Geheimnisse und das Token.
   - Ohne Löschen bleiben Daten und Geheimnisse; der Name verschwindet aus dem App-Proxy. Das MCP-Token widerruft titand sofort (seit 1.80, vorher erst beim Löschen). Beim Wiedereinschalten läuft derselbe Nod weiter, das Modell bleibt wie eingerichtet, und er bekommt ein neues Token.
 - **Neues Passwort:** Ein neues Passwort beendet die Tokens des Kontos. titand merkt das innerhalb einer Minute, stellt ein neues Token aus, trennt in Nod die alte Verbindung zu TitanOS und verbindet neu.
-- **Update:** über den Nod-Kanal (unten). Das Update sichert zuerst die Datenbank jedes Nods (`pg_dump`, die letzten drei unter `backups/`) und startet dann den Stapel mit den neuen Images. Nod baut die Datenbank dabei um und kennt keinen Rückweg auf eine ältere Version. Zurück geht es nur über die Sicherung.
+- **Update:** über den App Store (unten). Das Update sichert zuerst die Datenbank jedes Nods (`pg_dump`, die letzten drei unter `backups/`) und startet dann den Stapel mit den neuen Images. Nod baut die Datenbank dabei um und kennt keinen Rückweg auf eine ältere Version. Zurück geht es nur über die Sicherung.
 
 ## Werkzeuge (MCP, seit 1.98)
 
@@ -150,17 +151,18 @@ Das Modell von Kyce: eine **Obergrenze des Administrators** je Bereich (Nie / Le
 
 Der Einschaltdialog hat „Modell prüfen“. titand fragt den Modellserver (`POST /api/v1/nod/model-check`, Administratoren; `nod/modelcheck.go`): bei Ollama `/api/version`, `/api/show` (kann das Modell Werkzeuge aufrufen, wie lang ist sein Kontext) und `/api/ps` (mit welchem Kontext ist es geladen). Nod braucht Werkzeugaufrufe und **mindestens 64 000 Tokens** Kontext. Reicht es nicht oder ist es nicht festzustellen, zeigt der Dialog den Grund und die Zeile `OLLAMA_CONTEXT_LENGTH=65536` zum Setzen am Ollama-Server. Für die Ollama-App dieses NAS fragt titand deren Container im Docker-Netz; bei einem Server, der kein Ollama ist, sagt der Dialog, dass er Werkzeuge und Kontext nicht prüfen kann. Die Prüfung blockiert das Einschalten nicht.
 
-## Updates über den Nod-Kanal (seit 1.98)
+## Nod aus dem App Store (seit 2.01)
 
-Neue Nod-Versionen kommen ohne TitanOS-Release (`nod/channel.go`):
+Neue Nod-Versionen kommen ohne TitanOS-Release über den App Store, die eingebaute Quelle TitanOS-Apps (Entscheidung des Inhabers vom 10.12.2026; `nod/store.go`). Der signierte Kanal `nod-stable` von 1.98 wurde nie veröffentlicht (der Umgebung `nod-release` fehlten die Schlüssel) und ist mit 2.01 entfernt: kein `nod-images.yml`, kein `scripts/nod/manifest.py`, keine Umgebung `nod-release` mehr.
 
-- **Veröffentlichung:** Der Lauf `nod-images.yml` baut und prüft eine neue Nod-Version und veröffentlicht – nur auf `main`, in der Umgebung `nod-release` – das Release `nod-v<Version>` und das rollende Release `nod-stable`. Beide sind Vorab-Releases und nie „latest“; „latest“ bleibt immer das neueste TitanOS-Release (der Lauf prüft das). Inhalt: `nod-manifest.json` (Schema 1, `kind: titanos-nod`, Version, Tag, Commit, die drei Images mit Digest, Paketinventar, `minTitanOS`) und `nod-manifest.json.minisig`.
-- **Prüfung in titand:** Signatur mit den Update-Schlüsseln von TitanOS (`/usr/share/titanos/update-keys`), Art, Schema, Tag `nod-v…`, Images nur `ghcr.io/ra5on/titanos-nod-(server|browser|workspace)@sha256:…`, `minTitanOS` nicht über der laufenden Version, neuer als das Festgenagelte. Sonst keine Installation (`nod_signature`, `nod_manifest`, `nod_titanos`, `nod_no_update`).
-- **Abfrage:** 10 Minuten nach dem Start, dann täglich; sofort mit „Nach Updates suchen“ (`POST /api/v1/nod/channel/check`). Die Zeile „Nod x verfügbar“ steht im Schalter des Kontos, unter Einstellungen › Nod und unter Einstellungen › Updates (nur, wenn ein Konto Nod hat).
-- **Installieren nur auf Knopfdruck** (`POST /api/v1/nod/channel/install`): erst `pg_dump` jedes Nods, dann die neuen Images; schlägt die Sicherung fehl, bleibt die alte Version. Die gewählte Version steht in `/config/nod/settings.json` (`channel`). Optional „Nod automatisch aktualisieren (nachts)“, ab Werk aus (`PUT /api/v1/nod/channel`), installiert zwischen 3 und 5 Uhr.
-- **Untergrenze:** `version.json` des TitanOS-Release bleibt Mindest- und Rückfallversion: Ist das Festgenagelte neuer als die Kanalversion (TitanOS-Update), gilt das Festgenagelte.
-- **Getrennt von TitanOS:** `release.yml`, der Autopilot, `release-kind.py` und der Update-Feed von titand beachten nur Tags `v*`; `nod-v*` und `nod-stable` sind für sie unsichtbar (`TestNodManifestIsNoUpdate`, `update_check.go` `feedTag`).
-- **Geprüft:** Go-Tests mit gefälschter Signatur, falscher Art, zu hoher `minTitanOS`, älterer Version, Update mit Sicherung und Rückfall bei belegtem Nod (`nod/channel_test.go`). **Nicht geprüft:** ein echtes Manifest aus dem Lauf – die Umgebung `nod-release` hat noch keine Signaturschlüssel (Aufgabe des Inhabers, `docs/releases/v1.98.0.md`).
+- **Beschreibung:** `nod/nod.json` in ra5on/TitanOS-Apps: Schema 1, `kind: titanos-nod`, Version, Tag `nod-v<Version>`, Commit, die drei Images nur als `ghcr.io/ra5on/titanos-nod-(server|browser|workspace)@sha256:…`, die festgelegte PostgreSQL (`postgres`, muss der von titand gleichen), `minTitanOS`, Symbol und Inventar (Paketlisten `nod/packages/`, Lizenzen `nod/licenses.json`). Nod ist keine Katalog-App: kein `compose.yaml`, titand startet ihn je Konto selbst. Die erste Beschreibung nennt Nod 0.10.13 mit den Images aus Lauf 48600866589.
+- **Bau:** Der Workflow `nod.yml` in TitanOS-Apps (nachts und von Hand mit Tag) baut eine neue Nod-Version, prüft sie mit `scripts/nod/probe.py` aus TitanOS, legt die Images unter `ghcr.io/ra5on/titanos-nod-*` ab und schreibt die Beschreibung samt Inventar auf einen Zweig `nod/<Version>`. Weil `GITHUB_TOKEN` dort keine Pull Requests öffnen darf, verlinkt ein Issue mit dem Label `nod-images` den Zweig; der Inhaber öffnet den PR, `scripts/test_nod.py` prüft ihn, erst nach dem Merge sehen die NAS die Version. Ein gescheiterter Lauf schreibt in ein einziges Issue „Nod-Images: Lauf gescheitert“.
+- **Prüfung in titand:** Der Katalog liest `nod/nod.json` nur aus der eingebauten Quelle, nie aus einer, die ein Administrator hinzugefügt hat (`catalog`, `TestNodDescription`), mit den Apps nach dem Start und einmal täglich; „Nach Updates suchen“ lädt sofort neu. `nod.Verify` prüft Art, Schema, Tag, Commit, Images mit Digest, PostgreSQL, `minTitanOS` nicht über der laufenden Version und neuer als das Festgenagelte bzw. Gewählte; sonst keine Installation (`nod_manifest`, `nod_titanos`, `nod_no_update`, `nod_no_description`).
+- **Bedienung:** Im App-Center (Administratoren) steht Nod mit der installierten und der angebotenen Version, **„Auf Nod x aktualisieren“**, „Nach Updates suchen“, „Nod automatisch aktualisieren (nachts)“ (ab Werk aus) und dem Weg zur Benutzerverwaltung, wo Nod je Konto eingeschaltet wird. Dieselbe Zeile steht im Nod-Schalter eines Kontos; Einstellungen › Updates verweist nur noch ins App-Center. API unverändert: `POST /api/v1/nod/channel/check`, `POST /api/v1/nod/channel/install`, `PUT /api/v1/nod/channel`.
+- **Installieren nur auf Knopfdruck** (oder nachts mit der Einstellung): erst `pg_dump` jedes Nods, dann die neuen Images; schlägt die Sicherung fehl, bleibt die alte Version. Die gewählte Version steht in `/config/nod/settings.json` (`channel`, Feldname bleibt für ältere NAS).
+- **Untergrenze:** `version.json` des TitanOS-Release bleibt Mindest- und Rückfallversion; eine Beschreibung bringt einen Nod nie darunter oder unter die schon gewählte Version.
+- **Getrennt von TitanOS:** Der Update-Feed von titand und `release.yml` beachten nur Tags `v*`.
+- **Geprüft:** Go-Tests mit falscher Art, falschem Image oder Digest, anderer PostgreSQL, zu hoher `minTitanOS`, älterer Version, Beschreibung aus einer fremden Quelle, Update mit Sicherung (`nod/store_test.go`, `catalog/nod_test.go`); UI-Prüfung des App-Centers auf Desktop und Handy (`scripts/test-ui-nod-198.mjs`). **Nicht geprüft:** ein Lauf von `nod.yml` mit Push – TitanOS-Apps braucht dafür Schreibzugriff auf die drei Pakete (Package settings › Manage Actions access, Aufgabe des Inhabers).
 
 ## Links und Anmeldungen (seit 1.98)
 

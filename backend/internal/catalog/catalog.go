@@ -107,7 +107,7 @@ type state struct {
 	err     string
 	// etag is the version the server gave what was fetched last.
 	etag string
-	// nod is nod/nod.json of the built-in source (1.99), nil otherwise.
+	// nod is nod/nod.json of the built-in source (2.01), nil otherwise.
 	nod []byte
 }
 
@@ -296,7 +296,7 @@ func (m *Manager) fetch(ctx context.Context, source Source, etag string) (fetche
 }
 
 // NodDescription is nod/nod.json of the built-in source TitanOS-Apps as
-// last fetched (1.99); false while there is none. nod.Catalog checks it.
+// last fetched (2.01); false while there is none. nod.Catalog checks it.
 func (m *Manager) NodDescription() ([]byte, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

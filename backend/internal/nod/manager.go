@@ -146,7 +146,7 @@ type Manager struct {
 	// Version is the pinned Nod; Pinned() if zero.
 	Version Version
 	// Catalog offers newer Nods than the pinned one from the App Store
-	// (1.99, store.go); nil: none.
+	// (2.01, store.go); nil: none.
 	Catalog *Catalog
 
 	mu      sync.Mutex
@@ -579,7 +579,7 @@ func (m *Manager) bring(ctx context.Context, user string, wait, copied bool) {
 		m.entries[user] = cur
 		_ = m.save()
 	}
-	// 1.99: kept as chosen, so that an older TitanOS keeps it too.
+	// 2.01: kept as chosen, so that an older TitanOS keeps it too.
 	m.remember(v)
 	if r := m.state[user]; r != nil {
 		r.ollama = ollama

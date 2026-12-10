@@ -77,12 +77,12 @@
 	"nod198.approval.until": "Gilt bis {time}",
 	"nod198.approval.more": "und {count} weitere",
 	"nod198.channel.title": "Updates von Nod",
-	"nod198.channel.hint": "Neue Nod-Versionen kommen über einen eigenen, signierten Kanal ohne neue TitanOS-Version. Installiert wird nur auf Knopfdruck; vorher sichert TitanOS die Datenbank jedes Nod.",
+	"nod198.channel.hint": "Neue Nod-Versionen kommen über den App Store (TitanOS-Apps), ohne neue TitanOS-Version. Aktualisiert wird nur auf Knopfdruck; vorher sichert TitanOS die Datenbank jedes Nod.",
 	"nod198.channel.available": "Nod {version} verfügbar",
 	"nod198.channel.current": "installiert: {version}",
 	"nod198.channel.upToDate": "Nod {version} ist aktuell.",
 	"nod198.channel.installHint": "Vor dem Update sichert TitanOS die Datenbank jedes Nod (pg_dump); der Rückweg geht über diese Sicherung.",
-	"nod198.channel.install": "Nod {version} installieren",
+	"nod198.channel.install": "Auf Nod {version} aktualisieren",
 	"nod198.channel.check": "Nach Updates suchen",
 	"nod198.channel.checked": "Zuletzt geprüft: {time}",
 	"nod198.channel.error": "Prüfung fehlgeschlagen: {error}",
@@ -101,5 +101,10 @@
 	"nod198.check.howto": "Setze beim Ollama-Server diese Umgebungsvariable und starte ihn neu (z. B. in der Systemd-Unit oder im Docker-Container):",
 	"nod198.ceiling.never": "Nie",
 	"nod198.ceiling.read": "Lesen",
-	"nod198.ceiling.write": "Lesen und Ändern"
+	"nod198.ceiling.write": "Lesen und Ändern",
+	"nod198.channel.appCenterHint": "Nod ist ein persönlicher Agent (Testversion von n8n labs). Ein Administrator schaltet ihn je Konto in der Benutzerverwaltung ein.",
+	"nod198.channel.users": "Zur Benutzerverwaltung",
+	"nod198.channel.updatesMoved": "Nod-Updates stehen jetzt im App-Center.",
+	"nod198.channel.openAppCenter": "App-Center öffnen",
+	"nod198.channel.noDescription": "Der App Store ist noch nicht geladen; Nod bleibt auf der Version dieses TitanOS."
 }

@@ -1,6 +1,6 @@
 package nod
 
-// Nod from the App Store (1.99, decision of the owner 10.12.2026, docs/NOD.md
+// Nod from the App Store (2.01, decision of the owner 10.12.2026, docs/NOD.md
 // "Nod aus dem App Store"): a newer Nod comes without a TitanOS release,
 // through the built-in App Store source TitanOS-Apps. Its workflow builds
 // Nod's newest release, probes the images and writes nod/nod.json with the
@@ -69,7 +69,7 @@ type Catalog struct {
 	Read func() ([]byte, bool)
 	// Refresh fetches the built-in source now ("Nach Updates suchen").
 	Refresh func(ctx context.Context)
-	// TitanOS is the running version (e.g. 1.99.0).
+	// TitanOS is the running version (e.g. 2.1.0).
 	TitanOS string
 }
 

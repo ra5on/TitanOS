@@ -23,7 +23,7 @@
 	} from '#lib/format.ts';
 	import { apiErrorText, errorText, t } from '#lib/i18n/index.svelte.ts';
 	import Changelog from '#lib/update/Changelog.svelte';
-	import NodChannel from '#lib/nod/NodChannel.svelte';
+	import NodUpdatesMoved from '#lib/nod/NodUpdatesMoved.svelte';
 	import {
 		counts,
 		leadOf,
@@ -1089,8 +1089,8 @@
 		</SettingGroup>
 	</form>
 
-	<!-- 1.98: Nod updates through its own signed channel (docs/NOD.md). -->
-	{#if !activeNode()}<NodChannel inUse group />{/if}
+	<!-- 2.01: Nod updates come from the App Store; they are in the App-Center. -->
+	{#if !activeNode()}<NodUpdatesMoved />{/if}
 
 	<!-- The nodes of the cluster keep their own section (cluster work). -->
 	{#if !activeNode()}<ClusterUpdates />{/if}

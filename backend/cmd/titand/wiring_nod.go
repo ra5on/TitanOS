@@ -66,7 +66,7 @@ func (w *titand) wireNod() error {
 			return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 		},
 	}
-	// 1.99: newer Nods from the App Store (docs/NOD.md "Nod aus dem App
+	// 2.01: newer Nods from the App Store (docs/NOD.md "Nod aus dem App
 	// Store"): nod/nod.json of the built-in source only.
 	m.Catalog = &nod.Catalog{TitanOS: version.Version,
 		Read: func() ([]byte, bool) {

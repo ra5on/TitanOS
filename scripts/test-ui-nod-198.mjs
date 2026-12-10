@@ -1,7 +1,7 @@
 // 1.98 (owner 10.12.2026): Nod per account in the web UI, on a desktop and
 // on a phone, with isolated API data only (nothing reaches a NAS):
 //   1. Benutzer › Konto › Eigener Nod: "Rechte von Nod" (ceilings), the line
-//      "Nod x verfügbar" with Installieren, and the model check of the
+//      "Nod x verfügbar" with "Auf Nod x aktualisieren" (also in the App-Center), and the model check of the
 //      enable dialog with the hint OLLAMA_CONTEXT_LENGTH=65536;
 //   2. Einstellungen › Nod: the person's choice reaches the NAS;
 //   3. the approval card in every view: Erlauben and Ablehnen send the
@@ -102,7 +102,7 @@ for (const [label, width, phone] of views) {
   const line = page.locator("[data-nod-channel]").first();
   await line.getByText("Nod 0.10.12 verfügbar").waitFor();
   await page.screenshot({ path: `${out}/${label}-account-rights-channel.png`, fullPage: true });
-  await line.getByRole("button", { name: "Nod 0.10.12 installieren" }).click();
+  await line.getByRole("button", { name: "Auf Nod 0.10.12 aktualisieren" }).click();
   await line.getByText("Nod 0.10.12 ist aktuell.").waitFor();
   assert.equal(sent.install, 1, label + ": installed once");
   await page.close();
@@ -130,6 +130,29 @@ for (const [label, width, phone] of views) {
   assert.equal(await dialog.locator("pre").filter({ hasText: "OLLAMA_CONTEXT_LENGTH=65536" }).count(), 1, label + ": the line to set");
   await page.screenshot({ path: `${out}/${label}-enable-model-check.png` });
   assert.deepEqual(asked, [{ kind: "url", url: "http://192.168.10.5:11434", model: "gpt-oss:20b" }], label + ": checked by titand");
+  await page.close();
+}
+
+// 2.01: Nod in the App-Center: "Auf Nod x aktualisieren" from the App Store;
+// Einstellungen › Updates only points there.
+for (const [label, width, phone] of views) {
+  const { page } = await create("owner", "graphit", width, "de", phone ? phoneOpts(width) : {});
+  let installs = 0;
+  await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
+  await page.route(/\/api\/v1\/nod\/channel\/install$/, (r) => {
+    installs++;
+    r.fulfill({ json: { ...nodInfo, channel: { ...channel, current: "0.10.12", available: undefined } } });
+  });
+  await page.goto(base + "/apps");
+  const card = page.locator("[data-nod-app-center]");
+  await card.getByText("Nod 0.10.12 verfügbar").waitFor();
+  await page.screenshot({ path: `${out}/${label}-app-center-nod.png`, fullPage: true });
+  await card.getByRole("button", { name: "Auf Nod 0.10.12 aktualisieren" }).click();
+  await card.getByText("Nod 0.10.12 ist aktuell.").waitFor();
+  assert.equal(installs, 1, label + ": updated once from the App-Center");
+  await page.goto(base + "/settings/updates");
+  await page.getByText("Nod-Updates stehen jetzt im App-Center.").waitFor();
+  assert.equal(await page.locator("[data-nod-channel]").count(), 0, label + ": no Nod line in Updates");
   await page.close();
 }
 

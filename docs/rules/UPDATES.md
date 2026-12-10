@@ -19,12 +19,12 @@ Bereich: Gemeinsame Update-Regeln, A/B-Systemupdates und App-Updates ohne NAS-Ne
 - **Autopilot** (Entscheidung 3.11.2026, `docs/AUTOPILOT.md`): Debian-Updates einschließlich Kernel gehen als Patch-Release auf dem letzten veröffentlichten Release ohne Freigabe hinaus, an alle NAS zugleich. Ohne Freigabe nur, was `scripts/autopilot.py guard` aus git zulässt: ein Commit auf einem veröffentlichten Release derselben Minor-Version, der nur `build/debian-security.txt` ändert. Alles andere bleibt im Environment `release` mit Freigabe. Plugin-Sätze nur mit `AUTOPILOT_PLUGINS=on` ohne Freigabe, NVIDIA-Treiber-Updates nie. Für Sicherheits-Releases ersetzen die QEMU-Tests den Test auf echter Hardware.
 - Neue Konfigurationsfelder müssen von Basis und voriger App-Version weiterhin lesbar sein; keine inkompatiblen Umbenennungen/Pflichtfelder. Rückwege einschließlich Plugin-Einstellungen erhalten.
 
-### Nod-Kanal (seit 1.98)
+### Nod aus dem App Store (seit 2.01)
 
-- Nod-Versionen kommen getrennt von TitanOS (Entscheidung des Inhabers vom 10.12.2026, `docs/NOD.md` „Updates über den Nod-Kanal“): signiertes Manifest `nod-manifest.json` + `.minisig` im Release `nod-v<Version>` und im rollenden Release `nod-stable`, beide Vorab-Releases, nie „latest“. Nur `nod-images.yml` auf `main` in der Umgebung `nod-release` veröffentlicht sie.
-- titand lädt `https://github.com/ra5on/TitanOS/releases/download/nod-stable/nod-manifest.json`, prüft die Signatur mit denselben Update-Schlüsseln wie für TitanOS (`/usr/share/titanos/update-keys`), dann Art `titanos-nod`, Schema, Tag, Image-Namen und Digests, `minTitanOS` und dass die Version neuer ist als die festgenagelte. **Ohne gültige Signatur keine Installation**, auch nicht manuell.
-- Installation nur auf Knopfdruck oder mit der Einstellung „Nod automatisch aktualisieren“ (ab Werk aus, nachts 3–5 Uhr); vorher `pg_dump` jedes Nods, schlägt das fehl, bleibt die alte Version. `backend/internal/nod/version.json` des TitanOS-Release ist Mindest- und Rückfallversion.
-- `release.yml`, `autopilot.yml`, `scripts/release-kind.py` und der Update-Feed von titand (`feedTag`) beachten nur Tags `v*`; `releases/latest` bleibt das neueste TitanOS-Release (der Lauf prüft das vor dem Veröffentlichen).
+- Nod-Versionen kommen getrennt von TitanOS über den App Store (Entscheidung des Inhabers vom 10.12.2026, `docs/NOD.md` „Nod aus dem App Store“): die Beschreibung `nod/nod.json` in ra5on/TitanOS-Apps, geschrieben vom Workflow `nod.yml` dort und erst nach Merge auf `main` sichtbar. Der signierte Kanal `nod-stable` von 1.98 ist entfernt (nie veröffentlicht).
+- titand liest `nod/nod.json` **nur aus der eingebauten Quelle**, nie aus einer selbst hinzugefügten, und prüft Art `titanos-nod`, Schema, Tag, Commit, die drei Images nur als `ghcr.io/ra5on/titanos-nod-*@sha256:…`, die festgelegte PostgreSQL, `minTitanOS` und dass die Version neuer ist als die festgenagelte bzw. gewählte. Sonst keine Installation, auch nicht manuell.
+- Installation nur auf Knopfdruck („Auf Nod x aktualisieren“ im App-Center und im Nod-Schalter des Kontos) oder mit der Einstellung „Nod automatisch aktualisieren“ (ab Werk aus, nachts 3–5 Uhr); vorher `pg_dump` jedes Nods, schlägt das fehl, bleibt die alte Version. `backend/internal/nod/version.json` des TitanOS-Release ist Mindest- und Rückfallversion.
+- `release.yml`, `autopilot.yml`, `scripts/release-kind.py` und der Update-Feed von titand (`feedTag`) beachten nur Tags `v*`.
 
 ### Volle Systemupdates (A/B)
 

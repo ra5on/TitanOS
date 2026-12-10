@@ -17,7 +17,7 @@ import (
 func (s *Server) registerNod(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/nod", s.requireAdmin(s.handleNod))
 	mux.HandleFunc("POST /api/v1/nod/update", s.requireAdmin(s.handleNodUpdate))
-	// Nod from the App Store (1.99, nod/store.go): check, install with a
+	// Nod from the App Store (2.01, nod/store.go): check, install with a
 	// copy of every database first, automatic updates on or off.
 	mux.HandleFunc("POST /api/v1/nod/channel/check", s.requireAdmin(s.handleNodChannelCheck))
 	mux.HandleFunc("POST /api/v1/nod/channel/install", s.requireAdmin(s.handleNodChannelInstall))

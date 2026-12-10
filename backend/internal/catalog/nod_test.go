@@ -9,7 +9,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/config"
 )
 
-// 1.99: nod/nod.json of the built-in source is Nod's description; one in a
+// 2.01: nod/nod.json of the built-in source is Nod's description; one in a
 // source the administrator added, a nested one or one in a single compose
 // file never counts, and it is never an app.
 func TestNodDescription(t *testing.T) {

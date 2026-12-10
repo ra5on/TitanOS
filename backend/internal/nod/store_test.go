@@ -30,17 +30,17 @@ func storeDescription(version, min string) map[string]any {
 // Only a description of Nod with TitanOS's own images pinned by digest,
 // the pinned database, for this TitanOS and newer than the floor.
 func TestStoreVerify(t *testing.T) {
-	good, _ := json.Marshal(storeDescription("0.10.14", "1.99.0"))
-	if v, err := Verify(good, "1.99.0", "0.10.13"); err != nil || v.Version != "0.10.14" || !v.Ready() || v.Tag != "nod-v0.10.14" {
+	good, _ := json.Marshal(storeDescription("0.10.14", "2.1.0"))
+	if v, err := Verify(good, "2.1.0", "0.10.13"); err != nil || v.Version != "0.10.14" || !v.Ready() || v.Tag != "nod-v0.10.14" {
 		t.Fatalf("good: %+v %v", v, err)
 	}
 	if _, err := Verify(good, "1.98.0", "0.10.13"); !errors.Is(err, ErrTitanOS) {
 		t.Errorf("minTitanOS above the running version: %v", err)
 	}
-	if _, err := Verify(good, "1.99.0", "0.10.14"); !errors.Is(err, ErrOlder) {
+	if _, err := Verify(good, "2.1.0", "0.10.14"); !errors.Is(err, ErrOlder) {
 		t.Errorf("same version: %v", err)
 	}
-	if _, err := Verify(good, "1.99.0", "0.11.0"); !errors.Is(err, ErrOlder) {
+	if _, err := Verify(good, "2.1.0", "0.11.0"); !errors.Is(err, ErrOlder) {
 		t.Errorf("downgrade: %v", err)
 	}
 	for name, change := range map[string]func(map[string]any){
@@ -77,15 +77,15 @@ func TestStoreVerify(t *testing.T) {
 		"no commit":      func(m map[string]any) { delete(m, "commit") },
 		"icon over http": func(m map[string]any) { m["icon"] = "http://example.org/nod.png" },
 	} {
-		m := storeDescription("0.10.14", "1.99.0")
+		m := storeDescription("0.10.14", "2.1.0")
 		change(m)
 		data, _ := json.Marshal(m)
-		if _, err := Verify(data, "1.99.0", "0.10.13"); !errors.Is(err, ErrManifest) {
+		if _, err := Verify(data, "2.1.0", "0.10.13"); !errors.Is(err, ErrManifest) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	for name, data := range map[string]string{"empty": "", "not JSON": "services: {}", "two objects": string(good) + string(good)} {
-		if _, err := Verify([]byte(data), "1.99.0", "0.10.13"); !errors.Is(err, ErrManifest) {
+		if _, err := Verify([]byte(data), "2.1.0", "0.10.13"); !errors.Is(err, ErrManifest) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -102,7 +102,7 @@ func TestStoreInstallWithBackup(t *testing.T) {
 	tn := newTestNod(t)
 	tn.m.Version = Version{} // the release's version.json, as on a NAS
 	pinned := Pinned()
-	tn.m.Catalog = &Catalog{TitanOS: "1.99.0",
+	tn.m.Catalog = &Catalog{TitanOS: "2.1.0",
 		Read:    func() ([]byte, bool) { return description, description != nil },
 		Refresh: func(context.Context) { refreshed++ },
 	}
@@ -129,14 +129,14 @@ func TestStoreInstallWithBackup(t *testing.T) {
 		t.Errorf("minimum version: %+v %v", st, err)
 	}
 	// One with a foreign image: not offered.
-	bad := storeDescription("99.0.0", "1.99.0")
+	bad := storeDescription("99.0.0", "2.1.0")
 	bad["images"].(map[string]string)["server"] = "ghcr.io/evil/titanos-nod-server@sha256:" + strings.Repeat("4", 64)
 	description, _ = json.Marshal(bad)
 	if st, err := tn.m.CheckChannel(t.Context(), false); !errors.Is(err, ErrManifest) || st.Available != "" {
 		t.Errorf("foreign image: %+v %v", st, err)
 	}
 
-	description, _ = json.Marshal(storeDescription("99.0.0", "1.99.0"))
+	description, _ = json.Marshal(storeDescription("99.0.0", "2.1.0"))
 	st, err = tn.m.CheckChannel(t.Context(), true)
 	if err != nil || st.Available != "99.0.0" || refreshed != 2 {
 		t.Fatalf("check: %+v %v", st, err)

@@ -154,7 +154,7 @@ func isTemplate(name string) bool {
 	return true
 }
 
-// nodFile is the description of Nod in an archive (1.99, docs/NOD.md
+// nodFile is the description of Nod in an archive (2.01, docs/NOD.md
 // "Nod aus dem App Store"): nod/nod.json at the top of the source, below
 // the one folder a forge puts around its archives. Only the built-in
 // source's counts (fetch).
