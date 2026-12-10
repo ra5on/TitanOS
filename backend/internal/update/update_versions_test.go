@@ -97,12 +97,17 @@ func newChoiceEnv(t *testing.T) (*env, *releases) {
 func TestVersionTagsFromTheFloorOn(t *testing.T) {
 	feed := []byte(`<a href="https://x/releases/tag/v0.46.3"/><a href="https://x/releases/tag/v0.46.4-beta.1"/>` +
 		`<a href="https://x/releases/tag/v0.45.1"/><a href="https://x/releases/tag/v0.46.2"/><a href="https://x/releases/tag/v0.46.3"/>` +
-		`<a href="https://x/releases/tag/nightly"/><a href="https://x/releases/tag/v0.46.10"/>`)
+		`<a href="https://x/releases/tag/nightly"/><a href="https://x/releases/tag/nod-v0.10.11"/><a href="https://x/releases/tag/nod-stable"/><a href="https://x/releases/tag/v0.46.10"/>`)
 	if got := strings.Join(versionTags(feed, ChannelStable), " "); got != "v0.46.10 v0.46.3 v0.46.2" {
 		t.Errorf("stable: %s", got)
 	}
 	if got := strings.Join(versionTags(feed, ChannelBeta), " "); got != "v0.46.10 v0.46.4-beta.1 v0.46.3 v0.46.2" {
 		t.Errorf("beta: %s", got)
+	}
+	// The newest release of the feed for the beta channel is a TitanOS
+	// release, never one of the Nod channel (1.98, docs/NOD.md).
+	if m := feedTag.FindSubmatch([]byte(`<a href="https://x/releases/tag/nod-v0.10.11"/><a href="https://x/releases/tag/nod-stable"/><a href="https://x/releases/tag/v1.98.0"/>`)); m == nil || string(m[1]) != "v1.98.0" {
+		t.Errorf("newest of the feed: %q", m)
 	}
 }
 

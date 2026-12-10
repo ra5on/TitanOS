@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
-	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
 )
 
@@ -42,21 +41,22 @@ func TestNodTokenOnlyForMCPAndRetry(t *testing.T) {
 	if !m.TokenValid("alex", id) {
 		t.Error("a new Nod token is not valid")
 	}
-	// No scope of administrators, also for an administrator's Nod.
+	// 1.98: the token is marked as the Nod's and works only at MCP; its
+	// scopes follow the rights of Nod (an administrator's Nod reaches
+	// Docker, VMs and the system only where they allow it,
+	// TestMCPNodCeilingAndScopes).
 	alex, _ := ts.server.opts.Users.Get("alex")
-	for _, token := range ts.server.tokens.List(alex) {
-		if token.ID == id && (!token.MCPOnly || slices.ContainsFunc(token.Scopes, auth.AdminScope) || !slices.Contains(token.Scopes, "mcp")) {
-			t.Errorf("Nod token %+v", token)
-		}
-	}
-	var scopes []string
+	found := false
 	for _, token := range ts.server.tokens.List(alex) {
 		if token.ID == id {
-			scopes = token.Scopes
+			found = true
+			if !token.MCPOnly || token.Agent != nodAgent || !slices.Equal(token.Scopes, ts.server.nodScopes(alex)) {
+				t.Errorf("Nod token %+v", token)
+			}
 		}
 	}
-	if nodTools, all := ts.server.mcpAvailable(alex, scopes), ts.server.mcpAvailable(alex, auth.TokenScopes); len(nodTools) >= len(all) {
-		t.Errorf("an administrator's Nod has the administrator's tools: %d of %d", len(nodTools), len(all))
+	if !found {
+		t.Fatal("no Nod token")
 	}
 	rest := func(path string) (int, string) {
 		req, _ := http.NewRequest("GET", ts.url+path, nil)

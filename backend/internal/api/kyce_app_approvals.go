@@ -25,9 +25,9 @@ const (
 )
 
 type kyceApproval struct {
-	ID      string          `json:"id"`
-	Account string          `json:"-"`
-	Tool    string          `json:"tool"`
+	ID      string `json:"id"`
+	Account string `json:"-"`
+	Tool    string `json:"tool"`
 	// By is who asks: "kyce" or "nod" (1.98, an account's Nod over MCP).
 	By      string          `json:"by"`
 	Summary string          `json:"summary"`

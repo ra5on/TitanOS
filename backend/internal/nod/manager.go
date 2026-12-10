@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/config"
@@ -75,6 +76,8 @@ type Entry struct {
 
 type settings struct {
 	Accounts map[string]Entry `json:"accounts"`
+	// Channel: the Nod chosen over the signed channel (1.98, channel.go).
+	Channel channelSaved `json:"channel,omitzero"`
 }
 
 // Account is what a Nod needs of a TitanOS account.
@@ -141,12 +144,22 @@ type Manager struct {
 	CA func() []byte
 	// Version is the pinned Nod; Pinned() if zero.
 	Version Version
+	// Channel offers newer Nods than the pinned one (1.98); nil: none.
+	Channel *Channel
 
 	mu      sync.Mutex
 	loaded  bool
 	entries map[string]Entry
 	state   map[string]*run
 	ctx     context.Context
+
+	// The channel: what the settings keep, the Nod chosen (read without
+	// m.mu by version), and the last check.
+	channel   channelSaved
+	chosen    atomic.Pointer[Version]
+	available *Version
+	checked   time.Time
+	checkErr  string
 }
 
 // run is what runs for one account, in RAM.
@@ -184,11 +197,18 @@ var (
 	ErrDisk   = errors.New("nod: not enough free space on Docker's volume")
 )
 
+// version is the Nod the stacks are brought to: the one of a test, the one
+// chosen over the channel while it is newer than the release's, otherwise
+// the release's (version.json is the floor).
 func (m *Manager) version() Version {
 	if m.Version.Tag != "" {
 		return m.Version
 	}
-	return Pinned()
+	pinned := Pinned()
+	if c := m.chosen.Load(); c != nil && c.Ready() && compareVersions(c.Version, pinned.Version) > 0 {
+		return *c
+	}
+	return pinned
 }
 
 // What one more Nod needs before it is switched on (1.80): RAM free for it
@@ -240,6 +260,8 @@ func (m *Manager) Load() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.entries = s.Accounts
+	m.channel = s.Channel
+	m.chosen.Store(s.Channel.Chosen)
 	if m.entries == nil {
 		m.entries = map[string]Entry{}
 	}
@@ -253,7 +275,7 @@ func (m *Manager) save() error {
 	if !m.loaded {
 		return ErrUnavailable
 	}
-	return m.Store.WriteJSON(settingsFile, settings{Accounts: m.entries})
+	return m.Store.WriteJSON(settingsFile, settings{Accounts: m.entries, Channel: m.channel})
 }
 
 func secret(n int) string {
@@ -926,6 +948,7 @@ func (m *Manager) Run(ctx context.Context) {
 	m.ctx = ctx
 	m.mu.Unlock()
 	go m.guardLoop(ctx, 15*time.Second)
+	go m.channelLoop(ctx)
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for {

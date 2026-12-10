@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/ra5on/TitanOS/backend/internal/nod"
@@ -15,6 +16,11 @@ import (
 func (s *Server) registerNod(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/nod", s.requireAdmin(s.handleNod))
 	mux.HandleFunc("POST /api/v1/nod/update", s.requireAdmin(s.handleNodUpdate))
+	// The signed Nod channel (1.98, nod/channel.go): check, install with a
+	// copy of every database first, automatic updates on or off.
+	mux.HandleFunc("POST /api/v1/nod/channel/check", s.requireAdmin(s.handleNodChannelCheck))
+	mux.HandleFunc("POST /api/v1/nod/channel/install", s.requireAdmin(s.handleNodChannelInstall))
+	mux.HandleFunc("PUT /api/v1/nod/channel", s.requireAdmin(s.handleNodChannelSet))
 	mux.HandleFunc("GET /api/v1/users/{name}/nod", s.requireAdmin(s.handleUserNod))
 	mux.HandleFunc("PUT /api/v1/users/{name}/nod", s.requireAdmin(s.handleUserNodSet))
 	mux.HandleFunc("POST /api/v1/users/{name}/nod/retry", s.requireAdmin(s.handleUserNodRetry))
@@ -103,6 +109,14 @@ func nodError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "nod_memory", "not enough free memory for one more Nod (1 GB)")
 	case errors.Is(err, nod.ErrDisk):
 		writeError(w, http.StatusConflict, "nod_disk", "not enough free space on Docker's volume for one more Nod")
+	case errors.Is(err, nod.ErrNoUpdate):
+		writeError(w, http.StatusConflict, "nod_no_update", "no newer verified Nod is available")
+	case errors.Is(err, nod.ErrSignature):
+		writeError(w, http.StatusBadGateway, "nod_signature", "the Nod manifest has no valid signature")
+	case errors.Is(err, nod.ErrTitanOS):
+		writeError(w, http.StatusConflict, "nod_titanos", err.Error())
+	case errors.Is(err, nod.ErrManifest):
+		writeError(w, http.StatusBadGateway, "nod_manifest", err.Error())
 	case errors.Is(err, nod.ErrNoAccount):
 		writeError(w, http.StatusNotFound, "not_found", "no such account")
 	default:
@@ -122,6 +136,7 @@ func (s *Server) nodReady(r *http.Request) map[string]any {
 	if m == nil {
 		return out
 	}
+	out["channel"] = m.ChannelStatus()
 	out["docker"] = m.DockerRoot() != ""
 	proxy := false
 	if s.opts.AppProxy != nil {
@@ -153,6 +168,54 @@ func (s *Server) handleNodUpdate(w http.ResponseWriter, r *http.Request) {
 		nodError(w, err)
 		return
 	}
+	s.handleNod(w, r)
+}
+
+func (s *Server) handleNodChannelCheck(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Nod == nil {
+		writeError(w, http.StatusNotFound, "nod_unavailable", "Nod is not available")
+		return
+	}
+	// A failed check is shown in channel.error; the answer is the state.
+	if _, err := s.opts.Nod.CheckChannel(r.Context()); err != nil {
+		slog.Warn("Nod channel checked without result", "err", err)
+	}
+	s.handleNod(w, r)
+}
+
+func (s *Server) handleNodChannelInstall(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Nod == nil {
+		writeError(w, http.StatusNotFound, "nod_unavailable", "Nod is not available")
+		return
+	}
+	if err := s.opts.Nod.InstallChannel(); err != nil {
+		nodError(w, err)
+		return
+	}
+	slog.Info("Nod updated from the signed channel", "version", s.opts.Nod.ChannelStatus().Current, "by", currentUser(r).Name, "ip", remoteIP(r))
+	s.handleNod(w, r)
+}
+
+func (s *Server) handleNodChannelSet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Auto *bool `json:"auto"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Auto == nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "auto is required")
+		return
+	}
+	if s.opts.Nod == nil {
+		writeError(w, http.StatusNotFound, "nod_unavailable", "Nod is not available")
+		return
+	}
+	if err := s.opts.Nod.SetAuto(*in.Auto); err != nil {
+		nodError(w, err)
+		return
+	}
+	slog.Info("automatic Nod updates set", "auto", *in.Auto, "by", currentUser(r).Name, "ip", remoteIP(r))
 	s.handleNod(w, r)
 }
 

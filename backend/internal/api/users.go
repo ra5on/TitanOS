@@ -81,9 +81,9 @@ func writeAccountError(w http.ResponseWriter, err error) {
 // forgetWebDAV and viewerForgetUser clear what else belongs to an account.
 type usersArea struct {
 	// kyceForgetUser ends a deleted account's Kyce runs and removes its data.
-	kyceForgetUser   func(user auth.User)
+	kyceForgetUser func(user auth.User)
 	// nodForgetUser takes a deleted account's Nod with its data.
-	nodForgetUser func(name string)
+	nodForgetUser    func(name string)
 	users            *auth.Users
 	shares           *shares.Manager
 	ssh              *sshd.Manager

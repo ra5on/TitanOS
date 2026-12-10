@@ -46,7 +46,7 @@ func (m *Manager) fetch(ctx context.Context, url string, limit int64) ([]byte, e
 var (
 	assetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}$`)
 	hexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	feedTag   = regexp.MustCompile(`/releases/tag/([A-Za-z0-9][A-Za-z0-9._+-]{0,120})"`)
+	feedTag   = regexp.MustCompile(`/releases/tag/(v[0-9][A-Za-z0-9._+-]{0,120})"`)
 	// debianVersion is a Debian package version, e.g. 6.16.12-1~bpo13+1.
 	debianVersion = regexp.MustCompile(`^[0-9][0-9A-Za-z.+~:-]{0,79}$`)
 	cmdlineSet    = regexp.MustCompile(`^[\x21-\x7e]+( [\x21-\x7e]+)*$`)

@@ -9,9 +9,14 @@ import (
 	"strings"
 	"syscall"
 
+	"net/http"
+	"time"
+
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
+	"github.com/ra5on/TitanOS/backend/internal/minisign"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
 	command "github.com/ra5on/TitanOS/backend/internal/run"
+	"github.com/ra5on/TitanOS/backend/internal/version"
 )
 
 // wireNod wires the Nods of single accounts (PLAN §149, docs/NOD.md):
@@ -64,6 +69,10 @@ func (w *titand) wireNod() error {
 			return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 		},
 	}
+	// 1.98: newer Nods over the signed channel, verified with the update
+	// keys of TitanOS (docs/NOD.md "Updates von Nod").
+	m.Channel = &nod.Channel{TitanOS: version.Version, Client: &http.Client{Timeout: 90 * time.Second},
+		Keys: func() []minisign.PublicKey { return minisign.LoadKeys("/usr/share/titanos/update-keys") }}
 	if err := m.Load(); err != nil {
 		slog.Warn("Nod settings not readable from /config; Nods stay as they are until a start reads them", "err", err)
 	}

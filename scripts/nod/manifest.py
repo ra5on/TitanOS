@@ -57,6 +57,8 @@ def main(argv=None):
     licenses = Path(a.licenses)
     manifest = {
         "schema": 1,
+        # Only a Nod manifest: a signed TitanOS manifest is never one.
+        "kind": "titanos-nod",
         "version": a.version,
         "tag": a.tag,
         "commit": a.commit,
