@@ -5,10 +5,15 @@
 </p>
 
 <p align="center">
+  <a href="https://ko-fi.com/B7G22C734L"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="TitanOS auf Ko-fi unterstützen"></a>
+</p>
+
+<p align="center">
   <a href="#installation">Installation</a> ·
   <a href="#funktionen">Funktionen</a> ·
   <a href="#dokumentation">Dokumentation</a> ·
-  <a href="LICENSE.md">Fair Source</a>
+  <a href="LICENSE.md">Fair Source</a> ·
+  <a href="#unterstützung">Unterstützen</a>
 </p>
 
 <br>
