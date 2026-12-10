@@ -19,8 +19,17 @@ import (
 )
 
 // frameAncestors is the directive that lets the web UI frame an app.
+// 2.00: an IPv6 address is no source CSP knows (host-source has no
+// brackets); Chromium logged an error on every page of an app for each.
+// The web UI opened by an IPv6 address frames no app anyway (DirectHost).
 func frameAncestors(origins []string) string {
-	return "frame-ancestors " + strings.Join(append([]string{"'self'"}, origins...), " ")
+	sources := []string{"'self'"}
+	for _, o := range origins {
+		if !strings.Contains(o, "://[") {
+			sources = append(sources, o)
+		}
+	}
+	return "frame-ancestors " + strings.Join(sources, " ")
 }
 
 // rewriteFrameHeaders drops X-Frame-Options and sets frame-ancestors in
