@@ -89,15 +89,15 @@ for (const [label, width, phone] of views) {
     r.fulfill({ json: { ...nodInfo, channel: { ...channel, current: "0.10.12", available: undefined } } });
   });
   await openAccount(page, label);
-  // Rights of Nod: the ceiling of Docker to "Nie".
+  // Rights of Nod (rows since 2.02): the ceiling of Docker › Ändern to "Nie".
   await page.locator("button[aria-expanded]", { hasText: "Rechte von Nod" }).first().click();
   const rights = page.locator("[data-nod-rights]");
   await rights.waitFor();
-  await rights.getByRole("radiogroup", { name: "Docker (Apps und Container)" }).getByRole("radio", { name: "Nie" }).click().catch(async (e) => { await page.screenshot({ path: `${out}/${label}-rights-fail.png`, fullPage: true }); throw e; });
+  await rights.getByRole("radiogroup", { name: "Docker (Apps und Container): Ändern" }).getByRole("radio", { name: "Nie" }).click().catch(async (e) => { await page.screenshot({ path: `${out}/${label}-rights-fail.png`, fullPage: true }); throw e; });
   await page.waitForTimeout(300);
   assert.equal(sent.rights.length, 1, label + ": rights saved");
-  assert.equal(sent.rights[0].areas.docker, "never", label + ": docker ceiling");
-  assert.equal(sent.rights[0].areas.files, "write", label + ": other ceilings kept");
+  assert.equal(sent.rights[0].max["docker:write"], "never", label + ": docker ceiling");
+  assert.equal(sent.rights[0].max["files:read"], "auto", label + ": other ceilings kept");
   // Channel: "Nod 0.10.12 verfügbar", install.
   const line = page.locator("[data-nod-channel]").first();
   await line.getByText("Nod 0.10.12 verfügbar").waitFor();

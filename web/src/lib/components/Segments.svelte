@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string">
 	// A small choice of two to five modes as one row of buttons (radiogroup).
 	import { radioKeys } from '#lib/radio-group.ts';
+	import Icon, { type IconName } from '#lib/components/Icon.svelte';
 	let {
 		options,
 		value = $bindable(),
@@ -10,7 +11,11 @@
 		onchange,
 	}: {
 		/** `hint`: the full name when the label is short ("S"), for screen readers and the tooltip. */
-		options: { value: T; label: string; hint?: string }[];
+		/**
+		 * `disabled`: this one cannot be chosen (2.02: a level the administrator
+		 * locked); `icon` stands before the label (e.g. a lock), never alone.
+		 */
+		options: { value: T; label: string; hint?: string; disabled?: boolean; icon?: IconName }[];
 		value: T;
 		label: string;
 		disabled?: boolean;
@@ -32,11 +37,13 @@
 			tabindex={value === option.value || (!known && i === 0) ? 0 : -1}
 			aria-label={option.hint}
 			title={option.hint}
-			{disabled}
+			disabled={disabled || option.disabled}
 			onclick={() => {
 				value = option.value;
 				onchange?.(option.value);
-			}}>{option.label}</button
+			}}
+			>{#if option.icon}<span class="seg-icon"><Icon name={option.icon} size={13} /></span
+				>{/if}{option.label}</button
 		>
 	{/each}
 </div>
@@ -83,6 +90,11 @@
 		color: var(--text);
 		font-weight: 600;
 		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+	}
+	.seg-icon {
+		display: inline-flex;
+		vertical-align: -2px;
+		margin-right: 4px;
 	}
 	.segments button:focus-visible {
 		outline: 2px solid var(--accent);

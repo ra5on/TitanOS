@@ -2,14 +2,16 @@ package api
 
 // The rights of an account's Nod (owner 10.12.2026, docs/NOD.md "Rechte"):
 // the model of Kyce's rights (kyce_app_rights.go) with a store of its own,
-// so that Kyce for Android and Nod never share a choice. An administrator
-// sets per account and area the ceiling (never, read, read and write) and
-// may switch single kinds of action off; below it the person chooses per
-// area and kind of action allow (auto), ask or never. Ab Werk: reading is
-// allowed, every change, sending and deleting and every action of an
-// administrator's area asks. Ask means: the MCP call waits for the
-// person's approval in TitanOS (notification and approval card), whatever
-// Nod's own trust check decided.
+// so that Kyce for Android and Nod never share a choice. Per area and kind
+// of action there are three levels, never, ask and auto (2.02, owner
+// 10.12.2026: "ob er was nicht darf, ob er was darf mit Nachfragen und ob
+// er das automatisch darf"). An administrator sets per account the
+// ceiling of every action (Max; before 2.02 only per area never, read,
+// read and write plus single actions off, which still counts where Max
+// has no entry); below it the person chooses never, ask or auto. Ab Werk:
+// reading is auto, every change, sending and deleting asks. Ask means: the
+// MCP call waits for the person's approval in TitanOS (notification and
+// approval card), whatever Nod's own trust check decided; for reading too.
 //
 // The rights live in /config/system/kyce-app.json under "nod" (read once,
 // kept in RAM, written only when someone saves).
@@ -121,35 +123,69 @@ func (s *Server) nodCeiling(u auth.User, areaID string) kyceLevel {
 	return level
 }
 
+// nodLevels orders the levels of an action: never < ask < auto.
+var nodLevels = map[string]int{"never": 0, "ask": 1, "auto": 2}
+
+func nodLevelValid(l string) bool { _, ok := nodLevels[l]; return ok }
+
+// nodLower is the lower of two levels.
+func nodLower(a, b string) string {
+	if nodLevels[a] < nodLevels[b] {
+		return a
+	}
+	return b
+}
+
+// nodActionMax is the administrator's ceiling of an action for an
+// account's Nod: never, ask or auto. Without an entry in Max it follows
+// from the ceiling of the area and the actions switched off, as before
+// 2.02 (never or auto).
+func (s *Server) nodActionMax(u auth.User, areaID, action string) string {
+	a, ok := nodAreaByID(areaID)
+	if !ok || !slices.Contains(nodAreaActions(a), action) || a.Admin && !u.Role.CanAdminister() {
+		return "never"
+	}
+	r, _ := s.nodRightsOf(u)
+	if m := r.Max[areaID+":"+action]; nodLevelValid(m) {
+		return m
+	}
+	ceiling := s.nodCeiling(u, areaID)
+	// Notify has only "send": the area at write allows it.
+	if ceiling == kyceNever || action != kyceActRead && ceiling != kyceWrite || r.Areas[areaID+":"+action] == kyceNever {
+		return "never"
+	}
+	return "auto"
+}
+
+// nodPick is the person's own choice of an action (missing: reading auto,
+// everything else ask), before the ceiling.
+func nodPick(r kyceAccountRights, areaID, action string) string {
+	if c := r.Person[areaID+":"+action]; nodLevelValid(c) {
+		return c
+	}
+	if action == kyceActRead {
+		return "auto"
+	}
+	return "ask"
+}
+
 // nodChoice is what Nod does for an action in an area: never, ask or auto,
-// never above the administrator's ceiling.
+// never above the administrator's ceiling. The person's "never" for
+// reading makes every other action of the area never too.
 func (s *Server) nodChoice(u auth.User, areaID, action string) string {
 	a, ok := nodAreaByID(areaID)
 	if !ok || !slices.Contains(nodAreaActions(a), action) {
 		return "never"
 	}
-	ceiling := s.nodCeiling(u, areaID)
-	// Notify has only "send": the area at write allows it.
-	if ceiling == kyceNever || action != kyceActRead && ceiling != kyceWrite {
+	limit := s.nodActionMax(u, areaID, action)
+	if limit == "never" {
 		return "never"
 	}
 	r, _ := s.nodRightsOf(u)
-	if r.Areas[areaID+":"+action] == kyceNever {
+	if action != kyceActRead && slices.Contains(nodAreaActions(a), kyceActRead) && nodPick(r, areaID, kyceActRead) == "never" {
 		return "never"
 	}
-	pick := func(action string) string {
-		if c := r.Person[areaID+":"+action]; c == "ask" || c == "never" || c == "auto" {
-			return c
-		}
-		if action == kyceActRead {
-			return "auto"
-		}
-		return "ask"
-	}
-	if action != kyceActRead && slices.Contains(nodAreaActions(a), kyceActRead) && pick(kyceActRead) == "never" {
-		return "never"
-	}
-	return pick(action)
+	return nodLower(nodPick(r, areaID, action), limit)
 }
 
 // nodScopes are the scopes of the Nod's token: mcp and those of the areas
@@ -181,13 +217,24 @@ func (s *Server) nodScopes(u auth.User) []string {
 	return out
 }
 
+// nodActionView is one action of an area for the pages: what applies now
+// (choice), the administrator's ceiling (max) and the person's own choice
+// (pick), kept when the ceiling or "Lesen: Nie" hide it.
+type nodActionView struct {
+	ID     string `json:"id"`
+	Choice string `json:"choice"`
+	Max    string `json:"max"`
+	Pick   string `json:"pick"`
+}
+
 type nodAreaView struct {
-	ID      string             `json:"id"`
-	Admin   bool               `json:"admin"`
-	Write   bool               `json:"write"`
-	Ceiling kyceLevel          `json:"ceiling"`
-	Actions []kyceActionChoice `json:"actions"`
-	// Off are the kinds of action the administrator switched off.
+	ID      string          `json:"id"`
+	Admin   bool            `json:"admin"`
+	Write   bool            `json:"write"`
+	Ceiling kyceLevel       `json:"ceiling"`
+	Actions []nodActionView `json:"actions"`
+	// Off are the kinds of action the administrator switched off in the
+	// form before 2.02 (kept for older pages; max says it per action).
 	Off []string `json:"off,omitempty"`
 }
 
@@ -200,12 +247,48 @@ func (s *Server) nodRightsView(u auth.User) []nodAreaView {
 		}
 		v := nodAreaView{ID: a.ID, Admin: a.Admin, Write: a.Write, Ceiling: s.nodCeiling(u, a.ID)}
 		for _, act := range nodAreaActions(a) {
-			v.Actions = append(v.Actions, kyceActionChoice{act, s.nodChoice(u, a.ID, act)})
+			limit := s.nodActionMax(u, a.ID, act)
+			v.Actions = append(v.Actions, nodActionView{act, s.nodChoice(u, a.ID, act), limit, nodPick(r, a.ID, act)})
 			if r.Areas[a.ID+":"+act] == kyceNever {
 				v.Off = append(v.Off, act)
 			}
 		}
 		out = append(out, v)
+	}
+	return out
+}
+
+// nodLegacyAreas is the ceiling per area in the form before 2.02 for the
+// ceilings per action: an older titand (after a rollback) reads it and
+// allows nothing more than the new form; only "ask" becomes the person's
+// own choice there.
+func nodLegacyAreas(account auth.User, max map[string]string) map[string]kyceLevel {
+	out := map[string]kyceLevel{}
+	for _, a := range nodAreas {
+		if a.Admin && !account.Role.CanAdminister() {
+			continue
+		}
+		acts := nodAreaActions(a)
+		level := kyceNever
+		for _, act := range acts {
+			if max[a.ID+":"+act] == "never" {
+				continue
+			}
+			if act != kyceActRead && a.Write {
+				level = kyceWrite
+			} else if level == kyceNever {
+				level = kyceRead
+			}
+		}
+		out[a.ID] = level
+		if level == kyceNever {
+			continue
+		}
+		for _, act := range acts {
+			if max[a.ID+":"+act] == "never" {
+				out[a.ID+":"+act] = kyceNever
+			}
+		}
 	}
 	return out
 }
@@ -225,8 +308,9 @@ func (s *Server) nodRightsSaved(u auth.User) {
 }
 
 // handleUserNodRights is GET/PUT /api/v1/users/{name}/nod/rights: the
-// administrator's ceilings for an account's Nod ({areas: {id: level,
-// "id:action": "never"}}).
+// administrator's ceilings for an account's Nod: {max: {"area:action":
+// "never"|"ask"|"auto"}} (2.02) or, as before, {areas: {id: level,
+// "id:action": "never"}}.
 func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 	account, ok := s.opts.Users.Get(r.PathValue("name"))
 	if !ok {
@@ -240,9 +324,38 @@ func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 		}
 		var body struct {
 			Areas map[string]kyceLevel `json:"areas"`
+			// Max (2.02): the ceiling per "area:action", never, ask or
+			// auto; actions not named keep theirs.
+			Max map[string]string `json:"max"`
 		}
 		if !readJSON(w, r, &body) {
 			return
+		}
+		var max map[string]string
+		if body.Max != nil {
+			max = map[string]string{}
+			for key, l := range body.Max {
+				id, action, _ := strings.Cut(key, ":")
+				a, ok := nodAreaByID(id)
+				if !ok || !slices.Contains(nodAreaActions(a), action) || !nodLevelValid(l) || a.Admin && l != "never" && !account.Role.CanAdminister() {
+					writeError(w, http.StatusBadRequest, "invalid_nod_rights", "invalid level for "+key)
+					return
+				}
+			}
+			for _, a := range nodAreas {
+				if a.Admin && !account.Role.CanAdminister() {
+					continue
+				}
+				for _, act := range nodAreaActions(a) {
+					key := a.ID + ":" + act
+					if l, ok := body.Max[key]; ok {
+						max[key] = l
+					} else {
+						max[key] = s.nodActionMax(account, a.ID, act)
+					}
+				}
+			}
+			body.Areas = nodLegacyAreas(account, max)
 		}
 		for key, l := range body.Areas {
 			id, action, perAction := strings.Cut(key, ":")
@@ -262,6 +375,8 @@ func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 				cur = kyceAccountRights{Created: account.Created}
 			}
 			cur.Areas = body.Areas
+			// The form before 2.02 replaces the ceilings per action.
+			cur.Max = max
 			v.Nod[account.Name] = cur
 		})
 		if err != nil {
