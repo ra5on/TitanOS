@@ -245,9 +245,22 @@ for (const lang of langs) {
 // 3. Screenshots as the owner sees the pages (standard look, glass): the
 // whole page in a window of the desktop (maximized, tall screen), the page
 // alone, and the phone (390 px), German. SHOTS=0 skips them.
+// The own Nod with the desktop access on (Einstellungen › Nod shows its rows).
+const desktop = {
+  nod: true,
+  enabled: true,
+  address: "https://nod-ab12cd34ef.titan-test.local",
+  host: "nod-ab12cd34ef.titan-test.local",
+  local: true,
+  key: "tdk_9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+  since: "2026-12-10T10:00:00Z",
+  ip: "192.168.1.20",
+  ca: true,
+};
 async function routes(page) {
+  await page.route(/\/api\/v1\/nod\/desktop$/, (r) => r.fulfill({ json: desktop }));
   await page.route(/\/api\/v1\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas(), nod: true } }));
-  await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
+  await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: { ...nodInfo, channel: { ...channel, available: "0.10.12" } } }));
   await page.route(/\/api\/v1\/users\/[^/]+\/mail$/, (r) => r.fulfill({ json: { enabled: true } }));
   await page.route(/\/api\/v1\/users\/sam\/nod$/, (r) => r.fulfill({ json: nodInfo }));
   await page.route(/\/api\/v1\/users\/sam\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas() } }));
@@ -281,7 +294,7 @@ if (process.env.SHOTS !== "0") {
       const frame = page.frameLocator("section.win iframe").first();
       if (what === "settings-nod") await frame.locator("#nod-mine, [data-nod-mine]").first().waitFor({ timeout: 20000 });
       else await openRights(frame);
-      await page.setViewportSize({ width: 1440, height: 2700 });
+      await page.setViewportSize({ width: 1440, height: 3400 });
       await wait(1500);
       await page.screenshot({ path: `${out}/${phase}-window-de-${what}.png` });
       await page.close();

@@ -6,12 +6,14 @@
 	// per account, only the account itself sees its key (GET/PUT
 	// /nod/desktop, POST /nod/desktop/renew). In the account's Nod switch
 	// (only for the own account) as a row that opens, in Einstellungen ›
-	// Nod as a group.
+	// Nod as grouped cards of the iOS look (2.02: SettingGroup/SettingRow,
+	// symbol tiles, buttons at the right, below the name on the phone).
 	import { api } from '../api.ts';
 	import { apiPath } from '../cluster-node.ts';
 	import Dialog from '../components/Dialog.svelte';
 	import Expander from '../components/explorer/Expander.svelte';
 	import SettingGroup from '../components/settings/SettingGroup.svelte';
+	import SettingRow from '../components/settings/SettingRow.svelte';
 	import { formatDate } from '../format.ts';
 	import { apiErrorText, t } from '../i18n/index.svelte.ts';
 
@@ -160,13 +162,120 @@
 	</div>
 {/snippet}
 
+{#snippet keyValue(d: Desktop)}
+	{#if shown}
+		<code class="value" data-nod-key>{d.key}</code>
+	{:else}
+		<span class="value">{t('nod201.hidden')}</span>
+	{/if}
+{/snippet}
+
+{#snippet rows(d: Desktop)}
+	<SettingGroup id="nod-desktop" title={t('nod201.title')} desc={t('nod201.intro')}>
+		<SettingRow
+			icon="monitor"
+			title={t('nod201.access')}
+			desc={!d.enabled && !d.address
+				? t('nod201.noName')
+				: d.since
+					? t('nod201.since', { date: formatDate(new Date(d.since)) })
+					: undefined}
+		>
+			{#snippet control()}
+				{#if d.enabled}
+					<span class="srow-summary">{t('nod201.on')}</span>
+					<button class="btn" disabled={busy} onclick={() => (asking = 'off')}
+						>{t('nod201.disable')}</button
+					>
+				{:else}
+					<button
+						class="btn btn-primary"
+						disabled={busy || !d.address}
+						onclick={() => void turnOn()}>{t('nod201.enable')}</button
+					>
+				{/if}
+			{/snippet}
+		</SettingRow>
+		{#if d.enabled}
+			<SettingRow icon="globe" title={t('nod201.address')}>
+				{#snippet description()}<code class="value" data-nod-address>{d.address}</code>{/snippet}
+				{#snippet control()}
+					<button class="btn" onclick={() => void copy('address', d.address ?? '')}
+						>{copied === 'address' ? t('nod201.copied') : t('nod201.copy')}</button
+					>
+				{/snippet}
+			</SettingRow>
+			<SettingRow icon="key" title={t('nod201.key')}>
+				{#snippet description()}{@render keyValue(d)}{/snippet}
+				{#snippet control()}
+					<button class="btn" onclick={() => (shown = !shown)}
+						>{shown ? t('nod201.hide') : t('nod201.show')}</button
+					>
+					<button class="btn" onclick={() => void copy('key', d.key ?? '')}
+						>{copied === 'key' ? t('nod201.copied') : t('nod201.copy')}</button
+					>
+					<button class="btn" disabled={busy} onclick={() => (asking = 'renew')}
+						>{t('nod201.renew')}</button
+					>
+				{/snippet}
+			</SettingRow>
+		{/if}
+	</SettingGroup>
+	{#if error && !asking}<p class="notice-error" role="alert">{error}</p>{/if}
+	{#if d.enabled}
+		<SettingGroup id="nod-desktop-steps">
+			<SettingRow icon="list" title={t('nod201.steps')}>
+				{#snippet description()}
+					<ol class="steps">
+						<li>
+							{t('nod201.step1')}
+							<a
+								href="https://nod.n8n.io/docs/get-started/install-desktop/"
+								target="_blank"
+								rel="noreferrer">{t('nod201.step1.link')}</a
+							>
+						</li>
+						<li>{t('nod201.step2')}</li>
+						<li>{t('nod201.step3')}</li>
+					</ol>
+				{/snippet}
+			</SettingRow>
+			<SettingRow icon="shield" title={t('nod201.cert.title')}>
+				{#snippet description()}
+					{#if d.ca}
+						<p>{t('nod201.cert.text', { host: d.host ?? '' })}</p>
+						<p>{t('nod201.cert.windows')}</p>
+					{:else}
+						<p>{t('nod201.cert.none', { host: d.host ?? '' })}</p>
+					{/if}
+				{/snippet}
+				{#snippet control()}
+					{#if d.ca}<a class="btn" href={apiPath('/certs/ca.cer')} download
+							>{t('nod201.cert.download')}</a
+						>{/if}
+				{/snippet}
+			</SettingRow>
+			<SettingRow icon="tailnet" title={t('nod201.name.title')}>
+				{#snippet description()}
+					<p>{t('nod201.name.text')}</p>
+					<p>{d.local ? t('nod201.name.local') : t('nod201.name.domain')}</p>
+					<pre class="value hosts" data-nod-hosts>{hostsLine}</pre>
+					<p>{t('nod201.name.firewall')}</p>
+				{/snippet}
+			</SettingRow>
+		</SettingGroup>
+	{/if}
+{/snippet}
+
 {#if info}
 	{#if group}
-		<SettingGroup id="nod-desktop" title={t('nod201.title')}>
-			<div class="srow-block">
-				{#if info.nod}{@render body(info)}{:else}<p class="muted">{t('nod201.none')}</p>{/if}
-			</div>
-		</SettingGroup>
+		<div class="nod-desktop-group" data-nod-desktop>
+			{#if info.nod}{@render rows(info)}{:else}
+				<SettingGroup id="nod-desktop" title={t('nod201.title')}>
+					<SettingRow icon="info" title={t('nod201.none')} />
+				</SettingGroup>
+			{/if}
+		</div>
 	{:else if info.nod}
 		<Expander icon="key" title={t('nod201.title')} {summary} bind:open>
 			{@render body(info)}
@@ -198,6 +307,17 @@
 {/if}
 
 <style>
+	.nod-desktop-group {
+		display: grid;
+		gap: var(--space-5);
+		min-width: 0;
+	}
+	.nod-desktop-group :global(.srow-desc p) {
+		margin: 0 0 var(--space-1);
+	}
+	.nod-desktop-group .steps {
+		margin: var(--space-1) 0 0;
+	}
 	.nod-desktop {
 		display: grid;
 		gap: var(--space-2);
