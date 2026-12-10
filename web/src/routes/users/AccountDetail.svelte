@@ -3,6 +3,7 @@
 	// the role, the apps it may use, its shares and its login, each a row
 	// that opens downward (style E3). Einstellungen › Programme is gone: who
 	// may use which app is set here.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { api, type Account, type AccessLevel, type Role, type Share } from '#lib/api.ts';
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import DesktopIcon from '#lib/desktop/DesktopIcon.svelte';
@@ -57,6 +58,13 @@
 	const admin = $derived(account.role === 'owner' || account.role === 'admin');
 
 	// ---- Apps ----
+	function userApps(res: UserApps | null | undefined): UserApps {
+		return {
+			admin: res?.admin === true,
+			newApps: res?.newApps === true,
+			apps: Array.isArray(res?.apps) ? res.apps : [],
+		};
+	}
 	let apps = $state<UserApps | null>(null);
 	let appsError = $state('');
 	let appsBusy = $state(false);
@@ -67,7 +75,8 @@
 		appsError = '';
 		api.get<UserApps>(`/users/${encodeURIComponent(name)}/apps`).then(
 			(res) => {
-				if (name === account.name) apps = res;
+				// 1.98: an answer without its list (null from the NAS) is an empty list, never a crash.
+				if (name === account.name) apps = userApps(res);
 			},
 			(err) => {
 				if (name === account.name) appsError = apiErrorText(err);
@@ -82,7 +91,7 @@
 		appsError = '';
 		try {
 			const next = await api.put<UserApps>(`/users/${encodeURIComponent(name)}/apps`, body);
-			if (name === account.name) apps = next;
+			if (name === account.name) apps = userApps(next);
 		} catch (err) {
 			if (name === account.name) appsError = apiErrorText(err);
 		} finally {
@@ -218,7 +227,8 @@
 	// ---- Shares ----
 	const reach = $derived(
 		(shares ?? [])
-			.map((share) => ({ share, level: share.access[account.name] as AccessLevel | undefined }))
+			// A share whose rights list the NAS sends as null: no access, never a crash (1.98).
+			.map((share) => ({ share, level: share.access?.[account.name] as AccessLevel | undefined }))
 			.sort((a, b) => a.share.name.localeCompare(b.share.name, i18n.locale)),
 	);
 	const sharesSummary = $derived.by(() => {
@@ -232,6 +242,14 @@
 	});
 	let shareBusy = $state('');
 	let shareError = $state('');
+	// ---- Optional parts (1.98) ----
+	function partMessage(err: unknown): string {
+		return err instanceof Error ? err.message || err.name : String(err);
+	}
+	function partError(err: unknown) {
+		console.error(err);
+	}
+
 	async function setShare(share: Share, level: '' | AccessLevel) {
 		shareBusy = share.name;
 		shareError = '';
@@ -251,6 +269,19 @@
 		}
 	}
 </script>
+
+<!-- 1.98: an optional part that fails while it is drawn (Nod, Kyce, cameras)
+     says so in its place; the account page stays. -->
+{#snippet partFailed(err: unknown, reset: () => void)}
+	<div class="notice-error part part-failed" role="alert">
+		<span class="part-text"
+			>{t('desktop.error.part', { message: '' })}<span class="mono part-cause"
+				>{partMessage(err)}</span
+			></span
+		>
+		<button type="button" class="btn small" onclick={reset}>{t('ui.retry')}</button>
+	</div>
+{/snippet}
 
 <section class="account" aria-label={account.name}>
 	{#if onback}<button type="button" class="btn back" onclick={onback}>‹ {t('users.list')}</button
@@ -328,7 +359,10 @@
 			{#if mailError}<p class="notice-error part" role="alert">{mailError}</p>{/if}
 		{/if}
 		<!-- 1.69 (PLAN §149): the account's own Nod. -->
-		<NodSwitch name={account.name} locked={account.disabled === true} />
+		<svelte:boundary onerror={partError}>
+			<NodSwitch name={account.name} locked={account.disabled === true} />
+			{#snippet failed(err, reset)}{@render partFailed(err, reset)}{/snippet}
+		</svelte:boundary>
 		{#if !apps}
 			<p class="muted part" role="status">{t('common.loading')}</p>
 		{:else if apps.admin}
@@ -389,8 +423,11 @@
 		{/if}
 	</Expander>
 
-	<!-- 1.92: what the Kyce app of this account may do at most. -->
-	<KyceRights name={account.name} />
+	<!-- 1.92: what the Kyce app of this account may do at most (1.98: hidden with Kyce). -->
+	{#if kyceVisible}<svelte:boundary onerror={partError}>
+			<KyceRights name={account.name} />
+			{#snippet failed(err, reset)}{@render partFailed(err, reset)}{/snippet}
+		</svelte:boundary>{/if}
 
 	<Expander icon="folder" title={t('users.shares')} summary={sharesSummary}>
 		{#if shareError}<p class="notice-error part" role="alert">{shareError}</p>{/if}
@@ -424,66 +461,67 @@
 		{/if}
 	</Expander>
 
-	{#if !camsMissing}
-		<Expander
-			icon="camera"
-			title={t('nvr.rights.title')}
-			summary={camsSummary}
-			id="account-cameras"
-		>
-			{#if camsError}<p class="notice-error part" role="alert">{camsError}</p>{/if}
-			{#if !cams}
-				<p class="muted part" role="status">{t('common.loading')}</p>
-			{:else if cams.admin}
-				<p class="muted part">{t('nvr.rights.adminHint')}</p>
-			{:else if camRows.length === 0}
-				<p class="muted part">{t('nvr.rights.noCameras')}</p>
-			{:else}
-				<p class="muted part">{t('nvr.rights.hint')}</p>
-				<p class="muted part">{t('nvr.rights.namesHint')}</p>
-				{#each camRows as c (c.id)}
-					<div class="part cam" data-camera={c.id}>
-						<span class="t">{c.name}</span>
-						<span class="cam-rights">
-							<label
-								><input
-									type="checkbox"
-									role="switch"
-									class="switch"
-									checked={c.live}
-									disabled={camsBusy || !(manageable || admin)}
-									aria-label={t('nvr.rights.liveFor', { camera: c.name })}
-									onchange={(event) => saveCamera(c.id, 'live', event.currentTarget)}
-								/><span>{t('nvr.rights.live')}</span></label
-							>
-							<label
-								><input
-									type="checkbox"
-									role="switch"
-									class="switch"
-									checked={c.recordings}
-									disabled={camsBusy || !(manageable || admin)}
-									aria-label={t('nvr.rights.recordingsFor', { camera: c.name })}
-									onchange={(event) => saveCamera(c.id, 'recordings', event.currentTarget)}
-								/><span>{t('nvr.rights.recordings')}</span></label
-							>
-							<label
-								><input
-									type="checkbox"
-									role="switch"
-									class="switch"
-									checked={c.recordings && !!c.names}
-									disabled={camsBusy || !(manageable || admin) || !c.recordings}
-									aria-label={t('nvr.rights.namesFor', { camera: c.name })}
-									onchange={(event) => saveCamera(c.id, 'names', event.currentTarget)}
-								/><span>{t('nvr.rights.names')}</span></label
-							>
-						</span>
-					</div>
-				{/each}
-			{/if}
-		</Expander>
-	{/if}
+	{#if !camsMissing}<svelte:boundary onerror={partError}>
+			<Expander
+				icon="camera"
+				title={t('nvr.rights.title')}
+				summary={camsSummary}
+				id="account-cameras"
+			>
+				{#if camsError}<p class="notice-error part" role="alert">{camsError}</p>{/if}
+				{#if !cams}
+					<p class="muted part" role="status">{t('common.loading')}</p>
+				{:else if cams.admin}
+					<p class="muted part">{t('nvr.rights.adminHint')}</p>
+				{:else if camRows.length === 0}
+					<p class="muted part">{t('nvr.rights.noCameras')}</p>
+				{:else}
+					<p class="muted part">{t('nvr.rights.hint')}</p>
+					<p class="muted part">{t('nvr.rights.namesHint')}</p>
+					{#each camRows as c (c.id)}
+						<div class="part cam" data-camera={c.id}>
+							<span class="t">{c.name}</span>
+							<span class="cam-rights">
+								<label
+									><input
+										type="checkbox"
+										role="switch"
+										class="switch"
+										checked={c.live}
+										disabled={camsBusy || !(manageable || admin)}
+										aria-label={t('nvr.rights.liveFor', { camera: c.name })}
+										onchange={(event) => saveCamera(c.id, 'live', event.currentTarget)}
+									/><span>{t('nvr.rights.live')}</span></label
+								>
+								<label
+									><input
+										type="checkbox"
+										role="switch"
+										class="switch"
+										checked={c.recordings}
+										disabled={camsBusy || !(manageable || admin)}
+										aria-label={t('nvr.rights.recordingsFor', { camera: c.name })}
+										onchange={(event) => saveCamera(c.id, 'recordings', event.currentTarget)}
+									/><span>{t('nvr.rights.recordings')}</span></label
+								>
+								<label
+									><input
+										type="checkbox"
+										role="switch"
+										class="switch"
+										checked={c.recordings && !!c.names}
+										disabled={camsBusy || !(manageable || admin) || !c.recordings}
+										aria-label={t('nvr.rights.namesFor', { camera: c.name })}
+										onchange={(event) => saveCamera(c.id, 'names', event.currentTarget)}
+									/><span>{t('nvr.rights.names')}</span></label
+								>
+							</span>
+						</div>
+					{/each}
+				{/if}
+			</Expander>
+			{#snippet failed(err, reset)}{@render partFailed(err, reset)}{/snippet}
+		</svelte:boundary>{/if}
 	<Expander
 		icon="key"
 		title={t('users.login')}
@@ -638,6 +676,20 @@
 	}
 	p.part {
 		margin: 0;
+	}
+	.part-failed {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.part-text {
+		overflow-wrap: break-word;
+		hyphens: auto;
+		min-width: 0;
+	}
+	.part-cause {
+		overflow-wrap: anywhere;
 	}
 	@media (max-width: 560px) {
 		.apps,

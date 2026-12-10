@@ -8,6 +8,7 @@
 	// itself a moment after typing. Compact (phone, under 620 px) one level
 	// at a time. Every state is said in words, never only by colour; no
 	// text is cut, titles wrap between whole words.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import ActionMenu from './ActionMenu.svelte';
 	import type { NotesDisplay } from './display.ts';
 	import DocumentTable from './DocumentTable.svelte';
@@ -864,7 +865,10 @@
 	// 1.63 (PLAN §147): the Agent beside the open note (never a locked one).
 	let agentOpen = $state(false);
 	// 1.95: also while Kyce is stopped or off: the field says why.
-	const withAgent = $derived(!!(session.services?.kyce || session.services?.kyceApp));
+	// 1.98: hidden with Kyce (kyce/visible.ts).
+	const withAgent = $derived(
+		kyceVisible && !!(session.services?.kyce || session.services?.kyceApp),
+	);
 	let readingSurface = $state<HTMLElement>();
 	let partEditor = $state<HTMLTextAreaElement>();
 	let passage = $state<NoteSelection | null>(null);

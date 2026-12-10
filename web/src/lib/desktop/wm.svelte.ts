@@ -8,6 +8,7 @@ import { followWidth, setDesktopHold } from './mode.svelte.ts';
 import { session } from '../session.svelte.ts';
 import { defaultDesktop, sanitizeDesktop, type DesktopPrefs } from './prefs.ts';
 import { taskPage } from './apps.ts';
+import { kyceVisible } from '../kyce/visible.ts';
 
 export type Snap = 'left' | 'right' | 'max' | 'tl' | 'tr' | 'bl' | 'br' | null;
 
@@ -137,6 +138,8 @@ function loadWindows() {
 					(w) =>
 						typeof w?.id === 'string' && typeof w?.app === 'string' && typeof w?.href === 'string',
 				)
+				// 1.98: a Kyce window from before stays closed while Kyce is hidden (kyce/visible.ts).
+				.filter((w) => kyceVisible || w.app !== 'app:agent')
 				.slice(0, 30)
 				// The order the windows lay in stays (stored z), the numbers start anew.
 				.map((w, i) => ({ w, i, z: Number.isFinite(w.z) ? Number(w.z) : i }))

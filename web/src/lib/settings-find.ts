@@ -11,8 +11,10 @@ import type { DockerContainer } from './api.ts';
 import { dockerName } from './docker-name.ts';
 import type { IconName } from './components/Icon.svelte';
 import type { MessageKey } from './i18n/index.svelte.ts';
+import { kyceVisible } from './kyce/visible.ts';
 import {
 	matchesSetting,
+	settingsAreaListed,
 	settingsAreas,
 	settingsGroupLabel,
 	type SettingsArea,
@@ -168,6 +170,16 @@ export function settingsHitHref(entry: SettingsIndexEntry, translate: Translate)
 	return `${base}#${findHash([...(entry.in ?? []).map((ref) => titleOf(ref, translate)), own])}`;
 }
 
+/**
+ * 1.98 (owner 10.12.2026): rows of hidden parts are not found. The rows of
+ * Einstellungen › Kyce go with their page (settingsAreaListed); these are
+ * Kyce's rows on other pages (kyce/visible.ts).
+ */
+const kyceRows: string[] = ['speech.agent', 'speech.agentDesc'];
+function hiddenEntry(entry: SettingsIndexEntry): boolean {
+	return !kyceVisible && !!entry.k && kyceRows.includes(entry.k);
+}
+
 function pageOf(path: string): { area?: SettingsArea; other?: (typeof otherPages)[number] } {
 	const id = path.split('/')[2];
 	if (path.startsWith('/settings/')) return { area: settingsAreas.find((a) => a.id === id) };
@@ -251,6 +263,7 @@ export function findSettings(
 	const hits: (SettingsHit & { score: number; n: number })[] = [];
 	settingsAreas.forEach((area, n) => {
 		if (area.admin && !admin) return;
+		if (!settingsAreaListed(area.id)) return;
 		const label = translate(area.label);
 		if (!matchesSetting(query, label, area.id)) return;
 		const title = normalize(label);
@@ -270,8 +283,10 @@ export function findSettings(
 	});
 	(index ?? []).forEach((entry, i) => {
 		if ((entry.admin && !admin) || (entry.user && admin)) return;
+		if (hiddenEntry(entry)) return;
 		const { area, other } = pageOf(entry.p);
 		if (!area && !other) return;
+		if (area && !settingsAreaListed(area.id)) return;
 		if (area?.admin && !admin) return;
 		const label = entry.k ? translate(entry.k) : (entry.x ?? '');
 		const ref = entry.k ?? `=${entry.x}`;

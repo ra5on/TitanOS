@@ -1,5 +1,6 @@
 <script lang="ts">
 	// PLAN 66: programs that run directly in the browser, above the Docker catalog.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { tick } from 'svelte';
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
 	import BrowserApps from '#lib/webapps/BrowserApps.svelte';
@@ -96,7 +97,8 @@
 		);
 	});
 
-	const apps = $derived(store?.apps ?? []);
+	// 1.98: apps TitanOS sets up per account (Kyce) are hidden with Kyce (kyce/visible.ts).
+	const apps = $derived((store?.apps ?? []).filter((app) => kyceVisible || !app.perAccount));
 	const sources = $derived(store?.sources ?? []);
 	const suggestions = $derived(
 		KNOWN.filter((known) => !sources.some((source) => source.url === known.url)),

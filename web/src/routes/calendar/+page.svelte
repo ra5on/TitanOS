@@ -42,6 +42,7 @@
 	// a narrow browser tab without that menu has it in the views' menu). Wide (from 620 px) the
 	// same language: the month's bars with titles fill the height, the day
 	// has the week strip, the week red circles and the red line of now.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -416,7 +417,8 @@
 
 	// ---- Kyce's panel (1.92) ----
 	// 1.95: also while Kyce is stopped or off: the field says why.
-	const withAgent = $derived(!!(session.services.kyce || session.services.kyceApp));
+	// 1.98: hidden with Kyce (kyce/visible.ts).
+	const withAgent = $derived(kyceVisible && !!(session.services.kyce || session.services.kyceApp));
 	let agentOpen = $state(false);
 	let agentColumn = $state(false);
 	function setAgent(on: boolean) {

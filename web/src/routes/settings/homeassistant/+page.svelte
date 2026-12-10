@@ -2,6 +2,7 @@
 	// The connection to Home Assistant, storage for it on the NAS, sensors and
 	// buttons over MQTT, and what MCP clients may switch. The token never
 	// comes back from the NAS.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import HAStorage from './HAStorage.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
@@ -500,25 +501,40 @@
 				{/snippet}
 			</SettingSub>
 			<!-- 1.97: how Kyce talks to Home Assistant; everything else of
-			     TitanOS stays on the API. -->
-			<div class="srow-block">
-				<fieldset class="way">
-					<legend>{t('ha.via.title')}</legend>
-					<label class="check"
-						><input type="radio" name="ha-via" value="api" form="ha-form" bind:group={d.via} /><span
-							><strong>{t('ha.via.api')}</strong>
-							<span class="muted">{t('ha.via.apiHint')}</span></span
-						></label
-					>
-					<label class="check"
-						><input type="radio" name="ha-via" value="mcp" form="ha-form" bind:group={d.via} /><span
-							><strong>{t('ha.via.mcp')}</strong>
-							<span class="muted">{t('ha.via.mcpHint')}</span></span
-						></label
-					>
-				</fieldset>
-				{#if d.via === 'mcp'}<p class="muted">{t('ha.via.mcpNote')}</p>{/if}
-			</div>
+			     TitanOS stays on the API. 1.98: hidden with Kyce (kyce/visible.ts);
+			     the saved choice stays. -->
+			{#if kyceVisible}
+				<div class="srow-block">
+					<fieldset class="way">
+						<legend>{t('ha.via.title')}</legend>
+						<label class="check"
+							><input
+								type="radio"
+								name="ha-via"
+								value="api"
+								form="ha-form"
+								bind:group={d.via}
+							/><span
+								><strong>{t('ha.via.api')}</strong>
+								<span class="muted">{t('ha.via.apiHint')}</span></span
+							></label
+						>
+						<label class="check"
+							><input
+								type="radio"
+								name="ha-via"
+								value="mcp"
+								form="ha-form"
+								bind:group={d.via}
+							/><span
+								><strong>{t('ha.via.mcp')}</strong>
+								<span class="muted">{t('ha.via.mcpHint')}</span></span
+							></label
+						>
+					</fieldset>
+					{#if d.via === 'mcp'}<p class="muted">{t('ha.via.mcpNote')}</p>{/if}
+				</div>
+			{/if}
 			<div class="srow-block test">
 				<button type="button" class="btn" disabled={busy !== null} onclick={check}
 					>{t(busy === 'check' ? 'ha.checking' : 'ha.check')}</button

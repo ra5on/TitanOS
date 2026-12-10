@@ -3,6 +3,7 @@
 	// browser in a sandboxed frame of its own (opaque origin: no cookies, no
 	// TitanOS API). host.js in the frame passes files in and saves out; this
 	// view reads and writes them with the rights of the account.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import Icon from '#lib/components/Icon.svelte';
@@ -663,7 +664,7 @@
 	ondragover={dragOver}
 	ondrop={drop}
 >
-	{#if officeDoc && session.services.kyce === true && !activeNode() && ['t-word', 't-exel', 't-deck', 't-pdf'].includes(app.id)}
+	{#if kyceVisible && officeDoc && session.services.kyce === true && !activeNode() && ['t-word', 't-exel', 't-deck', 't-pdf'].includes(app.id)}
 		{#key JSON.stringify( [app.id, user(), officeDoc.root, officeDoc.path, current?.mtime, binding?.id] )}<OfficeHandoff
 				doc={officeDoc}
 				appId={app.id}

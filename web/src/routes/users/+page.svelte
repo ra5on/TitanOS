@@ -72,8 +72,10 @@
 		locked: 'users.filterLocked',
 	};
 	function lockedTitle(account: Account): string {
-		if (!account.disabledAt) return t('users.statusLocked');
-		const when = dateTime.format(new Date(account.disabledAt));
+		// 1.98: a date the browser cannot read is no date (format() would throw).
+		const at = account.disabledAt ? new Date(account.disabledAt) : null;
+		if (!at || Number.isNaN(at.getTime())) return t('users.statusLocked');
+		const when = dateTime.format(at);
 		return account.disabledBy
 			? t('users.lockedSince', { date: when, name: account.disabledBy })
 			: t('users.lockedAt', { date: when });
@@ -94,7 +96,7 @@
 	}
 	const reach = (name: string) =>
 		(shares ?? [])
-			.filter((share) => share.access[name])
+			.filter((share) => share.access?.[name])
 			.map((share) => ({ name: share.name, level: share.access[name] }))
 			.sort((a, b) => a.name.localeCompare(b.name, i18n.locale));
 	$effect(() => {

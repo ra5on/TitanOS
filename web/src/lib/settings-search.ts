@@ -1,5 +1,6 @@
 import type { MessageKey } from '#lib/i18n/index.svelte.ts';
 import type { IconName } from '#lib/components/Icon.svelte';
+import { kyceVisible } from '#lib/kyce/visible.ts';
 
 const keywords: Record<string, string> = {
 	users:
@@ -310,7 +311,16 @@ export type SettingsEntry = {
 
 /** The pages an account may open, in the fixed order. */
 export function settingsPages(admin: boolean): SettingsArea[] {
-	return settingsAreas.filter((area) => !area.admin || admin);
+	return settingsAreas.filter((area) => (!area.admin || admin) && settingsAreaListed(area.id));
+}
+
+/**
+ * Whether a settings page appears in lists, tiles and searches. 1.98
+ * (owner 10.12.2026): Einstellungen › Kyce is hidden with Kyce; its
+ * address keeps working (kyce/visible.ts).
+ */
+export function settingsAreaListed(id: string): boolean {
+	return kyceVisible || id !== 'kyce';
 }
 
 /**

@@ -2,6 +2,7 @@
 	// Notifications on this device (Web Push): switch on here, then this
 	// browser or the app on the home screen shows what the bell shows, from
 	// the level set under "send from". iPhones only from the home screen.
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -248,14 +249,14 @@
 									>{/each}
 							</fieldset>
 						{/if}
-						<label class="check"
-							><input
-								type="checkbox"
-								checked={!device.off?.includes('agent')}
-								disabled={busy}
-								onchange={(e) => setKinds(device, 'agent', e.currentTarget.checked)}
-							/><span>{t('push.kindAgent')}</span></label
-						>
+						{#if kyceVisible}<label class="check"
+								><input
+									type="checkbox"
+									checked={!device.off?.includes('agent')}
+									disabled={busy}
+									onchange={(e) => setKinds(device, 'agent', e.currentTarget.checked)}
+								/><span>{t('push.kindAgent')}</span></label
+							>{/if}
 						<!-- PLAN 82-3: messages of cameras that name this account. -->
 						<label class="check"
 							><input

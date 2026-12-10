@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { noticeLink } from '../src/lib/notice-link.ts';
 import { matchesSetting, settingsAreaOf } from '../src/lib/settings-search.ts';
 import { backupProblemMessage, taskPercent } from '../src/lib/task-progress.ts';
+import { kyceVisible } from '../src/lib/kyce/visible.ts';
+
+// 1.98 (owner 10.12.2026): Einstellungen › Kyce is listed only while Kyce is visible.
+const kyce = kyceVisible ? ['kyce'] : [];
 
 test('USB wait denotes a failed job that will resume when its drive returns', () => {
 	const job = { enabled: true, destination: { type: 'usb-copy', deviceId: 'drive' } };
@@ -79,7 +83,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 			['network', ['network', 'ddns', 'letsencrypt', 'proxy', 'cluster']],
 			['security', ['users', 'access', 'firewall', 'wireguard', 'api']],
 			['hardware', ['hardware', 'energy', 'temperatures', 'power-button', 'ups', 'memory']],
-			['smarthome', ['homeassistant', 'kyce', 'speech', 'mcp', 'viewer']],
+			['smarthome', ['homeassistant', ...kyce, 'speech', 'mcp', 'viewer']],
 		],
 	);
 	const fresh = admin
@@ -90,7 +94,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 		'cluster',
 		'ddns',
 		'firewall',
-		'kyce',
+		...kyce,
 		'letsencrypt',
 		'mcp',
 		'phone',
@@ -109,7 +113,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 			['appearance', ['appearance', 'phone']],
 			['security', ['api']],
 			['hardware', ['temperatures']],
-			['smarthome', ['kyce', 'mcp']],
+			['smarthome', [...kyce, 'mcp']],
 		],
 	);
 	// MCP is one page for everyone, no longer a section of API and CLI.
@@ -202,7 +206,7 @@ test('PLAN 86: the menu of Systemsteuerung – areas open in the column, old are
 			['appearance', 2, '/settings/appearance'],
 			['security', 1, '/settings/api'],
 			['hardware', 1, '/settings/temperatures'],
-			['smarthome', 2, '/settings/kyce'],
+			kyceVisible ? ['smarthome', 2, '/settings/kyce'] : ['smarthome', 1, '/settings/mcp'],
 		],
 	);
 	for (const entry of user) for (const page of entry.pages) assert.ok(!page.admin, page.id);
@@ -238,7 +242,10 @@ test('PLAN 86: the menu of Systemsteuerung – areas open in the column, old are
 	assert.equal(settingsAreaTarget('?area=updates', true), '/settings/updates');
 	assert.equal(settingsAreaTarget('?area=services', true), '/settings/services');
 	assert.equal(settingsAreaTarget('?area=services', false), '/settings/about');
-	assert.equal(settingsAreaTarget('?area=ai', false), '/settings/kyce');
+	assert.equal(
+		settingsAreaTarget('?area=ai', false),
+		kyceVisible ? '/settings/kyce' : '/settings/mcp',
+	);
 	assert.equal(settingsAreaTarget('?area=nonsense', true), undefined);
 
 	// The program's side list (phone's ⋯ menu, search of the menu) carries

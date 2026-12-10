@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { kyceVisible } from '#lib/kyce/visible.ts';
 	import { openKyceWith } from '#lib/kyce-app/handoff.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { page } from '$app/state';
@@ -203,7 +204,7 @@
 									{#if href}<a class="notice-link" {href} onclick={() => (open = false)}
 											>{t('ui.open')}</a
 										>{/if}
-									{#if session.services.kyce && notice.kind.startsWith('backup_') && ['admin', 'owner'].includes(session.data?.user?.role ?? '')}<button
+									{#if kyceVisible && session.services.kyce && notice.kind.startsWith('backup_') && ['admin', 'owner'].includes(session.data?.user?.role ?? '')}<button
 											type="button"
 											class="notice-link as-link"
 											onclick={askAgent}>{t('notify.askAgent')}</button
