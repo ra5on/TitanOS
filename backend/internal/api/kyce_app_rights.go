@@ -178,6 +178,9 @@ type kyceAppSettings struct {
 	// Stopped is the administrator's stop for the whole NAS: no runs, no
 	// schedules, no Home Assistant answers until it is off again.
 	Stopped bool `json:"stopped,omitempty"`
+	// Nod are the rights of the accounts' Nods (1.98, nod_rights.go): the
+	// same model, kept apart from Kyce's.
+	Nod map[string]kyceAccountRights `json:"nod,omitempty"`
 }
 
 type kyceAppState struct {
@@ -241,6 +244,7 @@ func (s *Server) kyceApp() kyceAppSettings {
 	}
 	out := st.v
 	out.Accounts = maps.Clone(st.v.Accounts)
+	out.Nod = maps.Clone(st.v.Nod)
 	return out
 }
 

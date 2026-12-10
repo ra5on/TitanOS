@@ -3,9 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
-	"slices"
 
-	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
 )
 
@@ -21,6 +19,16 @@ func (s *Server) registerNod(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/users/{name}/nod", s.requireAdmin(s.handleUserNodSet))
 	mux.HandleFunc("POST /api/v1/users/{name}/nod/retry", s.requireAdmin(s.handleUserNodRetry))
 	mux.HandleFunc("GET /api/v1/nod/mine", s.requireUser(s.handleNodMine))
+	// Rights of Nod (1.98, nod_rights.go): the administrator's ceilings
+	// and the person's choices, only from a browser session of TitanOS.
+	g := s.guards()
+	mux.HandleFunc("GET /api/v1/users/{name}/nod/rights", g.admin(g.clusterLocal(g.browserOnly(s.handleUserNodRights))))
+	mux.HandleFunc("PUT /api/v1/users/{name}/nod/rights", g.admin(g.clusterLocal(g.browserOnly(kyceFromTitanOS(s.handleUserNodRights)))))
+	person := func(h http.HandlerFunc) http.HandlerFunc {
+		return g.user(g.clusterLocal(g.browserOnly(kyceFromTitanOS(h))))
+	}
+	mux.HandleFunc("GET /api/v1/nod/rights", person(s.handleNodRightsMine))
+	mux.HandleFunc("PUT /api/v1/nod/rights", person(s.handleNodRightsMine))
 }
 
 // wireNod hands the manager what only the server has: the API tokens of
@@ -35,18 +43,12 @@ func (s *Server) wireNod() {
 		if !ok {
 			return "", "", nod.ErrNoAccount
 		}
-		// 1.80: never the scopes of administrators, also for an
-		// administrator's Nod: Nod is a third party's agent whose
-		// approvals a model decides; it does not manage the NAS.
-		var scopes []string
-		for _, scope := range auth.TokenScopes {
-			if !auth.AdminScope(scope) {
-				scopes = append(scopes, scope)
-			}
-		}
-		// 1.80: the token works only at the MCP server (its tools follow
-		// the scopes and the MCP page), never on the REST API.
-		token, plain, err := s.tokens.CreateMCPOnly(user, "Nod", scopes)
+		// 1.98 (owner 10.12.2026): the scopes follow the rights of Nod
+		// (nod_rights.go), administrators' areas included; every call is
+		// checked against those rights again and asks the person where
+		// they say ask. The token works only at the MCP server, never on
+		// the REST API.
+		token, plain, err := s.tokens.CreateAgent(user, "Nod", "nod", s.nodScopes(user))
 		return token.ID, plain, err
 	}
 	m.Revoke = func(name, id string) {
@@ -59,9 +61,9 @@ func (s *Server) wireNod() {
 		}
 		for _, token := range s.tokens.List(user) {
 			if token.ID == id {
-				// A token of a Nod before 1.80 also opened the REST API
-				// and, for administrators, their scopes: it is replaced.
-				return token.MCPOnly && !slices.ContainsFunc(token.Scopes, auth.AdminScope)
+				// A token of a Nod before 1.98 has no agent mark and
+				// fixed scopes: it is replaced.
+				return token.MCPOnly && token.Agent == "nod"
 			}
 		}
 		return false

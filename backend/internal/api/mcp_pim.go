@@ -122,7 +122,7 @@ func (s *Server) mcpPIMTool(t *personalModelTool) mcpTool {
 	props["confirm"] = map[string]any{"type": "boolean", "enum": []any{true},
 		"description": "Only when the person chose ask for this kind of action: true after the person explicitly agreed to exactly this call. Never set it on your own. / Nur bei „Nachfragen“: true erst nach ausdrücklicher Zustimmung der Person zu genau diesem Aufruf."}
 	parameters := schema(props, required...)
-	description := t.Description + "\n" + mcpPIMRules + "\n" + mcpDataNote
+	description := withExample(t.Name, t.Description) + "\n" + mcpPIMRules + "\n" + mcpDataNote
 	name := t.Name
 	tool := t
 	return mcpTool{

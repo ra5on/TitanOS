@@ -232,6 +232,11 @@ func (s *Server) mcpAvailable(user auth.User, scopes []string) []mcpTool {
 // mcpTools are the tools of a token: those available to it that the MCP
 // page has not switched off.
 func (s *Server) mcpTools(session *mcpSession) []mcpTool {
+	// The token of an account's Nod gets the tools of its Nod under the
+	// rights of Nod instead (1.98, mcp_nod.go).
+	if session.token.Agent == nodAgent {
+		return s.nodMCPTools(session)
+	}
 	settings := s.mcpSettings()
 	var tools []mcpTool
 	for _, tool := range s.mcpAvailable(session.user, session.token.Scopes) {

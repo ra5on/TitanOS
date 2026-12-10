@@ -1337,6 +1337,15 @@ func (m *Manager) Has(user string) bool {
 	return ok && !e.Off
 }
 
+// TokenID is the ID of the API token the account's Nod uses for MCP ("" none).
+func (m *Manager) TokenID(user string) string {
+	e, ok := m.entry(user)
+	if !ok || e.Off {
+		return ""
+	}
+	return e.MCPToken
+}
+
 // KeptImages are the digests the Docker cleanup leaves while any account
 // has a Nod.
 func (m *Manager) KeptImages() []string {
