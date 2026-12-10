@@ -62,11 +62,12 @@ func (s *Server) approvalAsk(u auth.User, by, tool, summary string, args json.Ra
 	s.kyceApprovalsPrune(now)
 	open := 0
 	for _, a := range st.approvals {
-		if a.Account != u.Name || a.State == "denied" {
+		if a.Account != u.Name || a.State == "denied" || a.State != "pending" && by != nodAgent {
 			continue
 		}
-		// The same change asked again: its open card, or its approval
-		// given meanwhile (1.98: Nod repeats a call that waited).
+		// The same change asked again: its open card, or for Nod also its
+		// approval given meanwhile (1.98: Nod repeats a call that waited;
+		// Kyce waits for the decision itself and asks pending ones only).
 		if a.By == by && a.Tool == tool && a.Summary == summary && sameJSON(a.Args, args) {
 			v := *a
 			st.mu.Unlock()

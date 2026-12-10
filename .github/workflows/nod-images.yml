@@ -32,11 +32,6 @@ name: Nod images
 # A failure opens (or comments on) one issue with the label nod-images.
 
 on:
-  # Until 1.98 is merged the workflow exists only on its branch (dispatch
-  # needs the default branch): the first images come from a push there.
-  push:
-    branches: ['feat/198-nod']
-    paths: ['.github/workflows/nod-images.yml', 'scripts/nod/**']
   schedule:
     - cron: '41 3 * * *'
   workflow_dispatch:
@@ -197,7 +192,9 @@ jobs:
 
   publish:
     needs: images
-    if: needs.images.outputs.build == 'true'
+    # Only from main: the environment nod-release (branch rule main,
+    # required reviewers) holds the signing key.
+    if: needs.images.outputs.build == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     # The only job that sees the signing key; it runs no code of Nod.

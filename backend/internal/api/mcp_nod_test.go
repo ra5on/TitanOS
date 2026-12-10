@@ -309,3 +309,23 @@ func TestMCPNodCeilingAndScopes(t *testing.T) {
 		}
 	}
 }
+
+// The scope a tool needs (nodScopeOf) is in the token whenever the rights
+// allow its area and action at all, for every choice.
+func TestMCPNodScopesFitRights(t *testing.T) {
+	ts, owner, _ := mcpNodServer(t)
+	for _, choice := range []string{"auto", "ask", "never"} {
+		ts.nodChoices(owner, choice)
+		scopes := ts.server.nodScopes(owner)
+		for _, a := range nodAreas {
+			for _, act := range nodAreaActions(a) {
+				if ts.server.nodChoice(owner, a.ID, act) == "never" {
+					continue
+				}
+				if need := nodScopeOf(a.ID, act); !slices.Contains(scopes, need) {
+					t.Errorf("%s: %s:%s needs %s, token has %v", choice, a.ID, act, need, scopes)
+				}
+			}
+		}
+	}
+}
