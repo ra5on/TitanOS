@@ -113,23 +113,23 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
 
 ## Werkzeuge (MCP, seit 1.98)
 
-Ein Token von Nod sieht am MCP-Server nicht den Katalog für fremde KI-Clients, sondern die Werkzeugschicht des eingebauten Kyce (`api/mcp_nod.go`, `nodMCPTools`), gefiltert nach den Rechten von Nod und den Bereichen des Tokens. Werkzeuge, die der MCP-Server unter Einstellungen › MCP-Server ausgeschaltet hat, fehlen auch Nod. Je Bereich (Stand 1.98, Namen wie im MCP-Server):
+Ein Token von Nod sieht am MCP-Server nicht den Katalog für fremde KI-Clients, sondern die Werkzeugschicht des eingebauten Kyce (`api/mcp_nod.go`, `nodMCPTools`), gefiltert nach den Rechten von Nod und den Bereichen des Tokens. Werkzeuge, die der MCP-Server unter Einstellungen › MCP-Server ausgeschaltet hat, fehlen auch Nod. Je Bereich (Stand 1.98, Namen wie im MCP-Server; die Zuordnung kommt aus `nodAreaOf`/`nodToolAction`):
 
 | Bereich | Werkzeuge |
 |---|---|
-| Dateien | `files_list`, `files_search`, `file_read`, `document_read`, `file_write`, `document_edit`, `folder_create`, `file_copy`, `file_rename`, `files_move`, `files_organize`, `file_delete` (Papierkorb), `file_jobs` |
+| Dateien | `files_list`, `files_search`, `search_all`, `file_read`, `document_read`, `file_jobs`, `file_write`, `document_edit`, `folder_create`, `file_copy`, `file_rename`, `files_move`, `files_organize`, `file_delete` (Papierkorb) |
 | Mail | `mail_list`, `mail_search`, `mail_read`, `mail_folders`, `mail_summarize`, `mail_digest`, `mail_draft`, `mail_move`, `mail_send`, `mail_delete` (Papierkorb) |
-| Kalender | `calendar_list`, `calendar_search`, `calendar_free`, `calendar_create`, `calendar_update`, `calendar_invite`, `calendar_delete` |
+| Kalender | `calendar_list`, `calendar_search`, `calendar_free`, `calendar_create`, `calendar_update`, `calendar_invite` (zählt zusätzlich als Mail senden), `calendar_delete` |
 | Kontakte | `contacts_search`, `contacts_duplicates`, `contacts_create`, `contacts_update`, `contacts_delete` |
 | Erinnerungen | `tasks_list`, `tasks_create`, `tasks_update`, `tasks_complete`, `tasks_delete` |
 | Notizen | `notes_search`, `notes_read`, `notes_create`, `notes_update` |
-| Mitteilungen | `notify` (an die Geräte des eigenen Kontos, höchstens 30 am Tag, „Nod: …“, Link auf `/nod`), `notifications` |
+| Mitteilungen | `notify` (an die Geräte des eigenen Kontos, höchstens 30 am Tag, „Nod: …“, Link auf `/nod`) |
 | Web | `web_search`, `web_read`, `web_research`, `weather`, `football` |
-| Handbuch | `docs_search`, `docs_read`, `search_all` |
+| Handbuch | `docs_search`, `docs_read` |
 | Home Assistant (Administratoren) | `ha_entities`, `ha_state`, `ha_history`, `ha_capabilities`, `ha_call`, `ha_undo`, `ha_diagnostics`; je Verbindung über die API oder den MCP-Server von Home Assistant wie bei Kyce (`docs/HOME-ASSISTANT.md` „Weg für Kyce“) |
-| Docker (Administratoren) | `docker_list`, `container_logs`, `container_action`, `app_action`, `docker_check_updates`, `docker_auto_update(s)`, `apps_update_all` |
+| Docker (Administratoren) | `docker_list`, `container_logs`, `container_action`, `app_action`, `docker_check_updates`, `docker_auto_updates`, `docker_auto_update`, `apps_update_all` |
 | VMs und LXC (Administratoren) | `vm_list`, `vm_action`, `lxc_list`, `lxc_action` |
-| System (Administratoren) | `system_status`, `storage_overview`, `volume_action`, `hardware_status`, `disk_test(s)`, `ups_status`, `network_status`, `network_diagnostics`, `ping`, `speedtest`, `firewall_status`, `shares_list`, `share_create`, `accounts_list`, `plugins_list`, `logs_search`, `backup_status`, `backup_snapshots`, `backup_check`, `backup_files`, `backup_restore_files`, `backup_action`, `backup_schedule`, `stick_backup`, `update_status`, `update_action`, `power_action` |
+| System (Administratoren) | `system_status`, `notifications`, `storage_overview`, `volume_action`, `hardware_status`, `disk_test`, `disk_tests`, `ups_status`, `network_status`, `network_diagnostics`, `ping`, `speedtest`, `firewall_status`, `shares_list`, `share_create`, `accounts_list`, `plugins_list`, `logs_search`, `backup_status`, `backup_snapshots`, `backup_check`, `backup_files`, `backup_restore_files`, `backup_action`, `backup_schedule`, `stick_backup`, `update_status`, `update_action`, `power_action` |
 
 - **Nie dabei:** Geheimnisse, Passwörter, 2FA, Passkeys, Tokenverwaltung, Shells und Konsolen, Netzwerkbestätigung, Konten anlegen/sperren, Volumes anlegen, Plugins installieren, Firewall-Regeln, Gedächtnis, Skills und Zeitpläne von Kyce (`TestMCPNodEveryTool` prüft, dass sie fehlen). Was der Werkzeugplan als zerstörend einstuft (z. B. ein Volume löschen), lehnt Nod immer ab.
 - **Beschreibungen für kleine Modelle:** Jede Beschreibung sagt Bereich und Tätigkeit und hat ein Beispiel mit gültigen Argumenten (`api/mcp_examples.go`; der Test ruft jedes Werkzeug mit seinem Beispiel auf).
