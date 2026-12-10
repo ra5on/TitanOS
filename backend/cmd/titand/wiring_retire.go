@@ -46,6 +46,8 @@ func (w *titand) startRetire() {
 			}),
 			retire.KyceApp(w.store, command.Exec{}, command.Exec{}, w.containers.DataRoot),
 		},
+		// 1.98: Nod is back; 1.92–1.97 must not take it away after a fall-back.
+		Kept: []string{"nod"},
 	}
 	w.background(func() { r.Run(ctx) })
 }

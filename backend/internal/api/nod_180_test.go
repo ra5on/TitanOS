@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
+	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
 )
 
@@ -120,5 +122,51 @@ func TestNodErrorsForRoom(t *testing.T) {
 		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), code) {
 			t.Errorf("%v: %d %s", err, w.Code, w.Body)
 		}
+	}
+}
+
+// 1.98: the scopes of Nod's token follow the role – an administrator made
+// an ordinary user loses Docker, VMs and system:write at once.
+func TestNodTokenScopesFollowRole(t *testing.T) {
+	ts, owner, _ := mcpNodServer(t)
+	kim, err := ts.users.Create("kim", testPassword, auth.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, _, err := ts.server.tokens.CreateAgent(kim, "Nod", "nod", ts.server.nodScopes(kim))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.store.WriteJSON("nod/settings.json", map[string]any{"accounts": map[string]any{
+		owner.Name: map[string]any{"user": owner.Name, "id": "ab12cd34ef", "port": 4310, "since": time.Now()},
+		"kim":      map[string]any{"user": "kim", "id": "cd34ef56ab", "port": 4311, "since": time.Now(), "mcpToken": tok.ID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.server.opts.Nod.Load(); err != nil {
+		t.Fatal(err)
+	}
+	scopesOf := func() []string {
+		for _, x := range ts.server.tokens.List(kim) {
+			if x.ID == tok.ID {
+				return x.Scopes
+			}
+		}
+		t.Fatal("token gone")
+		return nil
+	}
+	if !slices.Contains(scopesOf(), "docker:write") {
+		t.Fatalf("administrator's Nod without docker: %v", scopesOf())
+	}
+	if res, body := ts.request("PUT", "/api/v1/users/kim", map[string]any{"role": "user"}); res.StatusCode != 200 {
+		t.Fatalf("role: %d %s", res.StatusCode, body)
+	}
+	for _, s := range scopesOf() {
+		if auth.AdminScope(s) {
+			t.Errorf("admin scope %s kept after the role change: %v", s, scopesOf())
+		}
+	}
+	if !slices.Contains(scopesOf(), "files:read") {
+		t.Errorf("ordinary scopes lost: %v", scopesOf())
 	}
 }

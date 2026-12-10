@@ -46,7 +46,6 @@ func fakeOllama(t *testing.T, tools bool, numCtx, loaded int) *httptest.Server {
 	return srv
 }
 
-
 func TestCheckModel(t *testing.T) {
 	ctx := t.Context()
 	srv := fakeOllama(t, true, 0, 0)

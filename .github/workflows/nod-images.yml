@@ -247,7 +247,7 @@ jobs:
           done
           [ -n "$ok" ] || { echo "the signature matches no update key of TitanOS" >&2; exit 1; }
           release="nod-v$VERSION"
-          notes="Nod $VERSION (n8n labs, https://github.com/n8n-io/nod/releases/tag/$TAG) für „Nod je Konto“ in TitanOS. Kein TitanOS-Release: titand lädt nur das signierte nod-manifest.json und installiert auf Knopfdruck (docs/NOD.md). Die Images liegen unter ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/titanos-nod-*; Paketlisten und Lizenzen in nod-packages.tar.gz und nod-licenses.json."
+          notes="Nod $VERSION (n8n labs, https://github.com/n8n-io/nod/releases/tag/$TAG) für Nod je Konto in TitanOS. Kein TitanOS-Release: titand lädt nur das signierte nod-manifest.json und installiert auf Knopfdruck (docs/NOD.md). Die Images liegen unter ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/titanos-nod-*; Paketlisten und Lizenzen in nod-packages.tar.gz und nod-licenses.json."
           files=(out/nod-manifest.json out/nod-manifest.json.minisig out/nod-packages.tar.gz out/nod-licenses.json)
           # Pre-release and never latest: releases/latest stays TitanOS.
           if gh release view "$release" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

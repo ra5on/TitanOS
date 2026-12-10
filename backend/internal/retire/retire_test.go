@@ -45,3 +45,30 @@ func TestRunnerWaitsForSettledAndGrace(t *testing.T) {
 		t.Fatal("done step ran again")
 	}
 }
+
+// 1.98: a step for a feature that came back is noted as done at once, even
+// on trial, so that 1.92–1.97 after a fall-back skip it (their runner reads
+// the same file and does only what is not done).
+func TestRunnerNotesKeptStepsAtOnce(t *testing.T) {
+	store := config.Open(t.TempDir())
+	if err := store.WriteJSON(stateFile, state{Done: []string{"agent"}}); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{Store: store, Settled: func() bool { return false }, Kept: []string{"nod"},
+		Steps: []Step{{Name: "kyce-app", Do: func(context.Context) error { return nil }}}}
+	r.Once(context.Background())
+	var st state
+	if err := store.ReadJSON(stateFile, &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Done) != 2 || st.Done[0] != "agent" || st.Done[1] != "nod" {
+		t.Fatalf("done: %v", st.Done)
+	}
+	// A runner of 1.97 with its step "nod" leaves the Nod alone.
+	ran := false
+	old := &Runner{Store: store, Settled: func() bool { return true }, Now: func() time.Time { return time.Now().Add(30 * 24 * time.Hour) },
+		Steps: []Step{{Name: "nod", Do: func(context.Context) error { ran = true; return nil }}}}
+	if !old.Once(context.Background()) || ran {
+		t.Fatalf("the old step ran (%v)", ran)
+	}
+}

@@ -393,7 +393,9 @@ func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
 
 // kyceSharesFor are the share levels of an account.
 func (s *Server) kyceSharesFor(u auth.User) map[string]string {
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+	// 1.98: never nil – {"shares": null} made the account page of the web
+	// UI fail for an account with rights saved but no shares chosen.
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) && r.Shares != nil {
 		return maps.Clone(r.Shares)
 	}
 	return map[string]string{}

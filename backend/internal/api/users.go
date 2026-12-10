@@ -106,6 +106,8 @@ type usersArea struct {
 	mailForgetUser func(name string)
 	// mailRoleChanged makes T-Mail connect anew with the rules of the role.
 	mailRoleChanged func(name string)
+	// nodRoleChanged: the scopes of Nod's token follow the role (1.98).
+	nodRoleChanged func(user auth.User)
 	// devicesRevokeAll revokes the device passwords of the calendar
 	// (password changed, second factor reset); pimForgetUser drops the
 	// calendars, contacts and device passwords of a deleted account, and
@@ -123,7 +125,7 @@ func (s *Server) usersArea() usersArea {
 	return usersArea{users: s.opts.Users, shares: s.opts.Shares, ssh: s.opts.SSH, notify: s.opts.Notify,
 		sessions: s.sessionStore, limiter: s.rateLimiter, tokens: s.tokens, prefs: s.prefs,
 		reconfirmProof: s.authArea().reconfirmProof, cookieName: s.authArea().cookieName, forgetWebDAV: s.davArea().forgetWebDAV, viewerForgetUser: s.viewerArea().viewerForgetUser, nvrForgetUser: s.nvrArea().nvrForgetUser, goJob: s.goJob,
-		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged,
+		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged, nodRoleChanged: s.nodRightsSaved,
 		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, kyceForgetUser: s.kyceForget, nodForgetUser: s.nodForgetUser, accountData: s.handleAccountData}
 }
 
@@ -244,6 +246,9 @@ func (a usersArea) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	// T-Mail: a user reaches the internet only, an administrator the home
 	// network too; the connections follow the role at once.
 	a.mailRoleChanged(user.Name)
+	if a.nodRoleChanged != nil {
+		a.nodRoleChanged(user)
+	}
 	a.appVPNPrune()
 	slog.Info("account role changed", "user", user.Name, "role", user.Role, "by", actor.Name, "ip", remoteIP(r))
 	// SSH is for owners and administrators only.
