@@ -17,7 +17,7 @@ import (
 func (s *Server) registerNod(mux *routeMux) {
 	mux.HandleFunc("GET /api/v1/nod", s.requireAdmin(s.handleNod))
 	mux.HandleFunc("POST /api/v1/nod/update", s.requireAdmin(s.handleNodUpdate))
-	// The signed Nod channel (1.98, nod/channel.go): check, install with a
+	// Nod from the App Store (2.01, nod/store.go): check, install with a
 	// copy of every database first, automatic updates on or off.
 	mux.HandleFunc("POST /api/v1/nod/channel/check", s.requireAdmin(s.handleNodChannelCheck))
 	mux.HandleFunc("POST /api/v1/nod/channel/install", s.requireAdmin(s.handleNodChannelInstall))
@@ -114,8 +114,8 @@ func nodError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "nod_disk", "not enough free space on Docker's volume for one more Nod")
 	case errors.Is(err, nod.ErrNoUpdate):
 		writeError(w, http.StatusConflict, "nod_no_update", "no newer verified Nod is available")
-	case errors.Is(err, nod.ErrSignature):
-		writeError(w, http.StatusBadGateway, "nod_signature", "the Nod manifest has no valid signature")
+	case errors.Is(err, nod.ErrNoDescription):
+		writeError(w, http.StatusServiceUnavailable, "nod_no_description", "the App Store has no description of Nod yet")
 	case errors.Is(err, nod.ErrTitanOS):
 		writeError(w, http.StatusConflict, "nod_titanos", err.Error())
 	case errors.Is(err, nod.ErrManifest):
@@ -225,7 +225,7 @@ func (s *Server) handleNodChannelCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A failed check is shown in channel.error; the answer is the state.
-	if _, err := s.opts.Nod.CheckChannel(r.Context()); err != nil {
+	if _, err := s.opts.Nod.CheckChannel(r.Context(), true); err != nil {
 		slog.Warn("Nod channel checked without result", "err", err)
 	}
 	s.handleNod(w, r)
@@ -240,7 +240,7 @@ func (s *Server) handleNodChannelInstall(w http.ResponseWriter, r *http.Request)
 		nodError(w, err)
 		return
 	}
-	slog.Info("Nod updated from the signed channel", "version", s.opts.Nod.ChannelStatus().Current, "by", currentUser(r).Name, "ip", remoteIP(r))
+	slog.Info("Nod updated from the App Store", "version", s.opts.Nod.ChannelStatus().Current, "by", currentUser(r).Name, "ip", remoteIP(r))
 	s.handleNod(w, r)
 }
 

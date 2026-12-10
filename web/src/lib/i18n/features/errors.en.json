@@ -77,7 +77,7 @@
 	"error.nod_busy": "A Nod is being changed. Please wait until that is done.",
 	"error.nod_disk": "Docker's volume has too little free space for one more Nod (2 GB for its data, about 8 GB more for the images with the first Nod).",
 	"error.nod_exists": "The account has a Nod already.",
-	"error.nod_manifest": "The Nod manifest is invalid; it is not installed.",
+	"error.nod_manifest": "The description of Nod in the App Store is invalid (wrong image or digest); it is not installed.",
 	"error.nod_mcp_off": "Nod needs TitanOS's MCP server. Switch it on in the dialog as well.",
 	"error.nod_memory": "The NAS has too little free memory for one more Nod (at least 1 GB free).",
 	"error.nod_model": "The model setting does not fit. Check address and model name.",
@@ -85,7 +85,6 @@
 	"error.nod_no_proxy": "Nod needs the HTTPS names for apps. Switch them on under Settings › HTTPS names for apps.",
 	"error.nod_no_update": "There is no newer verified Nod version. Check for updates first.",
 	"error.nod_not_ready": "This TitanOS version brings no Nod images yet.",
-	"error.nod_signature": "The Nod manifest has no valid signature; it is not installed.",
 	"error.nod_titanos": "This Nod version needs a newer TitanOS. Update TitanOS first.",
 	"error.nod_unavailable": "Nod is not available on this NAS.",
 	"error.nod_unknown": "The account has no Nod.",
@@ -152,5 +151,6 @@
 	"error.voice_failed": "The recording could not be turned into text. Check that Whisper can be reached.",
 	"error.voice_off": "Voice input is switched off.",
 	"error.volume_not_mounted": "The volume is not mounted.",
-	"error.whatif_unavailable": "Playing this through is not possible right now."
+	"error.whatif_unavailable": "Playing this through is not possible right now.",
+	"error.nod_no_description": "The App Store has no description of Nod yet; Nod stays at the version of this TitanOS."
 }

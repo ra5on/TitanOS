@@ -14,7 +14,7 @@ Nod:
      that token.
 
 Nod is a research preview and these routes are not documented: a version
-whose probe fails is not taken over (.github/workflows/nod-images.yml).
+whose probe fails is not taken over (nod.yml in ra5on/TitanOS-Apps).
 
   python3 scripts/nod/probe.py --source <nod checkout> \\
       --server <image> --browser <image> --workspace <image> [--keep]

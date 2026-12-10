@@ -118,6 +118,9 @@ func parse(source string, files map[string]string) ([]App, string, error) {
 	seen := map[string]bool{}
 	formats := map[string]int{}
 	for _, name := range names {
+		if isNodDescription(name) {
+			continue
+		}
 		var tpl template
 		if yaml.Unmarshal([]byte(files[name]), &tpl) != nil || tpl.Services.Kind != yaml.MappingNode {
 			continue

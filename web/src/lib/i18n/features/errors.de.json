@@ -77,7 +77,7 @@
 	"error.nod_busy": "Ein Nod wird gerade geändert. Bitte warte, bis das fertig ist.",
 	"error.nod_disk": "Auf dem Volume von Docker ist zu wenig Platz für einen weiteren Nod (2 GB für seine Daten, beim ersten Nod zusätzlich etwa 8 GB für die Images).",
 	"error.nod_exists": "Das Konto hat schon einen Nod.",
-	"error.nod_manifest": "Das Nod-Manifest ist ungültig; es wird nicht installiert.",
+	"error.nod_manifest": "Die Beschreibung von Nod im App Store ist ungültig (falsches Image oder falscher Digest); sie wird nicht installiert.",
 	"error.nod_mcp_off": "Nod braucht den MCP-Server von TitanOS. Schalte ihn im Dialog mit ein.",
 	"error.nod_memory": "Das NAS hat zu wenig freien Arbeitsspeicher für einen weiteren Nod (mindestens 1 GB frei).",
 	"error.nod_model": "Die Angabe zum Modell passt nicht. Prüfe Adresse und Modellname.",
@@ -85,7 +85,6 @@
 	"error.nod_no_proxy": "Nod braucht die HTTPS-Namen für Apps. Schalte sie unter Einstellungen › HTTPS-Namen für Apps ein.",
 	"error.nod_no_update": "Es gibt keine neuere geprüfte Nod-Version. Prüfe zuerst auf Updates.",
 	"error.nod_not_ready": "Diese TitanOS-Version bringt noch keine Nod-Images mit.",
-	"error.nod_signature": "Das Nod-Manifest hat keine gültige Signatur; es wird nicht installiert.",
 	"error.nod_titanos": "Diese Nod-Version braucht eine neuere TitanOS-Version. Aktualisiere zuerst TitanOS.",
 	"error.nod_unavailable": "Nod ist auf diesem NAS nicht verfügbar.",
 	"error.nod_unknown": "Das Konto hat keinen Nod.",
@@ -152,5 +151,6 @@
 	"error.voice_failed": "Die Aufnahme konnte nicht in Text umgewandelt werden. Prüfe, ob Whisper erreichbar ist.",
 	"error.voice_off": "Die Spracheingabe ist ausgeschaltet.",
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
-	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich."
+	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
+	"error.nod_no_description": "Der App Store hat noch keine Beschreibung von Nod geladen; Nod bleibt auf der Version dieses TitanOS."
 }

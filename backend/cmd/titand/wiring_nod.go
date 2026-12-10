@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/pem"
 	"log/slog"
 	"os"
@@ -9,11 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"net/http"
-	"time"
-
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
-	"github.com/ra5on/TitanOS/backend/internal/minisign"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
 	command "github.com/ra5on/TitanOS/backend/internal/run"
 	"github.com/ra5on/TitanOS/backend/internal/version"
@@ -69,10 +66,20 @@ func (w *titand) wireNod() error {
 			return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 		},
 	}
-	// 1.98: newer Nods over the signed channel, verified with the update
-	// keys of TitanOS (docs/NOD.md "Updates von Nod").
-	m.Channel = &nod.Channel{TitanOS: version.Version, Client: &http.Client{Timeout: 90 * time.Second},
-		Keys: func() []minisign.PublicKey { return minisign.LoadKeys("/usr/share/titanos/update-keys") }}
+	// 2.01: newer Nods from the App Store (docs/NOD.md "Nod aus dem App
+	// Store"): nod/nod.json of the built-in source only.
+	m.Catalog = &nod.Catalog{TitanOS: version.Version,
+		Read: func() ([]byte, bool) {
+			if w.appCatalog == nil {
+				return nil, false
+			}
+			return w.appCatalog.NodDescription()
+		},
+		Refresh: func(ctx context.Context) {
+			if w.appCatalog != nil {
+				w.appCatalog.RefreshOfficial(ctx)
+			}
+		}}
 	if err := m.Load(); err != nil {
 		slog.Warn("Nod settings not readable from /config; Nods stay as they are until a start reads them", "err", err)
 	}

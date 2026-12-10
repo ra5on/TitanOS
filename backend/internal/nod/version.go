@@ -10,7 +10,8 @@ import (
 var versionJSON []byte
 
 // Version is the Nod of this TitanOS release: its tag and the digests of
-// the three images the workflow nod-images.yml built and probed.
+// the three images the workflow nod.yml of ra5on/TitanOS-Apps built and
+// probed (before 2.01: nod-images.yml here).
 type Version struct {
 	Version string `json:"version"`
 	Tag     string `json:"tag"`

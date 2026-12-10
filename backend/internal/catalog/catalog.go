@@ -107,6 +107,8 @@ type state struct {
 	err     string
 	// etag is the version the server gave what was fetched last.
 	etag string
+	// nod is nod/nod.json of the built-in source (2.01), nil otherwise.
+	nod []byte
 }
 
 // Manager keeps the sources and their templates.
@@ -208,7 +210,11 @@ func (m *Manager) refresh(ctx context.Context, all bool) {
 		due = append(due, source)
 	}
 	m.mu.Unlock()
+	m.refreshSources(ctx, due)
+}
 
+// refreshSources fetches the given sources one after the other.
+func (m *Manager) refreshSources(ctx context.Context, due []Source) {
 	for _, source := range due {
 		m.mu.Lock()
 		etag := ""
@@ -236,6 +242,7 @@ func (m *Manager) refresh(ctx context.Context, all bool) {
 			slog.Warn("app source not fetched", "source", source.URL, "err", err)
 		default:
 			st.apps, st.skills, st.format, st.etag, st.updated, st.err = got.apps, got.skills, got.format, etag, st.tried, ""
+			st.nod = got.nod
 		}
 		m.mu.Unlock()
 	}
@@ -260,6 +267,7 @@ type fetched struct {
 	apps   []App
 	skills []Skill
 	format string
+	nod    []byte
 }
 
 func (m *Manager) fetch(ctx context.Context, source Source, etag string) (fetched, string, error) {
@@ -273,7 +281,39 @@ func (m *Manager) fetch(ctx context.Context, source Source, etag string) (fetche
 	if errors.Is(err, ErrEmpty) && len(skills) > 0 {
 		apps, format, err = []App{}, "skills", nil
 	}
-	return fetched{apps: apps, skills: skills, format: format}, etag, err
+	out := fetched{apps: apps, skills: skills, format: format}
+	// Nod's description counts only from the built-in source, never from
+	// one the administrator added (docs/NOD.md "Nod aus dem App Store").
+	if source.ID == BuiltinID {
+		for name, content := range files {
+			if isNodDescription(name) {
+				out.nod = []byte(content)
+				break
+			}
+		}
+	}
+	return out, etag, err
+}
+
+// NodDescription is nod/nod.json of the built-in source TitanOS-Apps as
+// last fetched (2.01); false while there is none. nod.Catalog checks it.
+func (m *Manager) NodDescription() ([]byte, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.states[BuiltinID]
+	if st == nil || len(st.nod) == 0 {
+		return nil, false
+	}
+	return slices.Clone(st.nod), true
+}
+
+// RefreshOfficial fetches the built-in source now ("Nach Updates suchen"
+// for Nod), the others stay as they are.
+func (m *Manager) RefreshOfficial(ctx context.Context) {
+	m.mu.Lock()
+	source := Source{ID: BuiltinID, Name: "TitanOS-Apps", URL: m.official}
+	m.mu.Unlock()
+	m.refreshSources(ctx, []Source{source})
 }
 
 // Status returns the sources and all their apps.
