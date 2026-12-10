@@ -73,6 +73,12 @@ func fakeNod(t *testing.T, host string) *httptest.Server {
 			return
 		}
 		io.WriteString(w, `<!doctype html><title>Nod</title><p id=ok>Nod da</p><p id=ws>-</p><p id=open>-</p><img src="/slow" alt=""><script>
+// 1.99: like Nod's src/web/lib/desktop.ts, without asking whether these exist.
+window.nodDesktop?.onPreferences(() => {});
+window.nodDesktop?.onOpenSettings(() => {});
+window.nodDesktop?.getPreferences()?.catch(() => {});
+window.nodDesktop?.setTheme("system")?.catch(() => {});
+if (typeof window.nodDesktop?.getSettings === "function") throw new Error("taken for the desktop app");
 if (window.nodDesktop) window.nodDesktop.openExternal("https://accounts.google.com/o/oauth2/auth?x=1").then(() => { document.getElementById("open").textContent = "angefragt"; });
 const link = document.createElement("a"); link.href = "https://example.org/quelle"; link.target = "_blank"; document.body.append(link); link.click();
 window.open("https://auth.openai.com/authorize?y=2", "signin", "popup");

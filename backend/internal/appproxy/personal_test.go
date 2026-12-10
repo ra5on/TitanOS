@@ -72,6 +72,34 @@ func TestPersonalName(t *testing.T) {
 	if pw.Code == http.StatusOK || len(seen) != 0 {
 		t.Fatalf("POST to the sign-in return: %d %v", pw.Code, seen)
 	}
+	// 1.99: Nod's bridge page for connecting an app (opened in the
+	// person's browser, maybe without a pass): GET and POST of exactly
+	// that path, without a query, and without any token.
+	bridge := "/api/apps/connect/" + strings.Repeat("A", 42) + "_"
+	if w := do(bridge, "page", nil); w.Code != http.StatusOK || len(seen) != 1 || seen[0] != "|" {
+		t.Fatalf("bridge page: %d %v", w.Code, seen)
+	}
+	bp := httptest.NewRequest("POST", "https://nod-a1b2.nas.local"+bridge, strings.NewReader("{}"))
+	bp.RemoteAddr = "192.168.1.5:40000"
+	bp.Header.Set("Authorization", "Bearer guessed")
+	bw := httptest.NewRecorder()
+	f.h.ServeHTTP(bw, bp)
+	if bw.Code != http.StatusOK || len(seen) != 2 || seen[1] != "|" {
+		t.Fatalf("bridge POST: %d %v", bw.Code, seen)
+	}
+	seen = nil
+	for _, path := range []string{bridge + "?x=1", bridge + "A", "/api/apps/connect/" + strings.Repeat("A", 42), "/api/apps/connect/" + strings.Repeat("A", 42) + "%2F", bridge + "/x"} {
+		if w := do(path, "page", nil); w.Code == http.StatusOK {
+			t.Errorf("%s without a pass: %d", path, w.Code)
+		}
+	}
+	del := httptest.NewRequest("DELETE", "https://nod-a1b2.nas.local"+bridge, nil)
+	del.RemoteAddr = "192.168.1.5:40000"
+	dw := httptest.NewRecorder()
+	f.h.ServeHTTP(dw, del)
+	if dw.Code == http.StatusOK || len(seen) != 0 {
+		t.Fatalf("DELETE of the bridge: %d %v", dw.Code, seen)
+	}
 	// An administrator's window token does not enter.
 	token, _ := f.access.EnterToken("alex", "nod-a1b2", auth.SessionID(f.logins["alex"]))
 	if w := do(EnterPath+"?t="+url.QueryEscape(token), "page", nil); w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {

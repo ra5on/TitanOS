@@ -97,14 +97,21 @@ func (m *Manager) Handler(next http.Handler) http.Handler {
 		if p, mine := m.personalFor(gateApp(key)); mine {
 			// A name of one account (Nod): every request needs that
 			// account's pass; only then goes its token along.
-			if !m.personalGate(w, r, gateApp(key)) {
-				return
+			// 1.99: Nod's bridge page for connecting an app comes
+			// without the pass and goes on without the token: Nod lets
+			// exactly it in and checks its one-time capability itself.
+			if personalBridge(p, r) {
+				r.Header.Del("Authorization")
+			} else {
+				if !m.personalGate(w, r, gateApp(key)) {
+					return
+				}
+				if !p.Strict && r.URL.Path == PersonalDesktopPath {
+					servePersonalDesktop(w)
+					return
+				}
+				r.Header.Set("Authorization", "Bearer "+p.Bearer)
 			}
-			if !p.Strict && r.URL.Path == PersonalDesktopPath {
-				servePersonalDesktop(w)
-				return
-			}
-			r.Header.Set("Authorization", "Bearer "+p.Bearer)
 		} else if !m.gate(w, r, gateApp(key)) {
 			return
 		}
