@@ -786,6 +786,17 @@ const until = async (fn, what, ms = 5000) => {
   const view = page.locator(".remote-full .remote.phone");
   await painted(view.locator("canvas"));
   await view.locator(".phone-head .pill", { hasText: "Fernansicht" }).waitFor();
+  // 2.02: the paste button joined the bar; a long title still fits (wraps).
+  await view.getByRole("button", { name: "Einfügen", exact: true }).waitFor();
+  const fits = await view.locator(".phone-head").evaluate((head) => {
+    head.querySelector(".title").textContent = "Paperless-ngx Dokumentenverwaltung";
+    const box = head.getBoundingClientRect();
+    return [...head.children].every((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left >= box.left - 1 && r.right <= box.right + 1 && el.scrollWidth <= el.clientWidth + 1;
+    });
+  });
+  assert.ok(fits, "phone bar overflows with a long title");
   await shot(page, "07-handy-fernansicht");
   const box = await view.locator("canvas").boundingBox();
   v.sent.length = 0;

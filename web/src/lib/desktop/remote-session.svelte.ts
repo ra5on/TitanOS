@@ -491,7 +491,11 @@ export class RemoteSession extends RemoteMedia {
 			navigator.clipboard
 				.write([new ClipboardItem({ 'text/plain': blob })])
 				.then(() => (this.copied = true))
-				.catch(() => {});
+				.catch(() => {
+					// Refused before the text came (e.g. no promise in
+					// ClipboardItem): writeText takes over in onRemoteCopy.
+					if (this.copyWait === mine) this.copyWait = null;
+				});
 		} catch {
 			this.copyWait = null;
 		}

@@ -88,20 +88,27 @@ func (c *client) putClipboard(text string) {
 }
 
 // sendClipboard sends the NAS clipboard when it changed, or always with
-// force. It reports whether it sent.
-func (c *client) sendClipboard(force bool) bool {
+// force. It reports whether it sent. A message that found no room in the
+// send queue (tiles fill it on a slow line) is not remembered as sent, so
+// the next look sends it again; important waits up to 2 s for room (not
+// from the control loop).
+func (c *client) sendClipboard(force, important bool) bool {
 	text, ok := readClipboard()
 	if !ok {
 		return false
 	}
 	c.clip.mu.Lock()
 	changed := text != c.clip.last
-	c.clip.last = text
 	c.clip.mu.Unlock()
 	if !changed && !force {
 		return false
 	}
-	c.sendJSON(proto.Clipboard{T: "clipboard", Text: text}, force)
+	if !c.sendJSON(proto.Clipboard{T: "clipboard", Text: text}, important) {
+		return false
+	}
+	c.clip.mu.Lock()
+	c.clip.last = text
+	c.clip.mu.Unlock()
 	return true
 }
 
@@ -142,12 +149,12 @@ func (c *client) watchCopy(answer bool) {
 				return
 			case <-time.After(50 * time.Millisecond):
 			}
-			if c.sendClipboard(false) {
+			if c.sendClipboard(false, true) {
 				return
 			}
 		}
 		if answer {
-			c.sendClipboard(true)
+			c.sendClipboard(true, true)
 		}
 	}()
 }

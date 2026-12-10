@@ -99,22 +99,27 @@ func (c *client) trySend(msgs ...outMsg) bool {
 }
 
 // sendJSON queues a text message; important ones wait up to 2 s for room.
-func (c *client) sendJSON(v any, important bool) {
+// It reports whether the message was queued.
+func (c *client) sendJSON(v any, important bool) bool {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return
+		return false
 	}
 	m := outMsg{typ: websocket.MessageText, data: b, enq: time.Now()}
-	if c.trySend(m) || !important {
-		return
+	if c.trySend(m) {
+		return true
+	}
+	if !important {
+		return false
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && c.ctx.Err() == nil {
 		time.Sleep(20 * time.Millisecond)
 		if c.trySend(m) {
-			return
+			return true
 		}
 	}
+	return false
 }
 
 func (c *client) close(reason, text string) {
@@ -387,7 +392,7 @@ func (c *client) control() {
 			}
 			c.sendJSON(proto.Stats{T: "stats", FPS: int(f - lastFrames), Kbps: int((b - lastBytes) * 8 / 1000), LatencyMs: lat}, false)
 			lastFrames, lastBytes = f, b
-			c.sendClipboard(false)
+			c.sendClipboard(false, false)
 			enforceDownloadLimits()
 			for _, dl := range a.dl.poll() {
 				c.sendJSON(proto.Download{T: "download", Name: dl.Name, Size: dl.Size, ID: dl.ID}, true)
