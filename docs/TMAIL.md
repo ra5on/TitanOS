@@ -200,7 +200,7 @@ Fehler der Dateirechte (Anhang aus/nach NAS-Dateien) kommen mit den Codes des Da
 - Der Schlüssel `/config/tmail/key` entsteht beim ersten Speichern eines Passworts, nie beim Start. Speichern ohne neues Passwort schreibt dasselbe Chiffrat (kein neuer Schreibzugriff ohne Änderung).
 - Konto löschen (hier oder durch einen anderen Knoten) und Konto anlegen (auch Übernahme aus dem Cluster): Verbindungen und Ereignisströme enden, `/config/tmail/<konto>.json` und der Eintrag in `access.json` werden entfernt, das Adressbuch vom Volume gelöscht. Lesen und Löschen legen auf dem Volume nichts an (nur Speichern legt `.titanos/mail` an). Ist das Volume gerade nicht da, bleibt die Datei liegen und wird von einem neuen Konto gleichen Namens nicht gelesen.
 - Ein App-Update wartet nicht auf T-Mail (keine Arbeit des NAS); beim Beenden von titand werden die Verbindungen ohne Abmelden geschlossen.
-- Ziele: „Ports von titand“ sind HTTPS, HTTP, Sicherungsziel (8750), Cluster-Relay (8751), Buddy (8752) und die Wyoming-Ports der Sprachdienste (10300, 10200).
+- Ziele: „Ports von titand“ sind HTTPS, HTTP, Sicherungsziel (8750), Cluster-Relay (8751), Buddy (8752), Nod-Desktop-App (8753, seit 2.02) und die Wyoming-Ports der Sprachdienste (10300, 10200).
 
 ## 1.12: Überarbeitung der Oberfläche (Vertrag)
 
