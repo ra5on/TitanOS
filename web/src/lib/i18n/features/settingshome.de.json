@@ -86,5 +86,6 @@
 	"settingshome.todo.none": "Nichts zu tun",
 	"settingshome.todo.unknown": "Ein Teil ließ sich nicht prüfen.",
 	"settingshome.users.count": "{n} Konten",
-	"settingshome.users.locked": "{n} gesperrt"
+	"settingshome.users.locked": "{n} gesperrt",
+	"settingshome.desc.nod": "Was dein eigener Nod am NAS darf und was er vorher fragt; Updates von Nod"
 }

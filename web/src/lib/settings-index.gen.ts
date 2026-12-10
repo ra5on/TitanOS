@@ -51,6 +51,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/updates', k: 'update.check', kind: 'row', in: ['update.auto.group'] },
 	{ p: '/settings/updates', k: 'update.auto.title', kind: 'row', in: ['update.auto.group'] },
 	{ p: '/settings/updates', k: 'update.kernel.title', kind: 'row', in: ['update.auto.group'] },
+	{ p: '/settings/updates', k: 'nod198.channel.title', kind: 'group', id: 'nod-updates' },
 	{ p: '/settings/timezone', k: 'settings.timezone', kind: 'row' },
 	{ p: '/settings/about', k: 'about.version', kind: 'row' },
 	{ p: '/settings/about', k: 'about.slot', kind: 'row' },
@@ -1057,6 +1058,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 		in: ['cluster.groupJoin'],
 		id: 'cluster-join-info',
 	},
+	{ p: '/settings/users', k: 'nod198.channel.title', kind: 'group', id: 'nod-updates' },
 	{ p: '/settings/access', k: 'access.groupRemote', kind: 'group' },
 	{
 		p: '/settings/access',
@@ -1448,6 +1450,8 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/homeassistant', k: 'ha.mqttInterval', kind: 'sub', in: ['ha.mqtt'] },
 	{ p: '/settings/homeassistant', k: 'ha.accountLabel', kind: 'sub', in: ['ha.mqtt'] },
 	{ p: '/settings/homeassistant', k: 'ha.release', kind: 'row', id: 'release' },
+	{ p: '/settings/nod', k: 'nod198.mine.title', kind: 'group', id: 'nod-mine' },
+	{ p: '/settings/nod', k: 'nod198.channel.title', kind: 'group', id: 'nod-updates', admin: true },
 	{ p: '/settings/kyce', k: 'kyceapp.nasStop', kind: 'group', id: 'kyce-nas-stop', admin: true },
 	{ p: '/settings/kyce', k: 'kyceapp.assist', kind: 'group', id: 'kyce-assist', admin: true },
 	{

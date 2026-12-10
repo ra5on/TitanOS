@@ -45,6 +45,7 @@ const keywords: Record<string, string> = {
 	services:
 		'dienste services docker vm vms virtuelle maschinen lxc container ausschalten abschalten aus off',
 	mcp: 'mcp model context protocol ki ai claude desktop code client clients agent llm werkzeuge tools',
+	nod: 'nod agent ki ai assistent assistant rechte permissions nachfragen ask bestätigen confirm erlauben allow updates n8n',
 	kyce: 'kyce ki agent assistent ai modell model ollama home assistant not-aus emergency stop konten benutzer rechte permissions',
 	proxy:
 		'proxy reverse https name namen domain mdns avahi app apps adresse address docker zertifikat certificate automatisch automatic webui zertifizierungsstelle certificate authority ca installieren install',
@@ -256,6 +257,13 @@ export const settingsAreas: SettingsArea[] = [
 	{ id: 'ups', label: 'ups.title', group: 'hardware', icon: 'battery', admin: true },
 	{ id: 'memory', label: 'memoryPolicy.title', group: 'hardware', icon: 'memory', admin: true },
 	{ id: 'homeassistant', label: 'ha.title', group: 'smarthome', icon: 'home', admin: true },
+	{
+		id: 'nod',
+		label: 'nod198.title',
+		group: 'smarthome',
+		icon: 'sparkle',
+		newSince: { version: '1.98.0', date: '2026-12-10' },
+	},
 	{
 		id: 'kyce',
 		label: 'kyceapp.title',

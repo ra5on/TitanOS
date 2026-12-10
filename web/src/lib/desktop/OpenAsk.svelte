@@ -9,7 +9,12 @@
 	const host = $derived(new URL(url).host);
 </script>
 
-<div class="open-ask" role="alertdialog" aria-label={t('viewer.open.title', { app, host })} data-open-ask>
+<div
+	class="open-ask"
+	role="alertdialog"
+	aria-label={t('viewer.open.title', { app, host })}
+	data-open-ask
+>
 	<p class="open-title">{t('viewer.open.title', { app, host })}</p>
 	<p class="muted small address">{url}</p>
 	<p class="muted small">{t('viewer.open.text')}</p>

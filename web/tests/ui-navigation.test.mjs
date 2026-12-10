@@ -83,7 +83,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 			['network', ['network', 'ddns', 'letsencrypt', 'proxy', 'cluster']],
 			['security', ['users', 'access', 'firewall', 'wireguard', 'api']],
 			['hardware', ['hardware', 'energy', 'temperatures', 'power-button', 'ups', 'memory']],
-			['smarthome', ['homeassistant', ...kyce, 'speech', 'mcp', 'viewer']],
+			['smarthome', ['homeassistant', 'nod', ...kyce, 'speech', 'mcp', 'viewer']],
 		],
 	);
 	const fresh = admin
@@ -97,6 +97,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 		...kyce,
 		'letsencrypt',
 		'mcp',
+		'nod',
 		'phone',
 		'services',
 		'speech',
@@ -113,7 +114,7 @@ test('Nordlicht control panel groups pages by task and filters them by role', as
 			['appearance', ['appearance', 'phone']],
 			['security', ['api']],
 			['hardware', ['temperatures']],
-			['smarthome', [...kyce, 'mcp']],
+			['smarthome', ['nod', ...kyce, 'mcp']],
 		],
 	);
 	// MCP is one page for everyone, no longer a section of API and CLI.
@@ -206,7 +207,7 @@ test('PLAN 86: the menu of Systemsteuerung – areas open in the column, old are
 			['appearance', 2, '/settings/appearance'],
 			['security', 1, '/settings/api'],
 			['hardware', 1, '/settings/temperatures'],
-			kyceVisible ? ['smarthome', 2, '/settings/kyce'] : ['smarthome', 1, '/settings/mcp'],
+			['smarthome', kyceVisible ? 3 : 2, '/settings/nod'],
 		],
 	);
 	for (const entry of user) for (const page of entry.pages) assert.ok(!page.admin, page.id);
@@ -242,10 +243,8 @@ test('PLAN 86: the menu of Systemsteuerung – areas open in the column, old are
 	assert.equal(settingsAreaTarget('?area=updates', true), '/settings/updates');
 	assert.equal(settingsAreaTarget('?area=services', true), '/settings/services');
 	assert.equal(settingsAreaTarget('?area=services', false), '/settings/about');
-	assert.equal(
-		settingsAreaTarget('?area=ai', false),
-		kyceVisible ? '/settings/kyce' : '/settings/mcp',
-	);
+	// 1.98: the AI area starts with Nod.
+	assert.equal(settingsAreaTarget('?area=ai', false), '/settings/nod');
 	assert.equal(settingsAreaTarget('?area=nonsense', true), undefined);
 
 	// The program's side list (phone's ⋯ menu, search of the menu) carries

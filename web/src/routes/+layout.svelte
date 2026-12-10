@@ -48,6 +48,7 @@
 	import { wallpaperCss } from '#lib/desktop/wallpapers.ts';
 	import { THEMES } from '#lib/theme/themes.ts';
 	import { registerServiceWorker } from '#lib/web-push.ts';
+	import ApprovalCards from '#lib/nod/ApprovalCards.svelte';
 
 	// 1.56: Notizen has a manifest and a symbol of its own (/notizen).
 	const notesRoute = $derived(isNotesPath(page.url.pathname));
@@ -305,6 +306,9 @@
 			     SettingRow); the collapsible tiles of style E3 are gone. -->
 			{@render children()}</Shell
 		>
+		<!-- 1.98: the approvals Nod waits for, in every view; not in windows
+		     (the page around them shows them). -->
+		{#if !inWindow && !session.data.locked}<ApprovalCards />{/if}
 		<!-- Once for the owner: confirm the disclaimer (23 Nov 2026). Not in windows. -->
 		{#if !inWindow && session.data.user.role === 'owner'}<DisclaimerAsk />{/if}
 		<!-- PLAN 61: the lock screen of the session, above everything. -->

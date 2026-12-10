@@ -8,6 +8,8 @@
 	import { api } from '#lib/api.ts';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+	import NodChannel from './NodChannel.svelte';
+	import NodRights from './NodRights.svelte';
 
 	type Model = { kind: 'ollama' | 'url' | 'later'; url?: string; model?: string };
 	type Status = {
@@ -40,6 +42,48 @@
 	let url = $state('');
 	let model = $state('gpt-oss:20b');
 	let mcpOn = $state(false);
+
+	// 1.98: titand asks the Ollama server about the model (tools, context).
+	type Check = {
+		reached: boolean;
+		ollama: boolean;
+		found: boolean;
+		model: string;
+		tools?: boolean;
+		contextMax?: number;
+		contextSet?: number;
+		contextLoaded?: number;
+		enough?: boolean;
+		need: number;
+		error?: string;
+	};
+	let check = $state<Check | null>(null),
+		checking = $state(false),
+		checkError = $state('');
+	$effect(() => {
+		// Another server or model: the old answer no longer fits.
+		void kind;
+		void url;
+		void model;
+		check = null;
+		checkError = '';
+	});
+	async function checkModel() {
+		checking = true;
+		checkError = '';
+		try {
+			check = await api.post<Check>('/nod/model-check', {
+				kind,
+				url: url.trim(),
+				model: model.trim(),
+			});
+		} catch (err) {
+			checkError = apiErrorText(err);
+		} finally {
+			checking = false;
+		}
+	}
+	const tokens = (n?: number) => (n ? n.toLocaleString() : '');
 
 	const path = $derived(`/users/${encodeURIComponent(name)}/nod`);
 	const on = $derived(!!info?.nod);
@@ -195,6 +239,8 @@
 			</p>
 			<p class="muted part">{t('nod169.retryHint')}</p>
 		{/if}
+		{#if !locked}<NodRights {name} />{/if}
+		<div class="part"><NodChannel onchange={() => void load()} /></div>
 		{#if info.nod.update}
 			<p class="part">
 				<button class="btn" disabled={busy} onclick={update}
@@ -269,6 +315,60 @@
 						bind:value={model}
 					/></label
 				>
+			{/if}
+			{#if kind !== 'later'}
+				<div class="model-check" data-model-check>
+					<button
+						type="button"
+						class="btn"
+						disabled={busy || checking || !model.trim() || (kind === 'url' && !url.trim())}
+						onclick={() => void checkModel()}>{t('nod198.check.button')}</button
+					>
+					{#if checking}<p class="muted" role="status">{t('nod198.check.running')}</p>{/if}
+					{#if checkError}<p class="notice-error" role="alert">{checkError}</p>{/if}
+					{#if check}
+						<div role="status" class="check-result">
+							{#if !check.reached}
+								<p class="notice-error">
+									{t('nod198.check.unreached', { error: check.error ?? '' })}
+								</p>
+							{:else if !check.ollama}
+								<p class="notice-warn">{t('nod198.check.notOllama')}</p>
+							{:else if !check.found}
+								<p class="notice-error">{t('nod198.check.missing', { model: check.model })}</p>
+							{:else}
+								<p class={check.tools === false ? 'notice-error' : 'notice-ok'}>
+									{check.tools === false
+										? t('nod198.check.noTools', { model: check.model })
+										: t('nod198.check.tools', { model: check.model })}
+								</p>
+								{#if check.contextMax}<p class="muted">
+										{t('nod198.check.contextMax', { tokens: tokens(check.contextMax) })}
+									</p>{/if}
+								{#if check.enough === true}
+									<p class="notice-ok">
+										{t('nod198.check.enough', {
+											tokens: tokens(check.contextSet || check.contextLoaded),
+										})}
+									</p>
+								{:else}
+									<p class="notice-warn" data-context-hint>
+										{check.enough === false
+											? t('nod198.check.tooSmall', {
+													tokens: tokens(
+														check.contextSet || check.contextLoaded || check.contextMax,
+													),
+													need: tokens(check.need),
+												})
+											: t('nod198.check.unknown', { need: tokens(check.need) })}
+									</p>
+									<p class="hint">{t('nod198.check.howto')}</p>
+									<pre class="env">OLLAMA_CONTEXT_LENGTH=65536</pre>
+								{/if}
+							{/if}
+						</div>
+					{/if}
+				</div>
 			{/if}
 			{#if !info.mcp}
 				<p class="hint">{t('nod169.mcpOff')}</p>
@@ -382,6 +482,26 @@
 	.field-row {
 		display: grid;
 		gap: 5px;
+	}
+	.model-check,
+	.check-result {
+		display: grid;
+		gap: 6px;
+		justify-items: start;
+	}
+	.check-result p {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+	.env {
+		margin: 0;
+		padding: 6px 10px;
+		border-radius: 8px;
+		background: var(--surface-2, var(--surface));
+		font-family: var(--font-mono, monospace);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		user-select: all;
 	}
 	.nod-state,
 	.nod-note {
