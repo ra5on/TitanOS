@@ -157,6 +157,10 @@ type kyceAccountRights struct {
 	// Person are the choices of the person per area: auto, ask, never
 	// (missing: auto). Only the person sets them (kyceMineRoute).
 	Person map[string]string `json:"person,omitempty"`
+	// Max is the administrator's ceiling per "area:action" for a Nod
+	// (2.02, nod_rights.go): never, ask or auto. Missing: the ceiling
+	// follows from Areas as before. Kyce does not use it.
+	Max map[string]string `json:"max,omitempty"`
 	// Stopped is the person's emergency stop (PUT /api/v1/kyce/stop).
 	Stopped bool `json:"stopped,omitempty"`
 	// Off: an administrator switched Kyce off for this account (owner
