@@ -82,6 +82,8 @@ func writeAccountError(w http.ResponseWriter, err error) {
 type usersArea struct {
 	// kyceForgetUser ends a deleted account's Kyce runs and removes its data.
 	kyceForgetUser   func(user auth.User)
+	// nodForgetUser takes a deleted account's Nod with its data.
+	nodForgetUser func(name string)
 	users            *auth.Users
 	shares           *shares.Manager
 	ssh              *sshd.Manager
@@ -122,7 +124,7 @@ func (s *Server) usersArea() usersArea {
 		sessions: s.sessionStore, limiter: s.rateLimiter, tokens: s.tokens, prefs: s.prefs,
 		reconfirmProof: s.authArea().reconfirmProof, cookieName: s.authArea().cookieName, forgetWebDAV: s.davArea().forgetWebDAV, viewerForgetUser: s.viewerArea().viewerForgetUser, nvrForgetUser: s.nvrArea().nvrForgetUser, goJob: s.goJob,
 		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged,
-		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, kyceForgetUser: s.kyceForget, accountData: s.handleAccountData}
+		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, kyceForgetUser: s.kyceForget, nodForgetUser: s.nodForgetUser, accountData: s.handleAccountData}
 }
 
 func (a usersArea) register(mux *routeMux, admin, user func(http.HandlerFunc) http.HandlerFunc) {
@@ -339,6 +341,10 @@ func (a usersArea) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	a.goJob(func(context.Context) { a.viewerForgetUser(target.Name) })
 	a.nvrForgetUser(target.Name)
+	// 1.69 (PLAN §149): the account's Nod goes with its data.
+	if a.nodForgetUser != nil {
+		a.nodForgetUser(target.Name)
+	}
 	if a.kyceForgetUser != nil {
 		a.kyceForgetUser(target)
 	}

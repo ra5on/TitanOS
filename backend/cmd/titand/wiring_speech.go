@@ -69,10 +69,13 @@ type imageKeeper interface{ KeptImages() []string }
 
 // keptImages tells the Docker cleanup which images the NVR and speech keep
 // (N-102-29): digest → reason as shown on the page.
-func keptImages(recorder, voices imageKeeper) func() map[string]string {
+func keptImages(recorder, voices imageKeeper, more ...imageKeeper) func() map[string]string {
 	return func() map[string]string {
 		out := map[string]string{}
 		keepers := map[string]imageKeeper{"nvr": recorder, "speech": voices}
+		if len(more) > 0 && more[0] != nil {
+			keepers["nod"] = more[0]
+		}
 		for reason, k := range keepers {
 			for _, digest := range k.KeptImages() {
 				out[digest] = reason

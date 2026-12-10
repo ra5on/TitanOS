@@ -1,5 +1,5 @@
 // Package retire takes away what a removed feature of TitanOS left on the
-// NAS (1.92: Nod, the old KI-Agent and the Kyce mirror; 1.94: the Kyce app per account; docs/KYCE.md),
+// NAS (1.92: the old KI-Agent and the Kyce mirror; 1.94: the Kyce app per account; docs/KYCE.md),
 // once and only after the release that removed it has proved itself.
 //
 // A fall-back to the release before must still find everything: the work
@@ -7,7 +7,8 @@
 // further week (Grace), in which "Zurück zur vorigen Version" stays a way
 // back with the data. /config/system/retired.json notes when this release
 // was first seen and which steps are done; it is written twice per step at
-// most, never in a loop.
+// most, never in a loop. 1.98 brought Nod back: its step of 1.92 is gone,
+// so a Nod that comes back keeps the data an account left.
 package retire
 
 import (

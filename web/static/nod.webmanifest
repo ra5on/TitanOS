@@ -1,0 +1,15 @@
+{
+	"name": "Nod",
+	"short_name": "Nod",
+	"id": "/nod",
+	"start_url": "/nod",
+	"scope": "/nod",
+	"display": "standalone",
+	"background_color": "#fafafa",
+	"theme_color": "#fafafa",
+	"icons": [
+		{ "src": "/icons/nod-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+		{ "src": "/icons/nod-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+		{ "src": "/icons/nod.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+	]
+}

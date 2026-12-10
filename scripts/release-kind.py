@@ -78,8 +78,9 @@ ALLOWED = (
     "webapps/",
     "scripts/fetch-webapps.py",
     "scripts/tests/test_fetch_webapps.py",
-    # Nod (1.69 to 1.91, removed in 1.92): its images, probe, package lists
-    # and workflow were never in the image; removing them is no system change.
+    # Nod (PLAN §149): its images are built and published by nod-images.yml,
+    # pinned in backend/internal/nod/version.json; the probe, the package
+    # lists and the workflow are never in the image.
     ".github/workflows/nod-images.yml",
     "build/nod/",
     "scripts/nod/",

@@ -40,6 +40,7 @@
 	import DesktopIcon from './DesktopIcon.svelte';
 	import PhoneHeader from './PhoneHeader.svelte';
 	import PhoneHome from './PhoneHome.svelte';
+	import { isNodApp } from './direct.ts';
 	import PhoneApps from './PhoneApps.svelte';
 	import { dayTint, wallpaperCss } from './wallpapers.ts';
 	import { PHONE_FAVORITES_DEFAULT, startSections } from './phone-home.ts';
@@ -68,8 +69,16 @@
 	);
 	const livePicture = $derived(wp.source === 'builtin' && isLivePicture(wp.id) ? wp.id : null);
 	const byKey = $derived(new Map(programs().map((p) => [p.key, p])));
+	// 1.80 (owner 03.12.2026: Nod "fehlt ganz" on the phone): the start page
+	// showed only the favorites, Nod was only under "Apps". Without a choice
+	// of its own the account's Nod is a favorite too.
+	const nodKeys = $derived(
+		programs()
+			.filter((p) => isNodApp(p.key.replace(/^docker:/, '')))
+			.map((p) => p.key),
+	);
 	const favorites = $derived(
-		(desktop.prefs.phone.favorites ?? PHONE_FAVORITES_DEFAULT).flatMap((key) => {
+		(desktop.prefs.phone.favorites ?? [...PHONE_FAVORITES_DEFAULT, ...nodKeys]).flatMap((key) => {
 			const p = byKey.get(key);
 			return p ? [p] : [];
 		}),

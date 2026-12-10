@@ -36,7 +36,6 @@ func (w *titand) startRetire() {
 			return !status.Unconfirmed && status.Pending == nil && !status.App.Trial
 		},
 		Steps: []retire.Step{
-			retire.Nod(w.store, command.Exec{}, w.containers.DataRoot, w.handler.RevokeToken),
 			retire.Agent(w.store, func() ([]string, int) {
 				mounted := w.volumes.Mounted()
 				points := make([]string, 0, len(mounted))

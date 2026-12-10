@@ -122,7 +122,3 @@ func (a tokensArea) handleTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
-
-// RevokeToken takes back an API token of an account (titand's cleanup of
-// removed features, package retire).
-func (s *Server) RevokeToken(user, id string) error { return s.tokens.Revoke(user, id) }

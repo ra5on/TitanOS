@@ -51,6 +51,8 @@
 
 	// 1.56: Notizen has a manifest and a symbol of its own (/notizen).
 	const notesRoute = $derived(isNotesPath(page.url.pathname));
+	// 1.80: the account's own Nod as a page of its own (routes/nod).
+	const nodRoute = $derived(page.url.pathname === '/nod' || page.url.pathname.startsWith('/nod/'));
 	// PLAN 64: the login page shows the wallpaper of the account last logged in here.
 	$effect(() => {
 		if (session.data?.user && !inWindow)
@@ -202,11 +204,13 @@
 	const homeApp = $derived(
 		notesRoute
 			? { manifest: '/notizen.webmanifest', icon: '/icons/notes-180.png', title: 'Notizen' }
-			: {
-					manifest: i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest',
-					icon: '/icons/app-180.png',
-					title: 'TitanOS',
-				},
+			: nodRoute
+				? { manifest: '/nod.webmanifest', icon: '/icons/nod-180.png', title: 'Nod' }
+				: {
+						manifest: i18n.locale === 'en' ? '/manifest.en.webmanifest' : '/manifest.webmanifest',
+						icon: '/icons/app-180.png',
+						title: 'TitanOS',
+					},
 	);
 	$effect(() => {
 		const set = (selector: string, attribute: string, value: string) => {
