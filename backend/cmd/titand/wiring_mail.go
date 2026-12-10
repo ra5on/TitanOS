@@ -36,6 +36,9 @@ func (w *titand) wireMail() error {
 	if web.HTTP > 0 {
 		ports = append(ports, web.HTTP)
 	}
+	if web.NodDesktop > 0 {
+		ports = append(ports, web.NodDesktop)
+	}
 	w.mail.OwnPorts = ports
 	// Mails with attachments lie in RAM for a moment: within the budget
 	// of RAM of TitanOS (Settings › Memory), refused at once without room.

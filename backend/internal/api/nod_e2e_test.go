@@ -94,6 +94,8 @@ func TestNodE2E(t *testing.T) {
 	port, _ := strconv.Atoi(envOr("NOD_E2E_PORT", "8443"))
 	listen := strings.Fields(envOr("NOD_E2E_LISTEN", "127.0.0.1 172.17.0.1"))
 	domain := os.Getenv("NOD_E2E_DOMAIN")
+	// 2.02: the port of Nod's desktop app (appproxy.NodDesktopPort).
+	desktopPort, _ := strconv.Atoi(envOr("NOD_E2E_DESKTOP_PORT", strconv.Itoa(appproxy.NodDesktopPort)))
 
 	cert, caPEM := e2eCertificate(t, name, domain, listen)
 	var routes *appproxy.Manager
@@ -138,6 +140,7 @@ func TestNodE2E(t *testing.T) {
 			CA: func() []byte { return caPEM },
 		}
 		o.Nod = nods
+		o.NodDesktopPort = func() (int, bool, string) { return desktopPort, true, "" }
 		if image := os.Getenv("NOD_E2E_VIEWER"); image != "" {
 			engine := docker.NewManager(o.Store, "")
 			_ = engine.Load()
@@ -183,6 +186,18 @@ func TestNodE2E(t *testing.T) {
 		srv := &http.Server{Handler: site, TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}, ReadHeaderTimeout: 10 * time.Second}
 		go srv.ServeTLS(ln, "", "")
 		t.Cleanup(func() { srv.Close() })
+		// 2.02: the desktop app's own port on the same addresses, with the
+		// certificate that names them (no DNS name needed).
+		dln, err := net.Listen("tcp", net.JoinHostPort(addr, strconv.Itoa(desktopPort)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dsrv := &http.Server{Handler: routes.DesktopHandler(), TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}, ReadHeaderTimeout: 10 * time.Second}
+		go dsrv.ServeTLS(dln, "", "")
+		t.Cleanup(func() { dsrv.Close() })
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ca.pem"), caPEM, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	ts.setup() // the owner alex
 	// As the dialog in the user management does: MCP server on with it.
@@ -215,11 +230,14 @@ func TestNodE2E(t *testing.T) {
 
 	// 2.01: Nod's desktop app with the desktop key (nod_e2e_desktop_test.go).
 	desktopKey := e2eDesktop(t, ts, routes.URL(st.App), port, caPEM)
+	// 2.02: the same by the address of the NAS, without any name.
+	desktopIP := "https://" + net.JoinHostPort(listen[len(listen)-1], strconv.Itoa(desktopPort))
+	e2eDesktopIP(t, desktopIP, desktopKey, caPEM)
 
 	ui := "https://" + name + ".local:" + strconv.Itoa(port)
 	info, _ := json.Marshal(map[string]any{
-		"desktopKey": desktopKey,
-		"ui":         ui, "ip": "https://127.0.0.1:" + strconv.Itoa(port), "domainUI": domainUI(domain, port),
+		"desktopKey": desktopKey, "desktopIP": desktopIP,
+		"ui": ui, "ip": "https://127.0.0.1:" + strconv.Itoa(port), "domainUI": domainUI(domain, port),
 		"user": "alex", "password": testPassword, "app": st.App, "nod": routes.URL(st.App),
 		"version": st.Version, "viewer": views != nil,
 	})

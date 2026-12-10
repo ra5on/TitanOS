@@ -103,9 +103,11 @@ type titand struct {
 	routes       *appproxy.Manager
 	appRights    *appaccess.Manager
 	nods         *nod.Manager
-	remoteView   *viewer.Manager
-	recorder     *nvr.Manager
-	voices       *speech.Manager
+	// nodDesktop is the port of Nod's desktop app (nod_desktop.go).
+	nodDesktop *nodDesktopPort
+	remoteView *viewer.Manager
+	recorder   *nvr.Manager
+	voices     *speech.Manager
 	// mail is T-Mail (docs/TMAIL.md).
 	mail *tmail.Manager
 	// pim keeps calendars and address books (TECHNIK 5).

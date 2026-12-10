@@ -169,3 +169,82 @@ func e2eDesktop(t *testing.T, ts *testServer, nodURL string, port int, caPEM []b
 	t.Logf("desktop app: wrong, old and switched-off keys refused; renewed and new keys work")
 	return on.Key
 }
+
+// e2eDesktopIP (2.02, owner 11.12.2026: "Could not reach your server
+// (ENOTFOUND)") connects like Nod's desktop app to the desktop port by
+// the NAS's address: no name, nothing to resolve, the authority's
+// certificate naming the address. Nod (the real server) gets its name as
+// Host and Origin from the proxy.
+func e2eDesktopIP(t *testing.T, base, key string, caPEM []byte) {
+	t.Helper()
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	client := &http.Client{
+		Transport:     &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:       20 * time.Second,
+	}
+	get := func(path, key string, header map[string]string) (*http.Response, []byte) {
+		req, _ := http.NewRequest("GET", base+path, nil)
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+		for k, v := range header {
+			req.Header.Set(k, v)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s%s: %v", base, path, err)
+		}
+		defer res.Body.Close()
+		out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		return res, out
+	}
+	res, body := get("/api/session", key, nil)
+	var s struct {
+		User     struct{ ID string } `json:"user"`
+		Settings struct {
+			Onboarding *bool `json:"onboardingCompleted"`
+		} `json:"settings"`
+	}
+	if res.StatusCode != 200 || json.Unmarshal(body, &s) != nil || s.User.ID == "" || s.Settings.Onboarding == nil {
+		t.Fatalf("desktop port %s: /api/session %d %s", base, res.StatusCode, body)
+	}
+	t.Logf("desktop port: /api/session 200 by %s, user %s", base, s.User.ID)
+	if res, page := get("/", key, map[string]string{"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Accept": "text/html"}); res.StatusCode != 200 || !strings.Contains(strings.ToLower(string(page)), "<html") || strings.Contains(string(page), "/.titanos/desktop.js") {
+		t.Fatalf("desktop port page: %d %.200s", res.StatusCode, page)
+	}
+	if res, body := get("/api/state", key, map[string]string{"Origin": base, "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin"}); res.StatusCode != 200 {
+		t.Fatalf("desktop port fetch with the address as Origin: %d %s", res.StatusCode, body)
+	}
+	if res, _ := get("/api/state", key, map[string]string{"Origin": "https://evil.example"}); res.StatusCode != http.StatusForbidden {
+		t.Fatalf("desktop port with a foreign Origin: %d", res.StatusCode)
+	}
+	req, _ := http.NewRequest("GET", base+"/api/events?account="+s.User.ID, nil)
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Origin", base)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	stream, err := client.Do(req.WithContext(ctx))
+	if err != nil || stream.StatusCode != 200 {
+		t.Fatalf("desktop port events: %v", err)
+	}
+	line, err := bufio.NewReader(stream.Body).ReadString('\n')
+	stream.Body.Close()
+	if err != nil {
+		t.Fatalf("desktop port events: %v", err)
+	}
+	t.Logf("desktop port: /api/events streams (%q)", strings.TrimSpace(line))
+	for _, k := range []string{"", strings.Repeat("x", 43)} {
+		if res, _ := get("/api/session", k, nil); res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("desktop port with key %q: %d", k, res.StatusCode)
+		}
+	}
+	// Without the authority the TLS handshake fails, as in the app before
+	// ca.cer is installed.
+	if _, err := (&http.Client{Timeout: 10 * time.Second}).Get(base + "/api/session"); err == nil {
+		t.Fatal("desktop port: a client without the authority got through")
+	}
+	t.Logf("desktop port: no key and a wrong key refused, a client without the authority refused")
+}

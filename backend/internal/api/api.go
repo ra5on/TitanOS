@@ -192,6 +192,9 @@ type Options struct {
 	// the web UI and is nil in development mode, where there is no TLS.
 	SSH         *sshd.Manager
 	Certificate *tlscert.Manager
+	// NodDesktopPort tells the port of Nod's desktop app, whether titand
+	// listens on it and why not (2.02; nil: none, e.g. development mode).
+	NodDesktopPort func() (port int, open bool, problem string)
 	// LetsEncrypt fetches certificates over ACME; DDNS keeps host names
 	// at the addresses of the NAS. Both nil leave the pages without data.
 	LetsEncrypt *letsencrypt.Manager
