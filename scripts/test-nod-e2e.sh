@@ -16,6 +16,8 @@
 # https://127.0.0.1:8443, and the remote view with VIEWER_IMAGE.
 # test-nod-e2e.mjs then opens every way; screenshots and report.json land
 # in <scratch-dir>/shots. Everything is removed at the end (the images stay).
+# 2.01: the harness also connects like Nod's desktop app (desktop key as
+# Bearer, no pass) and the browser part opens Nod as the app's window does.
 set -euo pipefail
 dir=$(realpath -m "${1:?usage: $0 <scratch-dir>}")
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,7 +26,12 @@ mkdir -p "$dir"
 mnt=${NOD_E2E_MNT:-$HOME/.cache/titanos-nod-e2e-mnt}
 mkdir -p "$mnt"
 rm -f "$dir/info.json" "$dir/stop"
-image=$(docker image inspect --format '{{.Id}}' "${VIEWER_IMAGE:?set VIEWER_IMAGE}")
+# NOD_E2E_ONLY=desktop (2.01): only Nod's desktop app, without the remote
+# view (no VIEWER_IMAGE needed).
+image=
+if [ "${NOD_E2E_ONLY:-}" != desktop ]; then
+	image=$(docker image inspect --format '{{.Id}}' "${VIEWER_IMAGE:?set VIEWER_IMAGE}")
+fi
 server=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["server"])' "$repo/backend/internal/nod/version.json")
 docker image inspect "$server" >/dev/null 2>&1 || docker pull -q "$server" >/dev/null
 (cd "$repo/backend" && GOFLAGS=-p=2 go test -c -o "$dir/api.test" ./internal/api)
@@ -72,4 +79,4 @@ for _ in $(seq 1 600); do
 	sleep 1
 done
 [ -f "$dir/info.json" ] || { docker logs "$name" | tail -40; exit 1; }
-NOD_E2E_DIR="$dir" node "$repo/scripts/test-nod-e2e.mjs"
+NOD_E2E_DIR="$dir" NOD_E2E_ONLY="${NOD_E2E_ONLY:-}" node "$repo/scripts/test-nod-e2e.mjs"
