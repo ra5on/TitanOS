@@ -157,6 +157,16 @@ func TestNodRightsMaxPerAction(t *testing.T) {
 			t.Errorf("%s: %s, want %s", key, got, want)
 		}
 	}
+	// Kept on the stick: read again from the file, as after a restart.
+	ts.server.kyceAppSt.mu.Lock()
+	ts.server.kyceAppSt.loaded = false
+	ts.server.kyceAppSt.mu.Unlock()
+	if m := ts.server.nodActionMax(owner, "mail", "send"); m != "ask" {
+		t.Errorf("mail:send after reading the file again: %s", m)
+	}
+	if m := ts.server.nodActionMax(owner, "contacts", "read"); m != "never" {
+		t.Errorf("contacts:read after reading the file again: %s", m)
+	}
 	// Read back: max and the person's own pick per action.
 	res, body := ts.request("GET", path, nil)
 	var view struct {
