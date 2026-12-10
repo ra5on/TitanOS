@@ -98,5 +98,8 @@
 	"nod198.check.enough": "Context is enough: {tokens} tokens.",
 	"nod198.check.tooSmall": "Too little context: {tokens} tokens, Nod needs at least {need}.",
 	"nod198.check.unknown": "How much context Ollama gives the model could not be determined. Nod needs at least {need} tokens.",
-	"nod198.check.howto": "Set this environment variable for the Ollama server and restart it (for example in its systemd unit or Docker container):"
+	"nod198.check.howto": "Set this environment variable for the Ollama server and restart it (for example in its systemd unit or Docker container):",
+	"nod198.ceiling.never": "Never",
+	"nod198.ceiling.read": "Read",
+	"nod198.ceiling.write": "Read and change"
 }

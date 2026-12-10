@@ -7,6 +7,7 @@
 	// NAS (15 minutes); this asks every few seconds while TitanOS is open.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { untrack } from 'svelte';
 	import { api } from '#lib/api.ts';
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
 
@@ -43,7 +44,11 @@
 	// The link of the notification: that card first, shown again if hidden.
 	const wanted = $derived(page.url.searchParams.get('approval') ?? '');
 	$effect(() => {
-		if (wanted) hidden = hidden.filter((id) => id !== wanted);
+		const id = wanted;
+		// untrack: this writes `hidden`, which it must not depend on.
+		untrack(() => {
+			if (id && hidden.includes(id)) hidden = hidden.filter((x) => x !== id);
+		});
 	});
 	const shown = $derived(
 		approvals

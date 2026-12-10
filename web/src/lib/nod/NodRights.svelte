@@ -46,9 +46,9 @@
 		}
 	}
 	const levels = (a: NodArea) => [
-		{ value: 'never' as Level, label: t('kyceapp.ceiling.never') },
-		{ value: 'read' as Level, label: t('kyceapp.ceiling.read') },
-		...(a.write ? [{ value: 'write' as Level, label: t('kyceapp.ceiling.write') }] : []),
+		{ value: 'never' as Level, label: t('nod198.ceiling.never') },
+		{ value: 'read' as Level, label: t('nod198.ceiling.read') },
+		...(a.write ? [{ value: 'write' as Level, label: t('nod198.ceiling.write') }] : []),
 	];
 	const summary = $derived(
 		t('nod198.rights.summary', {
