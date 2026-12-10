@@ -26,8 +26,9 @@ import (
 // PersonalDesktopPath is the script of the bridge on an account's name.
 const PersonalDesktopPath = "/.titanos/desktop.js"
 
-// personalDesktopScript is Nod's bridge with only openExternal: Nod still
-// sees a browser (no settings, no local runtime).
+// personalDesktopScript is Nod's bridge with openExternal and the functions
+// Nod calls unasked: Nod still sees a browser (no settings, no local
+// runtime).
 const personalDesktopScript = `(() => {
   if (window.nodDesktop) return;
   const framed = window.parent !== window;
@@ -41,7 +42,17 @@ const personalDesktopScript = `(() => {
     else location.assign(u.href);
     return true;
   };
-  window.nodDesktop = { openExternal: async (address) => { open(address); } };
+  // 1.99: Nod calls these without asking whether they exist
+  // (src/web/lib/desktop.ts); without them its page stays empty. They do
+  // nothing; getSettings stays missing, so Nod still sees a browser.
+  const none = () => () => {};
+  window.nodDesktop = {
+    openExternal: async (address) => { open(address); },
+    onPreferences: none,
+    onOpenSettings: none,
+    getPreferences: () => Promise.resolve(undefined),
+    setTheme: () => Promise.resolve(undefined),
+  };
   if (!framed) return;
   // A link that would take the frame to another site opens in a tab.
   document.addEventListener('click', (event) => {

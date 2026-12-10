@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"slices"
 )
 
@@ -51,6 +52,24 @@ const PersonalCallbackPath = "/api/apps/callback"
 // the person's browser without the pass (1.98: also a model provider's,
 // e.g. OpenRouter; Nod checks its state and PKCE there).
 var PersonalCallbackPaths = []string{PersonalCallbackPath, "/api/models/oauth/callback"}
+
+// personalBridgePath is Nod's page for connecting an app through its
+// broker (src/server/integration-browser-hosted.ts): Nod hands the address
+// to openExternal, the person's browser opens it (GET) and the page posts
+// its key to the same address (POST). Like the callbacks it opens on a
+// device that may have no pass for the name (a phone that only used the
+// remote view, 1.99); Nod lets it through without its token and checks
+// the one-time capability in the path itself (32 random bytes, ten
+// minutes, one attempt).
+var personalBridgePath = regexp.MustCompile(`^/api/apps/connect/[A-Za-z0-9_-]{43}$`)
+
+// personalBridge tells whether a request of a personal name is Nod's
+// bridge page: GET or POST, exactly that path, no query. It goes to Nod
+// without the pass and without the app's token (proxy.go).
+func personalBridge(p Personal, r *http.Request) bool {
+	return !p.Strict && r.URL.RawPath == "" && r.URL.RawQuery == "" &&
+		(r.Method == http.MethodGet || r.Method == http.MethodPost) && personalBridgePath.MatchString(r.URL.Path)
+}
 
 // personalGatekeeper is the gate of personal names: the pass of a browser
 // and the account it was made for (appaccess.Manager.AdmitUser).

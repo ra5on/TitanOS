@@ -35,7 +35,15 @@ func (m *Manager) DirectHost(app, uiHost string) (string, bool) {
 	uiHost = hostOnly(uiHost)
 	for _, suffix := range m.Suffixes() {
 		if uiHost == suffix || strings.HasSuffix(uiHost, "."+suffix) {
-			return route.Name + "." + suffix, true
+			host := route.Name + "." + suffix
+			// 2.00: an account's name (Nod) answers only under the one
+			// address it was started with (NOD_PUBLIC_URL, URL): Nod
+			// refuses any other Host and Origin. Under another suffix the
+			// window takes the remote view.
+			if _, mine := m.personalFor(app); mine && host != hostOnly(strings.TrimPrefix(m.URL(app), "https://")) {
+				return "", false
+			}
+			return host, true
 		}
 	}
 	return "", false

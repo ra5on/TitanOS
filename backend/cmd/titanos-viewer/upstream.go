@@ -79,8 +79,9 @@ const (
 	openPath = "/.titanos-viewer/open"
 )
 
-// shimScript is Nod's bridge of its desktop app with only openExternal;
-// Nod still sees a browser (no settings, no local runtime).
+// shimScript is Nod's bridge of its desktop app with openExternal and the
+// functions Nod calls unasked; Nod still sees a browser (no settings, no
+// local runtime).
 const shimScript = `(() => {
   if (window.nodDesktop) return;
   const send = (address) =>
@@ -96,7 +97,19 @@ const shimScript = `(() => {
       return '';
     }
   };
-  window.nodDesktop = { openExternal: send };
+  // 1.99: Nod's page calls some functions of its bridge without asking
+  // whether they exist (src/web/lib/desktop.ts: onPreferences,
+  // getPreferences, setTheme, onOpenSettings); without them its script
+  // stops and the page stays empty. They do nothing here; getSettings
+  // stays missing, so Nod still takes this for a browser.
+  const none = () => () => {};
+  window.nodDesktop = {
+    openExternal: send,
+    onPreferences: none,
+    onOpenSettings: none,
+    getPreferences: () => Promise.resolve(undefined),
+    setTheme: () => Promise.resolve(undefined),
+  };
   const nativeOpen = window.open.bind(window);
   window.open = (address, ...rest) => {
     const href = address === undefined ? '' : outside(address);

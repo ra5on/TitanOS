@@ -1,0 +1,245 @@
+// 2.00: end-to-end test of an account's Nod with the real Nod server
+// (scripts/test-nod-e2e.sh starts everything and calls this). Chromium
+// opens TitanOS by name (thor.local, mapped to 127.0.0.1 like mDNS would)
+// and by IP address, on the desktop (1440 px) and on a phone (390 px), and
+// checks that Nod's own page is visible on each way:
+//   - the window on the desktop (direct: iframe through the app proxy,
+//     with the account's pass and Nod's token),
+//   - /nod (full screen, direct when the name is reached),
+//   - the remote view (the viewer image with real Chromium on the NAS side,
+//     opened by IP address and on the phone).
+// It fails on page errors, failed requests to Nod and a blank page.
+// Screenshots go to NOD_E2E_OUT.
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+
+const pw = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+const dir = process.env.NOD_E2E_DIR;
+const out = process.env.NOD_E2E_OUT || `${dir}/shots`;
+await mkdir(out, { recursive: true });
+const info = JSON.parse(await readFile(`${dir}/info.json`, "utf8"));
+const nodHost = new URL(info.nod).hostname;
+const browser = await pw.chromium.launch({
+  headless: true,
+  executablePath: process.env.BROWSER_EXECUTABLE,
+  args: [
+    `--host-resolver-rules=MAP *.thor.local 127.0.0.1, MAP thor.local 127.0.0.1`,
+  ],
+});
+
+const report = [];
+const failures = [];
+
+async function session(base, phone) {
+  const ctx = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    locale: "de-DE",
+    viewport: phone
+      ? { width: 390, height: 844 }
+      : { width: 1440, height: 900 },
+    ...(phone ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}),
+  });
+  const page = await ctx.newPage();
+  const log = { errors: [], console: [], failed: [], nod: [] };
+  page.on("pageerror", (e) => log.errors.push(String(e)));
+  page.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning")
+      log.console.push(`${m.type()}: ${m.text()} @ ${m.location().url}`);
+  });
+  page.on("requestfailed", (r) =>
+    log.failed.push(`${r.method()} ${r.url()} ${r.failure()?.errorText}`),
+  );
+  page.on("response", (r) => {
+    const u = new URL(r.url());
+    if (u.hostname === nodHost)
+      log.nod.push(`${r.status()} ${r.request().method()} ${u.pathname}`);
+  });
+  await page.goto(base + "/");
+  const res = await page.evaluate(
+    async ([name, password]) =>
+      (
+        await fetch("/api/v1/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, password }),
+        })
+      ).status,
+    [info.user, info.password],
+  );
+  assert.equal(res, 200, "login");
+  // The owner confirms the disclaimer once (its own dialog, not Nod's).
+  await page.evaluate(async () => {
+    const d = await (await fetch("/api/v1/system/disclaimer")).json();
+    if (!d.accepted && d.version)
+      await fetch("/api/v1/system/disclaimer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: d.version }),
+      });
+  });
+  return { ctx, page, log };
+}
+
+// Nod's page in a frame: rendered text of its own, not a blank page.
+async function nodFrame(page) {
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    for (const f of page.frames()) {
+      if (new URL(f.url() || "about:blank").hostname !== nodHost) continue;
+      const text = await f
+        .evaluate(() => document.body?.innerText?.trim() ?? "")
+        .catch(() => "");
+      // Past Nod's own "Opening Nod…" splash: its page with buttons.
+      const buttons = await f
+        .locator("button")
+        .count()
+        .catch(() => 0);
+      if (text.length > 20 && !/^Opening Nod/.test(text) && buttons > 0)
+        return { frame: f, text };
+    }
+    await page.waitForTimeout(500);
+  }
+  return null;
+}
+
+// The remote view's canvas shows more than one color (not blank).
+async function remoteShown(page) {
+  const deadline = Date.now() + 90000;
+  while (Date.now() < deadline) {
+    const colors = await page
+      .evaluate(() => {
+        const c = document.querySelector(".remote canvas");
+        if (!c || !c.width) return 0;
+        const d = c
+          .getContext("2d")
+          ?.getImageData(0, 0, c.width, c.height).data;
+        if (!d) return 0;
+        const seen = new Set();
+        for (let i = 0; i < d.length; i += 4 * 97)
+          seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+        return seen.size;
+      })
+      .catch(() => 0);
+    if (colors > 8) return colors;
+    await page.waitForTimeout(1000);
+  }
+  return 0;
+}
+
+async function check(name, base, phone, run) {
+  const { ctx, page, log } = await session(base, phone);
+  let result = "";
+  try {
+    result = await run(page);
+  } catch (e) {
+    result = "FAIL " + e.message;
+  }
+  await page.screenshot({ path: `${out}/${name}.png` });
+  const bad = [
+    ...log.errors.map((e) => "pageerror " + e),
+    ...log.nod.filter((l) => /^(4|5)\d\d /.test(l)).map((l) => "nod " + l),
+    // The service worker of the web UI is not registered over a
+    // certificate the browser does not trust (the test's own; on a NAS
+    // until its CA is installed): Chromium reports that, TitanOS works on.
+    ...log.console.filter(
+      (l) =>
+        /^error/.test(l) &&
+        !/favicon/.test(l) &&
+        !/SSL certificate error occurred when fetching the script/.test(l) &&
+        // VMs are not there in the test (503); by IP address the direct
+        // way is refused on purpose (409 direct_unreachable).
+        !/status of 503 \(\) @ \S+\/api\/v1\/vms\//.test(l) &&
+        !/status of 409 \(\) @ \S+\/window\?direct=1/.test(l),
+    ),
+  ];
+  report.push({
+    name,
+    base,
+    phone,
+    result,
+    bad,
+    console: log.console,
+    failed: log.failed,
+    nod: log.nod,
+  });
+  if (result.startsWith("FAIL") || bad.length)
+    failures.push(`${name}: ${result} ${bad.join(" | ")}`);
+  console.log(
+    `${result.startsWith("FAIL") || bad.length ? "FAIL" : "ok  "} ${name}: ${result}${bad.length ? " | " + bad.join(" | ") : ""}`,
+  );
+  await ctx.close();
+}
+
+const byName = info.ui;
+const byIP = info.ip;
+
+// 1. Desktop by name: the window (direct).
+await check("desktop-name-window", byName, false, async (page) => {
+  await page.evaluate(() => localStorage.removeItem("titanos.layout"));
+  await page.goto(byName + "/");
+  await page.locator(".ico", { hasText: "Nod" }).first().click();
+  const got = await nodFrame(page);
+  if (!got) throw new Error("no Nod page in the window");
+  await page.waitForTimeout(1500);
+  return "direct, Nod shows: " + got.text.split("\n")[0];
+});
+
+// 2. /nod by name, desktop and phone (direct).
+for (const phone of [false, true]) {
+  await check(
+    `${phone ? "phone" : "desktop"}-name-nod-page`,
+    byName,
+    phone,
+    async (page) => {
+      await page.goto(byName + "/nod");
+      const got = await nodFrame(page);
+      if (!got) {
+        const colors = info.viewer ? await remoteShown(page) : 0;
+        if (colors) return `remote view (${colors} colors)`;
+        throw new Error("neither Nod's page nor the remote view");
+      }
+      await page.waitForTimeout(1500);
+      return "direct, Nod shows: " + got.text.split("\n")[0];
+    },
+  );
+}
+
+// 3. The remote view: by IP address (desktop window and /nod), on the
+// phone, and chosen by name with ?view=remote.
+if (info.viewer) {
+  await check("desktop-ip-window", byIP, false, async (page) => {
+    await page.evaluate(() => localStorage.removeItem("titanos.layout"));
+    await page.goto(byIP + "/");
+    await page.locator(".ico", { hasText: "Nod" }).first().click();
+    const colors = await remoteShown(page);
+    if (!colors) throw new Error("remote view stays blank");
+    await page.waitForTimeout(1500);
+    return `remote view (${colors} colors)`;
+  });
+  for (const phone of [false, true]) {
+    await check(
+      `${phone ? "phone" : "desktop"}-ip-nod-page`,
+      byIP,
+      phone,
+      async (page) => {
+        await page.goto(byIP + "/nod");
+        const colors = await remoteShown(page);
+        if (!colors) throw new Error("remote view stays blank");
+        await page.waitForTimeout(1500);
+        return `remote view (${colors} colors)`;
+      },
+    );
+  }
+  await check("desktop-name-nod-remote", byName, false, async (page) => {
+    await page.goto(byName + "/nod?view=remote");
+    const colors = await remoteShown(page);
+    if (!colors) throw new Error("remote view stays blank");
+    await page.waitForTimeout(1500);
+    return `remote view (${colors} colors)`;
+  });
+}
+
+await browser.close();
+await writeFile(`${out}/report.json`, JSON.stringify(report, null, 2));
+assert.deepEqual(failures, [], failures.join("\n"));
+console.log("ok");

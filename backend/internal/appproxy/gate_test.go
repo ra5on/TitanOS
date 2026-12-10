@@ -87,6 +87,9 @@ func TestFrameOrigins(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("origins = %q, want %q", got, want)
 	}
+	if d := frameAncestors(got); strings.Contains(d, "[") || !strings.Contains(d, "https://192.168.1.20:8443") {
+		t.Errorf("frame-ancestors with an IPv6 address: %s", d)
+	}
 	if o := m.uiOrigin("immich.nas.local"); o != "https://nas.local:8443" {
 		t.Errorf("ui origin for .local = %s", o)
 	}
