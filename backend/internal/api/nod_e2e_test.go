@@ -131,7 +131,7 @@ func TestNodE2E(t *testing.T) {
 			Publish: func(list []nod.Published) {
 				names := map[string]appproxy.Personal{}
 				for _, p := range list {
-					names[p.App] = appproxy.Personal{Port: p.Port, Bearer: p.Bearer, Owner: p.Owner}
+					names[p.App] = appproxy.Personal{Port: p.Port, Bearer: p.Bearer, Owner: p.Owner, DesktopKey: p.Desktop}
 				}
 				routes.SetPersonal(names)
 			},

@@ -33,6 +33,10 @@ type Personal struct {
 	// answer on the name and no sign-in callback without the pass, so
 	// every request needs the owner's pass (Kyce).
 	Strict bool
+	// DesktopKey lets Nod's desktop app in with "Authorization: Bearer
+	// <key>" while the account's desktop access is on ("" off; 2.01,
+	// personal_desktop.go).
+	DesktopKey string
 }
 
 // PersonalMCPPath is where a personal name answers TitanOS's MCP itself
@@ -123,41 +127,48 @@ func (m *Manager) personalFor(app string) (Personal, bool) {
 }
 
 // personalGate lets a request of a personal name through only with a
-// valid pass of its account; it answers the others itself.
-func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app string) bool {
+// valid pass of its account, or (2.01) with the key of Nod's desktop app
+// while that is on; it answers the others itself and returns nil. The
+// request it returns may carry the mark of the desktop app.
+func (m *Manager) personalGate(w http.ResponseWriter, r *http.Request, app string) *http.Request {
 	p, _ := m.personalFor(app)
 	if r.URL.Path == PersonalMCPPath && !p.Strict {
 		if m.PersonalMCP == nil || p.Owner == "" {
 			http.NotFound(w, r)
-			return false
+			return nil
 		}
 		in := r.Clone(r.Context())
 		in.URL.Path, in.URL.RawPath = "/mcp", ""
 		in.RequestURI = ""
 		m.PersonalMCP(w, in, p.Owner)
-		return false
+		return nil
 	}
 	if !p.Strict && r.Method == http.MethodGet && slices.Contains(PersonalCallbackPaths, r.URL.Path) && r.URL.RawPath == "" {
-		return true
+		return r
 	}
 	gate, ok := m.Access.(personalGatekeeper)
 	if m.Access == nil || !ok {
 		http.Error(w, "This name is not available.", http.StatusForbidden)
-		return false
+		return nil
 	}
 	if r.URL.Path == EnterPath {
 		m.enter(w, r, app)
-		return false
+		return nil
 	}
 	if cookie, err := r.Cookie(gateCookie); err == nil {
 		if _, ok := gate.AdmitUser(cookie.Value, app); ok {
-			return true
+			return r
+		}
+	}
+	if p.DesktopKey != "" && !p.Strict {
+		if key := bearer(r); key != "" {
+			return m.desktopGate(w, r, app, p, key)
 		}
 	}
 	if pageLoad(r) {
 		m.refuse(w, r, app)
-		return false
+		return nil
 	}
 	http.Error(w, "Sign in to TitanOS and open this app from there.", http.StatusForbidden)
-	return false
+	return nil
 }

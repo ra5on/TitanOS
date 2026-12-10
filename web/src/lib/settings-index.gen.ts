@@ -1058,6 +1058,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 		in: ['cluster.groupJoin'],
 		id: 'cluster-join-info',
 	},
+	{ p: '/settings/users', k: 'nod201.title', kind: 'group', id: 'nod-desktop' },
 	{ p: '/settings/users', k: 'nod198.channel.title', kind: 'group', id: 'nod-updates' },
 	{ p: '/settings/access', k: 'access.groupRemote', kind: 'group' },
 	{
@@ -1451,6 +1452,7 @@ export const settingsIndex: SettingsIndexEntry[] = [
 	{ p: '/settings/homeassistant', k: 'ha.accountLabel', kind: 'sub', in: ['ha.mqtt'] },
 	{ p: '/settings/homeassistant', k: 'ha.release', kind: 'row', id: 'release' },
 	{ p: '/settings/nod', k: 'nod198.mine.title', kind: 'group', id: 'nod-mine' },
+	{ p: '/settings/nod', k: 'nod201.title', kind: 'group', id: 'nod-desktop' },
 	{ p: '/settings/nod', k: 'nod198.channel.title', kind: 'group', id: 'nod-updates', admin: true },
 	{ p: '/settings/kyce', k: 'kyceapp.nasStop', kind: 'group', id: 'kyce-nas-stop', admin: true },
 	{ p: '/settings/kyce', k: 'kyceapp.assist', kind: 'group', id: 'kyce-assist', admin: true },

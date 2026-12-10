@@ -8,7 +8,9 @@
 	import { api } from '#lib/api.ts';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { apiErrorText, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
+	import { session } from '#lib/session.svelte.ts';
 	import NodChannel from './NodChannel.svelte';
+	import NodDesktop from './NodDesktop.svelte';
 	import NodRights from './NodRights.svelte';
 
 	type Model = { kind: 'ollama' | 'url' | 'later'; url?: string; model?: string };
@@ -240,6 +242,8 @@
 			<p class="muted part">{t('nod169.retryHint')}</p>
 		{/if}
 		{#if !locked}<NodRights {name} />{/if}
+		<!-- 2.01: the desktop app, only for the own account (its key). -->
+		{#if !locked && name === session.data?.user?.name}<NodDesktop />{/if}
 		<div class="part"><NodChannel onchange={() => void load()} /></div>
 		{#if info.nod.update}
 			<p class="part">

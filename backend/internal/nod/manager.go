@@ -72,6 +72,9 @@ type Entry struct {
 	Off     bool      `json:"off,omitempty"`
 	Version string    `json:"version,omitempty"`
 	Since   time.Time `json:"since"`
+	// Desktop is the access of Nod's desktop app (2.01, desktop.go); nil:
+	// off. Older titand ignore it and drop it when they write: then off.
+	Desktop *Desktop `json:"desktop,omitempty"`
 }
 
 type settings struct {
@@ -93,6 +96,8 @@ type Account struct {
 type Published struct {
 	App, Owner, Bearer string
 	Port               int
+	// Desktop is the desktop app's key ("" off, desktop.go).
+	Desktop string
 }
 
 // Status is a Nod as the pages show it.
@@ -793,7 +798,11 @@ func (m *Manager) publish() {
 		r := m.state[user]
 		leaving := r != nil && (r.state == "removing" || r.state == "failed" && r.err == "remove")
 		if !e.Off && !leaving {
-			out = append(out, Published{App: App(e.ID), Owner: user, Bearer: e.Token, Port: e.Port})
+			p := Published{App: App(e.ID), Owner: user, Bearer: e.Token, Port: e.Port}
+			if e.Desktop != nil {
+				p.Desktop = e.Desktop.Key
+			}
+			out = append(out, p)
 		}
 	}
 	m.mu.Unlock()
@@ -880,8 +889,9 @@ func (m *Manager) remove(user string, e Entry, purge bool) {
 		m.Revoke(user, cur.MCPToken)
 	}
 	if ok && !purge && cur.ID == e.ID {
-		// The data stay, and with them what opens them; the token does not.
-		cur.Off, cur.MCPToken = true, ""
+		// The data stay, and with them what opens them; the token and
+		// the desktop app's key do not (2.01).
+		cur.Off, cur.MCPToken, cur.Desktop = true, "", nil
 		m.entries[user] = cur
 	} else {
 		delete(m.entries, user)

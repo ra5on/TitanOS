@@ -152,5 +152,6 @@
 	"error.voice_off": "Die Spracheingabe ist ausgeschaltet.",
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
 	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
-	"error.nod_no_description": "Der App Store hat noch keine Beschreibung von Nod geladen; Nod bleibt auf der Version dieses TitanOS."
+	"error.nod_no_description": "Der App Store hat noch keine Beschreibung von Nod geladen; Nod bleibt auf der Version dieses TitanOS.",
+	"error.nod_desktop_off": "Der Desktop-Zugang ist aus."
 }
