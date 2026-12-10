@@ -10,7 +10,9 @@ import {
 	macOptionChar,
 	fitText,
 	MAX_TEXT_MESSAGE,
+	isCopy,
 	isPaste,
+	macCommand,
 	isPrintable,
 	keyMessage,
 	loadView,
@@ -187,6 +189,21 @@ test('keys: desktop shortcuts stay, printable vs. function keys, paste', () => {
 	expect(isPaste(key('v', 'KeyV', { ctrl: true }))).toBe(true);
 	expect(isPaste(key('v', 'KeyV', { meta: true }))).toBe(true);
 	expect(isPaste(key('v', 'KeyV'))).toBe(false);
+	// 2.02: copy keys and ⌘ of a Mac as Ctrl on the NAS.
+	expect(isCopy(key('c', 'KeyC', { ctrl: true }))).toBe(true);
+	expect(isCopy(key('x', 'KeyX', { meta: true }))).toBe(true);
+	expect(isCopy(key('Insert', 'Insert', { ctrl: true }))).toBe(true);
+	expect(isCopy(key('c', 'KeyC'))).toBe(false);
+	expect(isCopy(key('c', 'KeyC', { ctrl: true, alt: true }))).toBe(false);
+	expect(macCommand(keyMessage(key('c', 'KeyC', { meta: true }), true)).mods).toEqual({
+		shift: false,
+		ctrl: true,
+		alt: false,
+		meta: false,
+	});
+	expect(macCommand(keyMessage(key('Meta', 'MetaLeft', { meta: true }), true)).code).toBe(
+		'ControlLeft',
+	);
 
 	expect(keyMessage(key('A', 'KeyA', { shift: true }), true)).toEqual({
 		t: 'key',

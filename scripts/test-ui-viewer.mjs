@@ -586,10 +586,17 @@ const until = async (fn, what, ms = 5000) => {
     .locator(".win-menu .remote-clip", { hasText: "Text aus der App" })
     .waitFor();
   await page.getByLabel("Text für die App").fill("Notiz");
-  await page.getByRole("button", { name: "In die App legen" }).click();
+  await page.getByRole("button", { name: "In die App einfügen" }).click();
   await until(
     () => v.sent.some((m) => m.t === "clipboard" && m.text === "Notiz"),
     "clipboard send",
+  );
+  // 2.02: and pasted right away (Ctrl down, V, both up).
+  await until(
+    () =>
+      v.sent.some((m) => m.t === "key" && m.code === "ControlLeft" && m.down) &&
+      v.sent.some((m) => m.t === "key" && m.code === "KeyV" && m.down && m.mods?.ctrl),
+    "paste after send",
   );
   await shot(page, "02-zwischenablage");
   await win.getByRole("menuitem", { name: "Zwischenablage" }).click();
