@@ -19,6 +19,13 @@ Bereich: Gemeinsame Update-Regeln, A/B-Systemupdates und App-Updates ohne NAS-Ne
 - **Autopilot** (Entscheidung 3.11.2026, `docs/AUTOPILOT.md`): Debian-Updates einschließlich Kernel gehen als Patch-Release auf dem letzten veröffentlichten Release ohne Freigabe hinaus, an alle NAS zugleich. Ohne Freigabe nur, was `scripts/autopilot.py guard` aus git zulässt: ein Commit auf einem veröffentlichten Release derselben Minor-Version, der nur `build/debian-security.txt` ändert. Alles andere bleibt im Environment `release` mit Freigabe. Plugin-Sätze nur mit `AUTOPILOT_PLUGINS=on` ohne Freigabe, NVIDIA-Treiber-Updates nie. Für Sicherheits-Releases ersetzen die QEMU-Tests den Test auf echter Hardware.
 - Neue Konfigurationsfelder müssen von Basis und voriger App-Version weiterhin lesbar sein; keine inkompatiblen Umbenennungen/Pflichtfelder. Rückwege einschließlich Plugin-Einstellungen erhalten.
 
+### Nod-Kanal (seit 1.98)
+
+- Nod-Versionen kommen getrennt von TitanOS (Entscheidung des Inhabers vom 10.12.2026, `docs/NOD.md` „Updates über den Nod-Kanal“): signiertes Manifest `nod-manifest.json` + `.minisig` im Release `nod-v<Version>` und im rollenden Release `nod-stable`, beide Vorab-Releases, nie „latest“. Nur `nod-images.yml` auf `main` in der Umgebung `nod-release` veröffentlicht sie.
+- titand lädt `https://github.com/ra5on/TitanOS/releases/download/nod-stable/nod-manifest.json`, prüft die Signatur mit denselben Update-Schlüsseln wie für TitanOS (`/usr/share/titanos/update-keys`), dann Art `titanos-nod`, Schema, Tag, Image-Namen und Digests, `minTitanOS` und dass die Version neuer ist als die festgenagelte. **Ohne gültige Signatur keine Installation**, auch nicht manuell.
+- Installation nur auf Knopfdruck oder mit der Einstellung „Nod automatisch aktualisieren“ (ab Werk aus, nachts 3–5 Uhr); vorher `pg_dump` jedes Nods, schlägt das fehl, bleibt die alte Version. `backend/internal/nod/version.json` des TitanOS-Release ist Mindest- und Rückfallversion.
+- `release.yml`, `autopilot.yml`, `scripts/release-kind.py` und der Update-Feed von titand (`feedTag`) beachten nur Tags `v*`; `releases/latest` bleibt das neueste TitanOS-Release (der Lauf prüft das vor dem Veröffentlichen).
+
 ### Volle Systemupdates (A/B)
 
 - Drei Slot-Dateien direkt in den inaktiven Slot schreiben, passende offizielle Plugins **vor** dem Slot-Wechsel vorbereiten. Plugin-Dateien und Einstellungen nach Basis-Version getrennt halten.

@@ -60,7 +60,7 @@
 <tr>
 <td width="33%"><b>Speicher</b><br>RAID 0, 1, 5, 6, 10. Btrfs-Spiegel. SSD-Cache. Verschlüsselung.</td>
 <td width="33%"><b>Sicherheit</b><br>Signierte Updates mit Rückfall. Firewall. Zwei-Faktor. Passkeys.</td>
-<td width="33%"><b>Kyce</b><br>KI-Assistent als App je Konto. Rechte je Bereich.</td>
+<td width="33%"><b>Nod</b><br>Eigener Agent je Konto. Rechte je Bereich, Nachfragen in TitanOS.</td>
 </tr>
 <tr>
 <td><b>Sicherung</b><br>Versioniert. Auf USB, SMB oder ein zweites NAS. Mit Prüfung.</td>
@@ -341,11 +341,15 @@ Aufnahmen vom 25. November 2026 mit Beispieldaten: [Sicherungen in der schmalen 
 </details>
 
 <details>
-<summary><b>Kyce, API und Automatisierung</b></summary>
+<summary><b>Nod, Kyce, API und Automatisierung</b></summary>
 
 - **Persönliche API-Zugänge:** benannte, widerrufbare Tokens mit bewusst gewählten Bereichen und aktuellen Konto-/Share-Rechten. Standard nur lesend, Geheimnis einmalig sichtbar, ausschließlich sein Hash wird gespeichert.
 - **OpenAPI und CLI:** dokumentierter API-Vertrag und statisches `titanosctl` für Status, Dateien sowie erlaubte Docker-/VM-Aktionen. [Verwendung](docs/PUBLIC-API.md).
-- **Kyce, eingebaut:** Der KI-Assistent Kyce läuft in TitanOS selbst, für jedes Konto mit eigenen Chats, eigenem Gedächtnis und Profil, Skills (gespeicherten Abläufen), Zeitplänen und Volltextsuche über frühere Chats. Lange Chats fasst Kyce selbst zusammen; größere Aufgaben verteilt es auf Unteragenten. Modelle kommen aus der Ollama-App des NAS; welche, legt ein Administrator unter Einstellungen › Kyce fest, auf Wunsch je Konto abweichend.
+- **Nod je Konto (Testversion von n8n labs):** Ein Administrator gibt einem Konto in der Benutzerverwaltung einen eigenen Nod – einen persönlichen Agenten mit eigenem Rechner (Browser, Arbeitsrechner, lange Aufgaben, Zeitpläne). TitanOS richtet ihn selbst ein: eigene Container, Ollama dieses NAS, ein Modellserver im Heimnetz oder ein Cloud-Anbieter als Modell; „Modell prüfen“ sagt vorher, ob das Modell Werkzeuge kann und genug Kontext hat. Öffnen kann ihn nur das eigene Konto, auch kein Administrator; Links und Anmeldungen aus Nod öffnen sich in einem neuen Tab.
+  - **Werkzeuge über MCP:** Dateien, Mail, Kalender, Kontakte, Erinnerungen, Notizen, Mitteilungen aufs eigene Handy, Websuche und Wetter; für Administratoren auch Home Assistant, Docker, VMs, Systemcontainer, Speicher, Sicherungen und Updates. Nie Passwörter, 2FA, Tokens oder Shells.
+  - **Rechte:** Ein Administrator setzt je Bereich eine Obergrenze, die Person wählt je Tätigkeit Erlauben, Nachfragen oder Nie (Einstellungen › Nod). Ab Werk liest Nod und fragt bei allem anderen; die Frage erscheint als Mitteilung und als Karte in TitanOS.
+  - **Updates:** Neue Nod-Versionen kommen über einen eigenen signierten Kanal ohne neues TitanOS, installiert nur auf Knopfdruck und nach einer Sicherung der Datenbank. [Einzelheiten](docs/NOD.md)
+- **Kyce, eingebaut (in der Weboberfläche seit 1.98 ausgeblendet):** Der KI-Assistent Kyce läuft in TitanOS selbst, für jedes Konto mit eigenen Chats, eigenem Gedächtnis und Profil, Skills (gespeicherten Abläufen), Zeitplänen und Volltextsuche über frühere Chats. Lange Chats fasst Kyce selbst zusammen; größere Aufgaben verteilt es auf Unteragenten. Modelle kommen aus der Ollama-App des NAS; welche, legt ein Administrator unter Einstellungen › Kyce fest, auf Wunsch je Konto abweichend.
   - **Rechte:** Ein Administrator setzt je Konto und Bereich (Dateien, Dokumente, Mail, Kalender, Kontakte, Erinnerungen, Notizen, Suche, Internet, Benachrichtigungen, Gedächtnis/Skills/Zeitpläne; für Besitzer und Administratoren auch Home Assistant, NAS ansehen und NAS steuern) eine Obergrenze, auch je Tätigkeit. Darunter wählt jede Person je Bereich und Tätigkeit Auto, Nachfragen oder Nie; ab Werk Auto für Lesen und Ändern, Nachfragen für Senden und Löschen. Was nachfragt, bestätigt die Person angemeldet in TitanOS; der Auftrag wartet so lange. Nach fremden Inhalten (Mail, Dateien, Webseiten) fragt Kyce vor jeder Aktion mit Wirkung, auch bei Auto; geplante Aufträge fragen immer.
   - **Schutzregeln:** Kyce löscht nur in den Papierkorb. Termine, Kontakte und Erinnerungen, die Kyce löscht, legt TitanOS vorher 30 Tage ab; zurückholen lassen sie sich unter Einstellungen › Kyce › „Von Kyce gelöscht“. Eine Mail an jemanden, der weder in den Kontakten steht noch Absender der beantworteten Mail ist, wartet immer auf Bestätigung. Höchstens 100 Mails und Einladungen je Konto und Tag. Not-Aus je Chat, je Konto und für das ganze NAS; jede Änderung steht im Aktivitätsprotokoll mit der Herkunft „per Kyce“.
   - **Home Assistant Assist:** Über die Ollama-Integration von Home Assistant gehen Sprachbefehle an Kyce eines gewählten Kontos (Einstellungen › Kyce › Home Assistant, ab Werk niemand), nur mit dem Schlüssel von dieser Seite.

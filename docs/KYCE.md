@@ -2,6 +2,8 @@
 
 Kyce ist seit 1.94 wieder **in titand eingebaut**: ein Agent je Konto, mit den Rechten, die Administrator und Person festlegen. Entscheidung des Inhabers vom 08.12.2026; sie löst die App je Konto aus 1.92/1.93 ab (Container je Konto, `docs/releases/v1.92.0.md`). Kyce für Android ist eine eigene App und erreicht TitanOS nur über den MCP-Server (`docs/MCP.md`).
 
+**Seit 1.98 in der Weboberfläche ausgeblendet** (Entscheidung des Inhabers vom 10.12.2026): Arbeitsplatz, Startbildschirm, die Kyce-Felder in Mail, Kalender, Kontakten und Notizen, Einstellungen › Kyce und die Kyce-Rechte in der Benutzerverwaltung zeigen Kyce nicht mehr (`web/src/lib/kyce/visible.ts`, `kyceVisible = false`). Backend, Routen, Daten und Rechte bleiben unverändert; Kyce für Android und die PIM-Werkzeuge über MCP arbeiten weiter. Agent in TitanOS ist Nod (`docs/NOD.md`), der dieselben Werkzeuge über MCP bekommt.
+
 Was beide Kyce gleich können (Werkzeugnamen, Felder, Grenzen), legt `docs/KYCE-AGENT-SPEC.md` mit `docs/agent-tools.json` fest. Vorbild für Gedächtnis, Skills, Chatsuche, Verdichtung und Zeitpläne ist Hermes Agent (Nous Research, MIT).
 
 ## Aufbau

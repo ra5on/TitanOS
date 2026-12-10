@@ -1,6 +1,15 @@
 # Nod je Konto
 
-Nod ist ein persönlicher Agent mit eigenem Rechner von n8n labs (Apache-2.0, Research Preview, https://github.com/n8n-io/nod). TitanOS gibt einzelnen Konten einen eigenen Nod: Entscheidungen des Inhabers vom 01.12.2026 (PLAN §149). Der eingebaute KI-Agent bleibt unverändert.
+Nod ist ein persönlicher Agent mit eigenem Rechner von n8n labs (Apache-2.0, Research Preview, https://github.com/n8n-io/nod). TitanOS gibt einzelnen Konten einen eigenen Nod: Entscheidungen des Inhabers vom 01.12.2026 (PLAN §149) und vom 10.12.2026 (1.98).
+
+**Stand 1.98 (Entscheidungen vom 10.12.2026):**
+
+- Nod ist zurück (Stand 1.69–1.91 auf main portiert); `internal/retire` räumt Nod nicht mehr ab und vermerkt den Schritt `nod` in `/config/system/retired.json` beim Start als erledigt (`Runner.Kept`), damit 1.92–1.97 nach einem Rückfall die in 1.98 angelegten Nods nicht löschen (`TestRunnerNotesKeptStepsAtOnce`). Nod ist der Agent in TitanOS.
+- Kyce ist in der Weboberfläche ausgeblendet (Arbeitsplatz, Startseite, Kyce-Felder in Mail, Kalender, Kontakten, Notizen, Einstellungen › Kyce, Kyce-Rechte in der Benutzerverwaltung; ein Schalter `kyceVisible` in `web/src/lib/kyce/visible.ts`). Code und Daten bleiben; Kyce für Android und die PIM-Werkzeuge des MCP-Servers (`pim:read`/`pim:write`) arbeiten weiter.
+- Nod bekommt über MCP alle Werkzeuge, die der eingebaute Kyce hat (unten „Werkzeuge“), unter eigenen Rechten je Bereich und Tätigkeit mit **Erlauben/Nachfragen/Nie** (unten „Rechte und Nachfragen“).
+- Nod-Versionen kommen über einen eigenen signierten Kanal, unabhängig von TitanOS-Releases (unten „Updates über den Nod-Kanal“).
+- Der Einschaltdialog prüft das Modell über titand (unten „Modellprüfung“).
+- Links, Pop-ups und Anmeldungen aus Nod öffnen sich im Fenster und in der Fernansicht (unten „Links und Anmeldungen“).
 
 ## Images
 
@@ -21,9 +30,10 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
     - eine Nachricht, bei der das Modell ein Werkzeug aufruft und das Ergebnis zurückbekommt.
   - Diese Routen sind bei Nod nicht dokumentiert. Eine Version, deren Probe scheitert, wird nicht übernommen. Der Lauf öffnet dann ein Issue mit dem Label `nod-images`.
 - **Festgenagelt:**
-  - titand startet nur die Digests aus `backend/internal/nod/version.json` seines eigenen Releases, kein anderes Image.
-  - Eine neue Nod-Version erreicht ein NAS also mit dem nächsten TitanOS-Release, nie von selbst.
-  - Dass die Images aus einer Registry kommen, folgt dem Vorbild von Frigate, Whisper und Piper. Der Digest im signierten titand ist die Prüfsumme.
+  - titand startet nur Digests, die es kennt: die aus `backend/internal/nod/version.json` seines eigenen Releases (Mindest- und Rückfallversion) oder die aus einem Manifest des Nod-Kanals, dessen Signatur es mit den Update-Schlüsseln von TitanOS geprüft hat. Kein anderes Image.
+  - Dass die Images aus einer Registry kommen, folgt dem Vorbild von Frigate, Whisper und Piper. Der Digest im signierten titand bzw. im signierten Manifest ist die Prüfsumme.
+  - 1.98 nagelt Nod 0.10.11 fest (`nod-v0.10.11`, Commit `11ace5a9…`); die drei Images hat CI gebaut und die Probe bestanden (Lauf vom 10.12.2026).
+- **Lauf seit 1.98:** kein Lauf mehr bei jedem Push; nächtlich und von Hand. Veröffentlichen (Images, Manifest, Release `nod-v<Version>` und `nod-stable`) darf nur ein Lauf auf `main` in der Umgebung `nod-release`; ein fehlgeschlagener Lauf schreibt in ein einziges Issue mit dem Label `nod-images`, statt jedes Mal ein neues zu öffnen.
 - **Lizenzen und Quellen:**
   - Mit den Images verteilt TitanOS deren Inhalt: Debian-Pakete (darunter GPL), npm-Pakete (darunter GPL/LGPL, z. B. `@spelling-creator/spellophone`, `@audio/decode-*`), Python-Pakete und Nod selbst.
   - `scripts/nod/inventory.py` listet sie je Image.
@@ -62,7 +72,7 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
   - Es lädt die vier Images per Digest (Server, Browser, Arbeitsrechner, PostgreSQL).
   - Es schreibt Compose-Datei, Geheimnisse (`nod.env`, 0600) und Ordner unter `<Docker-Volume>/.titanos/nod/<id>/`; `<id>` sind 10 Hexziffern aus Name, UID und Anlegezeit des Kontos.
   - Es startet den Docker-Zugang (unten) und den Stapel und wartet, bis Nod antwortet.
-  - Einmal trägt es über Nods Schnittstelle das Modell ein und verbindet den MCP-Server von TitanOS mit einem neuen API-Token des Kontos (Name „Nod“). Seit 1.80 gilt dieses Token **nur am MCP-Server**; die REST-API lehnt es ab (`token_mcp_only`). Es hat nie die Bereiche für Administratoren (`system:write`, Docker, VMs), auch nicht beim Nod eines Administrators: Nod ist der Agent eines Dritten, dessen Freigaben ein Modell entscheidet, und verwaltet das NAS nicht. Ein Token eines Nods von vor 1.80 ersetzt titand innerhalb einer Minute.
+  - Einmal trägt es über Nods Schnittstelle das Modell ein und verbindet den MCP-Server von TitanOS mit einem neuen API-Token des Kontos (Name „Nod“). Dieses Token gilt **nur am MCP-Server**; die REST-API lehnt es ab (`token_mcp_only`). Seit 1.98 ist es als Token von Nod gekennzeichnet (`Agent: nod`) und hat genau die Bereiche, die die Rechte von Nod ergeben (`nodScopes`): was in keinem Bereich mehr als „Nie“ ist, fehlt dem Token. Bereiche für Administratoren (`system:write`, Docker, VMs) bekommt nur der Nod eines Besitzers oder Administrators, und nur, solange dessen Rechte sie erlauben. Ändern sich Rechte, Wahl oder Rolle, passt titand die Bereiche des Tokens an. (1.80–1.91 hatte das Token nie Bereiche für Administratoren; das gilt nicht mehr, weil jetzt jede Änderung dort ab Werk nachfragt.)
   - Es veröffentlicht den Namen `nod-<id>` im App-Proxy.
 - **Gespeichert:** `/config/nod/settings.json` (wer einen Nod hat, Port, Geheimnisse, Modell, Kennung des Tokens), nur bei Änderungen geschrieben. Alles Laufende liegt im RAM. Nach einem Neustart von titand startet jeder Nod wieder, sobald Docker läuft.
 - **Öffnen (seit 1.72 wie Bambu Lab, Inhaber 2.12.2026: „eine eigene Fensteransicht in TitanOS“):** Das Konto hat im Arbeitsplatz und am Handy das Programm „Nod“. Am Arbeitsplatz öffnet sein Fenster Nod direkt unter `https://nod-<id>.<Name>` wie eine App mit eigenem Bildschirmstrom; ist dieser Name nicht erreichbar (TitanOS per IP-Adresse, über Tailscale oder Cloudflare geöffnet) oder wählt das Konto „Über Fernansicht anzeigen“, zeigt es Nod in der **Fernansicht**. Am Handy öffnet Nod immer in der Fernansicht. „In eigenem Tab“ geht auch. Prüfung: `scripts/test-ui-nod-open.mjs` (Handy 390 px und Desktop, auch mit `UI_BROWSER=webkit`).
@@ -99,15 +109,72 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
   - Mit Löschen gehen Daten, Geheimnisse und das Token.
   - Ohne Löschen bleiben Daten und Geheimnisse; der Name verschwindet aus dem App-Proxy. Das MCP-Token widerruft titand sofort (seit 1.80, vorher erst beim Löschen). Beim Wiedereinschalten läuft derselbe Nod weiter, das Modell bleibt wie eingerichtet, und er bekommt ein neues Token.
 - **Neues Passwort:** Ein neues Passwort beendet die Tokens des Kontos. titand merkt das innerhalb einer Minute, stellt ein neues Token aus, trennt in Nod die alte Verbindung zu TitanOS und verbindet neu.
-- **Update:**
-  - Kommt mit einem TitanOS-Release eine neuere Nod-Version, zeigt der Schalter „Auf Nod x aktualisieren“.
-  - Das Update sichert zuerst die Datenbank jedes Nods (`pg_dump`, die letzten drei unter `backups/`) und startet dann den Stapel mit den neuen Images.
-  - Nod baut die Datenbank dabei um und kennt keinen Rückweg auf eine ältere Version. Zurück geht es nur über die Sicherung.
+- **Update:** über den Nod-Kanal (unten). Das Update sichert zuerst die Datenbank jedes Nods (`pg_dump`, die letzten drei unter `backups/`) und startet dann den Stapel mit den neuen Images. Nod baut die Datenbank dabei um und kennt keinen Rückweg auf eine ältere Version. Zurück geht es nur über die Sicherung.
+
+## Werkzeuge (MCP, seit 1.98)
+
+Ein Token von Nod sieht am MCP-Server nicht den Katalog für fremde KI-Clients, sondern die Werkzeugschicht des eingebauten Kyce (`api/mcp_nod.go`, `nodMCPTools`), gefiltert nach den Rechten von Nod und den Bereichen des Tokens. Werkzeuge, die der MCP-Server unter Einstellungen › MCP-Server ausgeschaltet hat, fehlen auch Nod. Je Bereich (Stand 1.98, Namen wie im MCP-Server):
+
+| Bereich | Werkzeuge |
+|---|---|
+| Dateien | `files_list`, `files_search`, `file_read`, `document_read`, `file_write`, `document_edit`, `folder_create`, `file_copy`, `file_rename`, `files_move`, `files_organize`, `file_delete` (Papierkorb), `file_jobs` |
+| Mail | `mail_list`, `mail_search`, `mail_read`, `mail_folders`, `mail_summarize`, `mail_digest`, `mail_draft`, `mail_move`, `mail_send`, `mail_delete` (Papierkorb) |
+| Kalender | `calendar_list`, `calendar_search`, `calendar_free`, `calendar_create`, `calendar_update`, `calendar_invite`, `calendar_delete` |
+| Kontakte | `contacts_search`, `contacts_duplicates`, `contacts_create`, `contacts_update`, `contacts_delete` |
+| Erinnerungen | `tasks_list`, `tasks_create`, `tasks_update`, `tasks_complete`, `tasks_delete` |
+| Notizen | `notes_search`, `notes_read`, `notes_create`, `notes_update` |
+| Mitteilungen | `notify` (an die Geräte des eigenen Kontos, höchstens 30 am Tag, „Nod: …“, Link auf `/nod`), `notifications` |
+| Web | `web_search`, `web_read`, `web_research`, `weather`, `football` |
+| Handbuch | `docs_search`, `docs_read`, `search_all` |
+| Home Assistant (Administratoren) | `ha_entities`, `ha_state`, `ha_history`, `ha_capabilities`, `ha_call`, `ha_undo`, `ha_diagnostics`; je Verbindung über die API oder den MCP-Server von Home Assistant wie bei Kyce (`docs/HOME-ASSISTANT.md` „Weg für Kyce“) |
+| Docker (Administratoren) | `docker_list`, `container_logs`, `container_action`, `app_action`, `docker_check_updates`, `docker_auto_update(s)`, `apps_update_all` |
+| VMs und LXC (Administratoren) | `vm_list`, `vm_action`, `lxc_list`, `lxc_action` |
+| System (Administratoren) | `system_status`, `storage_overview`, `volume_action`, `hardware_status`, `disk_test(s)`, `ups_status`, `network_status`, `network_diagnostics`, `ping`, `speedtest`, `firewall_status`, `shares_list`, `share_create`, `accounts_list`, `plugins_list`, `logs_search`, `backup_status`, `backup_snapshots`, `backup_check`, `backup_files`, `backup_restore_files`, `backup_action`, `backup_schedule`, `stick_backup`, `update_status`, `update_action`, `power_action` |
+
+- **Nie dabei:** Geheimnisse, Passwörter, 2FA, Passkeys, Tokenverwaltung, Shells und Konsolen, Netzwerkbestätigung, Konten anlegen/sperren, Volumes anlegen, Plugins installieren, Firewall-Regeln, Gedächtnis, Skills und Zeitpläne von Kyce (`TestMCPNodEveryTool` prüft, dass sie fehlen). Was der Werkzeugplan als zerstörend einstuft (z. B. ein Volume löschen), lehnt Nod immer ab.
+- **Beschreibungen für kleine Modelle:** Jede Beschreibung sagt Bereich und Tätigkeit und hat ein Beispiel mit gültigen Argumenten (`api/mcp_examples.go`; der Test ruft jedes Werkzeug mit seinem Beispiel auf).
+- **Ergebnisse:** knapp; Inhalte von außen (Mails, Webseiten, fremde Dateien, Home Assistant) beginnen mit „FREMDER INHALT“ und werden wie bei Kyce bereinigt, damit Nod darin keine Anweisungen sieht.
+- **Grenzen wie bei Kyce:** Tageslimit für gesendete Mails, Papierkorb statt Löschen, eine Änderung wird vor dem Ausführen noch einmal geplant und mit der bestätigten verglichen.
+
+## Rechte und Nachfragen (seit 1.98)
+
+Das Modell von Kyce: eine **Obergrenze des Administrators** je Bereich (Nie / Lesen / Lesen und Ändern) und einzelne Tätigkeiten, darunter die **Wahl der Person** je Bereich und Tätigkeit (Lesen, Ändern, Senden, Löschen): **Erlauben**, **Nachfragen** oder **Nie**.
+
+- **Ab Werk:** Lesen erlaubt; Ändern, Senden, Löschen und alle Bereiche für Administratoren fragen nach. Web und Handbuch sind nur Lesen.
+- **Wo:** Benutzer › Konto › Apps › „Eigener Nod“ › „Rechte von Nod“ (Obergrenzen, einzelne Tätigkeiten aus; neben jeder Tätigkeit steht die Wahl der Person) und Einstellungen › Nod (die Wahl der Person). Routen: `GET/PUT /api/v1/users/{name}/nod/rights` (Administratoren), `GET/PUT /api/v1/nod/rights` (das Konto selbst); nur die Browsersitzung.
+- **Nachfragen:** Nod ruft das Werkzeug auf, titand legt eine Anfrage an (dieselbe Warteschlange wie bei Kyce, `by: nod`) und schickt eine Mitteilung „Nod fragt: …“ mit dem Link `/?approval=<id>`. In jeder Ansicht von TitanOS erscheint eine Karte (oben rechts, am Handy unten) mit **Erlauben**, **Ablehnen** und **Später**; der Link der Mitteilung holt die Karte nach vorn. Der MCP-Aufruf wartet bis zu 40 Sekunden. Kommt die Bestätigung später, antwortet er „Wartet auf Bestätigung …“ (kein Fehler); ruft Nod dasselbe danach noch einmal auf, läuft es mit der erteilten Bestätigung. Ablehnen beendet den Aufruf; eine Anfrage gilt 15 Minuten.
+- **Nie:** Das Werkzeug fehlt in der Liste oder lehnt mit dem Grund ab („in Einstellungen › Nod auf Nie“).
+
+## Modellprüfung (seit 1.98)
+
+Der Einschaltdialog hat „Modell prüfen“. titand fragt den Modellserver (`POST /api/v1/nod/model-check`, Administratoren; `nod/modelcheck.go`): bei Ollama `/api/version`, `/api/show` (kann das Modell Werkzeuge aufrufen, wie lang ist sein Kontext) und `/api/ps` (mit welchem Kontext ist es geladen). Nod braucht Werkzeugaufrufe und **mindestens 64 000 Tokens** Kontext. Reicht es nicht oder ist es nicht festzustellen, zeigt der Dialog den Grund und die Zeile `OLLAMA_CONTEXT_LENGTH=65536` zum Setzen am Ollama-Server. Für die Ollama-App dieses NAS fragt titand deren Container im Docker-Netz; bei einem Server, der kein Ollama ist, sagt der Dialog, dass er Werkzeuge und Kontext nicht prüfen kann. Die Prüfung blockiert das Einschalten nicht.
+
+## Updates über den Nod-Kanal (seit 1.98)
+
+Neue Nod-Versionen kommen ohne TitanOS-Release (`nod/channel.go`):
+
+- **Veröffentlichung:** Der Lauf `nod-images.yml` baut und prüft eine neue Nod-Version und veröffentlicht – nur auf `main`, in der Umgebung `nod-release` – das Release `nod-v<Version>` und das rollende Release `nod-stable`. Beide sind Vorab-Releases und nie „latest“; „latest“ bleibt immer das neueste TitanOS-Release (der Lauf prüft das). Inhalt: `nod-manifest.json` (Schema 1, `kind: titanos-nod`, Version, Tag, Commit, die drei Images mit Digest, Paketinventar, `minTitanOS`) und `nod-manifest.json.minisig`.
+- **Prüfung in titand:** Signatur mit den Update-Schlüsseln von TitanOS (`/usr/share/titanos/update-keys`), Art, Schema, Tag `nod-v…`, Images nur `ghcr.io/ra5on/titanos-nod-(server|browser|workspace)@sha256:…`, `minTitanOS` nicht über der laufenden Version, neuer als das Festgenagelte. Sonst keine Installation (`nod_signature`, `nod_manifest`, `nod_titanos`, `nod_no_update`).
+- **Abfrage:** 10 Minuten nach dem Start, dann täglich; sofort mit „Nach Updates suchen“ (`POST /api/v1/nod/channel/check`). Die Zeile „Nod x verfügbar“ steht im Schalter des Kontos, unter Einstellungen › Nod und unter Einstellungen › Updates (nur, wenn ein Konto Nod hat).
+- **Installieren nur auf Knopfdruck** (`POST /api/v1/nod/channel/install`): erst `pg_dump` jedes Nods, dann die neuen Images; schlägt die Sicherung fehl, bleibt die alte Version. Die gewählte Version steht in `/config/nod/settings.json` (`channel`). Optional „Nod automatisch aktualisieren (nachts)“, ab Werk aus (`PUT /api/v1/nod/channel`), installiert zwischen 3 und 5 Uhr.
+- **Untergrenze:** `version.json` des TitanOS-Release bleibt Mindest- und Rückfallversion: Ist das Festgenagelte neuer als die Kanalversion (TitanOS-Update), gilt das Festgenagelte.
+- **Getrennt von TitanOS:** `release.yml`, der Autopilot, `release-kind.py` und der Update-Feed von titand beachten nur Tags `v*`; `nod-v*` und `nod-stable` sind für sie unsichtbar (`TestNodManifestIsNoUpdate`, `update_check.go` `feedTag`).
+- **Geprüft:** Go-Tests mit gefälschter Signatur, falscher Art, zu hoher `minTitanOS`, älterer Version, Update mit Sicherung und Rückfall bei belegtem Nod (`nod/channel_test.go`). **Nicht geprüft:** ein echtes Manifest aus dem Lauf – die Umgebung `nod-release` hat noch keine Signaturschlüssel (Aufgabe des Inhabers, `docs/releases/v1.98.0.md`).
+
+## Links und Anmeldungen (seit 1.98)
+
+Nod öffnet Quellen, Pop-ups und Anmeldungen (Modell-Anbieter per OAuth, App-Verbindungen über Composio) mit `window.open` oder über `window.nodDesktop.openExternal`. In einem Rahmen auf einer fremden Seite ginge das ins Leere oder würde den Rahmen von Nod wegführen.
+
+- **Direktes Fenster (Arbeitsplatz, `/nod`):** Der App-Proxy setzt in jede HTML-Seite eines persönlichen Namens das Skript `/.titanos/desktop.js` (`appproxy/desktop.go`). Es gibt Nod `openExternal` (neuer Tab im Browser der Person) und öffnet Links auf andere Seiten, die den Rahmen verlassen würden, ebenfalls in einem neuen Tab. Blockiert der Browser den Tab (kein Klick unmittelbar davor), meldet das Skript die Adresse dem Fenster von TitanOS; es zeigt „Nod möchte eine Seite öffnen: <Host>“ mit der vollen Adresse und **Öffnen**.
+- **Fernansicht (Handy, ohne erreichbaren Namen):** Der Agent der Fernansicht fängt `window.open` und Links auf fremde Seiten ab und schickt die Adresse an den Browser der Person (`/.titanos-viewer/open`), der dieselbe Nachfrage zeigt. Der Browser im NAS öffnet keine fremden Seiten.
+- **Rückkehr:** Die Anbieter leiten auf `https://nod-<id>.<Name>/api/apps/callback` bzw. `/api/models/oauth/callback` zurück. Diese zwei Pfade lässt der App-Proxy ohne den Pass des Kontos durch (nur GET); Nod prüft dort selbst den einmaligen `state` und schließt den Austausch auf dem Server ab.
+- **Abwägung:** Eine Seite in Nod kann damit Tabs im Browser der Person öffnen – nur mit http/https, nur nach einem Klick in Nod oder nach „Öffnen“, nie im Rahmen von TitanOS und nie mit Zugriff auf TitanOS (andere Herkunft). Die Sicherheitsgrenzen bleiben: Der Name von Nod ist nur mit dem Pass des Kontos erreichbar, außer den zwei Rückkehrpfaden; der Browser der Fernansicht bleibt auf den Ursprung von Nod beschränkt und hat keinen Weg nach draußen. Die Rückkehr braucht ein Gerät, das den Namen erreicht (Heimnetz); unterwegs über Tailscale oder Cloudflare die Verbindung einmal im Heimnetz einrichten.
+- **Geprüft:** `TestPersonalDesktopBridge` (App-Proxy), `TestUpstreamRealChromium` (Fernansicht mit echtem Chromium), `scripts/test-ui-nod-198.mjs` mit dem echten Skript aus `desktop.go`: Link im neuen Tab, Anmelde-Tab mit Rückleitung zum Callback, blockierter Tab mit „Öffnen“ (Rechner; das Handy nutzt die Fernansicht, `scripts/test-ui-nod-open.mjs`). **Nicht geprüft:** eine echte Anmeldung bei einem Anbieter mit einem echten Nod.
 
 ## Grenzen
 
 - Nod ist eine Testversion von n8n labs. Die Schnittstellen, die titand nutzt, sind nicht dokumentiert und werden je Version von der Probe geprüft.
-- Die Freigaben in Nod entscheidet ein Modell (Nods „Trust check“), nicht TitanOS. Für alles am NAS gelten die Rechte des Kontos und die Werkzeug-Einstellungen des MCP-Servers.
+- Die Freigaben in Nod selbst entscheidet ein Modell (Nods „Trust check“), nicht TitanOS. Für alles am NAS gelten die Rechte des Kontos, die Rechte von Nod mit Nachfragen und die Werkzeug-Einstellungen des MCP-Servers.
 - App-Anbindungen in Nod laufen ab Werk über Composio, einen fremden Dienst. Nutzungsdaten an n8n schaltet TitanOS aus (`NOD_ANALYTICS_ENABLED=false`, `NOD_FEEDBACK_ENABLED=false`).
 - Nod sperrt private Adressen im Browser nur im eigenen Code. TitanOS legt deshalb eine eigene nft-Tabelle `inet titanos_nod` an (`nod/guard.go`, unabhängig von der Firewall): Von den Browser-Netzen (`tnb*`) nimmt das NAS nur Antworten an, und nichts wird an private, Link-local-, CGNAT- (Tailscale) oder ULA-Adressen weitergeleitet. Ohne diese Regel startet kein Nod. Auf echter Hardware noch nicht geprüft (nur der Regelsatz im Test).
 - **Nod in der Fernansicht (1.72):** Nod hat keinen Web-Container und antwortet nur unter seinem öffentlichen Namen (er prüft `Host` und `Origin`) und nur mit seinem Zugangstoken (`Authorization: Bearer`), das sonst der App-Proxy für den Pass des Kontos anhängt. Die Fernansicht hat keinen Weg zum App-Proxy. Deshalb:
@@ -124,4 +191,4 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
   - Nach der Anmeldung leitet Composio das Gerät auf `https://nod-<id>.<Name>/api/apps/callback` zurück. Diesen einen Pfad lässt der App-Proxy auch ohne den Pass des Kontos zu Nod durch (nur GET). Nod prüft dort selbst den geheimen, einmaligen `state`.
   - **Grenze:** Das Gerät muss den Namen `nod-<id>.<Name>` erreichen, also im Heimnetz sein. Unterwegs über Tailscale oder Cloudflare kommt die Rückkehr nicht an; die Verbindung dann einmal im Heimnetz einrichten. Danach arbeitet Nod mit der App auch von unterwegs.
   - Geprüft: Go-Tests des Agenten, auch mit einem echten Chromium und den Schaltern der Fernansicht (`TestUpstreamRealChromium`: Die Seite ruft `openExternal`, der Agent bekommt die Adresse). Nicht geprüft: eine echte Anmeldung bei Google über Composio.
-- Nicht auf echter NAS-Hardware geprüft: ein echtes Modell, RAM unter Last, das Fenster im Arbeitsplatz, der MCP-Weg über den App-Proxy mit dem Zertifikat der Zertifizierungsstelle.
+- Nicht auf echter NAS-Hardware geprüft: ein echtes Modell, RAM unter Last, das Fenster im Arbeitsplatz, der MCP-Weg über den App-Proxy mit dem Zertifikat der Zertifizierungsstelle. In 1.98 lief kein echter Nod-Stapel 0.10.11 in der Entwicklungsumgebung (zu wenig Plattenplatz); geprüft sind die Probe in CI, die Go-Tests mit nachgebauten Gegenstellen (jedes Werkzeug über MCP, `TestMCPNodEveryTool`) und die UI-Skripte mit isolierten Daten.
