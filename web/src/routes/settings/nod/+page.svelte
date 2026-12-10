@@ -6,6 +6,7 @@
 	import PageHead from '#lib/components/PageHead.svelte';
 	import { t } from '#lib/i18n/index.svelte.ts';
 	import NodChannel from '#lib/nod/NodChannel.svelte';
+	import NodDesktop from '#lib/nod/NodDesktop.svelte';
 	import NodRightsMine from '#lib/nod/NodRightsMine.svelte';
 	import { session } from '#lib/session.svelte.ts';
 
@@ -17,5 +18,8 @@
 </PageHead>
 
 <NodRightsMine />
+
+<!-- 2.01: Nod's desktop app, the own account only. -->
+<NodDesktop group />
 
 {#if admin}<NodChannel group />{/if}

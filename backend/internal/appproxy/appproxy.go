@@ -25,6 +25,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/config"
 	"github.com/ra5on/TitanOS/backend/internal/netguard"
 )
@@ -200,6 +201,10 @@ type Manager struct {
 	// personal.go), personalRoutes their routes; RAM only.
 	personal       map[string]Personal
 	personalRoutes map[string]Route
+	// desktopFails counts wrong keys of Nod's desktop app per address
+	// (personal_desktop.go), made on first need.
+	desktopOnce  sync.Once
+	desktopFails *auth.Limiter
 }
 
 // NewManager returns a manager with no routes; Load reads them.

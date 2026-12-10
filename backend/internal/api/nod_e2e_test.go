@@ -131,7 +131,7 @@ func TestNodE2E(t *testing.T) {
 			Publish: func(list []nod.Published) {
 				names := map[string]appproxy.Personal{}
 				for _, p := range list {
-					names[p.App] = appproxy.Personal{Port: p.Port, Bearer: p.Bearer, Owner: p.Owner}
+					names[p.App] = appproxy.Personal{Port: p.Port, Bearer: p.Bearer, Owner: p.Owner, DesktopKey: p.Desktop}
 				}
 				routes.SetPersonal(names)
 			},
@@ -213,9 +213,13 @@ func TestNodE2E(t *testing.T) {
 		t.Fatalf("Nod did not start: %+v", st)
 	}
 
+	// 2.01: Nod's desktop app with the desktop key (nod_e2e_desktop_test.go).
+	desktopKey := e2eDesktop(t, ts, routes.URL(st.App), port, caPEM)
+
 	ui := "https://" + name + ".local:" + strconv.Itoa(port)
 	info, _ := json.Marshal(map[string]any{
-		"ui": ui, "ip": "https://127.0.0.1:" + strconv.Itoa(port), "domainUI": domainUI(domain, port),
+		"desktopKey": desktopKey,
+		"ui":         ui, "ip": "https://127.0.0.1:" + strconv.Itoa(port), "domainUI": domainUI(domain, port),
 		"user": "alex", "password": testPassword, "app": st.App, "nod": routes.URL(st.App),
 		"version": st.Version, "viewer": views != nil,
 	})

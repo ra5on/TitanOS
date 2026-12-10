@@ -152,5 +152,6 @@
 	"error.voice_off": "Voice input is switched off.",
 	"error.volume_not_mounted": "The volume is not mounted.",
 	"error.whatif_unavailable": "Playing this through is not possible right now.",
-	"error.nod_no_description": "The App Store has no description of Nod yet; Nod stays at the version of this TitanOS."
+	"error.nod_no_description": "The App Store has no description of Nod yet; Nod stays at the version of this TitanOS.",
+	"error.nod_desktop_off": "Desktop access is off."
 }

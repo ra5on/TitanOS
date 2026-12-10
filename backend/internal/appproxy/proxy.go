@@ -103,7 +103,7 @@ func (m *Manager) Handler(next http.Handler) http.Handler {
 			if personalBridge(p, r) {
 				r.Header.Del("Authorization")
 			} else {
-				if !m.personalGate(w, r, gateApp(key)) {
+				if r = m.personalGate(w, r, gateApp(key)); r == nil {
 					return
 				}
 				if !p.Strict && r.URL.Path == PersonalDesktopPath {
@@ -304,7 +304,7 @@ func (m *Manager) newProxy(key string, route Route) *httputil.ReverseProxy {
 				pr.Out.Header.Set("X-Real-Ip", addr.String())
 			}
 			stripSessionCookies(pr.Out.Header)
-			if m.desktopBridge(key) && pageLoad(pr.In) {
+			if m.desktopBridge(key) && pageLoad(pr.In) && !fromDesktop(pr.In) {
 				// Uncompressed pages, so the bridge can go into them.
 				pr.Out.Header.Del("Accept-Encoding")
 			}
@@ -313,7 +313,8 @@ func (m *Manager) newProxy(key string, route Route) *httputil.ReverseProxy {
 			dropSessionSetCookies(res.Header)
 			// Only the web UI of TitanOS may frame the app (desktop windows).
 			rewriteFrameHeaders(res.Header, m.frameOrigins())
-			if m.desktopBridge(key) {
+			// Nod's desktop app brings its own bridge (2.01).
+			if m.desktopBridge(key) && !fromDesktop(res.Request) {
 				return injectPersonalDesktop(res)
 			}
 			return nil

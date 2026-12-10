@@ -9,6 +9,11 @@
 //   - the remote view (the viewer image with real Chromium on the NAS side,
 //     opened by IP address and on the phone).
 // It fails on page errors, failed requests to Nod and a blank page.
+// 2.01: "desktop-app" opens Nod as the window of Nod's desktop app does
+// (desktop/main/main.mjs, onBeforeSendHeaders): no pass of TitanOS, the
+// desktop key as Bearer only on requests of the main frame of Nod's
+// origin, nothing on others; any 401/403 on Nod's name fails it.
+// NOD_E2E_ONLY=desktop runs only that.
 // Screenshots go to NOD_E2E_OUT.
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -173,6 +178,64 @@ async function check(name, base, phone, run) {
 const byName = info.ui;
 const byIP = info.ip;
 
+const only = process.env.NOD_E2E_ONLY || "";
+
+// 0. Nod's desktop app (2.01).
+async function desktopApp(phone) {
+  const name = phone ? "desktop-app-narrow" : "desktop-app";
+  const ctx = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    locale: "en-US",
+    viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 820 },
+  });
+  const page = await ctx.newPage();
+  const origin = new URL(info.nod).origin;
+  const log = { errors: [], nod: [], bearer: 0, bare: [] };
+  page.on("pageerror", (e) => log.errors.push(String(e)));
+  page.on("response", (r) => {
+    const u = new URL(r.url());
+    if (u.hostname === nodHost) log.nod.push(`${r.status()} ${r.request().method()} ${u.pathname}`);
+  });
+  await page.route("**/*", (route) => {
+    const req = route.request();
+    let main = false;
+    try {
+      main = req.frame() === page.mainFrame();
+    } catch {}
+    if (new URL(req.url()).origin === origin && main) {
+      log.bearer++;
+      return route.continue({ headers: { ...req.headers(), authorization: `Bearer ${info.desktopKey}` } });
+    }
+    if (new URL(req.url()).origin === origin) log.bare.push(req.url());
+    return route.continue();
+  });
+  let result = "";
+  try {
+    await page.goto(info.nod + "/");
+    const got = await nodFrame(page);
+    if (!got) throw new Error("no Nod page in the desktop app's window");
+    await page.waitForTimeout(3000);
+    result = "Nod shows: " + got.text.split("\n")[0];
+  } catch (e) {
+    result = "FAIL " + e.message;
+  }
+  await page.screenshot({ path: `${out}/${name}.png` });
+  const bad = [
+    ...log.errors.map((e) => "pageerror " + e),
+    ...log.nod.filter((l) => /^(4|5)\d\d /.test(l)).map((l) => "nod " + l),
+    ...log.bare.map((u) => "without Bearer " + u),
+  ];
+  report.push({ name, result, bad, nod: log.nod, bearer: log.bearer });
+  if (result.startsWith("FAIL") || bad.length) failures.push(`${name}: ${result} ${bad.join(" | ")}`);
+  console.log(`${result.startsWith("FAIL") || bad.length ? "FAIL" : "ok  "} ${name}: ${result} (${log.bearer} requests with the key)${bad.length ? " | " + bad.join(" | ") : ""}`);
+  await ctx.close();
+}
+if (info.desktopKey) {
+  await desktopApp(false);
+  await desktopApp(true);
+} else failures.push("no desktop key from the harness");
+
+if (only !== "desktop") {
 // 1. Desktop by name: the window (direct).
 await check("desktop-name-window", byName, false, async (page) => {
   await page.evaluate(() => localStorage.removeItem("titanos.layout"));
@@ -237,6 +300,8 @@ if (info.viewer) {
     await page.waitForTimeout(1500);
     return `remote view (${colors} colors)`;
   });
+}
+
 }
 
 await browser.close();

@@ -10,6 +10,7 @@ Nod ist ein persönlicher Agent mit eigenem Rechner von n8n labs (Apache-2.0, Re
 - Nod-Versionen kommen seit 2.01 über den App Store (TitanOS-Apps, `nod/nod.json`), unabhängig von TitanOS-Releases (unten „Nod aus dem App Store“).
 - Der Einschaltdialog prüft das Modell über titand (unten „Modellprüfung“).
 - Links, Pop-ups und Anmeldungen aus Nod öffnen sich im Fenster und in der Fernansicht (unten „Links und Anmeldungen“).
+- Seit 2.01 lässt sich Nods eigene Desktop-App (Windows 11, macOS, Linux) mit dem Nod des Kontos verbinden, mit einem Desktop-Schlüssel von TitanOS (unten „Desktop-App“).
 
 ## Images
 
@@ -84,6 +85,7 @@ n8n veröffentlicht keine Server-Images. TitanOS baut sie selbst aus Nods Releas
   - Ein Nod-Name lässt jede Anfrage – Seite, fetch, WebSocket, Server-Sent Events – nur mit dem Pass genau seines Kontos durch. Erst dann gibt der Proxy das Zugangstoken von Nod mit (`Authorization: Bearer`).
   - Ohne Pass erreicht keine Anfrage den Nod, und das Token verlässt titand nicht.
   - Kein Besitzer und kein Administrator kommt hinein (`appaccess.Manager.Owner`), denn hinter dem Nod steht ein Token mit den Rechten des Kontos.
+  - Einzige weitere Tür seit 2.01: der Desktop-Schlüssel des Kontos, wenn es den Desktop-Zugang eingeschaltet hat (unten „Desktop-App“).
 - **MCP:**
   - Nod erreicht TitanOS unter `https://nod-<id>.<Name>/.titanos/mcp`. Diese Anfragen beantwortet der App-Proxy selbst mit dem MCP-Server, nur mit einem Token des Kontos.
   - So geht Nod durch die Firewall-Freigabe „Apps“ wie jede App.
@@ -173,6 +175,37 @@ Nod öffnet Quellen, Pop-ups und Anmeldungen (Modell-Anbieter per OAuth, App-Ver
 - **Rückkehr:** Die Anbieter leiten auf `https://nod-<id>.<Name>/api/apps/callback` bzw. `/api/models/oauth/callback` zurück. Diese zwei Pfade lässt der App-Proxy ohne den Pass des Kontos durch (nur GET); Nod prüft dort selbst den einmaligen `state` und schließt den Austausch auf dem Server ab.
 - **Abwägung:** Eine Seite in Nod kann damit Tabs im Browser der Person öffnen – nur mit http/https, nur nach einem Klick in Nod oder nach „Öffnen“, nie im Rahmen von TitanOS und nie mit Zugriff auf TitanOS (andere Herkunft). Die Sicherheitsgrenzen bleiben: Der Name von Nod ist nur mit dem Pass des Kontos erreichbar, außer den zwei Rückkehrpfaden; der Browser der Fernansicht bleibt auf den Ursprung von Nod beschränkt und hat keinen Weg nach draußen. Die Rückkehr braucht ein Gerät, das den Namen erreicht (Heimnetz); unterwegs über Tailscale oder Cloudflare die Verbindung einmal im Heimnetz einrichten.
 - **Geprüft:** `TestPersonalDesktopBridge` (App-Proxy), `TestUpstreamRealChromium` (Fernansicht mit echtem Chromium), `scripts/test-ui-nod-198.mjs` mit dem echten Skript aus `desktop.go`: Link im neuen Tab, Anmelde-Tab mit Rückleitung zum Callback, blockierter Tab mit „Öffnen“ (Rechner; das Handy nutzt die Fernansicht, `scripts/test-ui-nod-open.mjs`). **Nicht geprüft:** eine echte Anmeldung bei einem Anbieter mit einem echten Nod.
+
+## Desktop-App (seit 2.01)
+
+Entscheidung des Inhabers vom 10.12.2026: sich mit der Desktop-App von Nod (n8n, „Nod Desktop“) unter Windows mit dem eigenen Nod auf dem NAS verbinden.
+
+**Wie die Desktop-App sich anmeldet (geprüft im Code von `nod-v0.10.13`):**
+
+- „Connect to a server“ fragt nach **Server address** und **Authentication token** (`desktop/ui/setup.tsx`). Die Adresse muss ein HTTPS-Ursprung ohne Pfad, Query und Anmeldedaten sein (Port erlaubt), das Token mindestens 43 Zeichen aus `[A-Za-z0-9_-]` (`desktop/main/settings.mjs`, `serverOrigin`, `serverToken`).
+- Vor dem Speichern prüft die App `GET <Adresse>/api/session` mit `Authorization: Bearer <Token>`, ohne Weiterleitung (`redirect: 'manual'`); sie verlangt 200 mit `user.id` und einem booleschen `settings.onboardingCompleted`, 401/403 meldet sie als abgelehntes Token (`checkRemoteConnection` in `desktop/main/main.mjs`). Diese Anfrage macht Node selbst, nicht Chromium; Node vertraut beim Start den Zertifikaten des Betriebssystems (`trustSystemCertificates`, `desktop/main/system-certificates.mjs`).
+- Danach lädt das Fenster die Seiten des Servers unter dessen Ursprung und hängt `Authorization: Bearer` an jede Anfrage des Hauptrahmens einer Nod-Seite (Seiten, fetch, `EventSource` auf `/api/events`; `configureAppSession`, `onBeforeSendHeaders`). Host und Origin sind also der Name des Servers. Ein Cookie oder ein eigener Header (`x-nod-desktop-token` gilt nur im lokalen Modus) kommt nicht vor. Nods Weboberfläche nutzt keinen WebSocket.
+- Nod selbst nimmt im Modus `bearer` das Token im `Authorization`-Header und nur Host und Origin seiner `NOD_PUBLIC_URL` (`src/server/access.ts`).
+
+**Umsetzung in TitanOS (Weg b: eigener Schlüssel, Proxy tauscht ihn):**
+
+- Das Konto bekommt einen eigenen **Desktop-Schlüssel** (32 Zufallsbytes, base64url, 43 Zeichen; `nod/desktop.go`), gespeichert im Eintrag des Nods in `/config/nod/settings.json` (`desktop`). Ab Werk aus. Ältere titand kennen das Feld nicht; schreiben sie die Datei nach einem Rückfall, ist der Zugang danach aus.
+- Der App-Proxy (`appproxy/personal_desktop.go`) lässt eine Anfrage auf `nod-<id>.<Name>` ohne Pass durch, wenn sie `Authorization: Bearer <Desktop-Schlüssel>` trägt, der Desktop-Zugang an ist, der Vergleich in konstanter Zeit passt und das Konto den Namen noch besitzt und nicht gesperrt ist (`appaccess.Manager.Allows`). Dann ersetzt er den Schlüssel durch Nods Token wie beim Pass. Nods Token verlässt das NAS nie; Erneuern und Abschalten liegen in TitanOS. Ein gültiger Pass geht vor.
+- Ein falscher Schlüssel bekommt ein schlichtes 401 (keine Seite, keine Weiterleitung: die App meldet dann „rejected this token“). Fehlversuche zählen je Adresse mit dem Zähler der Anmeldung (`auth.Limiter`: nach 5 Fehlversuchen 30 s, verdoppelt bis 15 Minuten, 429 mit `Retry-After`). Ohne Schlüssel bleibt es beim 403 wie vorher.
+- Seiten, die mit dem Schlüssel kommen, bekommen kein `/.titanos/desktop.js`: Die Desktop-App bringt `window.nodDesktop` selbst mit.
+- Firewall-Freigabe „Apps“ und „nur Heimnetz, Tailscale, NetBird“ des Namens gelten unverändert. Nod ausschalten löscht den Schlüssel; beim Wiedereinschalten ist der Desktop-Zugang aus.
+
+**Bedienung:** Einstellungen › Nod › „Desktop-App verbinden“, dasselbe im eigenen Nod-Schalter unter Benutzer › eigenes Konto (bei fremden Konten fehlt der Punkt). Dort: „Desktop-Zugang einschalten“, dann **Server-Adresse** (`https://nod-<id>.<Name>`, mit Port nur, wenn HTTPS nicht auf 443 läuft; der heutige Name des Nods im App-Proxy. Nod nimmt nur den Namen an, mit dem er zuletzt gestartet wurde: Ändert sich der Name des NAS oder die Domain, gilt die neue Adresse erst nach dem nächsten Start des Nods, wie bei der Fernansicht unten) und **Zugangsschlüssel** (verborgen bis „Anzeigen“, „Kopieren“), die Schritte in der App, der Download des Zertifikats der Zertifizierungsstelle (`ca.cer`) mit dem Weg in Windows („Vertrauenswürdige Stammzertifizierungsstellen“, danach Nod neu starten), die hosts-Zeile `<IP des NAS> nod-<id>.<Name>` für den Fall, dass Windows den Namen nicht findet, „Schlüssel erneuern“ und „Desktop-Zugang aus“ (beide mit Rückfrage). Routen: `GET/PUT /api/v1/nod/desktop`, `POST /api/v1/nod/desktop/renew` – nur das Konto selbst, nur Browsersitzung vom eigenen Ursprung.
+
+**Erreichbarkeit:** Nod antwortet nur unter seinem Namen; eine IP-Adresse geht nicht. Windows 11 löst `.local`-Namen meist selbst per mDNS auf (TitanOS veröffentlicht `nod-<id>.<Name>.local` über Avahi); sonst ein Eintrag im DNS des Routers oder in `C:\Windows\System32\drivers\etc\hosts`. Mit eigener Domain gilt deren DNS. Unterwegs nur über Tailscale/NetBird, und nur, wenn der Name dort auf das NAS zeigt.
+
+**Geprüft:**
+
+- Go-Tests: `appproxy.TestPersonalDesktopKey` (richtiger Schlüssel bei Seite, fetch und einfacher Anfrage mit Nods Token und ohne Brückenskript; falscher Schlüssel, Schlüssel eines anderen Nods, Nods eigenes Token von außen, gesperrtes Konto, abgeschalteter Zugang, alter Schlüssel nach Erneuern, Kyce-Namen abgelehnt; Pass geht vor; Sperre nach 5 Fehlversuchen nur für diese Adresse), `TestPersonalDesktopStreams` (Server-Sent Events und WebSocket mit Schlüssel, WebSocket mit falschem Schlüssel 401), `nod.TestDesktopAccess` (Schlüsselform wie Nods `serverToken`, gespeichert, an den Proxy gegeben, nie im Status oder in der Liste), `api.TestNodDesktopRoutes` (nur das eigene Konto; der Besitzer sieht Annas Schlüssel in keiner Nod-Route; API-Token abgelehnt).
+- UI: `scripts/test-ui-nod-desktop.mjs`, Rechner 1280 px und Handy 390 px, Deutsch und Englisch: Einschalten, Anzeigen, Erneuern und Ausschalten mit Rückfrage, Punkt nur beim eigenen Konto, nichts abgeschnitten oder über den Rand.
+- Ende-zu-Ende mit dem echten Nod-Server 0.10.13 (`NOD_E2E_ONLY=desktop scripts/test-nod-e2e.sh`, `api/nod_e2e_desktop_test.go`): Ergebnis vom 10.12.2026: TitanOS mit echtem App-Proxy auf Port 8443, Nod-Stapel (PostgreSQL und Server-Image aus `version.json`) per `docker compose`, Desktop-Zugang über die API als das Konto selbst eingeschaltet. Ein Go-Client kommt wie die Desktop-App über den Namen `nod-<id>.thor.local:8443` mit vertrauter Zertifizierungsstelle, ohne Pass, nur mit dem Schlüssel: `/api/session` 200 mit `user.id` und `settings.onboardingCompleted`, Nods Seite ohne Brückenskript, fetch mit Origin des Namens 200, `/api/events` streamt (`data: {"type":"refresh"}`); ohne Schlüssel, mit falschem, mit altem nach „Erneuern“ und bei abgeschaltetem Zugang abgelehnt, neuer Schlüssel nach „Erneuern“ und nach Aus/An angenommen. Danach öffnet echtes Chromium (1280 und 390 px) `https://nod-<id>.thor.local:8443/` ohne Anmeldung bei TitanOS und hängt den Schlüssel – wie das Fenster der Desktop-App – nur an Anfragen des Hauptrahmens: Nods Begrüßung erscheint, 65–66 Anfragen mit Schlüssel, alle 200, keine Anfrage ohne Schlüssel, keine Seitenfehler. Ein gesperrtes Konto ist nur im Go-Test geprüft (`TestPersonalDesktopKey`), nicht Ende-zu-Ende. Nur mit `NOD_E2E_ONLY=desktop` gelaufen; die Wege der Fernansicht und des Fensters im selben Skript sind nach dieser Änderung nicht erneut durchgespielt (ihr Code ist unverändert, nur in einen Block gefasst).
+
+**Nicht geprüft:** die echte Desktop-App unter Windows (sie läuft in der Entwicklungsumgebung nicht), mDNS-Auflösung unter Windows, das Installieren der Zertifizierungsstelle im Windows-Speicher, echte NAS-Hardware mit Port 443.
 
 ## Grenzen
 

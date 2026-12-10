@@ -38,6 +38,10 @@ func (s *Server) registerNod(mux *routeMux) {
 	}
 	mux.HandleFunc("GET /api/v1/nod/rights", person(s.handleNodRightsMine))
 	mux.HandleFunc("PUT /api/v1/nod/rights", person(s.handleNodRightsMine))
+	// Nod's desktop app (2.01, nod_desktop.go): the account itself only.
+	mux.HandleFunc("GET /api/v1/nod/desktop", person(s.handleNodDesktop))
+	mux.HandleFunc("PUT /api/v1/nod/desktop", person(s.handleNodDesktop))
+	mux.HandleFunc("POST /api/v1/nod/desktop/renew", person(s.handleNodDesktopRenew))
 }
 
 // wireNod hands the manager what only the server has: the API tokens of
