@@ -243,8 +243,12 @@ type Options struct {
 
 // Server answers all HTTP requests.
 type Server struct {
-	personal  personalRuntime
-	kyceAppSt kyceAppState
+	// nodModelClient and nodOllamaAddress serve the model check of Nod's
+	// enable dialog (nod.go); tests set their own.
+	nodModelClient   *http.Client
+	nodOllamaAddress func(ctx context.Context, container string) string
+	personal         personalRuntime
+	kyceAppSt        kyceAppState
 	// kyce is the built-in Kyce: stores, runs, approvals waited for.
 	kyce      kyceAgentState
 	opts      Options
@@ -337,11 +341,13 @@ type Server struct {
 // New returns the handler for all requests.
 func New(opts Options) *Server {
 	s := &Server{
-		opts:     opts,
-		sessions: opts.Sessions,
-		limiter:  auth.NewLimiter(),
-		prefs:    newPreferences(opts.Store),
-		tokens:   auth.NewTokens(opts.Store),
+		opts:             opts,
+		nodModelClient:   &http.Client{Timeout: 10 * time.Second},
+		nodOllamaAddress: nod.OllamaAddress,
+		sessions:         opts.Sessions,
+		limiter:          auth.NewLimiter(),
+		prefs:            newPreferences(opts.Store),
+		tokens:           auth.NewTokens(opts.Store),
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.devices = newDevices(opts, s.rateLimiter)

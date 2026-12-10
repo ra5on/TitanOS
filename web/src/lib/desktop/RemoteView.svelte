@@ -7,6 +7,7 @@
 	import Icon from '../components/Icon.svelte';
 	import { formatBytes } from '../format.ts';
 	import { t } from '../i18n/index.svelte.ts';
+	import OpenAsk from './OpenAsk.svelte';
 	import RemoteControls from './RemoteControls.svelte';
 	import { RemoteSession } from './remote-session.svelte.ts';
 
@@ -184,31 +185,7 @@
 		{/if}
 	</div>
 	{#if s.openAsk}
-		{@const host = new URL(s.openAsk).host}
-		<!-- 1.80: the app asks to open a page on this device (Nod's sign-in at
-		     Composio, Google …); opened only by this click (pop-up blockers). -->
-		<div
-			class="open-ask"
-			role="alertdialog"
-			aria-label={t('viewer.open.title', { app: title, host })}
-			data-open-ask
-		>
-			<p class="open-title">{t('viewer.open.title', { app: title, host })}</p>
-			<p class="muted small">{t('viewer.open.text')}</p>
-			<div class="open-actions">
-				<button
-					type="button"
-					class="btn btn-primary"
-					onclick={() => {
-						window.open(s.openAsk, '_blank', 'noopener,noreferrer');
-						s.openAsk = '';
-					}}>{t('viewer.open.open')}</button
-				>
-				<button type="button" class="btn" onclick={() => (s.openAsk = '')}
-					>{t('common.cancel')}</button
-				>
-			</div>
-		</div>
+		<OpenAsk url={s.openAsk} app={title} onclose={() => (s.openAsk = '')} />
 	{/if}
 </div>
 
@@ -342,37 +319,6 @@
 	}
 	.note.start {
 		gap: var(--space-2-5);
-	}
-	.open-ask {
-		position: absolute;
-		left: 50%;
-		bottom: calc(18px + env(safe-area-inset-bottom));
-		z-index: 4;
-		transform: translateX(-50%);
-		width: min(420px, calc(100% - 32px));
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-2);
-		padding: var(--space-3) var(--space-4);
-		border: 1px solid var(--border);
-		border-radius: 14px;
-		background: var(--surface);
-		color: var(--text);
-		box-shadow: var(--shadow-menu);
-	}
-	.open-title {
-		margin: 0;
-		font-weight: 600;
-		overflow-wrap: anywhere;
-	}
-	.open-ask .muted {
-		margin: 0;
-	}
-	.open-actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-2);
-		justify-content: flex-end;
 	}
 	.note.start h3 {
 		margin: var(--space-1-5) 0 0;

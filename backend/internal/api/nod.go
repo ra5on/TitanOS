@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/nod"
 )
@@ -21,6 +22,8 @@ func (s *Server) registerNod(mux *routeMux) {
 	mux.HandleFunc("POST /api/v1/nod/channel/check", s.requireAdmin(s.handleNodChannelCheck))
 	mux.HandleFunc("POST /api/v1/nod/channel/install", s.requireAdmin(s.handleNodChannelInstall))
 	mux.HandleFunc("PUT /api/v1/nod/channel", s.requireAdmin(s.handleNodChannelSet))
+	// The model check of the enable dialog (nod/modelcheck.go).
+	mux.HandleFunc("POST /api/v1/nod/model-check", s.requireAdmin(s.handleNodModelCheck))
 	mux.HandleFunc("GET /api/v1/users/{name}/nod", s.requireAdmin(s.handleUserNod))
 	mux.HandleFunc("PUT /api/v1/users/{name}/nod", s.requireAdmin(s.handleUserNodSet))
 	mux.HandleFunc("POST /api/v1/users/{name}/nod/retry", s.requireAdmin(s.handleUserNodRetry))
@@ -169,6 +172,51 @@ func (s *Server) handleNodUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.handleNod(w, r)
+}
+
+// handleNodModelCheck asks the chosen Ollama server about the model:
+// tools and context ({kind: ollama|url, url, model}).
+func (s *Server) handleNodModelCheck(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind  string `json:"kind"`
+		URL   string `json:"url"`
+		Model string `json:"model"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Model = strings.TrimSpace(in.Model)
+	if in.Model == "" || len(in.Model) > 200 || strings.ContainsAny(in.Model, " \t\n") {
+		writeError(w, http.StatusBadRequest, "nod_model", "invalid model name")
+		return
+	}
+	var base string
+	switch in.Kind {
+	case "url":
+		b, err := nod.OllamaBase(in.URL)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "nod_model", "invalid address of the model server")
+			return
+		}
+		base = b
+	case "ollama":
+		if s.opts.Nod == nil {
+			writeError(w, http.StatusNotFound, "nod_unavailable", "Nod is not available")
+			return
+		}
+		_, host, ok := s.opts.Nod.Engine.Ollama(r.Context())
+		if ok {
+			base = s.nodOllamaAddress(r.Context(), host)
+		}
+		if base == "" {
+			writeJSON(w, http.StatusOK, nod.ModelCheck{Model: in.Model, Need: nod.NeedContext, Error: "the Ollama app does not run"})
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "nod_model", "kind must be ollama or url")
+		return
+	}
+	writeJSON(w, http.StatusOK, nod.CheckModel(r.Context(), s.nodModelClient, base, in.Model))
 }
 
 func (s *Server) handleNodChannelCheck(w http.ResponseWriter, r *http.Request) {

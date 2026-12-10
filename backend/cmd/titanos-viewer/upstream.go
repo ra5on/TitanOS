@@ -83,10 +83,38 @@ const (
 // Nod still sees a browser (no settings, no local runtime).
 const shimScript = `(() => {
   if (window.nodDesktop) return;
-  window.nodDesktop = {
-    openExternal: (url) =>
-      fetch('` + openPath + `', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: String(url) }).then(() => undefined),
+  const send = (address) =>
+    fetch('` + openPath + `', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: String(address) }).then(() => undefined);
+  // 1.98: what leaves Nod goes to the browser of the account, never to the
+  // view's own browser, whose policy allows only Nod: links to other
+  // sites (also in a new tab) and windows Nod opens.
+  const outside = (address) => {
+    try {
+      const u = new URL(String(address), location.href);
+      return (u.protocol === 'https:' || u.protocol === 'http:') && u.origin !== location.origin ? u.href : '';
+    } catch {
+      return '';
+    }
   };
+  window.nodDesktop = { openExternal: send };
+  const nativeOpen = window.open.bind(window);
+  window.open = (address, ...rest) => {
+    const href = address === undefined ? '' : outside(address);
+    if (href) {
+      send(href);
+      return null;
+    }
+    return nativeOpen(address, ...rest);
+  };
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button > 1) return;
+    const a = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!a || a.hasAttribute('download')) return;
+    const href = outside(a.href);
+    if (!href) return;
+    event.preventDefault();
+    send(href);
+  }, true);
 })();
 `
 

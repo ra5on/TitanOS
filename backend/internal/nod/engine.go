@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os/exec"
 	"strings"
 	"time"
@@ -130,4 +131,35 @@ func parseSize(s string) int64 {
 		}
 	}
 	return 0
+}
+
+// OllamaAddress is the address of the Ollama app's container in its
+// network, for titand's model check (modelcheck.go); "" if not found.
+func OllamaAddress(ctx context.Context, container string) string {
+	if !validContainer(container) {
+		return ""
+	}
+	out, err := command(ctx, 15*time.Second, "docker", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container)
+	if err != nil {
+		return ""
+	}
+	for ip := range strings.FieldsSeq(string(out)) {
+		if addr, err := netip.ParseAddr(ip); err == nil {
+			return "http://" + netip.AddrPortFrom(addr, 11434).String()
+		}
+	}
+	return ""
+}
+
+// validContainer: a Docker container name, nothing else on the command line.
+func validContainer(name string) bool {
+	if name == "" || len(name) > 128 || name[0] == '-' {
+		return false
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '.' || r == '-') {
+			return false
+		}
+	}
+	return true
 }

@@ -100,6 +100,10 @@ func (m *Manager) Handler(next http.Handler) http.Handler {
 			if !m.personalGate(w, r, gateApp(key)) {
 				return
 			}
+			if !p.Strict && r.URL.Path == PersonalDesktopPath {
+				servePersonalDesktop(w)
+				return
+			}
 			r.Header.Set("Authorization", "Bearer "+p.Bearer)
 		} else if !m.gate(w, r, gateApp(key)) {
 			return
@@ -260,7 +264,15 @@ func ownAddress(addr netip.Addr) bool {
 	return false
 }
 
-func (m *Manager) newProxy(app string, route Route) *httputil.ReverseProxy {
+// desktopBridge tells whether the pages of a name get the bridge for links
+// (desktop.go): the names of an account's Nod.
+func (m *Manager) desktopBridge(key string) bool {
+	p, ok := m.personalFor(gateApp(key))
+	return ok && !p.Strict
+}
+
+func (m *Manager) newProxy(key string, route Route) *httputil.ReverseProxy {
+	app := key
 	scheme := route.Scheme
 	if scheme == "" {
 		scheme = "http"
@@ -285,11 +297,18 @@ func (m *Manager) newProxy(app string, route Route) *httputil.ReverseProxy {
 				pr.Out.Header.Set("X-Real-Ip", addr.String())
 			}
 			stripSessionCookies(pr.Out.Header)
+			if m.desktopBridge(key) && pageLoad(pr.In) {
+				// Uncompressed pages, so the bridge can go into them.
+				pr.Out.Header.Del("Accept-Encoding")
+			}
 		},
 		ModifyResponse: func(res *http.Response) error {
 			dropSessionSetCookies(res.Header)
 			// Only the web UI of TitanOS may frame the app (desktop windows).
 			rewriteFrameHeaders(res.Header, m.frameOrigins())
+			if m.desktopBridge(key) {
+				return injectPersonalDesktop(res)
+			}
 			return nil
 		},
 		Transport: m.transportFor(route),
