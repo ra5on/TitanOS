@@ -66,7 +66,9 @@ func TestNodDesktopPort(t *testing.T) {
 		}
 		return "", false
 	}
-	f.m.PersonalMCP = func(http.ResponseWriter, *http.Request, string) { t.Error("the MCP of TitanOS answered on the desktop port") }
+	f.m.PersonalMCP = func(http.ResponseWriter, *http.Request, string) {
+		t.Error("the MCP of TitanOS answered on the desktop port")
+	}
 	var seen []string
 	annaPort := nodAccess(t, "nod-a1b2.nas.local", "secret-of-anna", &seen)
 	alexPort := nodAccess(t, "nod-c3d4.nas.local", "secret-of-alex", &seen)
