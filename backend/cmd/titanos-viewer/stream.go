@@ -103,8 +103,8 @@ func (c *client) runCapture(w, h, fps int, detect bool) {
 // onFrame handles one captured frame (capture goroutine).
 func (c *client) onFrame(t *tileStream, w int, frame []byte) {
 	now := time.Now()
-	changed, share := t.grid.diff(frame, now)
-	if t.sw.update(share, now) {
+	changed, area := t.grid.diffArea(frame, now)
+	if t.sw.update(float64(area)/float64(t.grid.w*t.grid.h), area, now) {
 		video := t.sw.video
 		select {
 		case c.ctrl <- ctrlEvent{video: &video}:

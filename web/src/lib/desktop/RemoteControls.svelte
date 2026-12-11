@@ -82,6 +82,13 @@
 
 {#snippet clipboardPanel()}
 	<div class="clip">
+		<button type="button" class="btn" disabled={!s.live} onclick={s.pasteDevice}
+			><Icon name="paste" size={15} />{t('viewer.paste')}</button
+		>
+		<p class="muted small">{t(s.pasteDenied ? 'viewer.pasteDenied' : 'viewer.pasteHint')}</p>
+	</div>
+	<hr />
+	<div class="clip">
 		<b>{t('viewer.clipboardRemote')}</b>
 		{#if s.remoteClip}
 			<pre class="remote-clip">{s.remoteClip}</pre>
@@ -186,6 +193,14 @@
 					></span>{/if}</button
 			>
 		{/if}
+		<button
+			type="button"
+			class="icon-btn big"
+			onclick={s.pasteDevice}
+			disabled={!s.live}
+			aria-label={t('viewer.paste')}
+			title={t('viewer.paste')}><Icon name="paste" size={19} /></button
+		>
 		<button
 			type="button"
 			class="icon-btn big"

@@ -14,8 +14,14 @@ import {
 	isHalfKey,
 	macOptionChar,
 	fitText,
+	isCopy,
 	isPaste,
 	keyMessage,
+	macCommand,
+	COPY_CLICK_WAIT,
+	COPY_KEY_WAIT,
+	type KeyLike,
+	type KeyMessage,
 	mapPoint,
 	MSG_AUDIO,
 	MSG_TILE,
@@ -186,6 +192,7 @@ export class RemoteSession extends RemoteMedia {
 			case 'clipboard':
 				this.remoteClip = msg.text;
 				this.copied = false;
+				this.onRemoteCopy(msg.text);
 				break;
 			case 'download':
 				this.downloads = [{ id: msg.id, name: msg.name, size: msg.size }, ...this.downloads].slice(
@@ -292,6 +299,7 @@ export class RemoteSession extends RemoteMedia {
 		}
 		event.preventDefault();
 		this.canvas?.setPointerCapture(event.pointerId);
+		if (event.button === 2) void this.syncForMenu();
 		const p = this.point(event);
 		if (p) this.mouse(p.x, p.y, event.buttons);
 	};
@@ -332,6 +340,8 @@ export class RemoteSession extends RemoteMedia {
 					this.mouse(p.x, p.y, 0, true);
 					this.mouse(p.x, p.y, 1);
 					this.mouse(p.x, p.y, 0);
+					// 2.02: a copy button of the app (Nod) copies on the NAS.
+					this.armCopy(COPY_CLICK_WAIT);
 				}
 			}
 			if (!this.touches.size) this.gesture = 'none';
@@ -340,6 +350,8 @@ export class RemoteSession extends RemoteMedia {
 		if (!this.live) return;
 		const p = this.point(event);
 		if (p) this.mouse(p.x, p.y, event.buttons);
+		// 2.02: a copy button of the app (Nod) copies on the NAS.
+		if (event.button === 0) this.armCopy(COPY_CLICK_WAIT);
 	};
 
 	wheel = (event: WheelEvent) => {
@@ -371,13 +383,18 @@ export class RemoteSession extends RemoteMedia {
 		if (isHalfKey(event)) return;
 		this.held.add(event.code);
 		this.send(this.remoteKey(event, true));
+		// 2.02: what Ctrl/⌘ + C or X copies on the NAS lands on this device.
+		if (isCopy(event)) this.armCopy(COPY_KEY_WAIT);
 	};
 
 	mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 	/** A key as the NAS gets it; Option characters of a Mac go without Alt. */
-	remoteKey = (event: KeyboardEvent, down: boolean) => {
+	remoteKey = (event: KeyLike, down: boolean) => {
 		const msg = keyMessage(event, down);
 		if (macOptionChar(event, this.mac)) msg.mods.alt = false;
+		// 2.02: ⌘ on a Mac is Ctrl in the browser on the NAS (Linux): ⌘ + C,
+		// V, X, A, Z there were Super + C … and did nothing.
+		if (this.mac) macCommand(msg);
 		return msg;
 	};
 
@@ -393,8 +410,8 @@ export class RemoteSession extends RemoteMedia {
 		this.pasteKey = null;
 		clearTimeout(this.pasteTimer);
 		if (!event) return;
-		this.send(keyMessage(event, true));
-		this.send(keyMessage(event, false));
+		this.send(this.remoteKey(event, true));
+		this.send(this.remoteKey(event, false));
 	};
 
 	paste = (event: ClipboardEvent) => {
@@ -408,14 +425,16 @@ export class RemoteSession extends RemoteMedia {
 	/** Lets go of held keys and buttons, so nothing stays pressed on the NAS (e.g. Alt after Alt + Q). */
 	releaseInput = (sendUp = true) => {
 		if (sendUp)
-			for (const code of this.held)
-				this.send({
+			for (const code of this.held) {
+				const up: KeyMessage = {
 					t: 'key',
 					code,
 					key: '',
 					down: false,
 					mods: { shift: false, ctrl: false, alt: false, meta: false },
-				});
+				};
+				this.send(this.mac ? macCommand(up) : up);
+			}
 		this.held.clear();
 		if (sendUp && this.lastMouse.buttons) this.mouse(this.lastMouse.x, this.lastMouse.y, 0);
 		else this.lastMouse.buttons = 0;
@@ -434,7 +453,130 @@ export class RemoteSession extends RemoteMedia {
 		event.preventDefault();
 		if (!this.clipDraft) return;
 		this.send(fitText('clipboard', this.clipDraft));
+		// 2.02: straight into the app's field, not only its clipboard.
+		this.pressCtrlV();
 		this.clipSent = true;
+	};
+
+	// ---- 2.02: this device's clipboard (owner: "Ich kann in Nod nicht
+	// kopieren und nicht einfügen") ----
+
+	/** Resolves the pending write to this device's clipboard (armCopy). */
+	copyWait: ((text: string) => void) | null = null;
+	/** Until when an answer may still go to this device's clipboard (writeText). */
+	copyUntil = 0;
+
+	/**
+	 * After a copy key or a click (a gesture of the person), the next
+	 * clipboard of the NAS within `ms` goes onto this device's clipboard.
+	 * Safari and Chrome take a write whose text comes later (ClipboardItem
+	 * with a promise, started in the gesture); elsewhere writeText follows
+	 * when the text is there.
+	 */
+	armCopy = (ms: number) => {
+		this.copyUntil = Date.now() + ms;
+		this.copyWait = null;
+		if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return;
+		let resolve: (text: string) => void = () => {};
+		const text = new Promise<string>((ok, fail) => {
+			resolve = ok;
+			setTimeout(() => fail(new Error('nothing copied')), ms);
+		});
+		const mine = (t: string) => resolve(t);
+		this.copyWait = mine;
+		const blob = text.then((t) => new Blob([t], { type: 'text/plain' }));
+		// Nothing copied is no error of the page (also when the write is refused early).
+		blob.catch(() => {});
+		try {
+			navigator.clipboard
+				.write([new ClipboardItem({ 'text/plain': blob })])
+				.then(() => (this.copied = true))
+				.catch(() => {
+					// Refused before the text came (e.g. no promise in
+					// ClipboardItem): writeText takes over in onRemoteCopy.
+					if (this.copyWait === mine) this.copyWait = null;
+				});
+		} catch {
+			this.copyWait = null;
+		}
+		text
+			.catch(() => {})
+			.finally(() => {
+				if (this.copyWait === mine) this.copyWait = null;
+			});
+	};
+
+	/** A clipboard of the NAS arrived: onto this device's, if the person just copied. */
+	onRemoteCopy = (text: string) => {
+		if (this.copyWait) {
+			this.copyWait(text);
+			this.copyWait = null;
+			return;
+		}
+		if (Date.now() > this.copyUntil || !text) return;
+		navigator.clipboard
+			?.writeText(text)
+			.then(() => (this.copied = true))
+			.catch(() => {});
+	};
+
+	/** Ctrl + V on the NAS: the agent presses only keys it is sent, Ctrl too. */
+	pressCtrlV = () => {
+		const ctrl = {
+			code: 'ControlLeft',
+			key: 'Control',
+			shiftKey: false,
+			ctrlKey: true,
+			altKey: false,
+			metaKey: false,
+		};
+		const v = { ...ctrl, code: 'KeyV', key: 'v' };
+		this.send(keyMessage(ctrl, true));
+		this.send(keyMessage(v, true));
+		this.send(keyMessage(v, false));
+		this.send(keyMessage({ ...ctrl, ctrlKey: false }, false));
+	};
+
+	/** The paste button (phone bar, menus): this device's clipboard into the app. */
+	pasteDenied = $state(false);
+	pasteDevice = async () => {
+		if (!this.live) return;
+		this.pasteDenied = false;
+		let text = '';
+		try {
+			text = (await navigator.clipboard?.readText()) ?? '';
+		} catch {
+			// No permission (or Firefox's own paste button was not chosen):
+			// the field of the clipboard panel still works.
+			this.pasteDenied = true;
+			return;
+		}
+		if (!text) return;
+		this.send(fitText('clipboard', text));
+		this.pressCtrlV();
+		this.canvas?.focus({ preventScroll: true });
+	};
+
+	/**
+	 * Before a right click (the NAS browser's own menu with "Paste"): this
+	 * device's clipboard goes over, if the browser already allows reading it
+	 * (it never asks here; the paste button asks once).
+	 */
+	lastSynced = '';
+	syncForMenu = async () => {
+		try {
+			const state = await navigator.permissions?.query({
+				name: 'clipboard-read' as PermissionName,
+			});
+			if (state?.state !== 'granted') return;
+			const text = await navigator.clipboard.readText();
+			if (text && text !== this.lastSynced) {
+				this.lastSynced = text;
+				this.send(fitText('clipboard', text));
+			}
+		} catch {
+			// Firefox and Safari do not know this permission: their paste button.
+		}
 	};
 
 	// The phone's keyboard types into a hidden field; its input goes over as text and keys.
@@ -516,15 +658,8 @@ export class RemoteSession extends RemoteMedia {
 		toggleMute: this.toggleMute,
 		fullscreen: () => void this.screen?.requestFullscreen?.().catch(() => {}),
 		remoteClip: () => this.remoteClip,
-		/** Sends the text on this computer's clipboard to the app. */
-		clipSend: async () => {
-			try {
-				const text = await navigator.clipboard.readText();
-				if (text) this.send(fitText('clipboard', text));
-			} catch {
-				// No permission: the ⋯ menu's clipboard field still works.
-			}
-		},
+		/** Pastes the text on this computer's clipboard into the app (2.02: with Ctrl + V). */
+		clipSend: this.pasteDevice,
 		/** Puts the app's clipboard onto this computer's. */
 		clipGet: this.copyRemote,
 		/** Files the app offered for download (Ablage › Heruntergeladen ›). */

@@ -305,7 +305,34 @@ export function isPaste(e: KeyLike): boolean {
 	return (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyV';
 }
 
+/** 2.02: Ctrl/⌘ + C or X, Ctrl + Insert: copies in the app on the NAS. */
+export function isCopy(e: KeyLike): boolean {
+	if (e.altKey) return false;
+	if (e.code === 'KeyC' || e.code === 'KeyX') return e.ctrlKey || e.metaKey;
+	return e.code === 'Insert' && e.ctrlKey;
+}
+
+/** How long a copy key or a click waits for the NAS clipboard (ms). */
+export const COPY_KEY_WAIT = 2500;
+export const COPY_CLICK_WAIT = 2500;
+
 export type KeyMessage = { t: 'key'; code: string; key: string; down: boolean; mods: Mods };
+
+/**
+ * 2.02: ⌘ of a Mac as Ctrl for the browser on the NAS (Linux knows ⌘ + C,
+ * V, X, A, Z only as Ctrl): the key itself and the modifier of others.
+ */
+export function macCommand(msg: KeyMessage): KeyMessage {
+	if (msg.code === 'MetaLeft' || msg.code === 'MetaRight') {
+		msg.code = msg.code === 'MetaLeft' ? 'ControlLeft' : 'ControlRight';
+		msg.key = 'Control';
+	}
+	if (msg.mods.meta) {
+		msg.mods.meta = false;
+		msg.mods.ctrl = true;
+	}
+	return msg;
+}
 
 /**
  * A key for the viewer. Both fields always go along; the viewer types
