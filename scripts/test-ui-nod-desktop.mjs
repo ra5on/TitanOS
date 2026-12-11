@@ -3,7 +3,9 @@
 // isolated API data only (nothing reaches a NAS):
 //   1. Einstellungen › Nod: off by default; switching on shows the server
 //      address and the key (hidden until "Anzeigen"), the steps, the
-//      certificate download and the hosts line with the real name; "Schlüssel
+//      certificate download; 2.02: the address of the desktop port
+//      (https://<IP>:8753) first, the certutil line to copy, more addresses
+//      (Tailscale, the tailnet name without certificate) below; "Schlüssel
 //      erneuern" and "Desktop-Zugang aus" ask first and send the request;
 //   2. Benutzer › own account › Eigener Nod: the same item; another account's
 //      Nod switch has none (the key is the account's own);
@@ -28,13 +30,19 @@ const views = [
   ["phone", 390, true],
 ];
 const text = {
-  de: { enable: "Desktop-Zugang einschalten", show: "Anzeigen", renew: "Schlüssel erneuern", off: "Desktop-Zugang aus", title: "Desktop-App verbinden", cert: "Zertifikat herunterladen (Windows)", user: "Eigener Nod" },
-  en: { enable: "Turn desktop access on", show: "Show", renew: "Renew key", off: "Turn desktop access off", title: "Connect the desktop app", cert: "Download certificate (Windows)", user: "Own Nod" },
+  de: { enable: "Desktop-Zugang einschalten", show: "Anzeigen", renew: "Schlüssel erneuern", off: "Desktop-Zugang aus", title: "Desktop-App verbinden", cert: "ca.cer herunterladen", more: "Weitere Adressen", user: "Eigener Nod" },
+  en: { enable: "Turn desktop access on", show: "Show", renew: "Renew key", off: "Turn desktop access off", title: "Connect the desktop app", cert: "Download ca.cer", more: "More addresses", user: "Own Nod" },
 };
 const host = "nod-3f9a1c7be2.titan-test-mit-langem-namen.local";
-const off = { nod: true, enabled: false, address: "https://" + host, host, local: true, ip: "192.168.1.20", ca: true };
+const ipURL = "https://192.168.1.20:8753";
+const addresses = [
+  { url: ipURL, kind: "ip", trusted: false },
+  { url: "https://100.101.102.103:8753", kind: "tailscale", trusted: false },
+  { url: "https://titan-test-mit-langem-namen.tail1a2b3c.ts.net:8753", kind: "tailnet", trusted: true },
+];
+const off = { nod: true, enabled: false, address: "https://" + host, host, local: true, ip: "192.168.1.20", ca: true, port: 8753, portOpen: false, addresses };
 const keys = ["k7Qe_3bXr9LmT2vY8pW1sZ4nH6cJ0dF5gA-uR2iO8eK", "N2mB5vC8xZ1lK4jH7gF0dS3aP6oI9uY2tR5eW8qE1rT"];
-const on = (n) => ({ ...off, enabled: true, key: keys[n], since: "2026-12-10T20:00:00Z" });
+const on = (n) => ({ ...off, enabled: true, portOpen: true, key: keys[n], since: "2026-12-10T20:00:00Z" });
 const areas = [{ id: "files", write: true, ceiling: "write", actions: [{ id: "read", choice: "auto" }] }];
 const nodInfo = {
   available: true, ready: true, version: "0.10.13", mcp: true, docker: true, proxy: true,
@@ -93,13 +101,18 @@ for (const lang of ["de", "en"]) {
     assert.equal(await part.locator("[data-nod-key]").count(), 0, `${lang} ${label}: no key while off`);
     await part.getByRole("button", { name: T.enable }).click();
     await part.locator("[data-nod-address]").waitFor();
-    assert.equal(await part.locator("[data-nod-address]").innerText(), "https://" + host);
+    assert.equal(await part.locator("[data-nod-address]").innerText(), ipURL);
     // Hidden until "Anzeigen".
     assert.equal(await part.locator("[data-nod-key]").count(), 0, `${lang} ${label}: key hidden at first`);
     await part.getByRole("button", { name: T.show, exact: true }).click();
     assert.equal(await part.locator("[data-nod-key]").innerText(), keys[0]);
-    assert.equal((await part.locator("[data-nod-hosts]").innerText()).trim(), "192.168.1.20 " + host);
+    assert.equal(await part.locator("[data-nod-hosts]").count(), 0, `${lang} ${label}: no hosts line any more`);
     assert.match(await part.getByRole("link", { name: T.cert }).getAttribute("href"), /\/api\/v1\/certs\/ca\.cer$/);
+    assert.equal(await part.locator("[data-nod-command]").innerText(), 'certutil -user -addstore Root "%USERPROFILE%\\Downloads\\ca.cer"');
+    const more = await part.locator("[data-nod-more]").innerText();
+    for (const a of addresses.slice(1)) assert.ok(more.includes(a.url), `${lang} ${label}: ${a.url} listed`);
+    assert.ok(more.includes(lang === "de" ? "ohne Zertifikat" : "no certificate needed"), `${lang} ${label}: trusted name marked`);
+    await page.getByText(T.more).first().waitFor();
     await noClipping(page, "[data-nod-desktop]", `${lang} ${label} settings`);
     await page.screenshot({ path: `${out}/${lang}-${label}-settings-on.png`, fullPage: true });
     // Renew: asks first, then a new key.
