@@ -14,6 +14,15 @@
 	import { actionLevel, nodAreas, type Choice, type NodArea } from './nod.ts';
 
 	let { name }: { name: string } = $props();
+	// Opened by the link of Einstellungen › Nod: in view once loaded.
+	let wanted = page.url.searchParams.get('nod') === 'rights',
+		box = $state<HTMLElement>();
+	$effect(() => {
+		if (wanted && areas && box) {
+			wanted = false;
+			box.scrollIntoView({ block: 'start' });
+		}
+	});
 	let areas = $state<NodArea[] | null>(null),
 		error = $state(''),
 		busy = $state(false),
@@ -51,6 +60,7 @@
 </script>
 
 {#if areas}
+	<div class="nod-rights-at" bind:this={box}></div>
 	<Expander icon="shield" title={t('nod198.rights.title')} {summary} bind:open>
 		<div class="nod-rights" data-nod-rights>
 			<p class="muted small">{t('nod203.edit.hint')}</p>
@@ -61,6 +71,11 @@
 {/if}
 
 <style>
+	/* Where the link of Einstellungen › Nod scrolls to: the row's title,
+	   below the page's sticky head. */
+	.nod-rights-at {
+		scroll-margin-top: 96px;
+	}
 	.nod-rights {
 		display: grid;
 		gap: var(--space-3);

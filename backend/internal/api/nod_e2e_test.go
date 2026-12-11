@@ -45,6 +45,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
 	"github.com/ra5on/TitanOS/backend/internal/nod"
+	"github.com/ra5on/TitanOS/backend/internal/pim/store"
 	"github.com/ra5on/TitanOS/backend/internal/viewer"
 	"github.com/ra5on/TitanOS/backend/internal/viewer/proto"
 )
@@ -200,8 +201,24 @@ func TestNodE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts.setup() // the owner alex
+	// 2.03: NOD_E2E_ONLY=rights – a model of the test and a calendar
+	// (nod_e2e_rights_test.go); TitanOS waits 3 s per call, so the model
+	// has to call again while the person has not confirmed.
+	rightsMode := os.Getenv("NOD_E2E_ONLY") == "rights"
+	model := map[string]string{"kind": "later"}
+	var fake *e2eModel
+	var pim *store.Store
+	if rightsMode {
+		var url string
+		fake, url = e2eStartModel(t, dir, listen[len(listen)-1])
+		model = map[string]string{"kind": "url", "url": url, "model": e2eModelID}
+		pim = e2eRightsPIM(t, ts)
+		wait := nodApprovalWait
+		nodApprovalWait = 3 * time.Second
+		t.Cleanup(func() { nodApprovalWait = wait })
+	}
 	// As the dialog in the user management does: MCP server on with it.
-	if res, body := ts.request("PUT", "/api/v1/users/alex/nod", map[string]any{"enabled": true, "model": map[string]string{"kind": "later"}, "enableMCP": true}); res.StatusCode != http.StatusOK {
+	if res, body := ts.request("PUT", "/api/v1/users/alex/nod", map[string]any{"enabled": true, "model": model, "enableMCP": true}); res.StatusCode != http.StatusOK {
 		t.Fatalf("switch on: %d %s", res.StatusCode, body)
 	}
 	t.Cleanup(func() {
@@ -245,6 +262,9 @@ func TestNodE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("serving %s (Nod %s at %s); touch %s to stop", ui, st.Version, routes.URL(st.App), filepath.Join(dir, "stop"))
+	if rightsMode {
+		e2eRights(t, ts, fake, pim, desktopIP, desktopKey, caPEM, dir)
+	}
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "stop")); err == nil {
 			return
