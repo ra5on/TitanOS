@@ -150,10 +150,16 @@
 		max-width: 60%;
 	}
 	.chev {
+		display: inline-flex;
+		flex: none;
 		color: var(--muted);
 		transition: transform 0.15s;
 	}
-	.open .chev {
+	/* 2.03 (owner 11.12.2026: "die Pfeile … bleiben so stehen"): only the
+	   chevron of this row turns. ".open .chev" also turned the chevrons of
+	   every group nested in an open group (Rechte von Nod inside the
+	   account's apps), so they stood turned whether open or closed. */
+	.open > .head > .chev {
 		transform: rotate(180deg);
 	}
 	.body {

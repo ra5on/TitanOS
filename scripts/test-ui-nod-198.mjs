@@ -1,9 +1,9 @@
 // 1.98 (owner 10.12.2026): Nod per account in the web UI, on a desktop and
 // on a phone, with isolated API data only (nothing reaches a NAS):
-//   1. Benutzer › Konto › Eigener Nod: "Rechte von Nod" (ceilings), the line
+//   1. Benutzer › Konto › Eigener Nod: "Rechte von Nod" (2.03: the one set), the line
 //      "Nod x verfügbar" with "Auf Nod x aktualisieren" (also in the App-Center), and the model check of the
 //      enable dialog with the hint OLLAMA_CONTEXT_LENGTH=65536;
-//   2. Einstellungen › Nod: the person's choice reaches the NAS;
+//   2. Einstellungen › Nod: 2.03 a link "Rechte bearbeiten" for owners, nothing saved there;
 //   3. the approval card in every view: Erlauben and Ablehnen send the
 //      decision, the link of the notification (/?approval=<id>) shows it;
 //   4. Kyce is hidden (desktop, settings);
@@ -96,8 +96,8 @@ for (const [label, width, phone] of views) {
   await rights.getByRole("radiogroup", { name: "Docker (Apps und Container): Ändern" }).getByRole("radio", { name: "Nie" }).click().catch(async (e) => { await page.screenshot({ path: `${out}/${label}-rights-fail.png`, fullPage: true }); throw e; });
   await page.waitForTimeout(300);
   assert.equal(sent.rights.length, 1, label + ": rights saved");
-  assert.equal(sent.rights[0].max["docker:write"], "never", label + ": docker ceiling");
-  assert.equal(sent.rights[0].max["files:read"], "auto", label + ": other ceilings kept");
+  assert.equal(sent.rights[0].rights["docker:write"], "never", label + ": docker never");
+  assert.equal(sent.rights[0].rights["files:read"], "auto", label + ": others kept");
   // Channel: "Nod 0.10.12 verfügbar", install.
   const line = page.locator("[data-nod-channel]").first();
   await line.getByText("Nod 0.10.12 verfügbar").waitFor();
@@ -156,7 +156,7 @@ for (const [label, width, phone] of views) {
   await page.close();
 }
 
-// 2. Einstellungen › Nod: the person's choice.
+// 2. Einstellungen › Nod: only a link to the one set of rights.
 for (const [label, width, phone] of views) {
   const { page } = await create("owner", "graphit", width, "de", phone ? phoneOpts(width) : {});
   const put = [];
@@ -167,11 +167,9 @@ for (const [label, width, phone] of views) {
   await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
   await page.goto(base + "/settings/nod");
   await page.getByRole("heading", { name: "Rechte deines Nod" }).waitFor();
-  await page.getByRole("radiogroup", { name: "Mail: Senden" }).getByRole("radio", { name: "Nie" }).click();
-  await page.waitForTimeout(300);
-  assert.equal(put.length, 1, label + ": choice saved");
-  assert.equal(put[0].choices["mail:send"], "never");
-  assert.equal(put[0].choices["mail:read"], "auto");
+  assert.equal(await page.getByRole("link", { name: "Rechte bearbeiten" }).getAttribute("href"), "/users?account=alex&nod=rights");
+  assert.equal(await page.locator("[data-nod-mine]").getByRole("radiogroup").count(), 0, label + ": no second place to edit");
+  assert.equal(put.length, 0, label + ": nothing saved here");
   await page.getByText("Nod 0.10.12 verfügbar").waitFor();
   await page.screenshot({ path: `${out}/${label}-settings-nod.png`, fullPage: true });
   await page.close();
