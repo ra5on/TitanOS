@@ -1,3 +1,5 @@
+<a href="https://ko-fi.com/B7G22C734L"><img align="right" src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Auf Ko-fi unterstützen"></a>
+
 <p align="center"><img src="docs/readme/hero.svg" alt="TitanOS – Deine Daten. Deine Apps. Dein Server." width="100%"></p>
 
 <p align="center">
@@ -8,7 +10,8 @@
   <a href="#installation">Installation</a> ·
   <a href="#funktionen">Funktionen</a> ·
   <a href="#dokumentation">Dokumentation</a> ·
-  <a href="LICENSE.md">Fair Source</a>
+  <a href="LICENSE.md">Fair Source</a> ·
+  <a href="#unterstützung">Unterstützen</a>
 </p>
 
 <br>
@@ -85,7 +88,7 @@ Alles im Einzelnen – zum Aufklappen.
 <details>
 <summary><b>Arbeitsplatz, Fenster und Dock</b></summary>
 
-- **Jeder Bereich ein Programm:** Dateien, Freigaben, Speicher, Docker, Virtuelle Maschinen, Systemcontainer, App-Center, Sicherung, NVR, Kalender, Kontakte, Monitor, Protokolle, Aufgabenplaner, Terminal, Benutzer, Sicherheit, Mein Konto und Systemsteuerung öffnen als eigene Fenster, Kyce und Mail ebenfalls, sobald sie für das Konto installiert bzw. freigegeben sind. Jedes Fenster hat links seine Seitenleiste mit den Seiten des Programms. In schmalen Fenstern klappt sie von selbst zu ihren Symbolen ein. Die Titelleiste nennt Programm und Seite, die Aktionen stehen in einer Werkzeugleiste darunter.
+- **Jeder Bereich ein Programm:** Dateien, Freigaben, Speicher, Docker, Virtuelle Maschinen, Systemcontainer, App-Center, Sicherung, NVR, Kalender, Kontakte, Monitor, Protokolle, Aufgabenplaner, Terminal, Benutzer, Sicherheit, Mein Konto und Systemsteuerung öffnen als eigene Fenster, Mail und Nod ebenfalls, sobald sie für das Konto freigegeben bzw. eingerichtet sind. Jedes Fenster hat links seine Seitenleiste mit den Seiten des Programms. In schmalen Fenstern klappt sie von selbst zu ihren Symbolen ein. Die Titelleiste nennt Programm und Seite, die Aktionen stehen in einer Werkzeugleiste darunter.
 - **Aufbau wie im Explorer von Windows 11:** Einstellungen stehen als Zeilen unter einer schlichten Überschrift, mit Symbol, Name, Erklärung und dem Wert rechts. Was Unterpunkte hat, klappt in der Zeile auf und zeigt auch zugeklappt seinen Stand. Listen haben unten eine Statusleiste mit den Kennzahlen.
 - **Fenster wie am PC:** frei verschieben, an allen Kanten und Ecken vergrößern, an den Rand ziehen für die halbe Seite, nach oben für Vollbild, in die Ecke für ein Viertel – mit Vorschau. Knöpfe rechts: in eigenem Tab öffnen, minimieren, maximieren, schließen. Fensterwechsler und Tastenkürzel (Alt + Q, Alt + Pfeile, Alt + W, Strg + Leertaste). Hat eine Seite ungespeicherte Änderungen oder lädt sie noch hoch, fragt das Fenster vor dem Schließen. Die Browser-Adresse zeigt das Fenster vorn, Lesezeichen öffnen das passende Programm. Fenster-Anordnungen lassen sich speichern.
 - **Ein Menü:** Der Knopf „Menü“ sitzt oben links, daneben ein kleines Suchfeld; derselbe Knopf steht vorn im Dock. Das Menü zeigt Filter (Alle, TitanOS, Docker-Apps, VMs, Zuletzt), die Programme von A bis Z oder in eigener Reihenfolge (ziehen, „Anordnen“ mit Pfeilen oder Strg + Umschalt + Pfeil) und unten Konto, Systemsteuerung, Updates, App-Center, Sperren, Abmelden, Neustart und Herunterfahren. Die Suche findet Programme, ihre Seiten und Schnellaktionen, etwa einen Container starten, eine Sicherung anstoßen oder das NAS neu starten. Programme lassen sich aus dem Menü auf den Arbeitsplatz oder ins Dock ziehen.
@@ -97,7 +100,7 @@ Alles im Einzelnen – zum Aufklappen.
 - **Dateien hineinziehen:** Dateien vom PC auf den Arbeitsplatz ziehen öffnet „Dateien“ und lädt sie in den offenen Ordner hoch.
 - **Am Handy:** Startbildschirm mit dem Knopf „Menü“, Suche und App-Raster; jedes Programm und jede Docker-App öffnet im Vollbild mit „Zurück“. Ränder für Notch und Home-Leiste, keine vergrößernden Eingabefelder in Safari. TitanOS lässt sich als App installieren; unter Android nimmt sie über „Teilen › TitanOS“ Fotos und Dateien für das NAS an.
 - **Auf dem iPhone:** TitanOS lässt sich in Safari zum Home-Bildschirm hinzufügen. Unter „Mein Konto › TitanOS als App“ richtet jedes Gerät seine Startseite und Mitteilungen ein. Für Fotos und Videos dient die Immich-App, für Dokumente die NAS-Freigabe in Apples App „Dateien“.
-- Die frühere [Android-Testfassung](docs/ANDROID-APP.md) und ihre Kopplung sind abgeschlossen. Die mobile Weiterentwicklung konzentriert sich auf das iPhone.
+- **Android und Wear OS:** Die eigenen Apps „TitanOS“ für Android und die Uhr-App für Wear OS liegen im Repo [ra5on/TitanOS-Android](https://github.com/ra5on/TitanOS-Android). Gekoppelt wird unter Mein Konto › Geräte; die App ist eine Sitzung wie der Browser, kein API-Token. [Kopplung und Anmeldung](docs/ANDROID-APP.md)
 - **Klare Rückfragen statt Eintippen:** Löschen, Überschreiben, Plattentests, Zwei-Faktor-Zurücksetzen, SSH-Schlüssel und Zertifikate entfernen bestätigt man in einem Dialog, der genau nennt, was passiert. Namen müssen nirgends eingetippt werden; „Abbrechen“ hat den Fokus, Enter löst nie die gefährliche Aktion aus. Zerstörende Knöpfe stehen gesammelt in einer abgesetzten „Gefahrenzone“ am Ende. Fachbegriffe erklärt ein „?“ direkt daneben.
 - **Kein abgeschnittener Text:** Auf den Seiten von TitanOS brechen lange Namen und Texte um, statt abgeschnitten zu werden.
 
@@ -184,10 +187,10 @@ Aufnahmen vom 25. November 2026 mit Beispieldaten: [Sicherungen in der schmalen 
 - **Kontakte:** Adressbuch je Konto mit Bild, Telefon, E-Mail, Adresse, Geburtstag (auch ohne Jahr) und Notiz; Suche über Name, Firma, Adresse und Nummer; Sortierung wie im Telefonbuch; **Gruppen** (wie auf dem iPhone), **Dubletten finden und zusammenführen**, Bild zuschneiden, E-Mail-Adresse öffnet Mail. Was das iPhone zusätzlich speichert, bleibt beim Bearbeiten erhalten. Geburtstage erscheinen im Kalender „Geburtstage“. Import und Export als `.vcf`.
 - **Abgleich mit dem iPhone:** über CalDAV und CardDAV mit einem **Gerätepasswort je Gerät** – am einfachsten mit einem **signierten Profil per QR-Code**, das Kalender, Erinnerungen und Kontakte in einem Schritt einrichtet (Einmal-Link, optional Feiertage); nur für Kalender, Erinnerungen und Kontakte, einmal sichtbar, in Vierergruppen zum Abtippen, einzeln entziehbar; das Kontopasswort kommt nie aufs Telefon. Die Seite „Am iPhone einrichten“ nennt die passende Adresse (Let's Encrypt, Tailscale oder Heimnetz) und die Schritte. Ein unveränderter Abgleich weckt die Platten nicht; fehlt das Daten-Volume, behält das iPhone seinen Stand statt leer zu werden. Mit einem echten iPhone noch nicht geprüft.
 - **Mail (je Konto freizugeben, bis 1.12 „T-Mail“):** eigenes E-Mail-Programm mit IMAP/SMTP, Ordnern mit Favoriten, Suche auch über alle Ordner (Absender, Anhang, Zeitraum), Anhängen auch aus und in die Dateien des NAS, Signaturen, Regeln und Meldung bei neuer Mail. Drei ziehbare Spalten, Vorschau und Absenderbild in der Liste, nach Datum gruppiert, Unterhaltungen, Schnellaktionen, Mehrfachauswahl, Ziehen auf Ordner und Tastenkürzel; am Handy Ebenen mit Wischen, HTML-Mails auf Bildschirmbreite eingepasst. Beim Schreiben kommen die Kontakte zuerst; an wen du schreibst, schlägt Kontakte unter „Vorschläge aus gesendeten Mails“ zum Übernehmen vor.
-- **Privat:** Termine, Kontakte und Postfächer sieht nur das eigene Konto. Kein Zugriff über API-Tokens oder MCP; Kyce arbeitet mit Mail, Kalender, Kontakten und Erinnerungen nur im Rahmen der Rechte je Bereich und Tätigkeit (siehe unten).
+- **Privat:** Termine, Kontakte und Postfächer sieht nur das eigene Konto. Die Web-Routen sind über API-Tokens nicht erreichbar. Über den MCP-Server kommt ein Token nur an die eigenen Daten und nur mit den Bereichen `pim:read`/`pim:write`, die nie vorbelegt sind; Nod arbeitet damit nur im Rahmen seiner Rechte je Bereich und Tätigkeit (siehe unten).
 - **Persönliche Sicherung:** Kalender, Adressbuch und Erinnerungslisten lassen sich je Konto verschlüsselt exportieren oder mit einem eigenen Auftrag regelmäßig sichern. Eine Wiederherstellungsprobe prüft die Daten vor dem Einspielen. [Einrichtung und Rückholung](docs/KALENDER.md#sicherung).
 
-- **Notizen** speichert Markdown auf dem NAS. Einen Checklistenpunkt hakst du per Tipp auf die Zeile ab. Über „…“, Rechtsklick oder langes Drücken kannst du Punkte verschieben, duplizieren oder umbenennen. Notizbücher mit Abschnittsregistern, offene Aufgaben, Lesezeichen und gespeicherte Filter helfen beim Wiederfinden. Direkt in der Seite kannst du Tabellen, Rechnungen, Diagramme, Folien und markierte PDF-Quellen bearbeiten. Ist Kyce für das Konto installiert, lässt es sich zu einer markierten Textstelle fragen.
+- **Notizen** speichert Markdown auf dem NAS. Einen Checklistenpunkt hakst du per Tipp auf die Zeile ab. Über „…“, Rechtsklick oder langes Drücken kannst du Punkte verschieben, duplizieren oder umbenennen. Notizbücher mit Abschnittsregistern, offene Aufgaben, Lesezeichen und gespeicherte Filter helfen beim Wiederfinden. Direkt in der Seite kannst du Tabellen, Rechnungen, Diagramme, Folien und markierte PDF-Quellen bearbeiten.
 
 [Kalender und Kontakte](docs/KALENDER.md) · [Mail](docs/TMAIL.md) · [Notizen](docs/NOTIZEN.md) · [Desktop-Ansicht](docs/screenshots/current/notizen-desktop.png) · [Checkliste am Handy](docs/screenshots/current/notizen-mobil.png)
 
@@ -341,20 +344,16 @@ Aufnahmen vom 25. November 2026 mit Beispieldaten: [Sicherungen in der schmalen 
 </details>
 
 <details>
-<summary><b>Nod, Kyce, API und Automatisierung</b></summary>
+<summary><b>Nod, MCP, API und Automatisierung</b></summary>
 
 - **Persönliche API-Zugänge:** benannte, widerrufbare Tokens mit bewusst gewählten Bereichen und aktuellen Konto-/Share-Rechten. Standard nur lesend, Geheimnis einmalig sichtbar, ausschließlich sein Hash wird gespeichert.
 - **OpenAPI und CLI:** dokumentierter API-Vertrag und statisches `titanosctl` für Status, Dateien sowie erlaubte Docker-/VM-Aktionen. [Verwendung](docs/PUBLIC-API.md).
-- **Nod je Konto (Testversion von n8n labs):** Ein Administrator gibt einem Konto in der Benutzerverwaltung einen eigenen Nod – einen persönlichen Agenten mit eigenem Rechner (Browser, Arbeitsrechner, lange Aufgaben, Zeitpläne). TitanOS richtet ihn selbst ein: eigene Container, Ollama dieses NAS, ein Modellserver im Heimnetz oder ein Cloud-Anbieter als Modell; „Modell prüfen“ sagt vorher, ob das Modell Werkzeuge kann und genug Kontext hat. Öffnen kann ihn nur das eigene Konto, auch kein Administrator; Links und Anmeldungen aus Nod öffnen sich in einem neuen Tab.
+- **Nod je Konto (Testversion von n8n labs):** Ein Administrator gibt einem Konto in der Benutzerverwaltung einen eigenen Nod – einen persönlichen Agenten mit eigenem Rechner (Browser, Arbeitsrechner, lange Aufgaben, Zeitpläne). TitanOS richtet ihn selbst ein: eigene Container, Ollama dieses NAS, ein Modellserver im Heimnetz oder ein Cloud-Anbieter als Modell; „Modell prüfen“ sagt vorher, ob das Modell Werkzeuge kann und genug Kontext hat. Öffnen kann ihn nur das eigene Konto, auch kein Administrator: am Arbeitsplatz als Programm „Nod“ im eigenen Fenster, am Handy in der Fernansicht. Links und Anmeldungen aus Nod öffnen sich in einem neuen Tab.
   - **Werkzeuge über MCP:** Dateien, Mail, Kalender, Kontakte, Erinnerungen, Notizen, Mitteilungen aufs eigene Handy, Websuche und Wetter; für Administratoren auch Home Assistant, Docker, VMs, Systemcontainer, Speicher, Sicherungen und Updates. Nie Passwörter, 2FA, Tokens oder Shells.
   - **Rechte:** Ein Administrator setzt je Bereich eine Obergrenze, die Person wählt je Tätigkeit Erlauben, Nachfragen oder Nie (Einstellungen › Nod). Ab Werk liest Nod und fragt bei allem anderen; die Frage erscheint als Mitteilung und als Karte in TitanOS.
   - **Updates:** Neue Nod-Versionen kommen über den App Store ohne neues TitanOS; im App-Center „Auf Nod x aktualisieren“, nur auf Knopfdruck und nach einer Sicherung der Datenbank. [Einzelheiten](docs/NOD.md)
-- **Kyce, eingebaut (in der Weboberfläche seit 1.98 ausgeblendet):** Der KI-Assistent Kyce läuft in TitanOS selbst, für jedes Konto mit eigenen Chats, eigenem Gedächtnis und Profil, Skills (gespeicherten Abläufen), Zeitplänen und Volltextsuche über frühere Chats. Lange Chats fasst Kyce selbst zusammen; größere Aufgaben verteilt es auf Unteragenten. Modelle kommen aus der Ollama-App des NAS; welche, legt ein Administrator unter Einstellungen › Kyce fest, auf Wunsch je Konto abweichend.
-  - **Rechte:** Ein Administrator setzt je Konto und Bereich (Dateien, Dokumente, Mail, Kalender, Kontakte, Erinnerungen, Notizen, Suche, Internet, Benachrichtigungen, Gedächtnis/Skills/Zeitpläne; für Besitzer und Administratoren auch Home Assistant, NAS ansehen und NAS steuern) eine Obergrenze, auch je Tätigkeit. Darunter wählt jede Person je Bereich und Tätigkeit Auto, Nachfragen oder Nie; ab Werk Auto für Lesen und Ändern, Nachfragen für Senden und Löschen. Was nachfragt, bestätigt die Person angemeldet in TitanOS; der Auftrag wartet so lange. Nach fremden Inhalten (Mail, Dateien, Webseiten) fragt Kyce vor jeder Aktion mit Wirkung, auch bei Auto; geplante Aufträge fragen immer.
-  - **Schutzregeln:** Kyce löscht nur in den Papierkorb. Termine, Kontakte und Erinnerungen, die Kyce löscht, legt TitanOS vorher 30 Tage ab; zurückholen lassen sie sich unter Einstellungen › Kyce › „Von Kyce gelöscht“. Eine Mail an jemanden, der weder in den Kontakten steht noch Absender der beantworteten Mail ist, wartet immer auf Bestätigung. Höchstens 100 Mails und Einladungen je Konto und Tag. Not-Aus je Chat, je Konto und für das ganze NAS; jede Änderung steht im Aktivitätsprotokoll mit der Herkunft „per Kyce“.
-  - **Home Assistant Assist:** Über die Ollama-Integration von Home Assistant gehen Sprachbefehle an Kyce eines gewählten Kontos (Einstellungen › Kyce › Home Assistant, ab Werk niemand), nur mit dem Schlüssel von dieser Seite.
-  - **Handy-App Kyce:** läuft eigenständig auf dem Handy und erreicht TitanOS über den MCP-Server mit Kalender, Kontakten, Erinnerungen, Mail und Notizen unter denselben Rechten.
-  - **Prüfstand:** Ablauf, Rechte, Freigaben, Zeitpläne und Routen sind mit Go-Tests und einem nachgestellten Modell geprüft, nicht mit echtem Ollama und nicht unter Last. [Aufbau, Rechte, API und Grenzen](docs/KYCE.md)
+  - **Desktop-App verbinden:** Unter Einstellungen › Nod › „Desktop-App verbinden“ (ab Werk aus) zeigt TitanOS die Server-Adresse und einen eigenen Zugangsschlüssel für Nods Desktop-App, dazu das TitanOS-Zertifikat zum Herunterladen. Den Schlüssel sieht nur das eigene Konto; „Schlüssel erneuern“ und „Desktop-Zugang aus“ wirken sofort.
+- **Kyce (in der Weboberfläche ausgeblendet):** Der frühere eingebaute Assistent Kyce erscheint in der Weboberfläche nicht mehr; seine Daten und Rechte bleiben erhalten. Die eigenständige Handy-App Kyce für Android erreicht TitanOS weiter über den MCP-Server (Kalender, Kontakte, Erinnerungen, Mail und Notizen) unter den gespeicherten Rechten des Kontos. [Einzelheiten](docs/KYCE.md)
 - **MCP-Server (optional, ab Werk aus):** Claude Desktop, Claude Code und andere MCP-Clients arbeiten mit den Rechten eines persönlichen Tokens am NAS: Zustand, Speicher, Freigaben, Dateien und Dokumente (Word, Excel, PDF), Docker, VMs, Sicherungen, Firewall-Regeln, Konten, Plugins, Updates, Neustart/Ausschalten, freigegebene Home-Assistant-Geräte und das Handbuch. Verwaltungsaktionen brauchen den Token-Bereich `system:write` (nur Besitzer/Administratoren). Jedes Werkzeug lässt sich einzeln ausschalten; gefährliche und zerstörende Aufrufe sind ab Werk gesperrt und laufen erst nach ausdrücklicher Freischaltung und mit Bestätigung des Clients. Geheimnisse, Passwörter, Konsolen und Netzwerkbestätigung bleiben außen vor; jeder Aufruf steht im Aktivitätsprotokoll. Die Seite Systemsteuerung › KI und Smart Home › MCP-Server zeigt allen Konten Zustand, Endpunkt und Verbindungsanleitung samt Token-Knopf; Schalter, Werkzeuge und letzte Aufrufe sehen nur Besitzer und Administratoren. [Einrichtung](docs/MCP.md).
 
 </details>
@@ -480,7 +479,7 @@ Die Datenplatten nicht als neue Volumes anlegen oder formatieren. Ohne Konfigura
 | Kameras | [NVR](docs/NVR.md) |
 | Hardware und Fernzugriff | [Plugins](docs/PLUGINS.md), [NVIDIA](docs/NVIDIA.md), [Tailscale](docs/TAILSCALE.md), [NetBird](docs/NETBIRD.md), [Netzwerk](docs/NETWORKING.md), [Cluster](docs/CLUSTER.md) |
 | API und Medien | [Öffentliche API/CLI](docs/PUBLIC-API.md), [VM-Medien](docs/VM-MEDIA.md), [Plugin-Aufräumen](docs/PLUGIN-CLEANUP.md) |
-| Integrationen | [Home Assistant/MQTT](docs/HOME-ASSISTANT.md), [Kyce](docs/KYCE.md), [MCP-Server](docs/MCP.md) |
+| Integrationen | [Home Assistant/MQTT](docs/HOME-ASSISTANT.md), [Nod](docs/NOD.md), [MCP-Server](docs/MCP.md), [Kyce](docs/KYCE.md) |
 | Entwicklung und Veröffentlichung | [Entwicklungsumgebung](docs/DEVELOPMENT.md), [Release-Ablauf](docs/RELEASING.md), [UI-Entwürfe](docs/design/README.md), [Screenshots](docs/screenshots/README.md) |
 | Änderungen und Prüfstand | [GitHub Releases](https://github.com/ra5on/TitanOS/releases), [detaillierte Release-Berichte](docs/releases/) |
 
@@ -510,6 +509,12 @@ Der Entwicklungsmodus verändert keine Host-Platten. In `backend/` funktionieren
 TitanOS ist ein privates, nicht kommerzielles Projekt. Es wird kostenlos und ohne Gewähr bereitgestellt, die Nutzung geschieht auf eigenes Risiko. RAID und Snapshots ersetzen keine Datensicherung. Den vollständigen Hinweis auf Deutsch und Englisch enthält [DISCLAIMER.md](DISCLAIMER.md).
 
 *Part of TitanOS, a private, non-commercial project, provided free of charge and without warranty; use it at your own risk. See [DISCLAIMER.md](DISCLAIMER.md).*
+
+## Unterstützung
+
+Dieses Projekt ist und bleibt frei verfügbar (Fair Source, jede Version wird nach zwei Jahren Apache-2.0). Wenn es dir hilft und du mir freiwillig einen Kaffee ausgeben möchtest:
+
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/B7G22C734L)
 
 ## Lizenz und Beiträge
 
