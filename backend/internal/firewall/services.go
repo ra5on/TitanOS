@@ -20,8 +20,10 @@ type Service struct {
 }
 
 // WebPorts are the ports titand serves the web UI on; 0 means the usual
-// port (80, 443), HTTP -1 that plain HTTP is off.
-type WebPorts struct{ HTTP, HTTPS int }
+// port (80, 443), HTTP -1 that plain HTTP is off. NodDesktop is the port
+// of Nod's desktop app (2.02, appproxy.NodDesktopPort; 0 none): a door of
+// the app proxy like the HTTPS names, so it belongs to "apps".
+type WebPorts struct{ HTTP, HTTPS, NodDesktop int }
 
 func (w *WebPorts) or() WebPorts {
 	out := WebPorts{HTTP: 80, HTTPS: 443}
@@ -31,6 +33,9 @@ func (w *WebPorts) or() WebPorts {
 		}
 		if w.HTTP != 0 {
 			out.HTTP = w.HTTP
+		}
+		if w.NodDesktop > 0 && w.NodDesktop != out.HTTPS {
+			out.NodDesktop = w.NodDesktop
 		}
 	}
 	return out
@@ -51,12 +56,17 @@ func Services(web *WebPorts) []Service {
 	if w.HTTP > 0 {
 		webui = append([]string{strconv.Itoa(w.HTTP)}, webui...)
 	}
+	apps := []string{strconv.Itoa(w.HTTPS)}
+	if w.NodDesktop > 0 {
+		apps = append(apps, strconv.Itoa(w.NodDesktop))
+	}
 	nfs := []string{"111", "2049", nfsMountd, nfsStatd, nfsLockd}
 	return []Service{
 		{ID: "webui", Ports: []PortSet{{"tcp", webui}}, Default: local},
 		// App HTTPS names share the port of the web UI; titand itself tells
-		// both apart by name (see AllowHTTP).
-		{ID: "apps", Ports: []PortSet{{"tcp", []string{strconv.Itoa(w.HTTPS)}}}, Default: local},
+		// both apart by name (see AllowHTTP). Nod's desktop app has its own
+		// port, also of the app proxy.
+		{ID: "apps", Ports: []PortSet{{"tcp", apps}}, Default: local},
 		{ID: "smb", Ports: []PortSet{{"tcp", []string{"139", "445"}}, {"udp", []string{"137-138"}}}, Default: local},
 		{ID: "nfs", Ports: []PortSet{{"tcp", nfs}, {"udp", nfs}}, Default: local},
 		{ID: "ssh", Ports: []PortSet{{"tcp", []string{"22"}}}, Default: local},

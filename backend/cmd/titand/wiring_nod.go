@@ -24,6 +24,7 @@ func (w *titand) wireNod() error {
 		return nil // the development mode starts no containers
 	}
 	ctx := w.ctx
+	w.wireNodDesktop()
 	m := &nod.Manager{
 		Store:        w.store,
 		Engine:       nod.CLI{},
@@ -54,6 +55,9 @@ func (w *titand) wireNod() error {
 				names[p.App] = appproxy.Personal{Port: p.Port, Bearer: p.Bearer, Owner: p.Owner, DesktopKey: p.Desktop}
 			}
 			w.routes.SetPersonal(names)
+			// 2.02: the port of the desktop app is open only while an
+			// account has its desktop access on.
+			w.nodDesktop.Set(w.routes.DesktopOn())
 		},
 		CA: func() []byte {
 			if w.certs == nil {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -283,4 +284,17 @@ func Describe(cert *tls.Certificate) Info {
 	sum := sha256.Sum256(leaf.Raw)
 	info.Fingerprint = strings.ToUpper(hex.EncodeToString(sum[:]))
 	return info
+}
+
+// TrustedNames are the names of the certificates of Tailscale and of
+// Let's Encrypt in use (wildcards included), for addresses that need no
+// certificate of TitanOS's authority on the device (Nod's desktop app).
+func (m *Manager) TrustedNames() (tailnet, domains []string) {
+	if c := m.tailnet.Load(); c != nil && c.Leaf != nil {
+		tailnet = slices.Clone(c.Leaf.DNSNames)
+	}
+	if c := m.acme.Load(); c != nil && c.Leaf != nil {
+		domains = slices.Clone(c.Leaf.DNSNames)
+	}
+	return tailnet, domains
 }

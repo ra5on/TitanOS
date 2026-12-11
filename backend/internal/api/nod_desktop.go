@@ -3,7 +3,9 @@ package api
 import (
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
@@ -19,7 +21,14 @@ import (
 // nodDesktopOut is what the page needs: the access and what the guide
 // names (the NAS's address for a hosts line, whether the certificate
 // authority can be downloaded).
-func (s *Server) nodDesktopOut(info nod.DesktopInfo) map[string]any {
+//
+// 2.02: addresses are the ones of the desktop app's own port (owner
+// 11.12.2026: the name needed DNS Windows does not have), best first:
+// the NAS's address the person reached TitanOS with, its address in the
+// home network, in Tailscale and NetBird, then names whose certificate
+// Windows trusts without anything installed (appproxy.DesktopAddresses).
+// The name of the Nod stays as "address" for older pages.
+func (s *Server) nodDesktopOut(r *http.Request, info nod.DesktopInfo) map[string]any {
 	out := map[string]any{"nod": info.Nod, "enabled": info.Enabled}
 	if info.Address != "" {
 		out["address"], out["host"] = info.Address, info.Host
@@ -37,6 +46,25 @@ func (s *Server) nodDesktopOut(info nod.DesktopInfo) map[string]any {
 		_, ca = s.opts.Certificate.CAInfo()
 	}
 	out["ca"] = ca
+	if s.opts.NodDesktopPort != nil {
+		if port, open, problem := s.opts.NodDesktopPort(); port > 0 {
+			out["port"], out["portOpen"] = port, open
+			if problem != "" {
+				out["portProblem"] = problem
+			}
+			var local netip.Addr
+			if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+				if ap, err := netip.ParseAddrPort(addr.String()); err == nil {
+					local = ap.Addr()
+				}
+			}
+			var tailnet, domains []string
+			if s.opts.Certificate != nil {
+				tailnet, domains = s.opts.Certificate.TrustedNames()
+			}
+			out["addresses"] = appproxy.DesktopAddresses(r.Host, local, port, tailnet, domains)
+		}
+	}
 	return out
 }
 
@@ -49,7 +77,7 @@ func (s *Server) handleNodDesktop(w http.ResponseWriter, r *http.Request) {
 	}
 	user := currentUser(r).Name
 	if r.Method != http.MethodPut {
-		writeJSON(w, http.StatusOK, s.nodDesktopOut(m.Desktop(user)))
+		writeJSON(w, http.StatusOK, s.nodDesktopOut(r, m.Desktop(user)))
 		return
 	}
 	var in struct {
@@ -68,7 +96,7 @@ func (s *Server) handleNodDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("Nod desktop access set", "user", user, "enabled", *in.Enabled, "ip", remoteIP(r))
-	writeJSON(w, http.StatusOK, s.nodDesktopOut(info))
+	writeJSON(w, http.StatusOK, s.nodDesktopOut(r, info))
 }
 
 // handleNodDesktopRenew is POST /api/v1/nod/desktop/renew: a new key, the
@@ -86,7 +114,7 @@ func (s *Server) handleNodDesktopRenew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("Nod desktop key renewed", "user", user, "ip", remoteIP(r))
-	writeJSON(w, http.StatusOK, s.nodDesktopOut(info))
+	writeJSON(w, http.StatusOK, s.nodDesktopOut(r, info))
 }
 
 func nodDesktopError(w http.ResponseWriter, err error) {

@@ -108,6 +108,7 @@ func (w *titand) wireAPI() error {
 		Backup:             w.backups,
 		UPS:                w.supply,
 		Certificate:        w.certs,
+		NodDesktopPort:     w.nodDesktopStatus(),
 		LetsEncrypt:        w.acmeCerts,
 		DDNS:               w.dynamicDNS,
 		Settings:           w.settings,

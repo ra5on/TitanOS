@@ -88,11 +88,12 @@ async function session(base, phone) {
 }
 
 // Nod's page in a frame: rendered text of its own, not a blank page.
-async function nodFrame(page) {
+async function nodFrame(page, origin) {
   const deadline = Date.now() + 60000;
   while (Date.now() < deadline) {
     for (const f of page.frames()) {
-      if (new URL(f.url() || "about:blank").hostname !== nodHost) continue;
+      const u = new URL(f.url() || "about:blank");
+      if (origin ? u.origin !== origin : u.hostname !== nodHost) continue;
       const text = await f
         .evaluate(() => document.body?.innerText?.trim() ?? "")
         .catch(() => "");
@@ -183,20 +184,21 @@ const byIP = info.ip;
 const only = process.env.NOD_E2E_ONLY || "";
 
 // 0. Nod's desktop app (2.01).
-async function desktopApp(phone) {
-  const name = phone ? "desktop-app-narrow" : "desktop-app";
+// 2.02: also by the desktop port on the NAS's address (base), no name.
+async function desktopApp(phone, base = info.nod, label = "desktop-app") {
+  const name = phone ? `${label}-narrow` : label;
   const ctx = await browser.newContext({
     ignoreHTTPSErrors: true,
     locale: "en-US",
     viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 820 },
   });
   const page = await ctx.newPage();
-  const origin = new URL(info.nod).origin;
+  const origin = new URL(base).origin;
   const log = { errors: [], nod: [], bearer: 0, bare: [] };
   page.on("pageerror", (e) => log.errors.push(String(e)));
   page.on("response", (r) => {
     const u = new URL(r.url());
-    if (u.hostname === nodHost) log.nod.push(`${r.status()} ${r.request().method()} ${u.pathname}`);
+    if (u.origin === origin) log.nod.push(`${r.status()} ${r.request().method()} ${u.pathname}`);
   });
   await page.route("**/*", (route) => {
     const req = route.request();
@@ -213,8 +215,8 @@ async function desktopApp(phone) {
   });
   let result = "";
   try {
-    await page.goto(info.nod + "/");
-    const got = await nodFrame(page);
+    await page.goto(base + "/");
+    const got = await nodFrame(page, origin);
     if (!got) throw new Error("no Nod page in the desktop app's window");
     await page.waitForTimeout(3000);
     result = "Nod shows: " + got.text.split("\n")[0];
@@ -236,6 +238,19 @@ if (only === "" || only === "desktop") {
   if (info.desktopKey) {
     await desktopApp(false);
     await desktopApp(true);
+    if (info.desktopIP) {
+      await desktopApp(false, info.desktopIP, "desktop-app-ip");
+      await desktopApp(true, info.desktopIP, "desktop-app-ip");
+      // The connection check of the app itself, with Node's fetch.
+      const { execFileSync } = await import("node:child_process");
+      try {
+        const said = execFileSync(process.execPath, [new URL("./test-nod-desktop-client.mjs", import.meta.url).pathname, info.desktopIP, info.desktopKey, `${dir}/ca.pem`], { encoding: "utf8" });
+        console.log(said.trim().split("\n").map((l) => "     node: " + l).join("\n"));
+        report.push({ name: "desktop-app-ip-node", result: said.trim() });
+      } catch (e) {
+        failures.push(`desktop-app-ip-node: ${e.stdout ?? ""}${e.stderr ?? ""}`);
+      }
+    } else failures.push("no desktop port address from the harness");
   } else failures.push("no desktop key from the harness");
 }
 
