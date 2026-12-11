@@ -14,6 +14,8 @@
 // desktop key as Bearer only on requests of the main frame of Nod's
 // origin, nothing on others; any 401/403 on Nod's name fails it.
 // NOD_E2E_ONLY=desktop runs only that.
+// 2.02: copy and paste on every way (test-nod-e2e-clipboard.mjs);
+// NOD_E2E_ONLY=clipboard runs only that.
 // Screenshots go to NOD_E2E_OUT.
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -232,25 +234,27 @@ async function desktopApp(phone, base = info.nod, label = "desktop-app") {
   console.log(`${result.startsWith("FAIL") || bad.length ? "FAIL" : "ok  "} ${name}: ${result} (${log.bearer} requests with the key)${bad.length ? " | " + bad.join(" | ") : ""}`);
   await ctx.close();
 }
-if (info.desktopKey) {
-  await desktopApp(false);
-  await desktopApp(true);
-  if (info.desktopIP) {
-    await desktopApp(false, info.desktopIP, "desktop-app-ip");
-    await desktopApp(true, info.desktopIP, "desktop-app-ip");
-    // The connection check of the app itself, with Node's fetch.
-    const { execFileSync } = await import("node:child_process");
-    try {
-      const said = execFileSync(process.execPath, [new URL("./test-nod-desktop-client.mjs", import.meta.url).pathname, info.desktopIP, info.desktopKey, `${dir}/ca.pem`], { encoding: "utf8" });
-      console.log(said.trim().split("\n").map((l) => "     node: " + l).join("\n"));
-      report.push({ name: "desktop-app-ip-node", result: said.trim() });
-    } catch (e) {
-      failures.push(`desktop-app-ip-node: ${e.stdout ?? ""}${e.stderr ?? ""}`);
-    }
-  } else failures.push("no desktop port address from the harness");
-} else failures.push("no desktop key from the harness");
+if (only === "" || only === "desktop") {
+  if (info.desktopKey) {
+    await desktopApp(false);
+    await desktopApp(true);
+    if (info.desktopIP) {
+      await desktopApp(false, info.desktopIP, "desktop-app-ip");
+      await desktopApp(true, info.desktopIP, "desktop-app-ip");
+      // The connection check of the app itself, with Node's fetch.
+      const { execFileSync } = await import("node:child_process");
+      try {
+        const said = execFileSync(process.execPath, [new URL("./test-nod-desktop-client.mjs", import.meta.url).pathname, info.desktopIP, info.desktopKey, `${dir}/ca.pem`], { encoding: "utf8" });
+        console.log(said.trim().split("\n").map((l) => "     node: " + l).join("\n"));
+        report.push({ name: "desktop-app-ip-node", result: said.trim() });
+      } catch (e) {
+        failures.push(`desktop-app-ip-node: ${e.stdout ?? ""}${e.stderr ?? ""}`);
+      }
+    } else failures.push("no desktop port address from the harness");
+  } else failures.push("no desktop key from the harness");
+}
 
-if (only !== "desktop") {
+if (only === "") {
 // 1. Desktop by name: the window (direct).
 await check("desktop-name-window", byName, false, async (page) => {
   await page.evaluate(() => localStorage.removeItem("titanos.layout"));
@@ -317,6 +321,12 @@ if (info.viewer) {
   });
 }
 
+}
+
+// 4. Copy and paste on every way (2.02, test-nod-e2e-clipboard.mjs).
+if (only === "" || only === "clipboard") {
+  const { clipboardChecks } = await import("./test-nod-e2e-clipboard.mjs");
+  await clipboardChecks({ browser, info, out, report, failures, session, remoteShown, nodFrame });
 }
 
 await browser.close();

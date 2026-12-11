@@ -35,7 +35,7 @@ Agent → Browser:
 - `{"t":"hello","codec":"tiles",…}` (seit 0.68): Kachel-Betrieb, kein Decoder; danach kommen `0x04`-Kacheln, zuerst der ganze Bildschirm.
 - `{"t":"mode","mode":"tiles"|"video"}` (seit 0.68) – welche Übertragung gerade läuft (Anzeige im ⋯-Menü).
 - `{"t":"stats","fps":59,"kbps":4200,"latencyMs":18}` – jede Sekunde.
-- `{"t":"clipboard","text":"…"}` – die Zwischenablage im NAS-Browser hat sich geändert (höchstens 1 MiB).
+- `{"t":"clipboard","text":"…"}` – die Zwischenablage im NAS-Browser hat sich geändert (höchstens 1 MiB). Seit 2.02 auch nach einer Kopiertaste (Strg/⌘+C, +X, Strg+Einfg) innerhalb von 1,5 s, dann immer, auch unverändert; nach einem Klick früher als im Sekundentakt. Die Seite legt den Text auf die Zwischenablage des Geräts, wenn die Person gerade kopiert oder geklickt hat (`docs/NOD.md` „Kopieren und Einfügen“).
 - `{"t":"download","name":"bild.jpg","size":12345,"id":"d1"}` – eine Datei wurde heruntergeladen; abholen über `GET /api/v1/viewer/{app}/downloads/{id}`.
 - `{"t":"cursor","shape":"pointer"|"text"|"default"|…}` – Mauszeigerform (der Zeiger wird nicht ins Bild gezeichnet).
 - `{"t":"bye","reason":"idle"|"logout"|"stopped"|"error","text":"…"}`.
@@ -46,7 +46,7 @@ Browser → Agent:
 - `{"t":"wheel","dx":0,"dy":-120}`.
 - `{"t":"key","code":"KeyA","key":"a","down":true,"mods":{"shift":false,"ctrl":false,"alt":false,"meta":false}}` – beide Felder gehen immer mit. Der Viewer drückt für ein Zeichen die **Taste der US-Belegung, die es trägt** (unabhängig von der Tastatur des Nutzers: deutsches „z“ ist dort die Taste `KeyY`, im Viewer `KeyZ`), als echte Taste mit Drücken und Loslassen; braucht das Zeichen dort eine andere Umschalt-Stellung („/“, „#“, „+“), wird es mit passender Umschalttaste angetippt. Mit Strg/Alt/Meta zählt bei Buchstaben ebenfalls der Buchstabe auf der Taste (Strg+Z bleibt Strg+Z). Zeichen ohne US-Taste: ä ö ü Ä Ö Ü ß € § ° µ haben vom Start an eine eigene Taste; alle übrigen (é, ñ, …) werden über eine nachträglich umbelegte Taste getippt. Alles andere geht über `code`.
 - `{"t":"text","text":"Hallo"}` – Text tippen (Handy-Tastatur, Einfügen).
-- `{"t":"clipboard","text":"…"}` – Zwischenablage des Nutzers in den NAS-Browser legen.
+- `{"t":"clipboard","text":"…"}` – Zwischenablage des Nutzers in den NAS-Browser legen. Seit 2.02 setzt der Agent sie, bevor er die nächste Nachricht (meist Strg+V) liest.
 - `{"t":"keyframe"}` – Schlüsselbild anfordern (nach Fehler im Decoder).
 - `{"t":"quality","mode":"auto"|"high"|"balanced"|"low","fps":30|60,"transport":"auto"|"video"}` (`transport` seit 0.68, darf fehlen).
 - `{"t":"upload","id":1,"name":"a.pdf","size":123}` → danach Teile `0x03`, Agent antwortet `{"t":"uploaded","id":1}`; die Datei liegt im NAS-Browser unter „Hochgeladen“ zur Auswahl im Dateidialog.
@@ -81,7 +81,7 @@ Nach dem Vorbild von KasmVNC, selbst geschrieben (`backend/cmd/titanos-viewer/ti
   - Verlustbehaftetes WebP gibt es in Go nicht ohne cgo; die bewegten Bereiche bleiben JPEG. So fällt auch KasmVNC ohne Zeitbudget auf JPEG zurück.
 - **Alle Kerne** (seit 0.69): Die Bereiche eines Bildes werden parallel kodiert, höchstens 8 gleichzeitig, und in ihrer Reihenfolge gesendet.
 - **Volle Leitung:** Passt eine Kachel nicht mehr in die Sendewarteschlange, wird sie nicht als gesendet gemerkt und beim nächsten Bild erneut geschickt; es gibt keinen Rückstau.
-- **Videomodus:** Ändern sich mindestens 45 % des Bildschirms 5 Sekunden lang, startet der bisherige H.264-Weg (`hello` mit avc-Codec, `mode: video`); eine langsame Erfassung (4 Bilder/s) misst weiter. Nach 3 Sekunden unter 45 % geht es zurück zu Kacheln (neues `hello` `tiles`, alle Kacheln neu).
+- **Videomodus:** Ändern sich mindestens 45 % des Bildschirms oder seit 2.02 mindestens 1280 × 720 Bildpunkte 1 Sekunde lang (bis 2.01: nur 45 %, 5 Sekunden; einzelne ruhige Bilder bis 400 ms zwischen zwei Radschritten unterbrechen nicht), startet der bisherige H.264-Weg (`hello` mit avc-Codec, `mode: video`); eine langsame Erfassung (4 Bilder/s) misst weiter. Nach 3 Sekunden unter 45 % geht es zurück zu Kacheln (neues `hello` `tiles`, alle Kacheln neu).
   - Seit 0.69 ist das Video im Videomodus **höchstens 1920 × 1080**, wie bei KasmVNC: Ein größerer Bildschirm wird mit gleichem Seitenverhältnis verkleinert (CPU: `videoscale`, VA-API: auf der GPU im Postprozessor). Die Bitrate richtet sich nach der kleineren Größe.
   - `hello` nennt weiter die Bildschirmgröße; der Browser zieht das Bild beim Zeichnen auf die Leinwand, Mauskoordinaten bleiben die des Bildschirms.
   - „Immer Video“ behält die volle Größe.
@@ -90,6 +90,17 @@ Nach dem Vorbild von KasmVNC, selbst geschrieben (`backend/cmd/titanos-viewer/ti
 - **Umgebung:** `VIEWER_TRANSPORT=auto|video` (ab Werk `auto`). „Immer Video“ ist der Weg bis 0.67.
 - **Gemessen** (8.11.2026, `viewer/test-integration.sh`, 1280×800, CPU, Testseite mit blinkender Schreibmarke): erstes Bild 95 KiB (39 JPEG- und 17 PNG-Kacheln), danach ruhig etwa 7 KB/s (nur die Schreibmarke), Tippen schickt 8 % der Fläche; Vollbild-Animation schaltet nach 5–8 s auf Video und 3,3 s nach dem Ende zurück. Nicht gemessen: Verzögerung Eingabe → Bild, gedrosselte Leitungen, 4K, GPU, echte Apps.
 - **Gemessen 0.69** (8.11.2026, gleicher Test): Die 21 nachgeschärften Kacheln kamen alle als WebP, ein ruhiger Bildschirm braucht etwa 2,4 KB/s, Video nach 7,8 s und zurück nach 3,3 s. Die verkleinerte Pipeline (3840 × 2160 → 1920 × 1080, x264) lief im Abbild mit `videotestsrc`. Nicht gemessen: echter 4K-Bildschirm mit Videomodus, VA-API-Verkleinerung, Gewinn durch alle Kerne auf echter Hardware.
+- **Flüssiger auf großen Bildschirmen (2.02, Inhaber 10.12.2026: „Vollbild ist sehr stockelig und hakelig“, sehr breiter Monitor):** `viewer/test-perf.sh` startet den Viewer mit den Container-Einstellungen von titand (auch dessen Grenze von 2 Kernen, `--cpus 2`), eine lange Gesprächsseite wie Nod (Spalte 820 px, Kopf- und Fußleiste) und dreht mit dem Testclient 8 s lang alle 40 ms das Rad (`testclient -phase scroll`: `stats` je Sekunde, Moduswechsel, Bytes, Zeit vom Radschritt bis zum ersten Bild). Gemessen am 10.12.2026, Entwicklungs-VM, nur Prozessor:
+
+  | Bildschirm | vorher (2.01) | nachher (2.02) |
+  |---|---|---|
+  | 3440 × 1440 | 15,6 Bilder/s, 17,4 Mbit/s, immer Kacheln | 27,4 Bilder/s im Mittel (Video nach 1,1 s, danach 28–31), 5,2 Mbit/s (nach dem Wechsel 2,3–3,2) |
+  | 2560 × 1440 | 18,9 Bilder/s, 21,0 Mbit/s, immer Kacheln | 28,1 Bilder/s (Video nach 1,2 s), 6,3 Mbit/s (danach 2,9–4,2) |
+  | 1920 × 1080 | 28,6 Bilder/s, 23,0 Mbit/s, immer Kacheln | 27,8 Bilder/s (Video nach 1,8 s), 6,4 Mbit/s (danach 3,1–4,2) |
+
+  „Immer Video“ (volle Größe) schaffte vorher schon 30 Bilder/s bei 7,4 Mbit/s (3440 × 1440). **Ursache:** Eine gescrollte Spalte ist auf breiten Bildschirmen weit unter 45 % der Fläche; die Ansicht blieb im Kachel-Betrieb, der jedes Bild voll erfasst, vergleicht und große Flächen in reinem Go als JPEG kodiert (auf 2 Kernen). Die Zeit vom Radschritt bis zum ersten Bild lag vorher und nachher bei 50–100 ms. Im Videomodus wird das Bild wie bisher auf höchstens 1920 × 1080 verkleinert (beim Scrollen weicher, danach wieder gestochen scharf als Kacheln).
+  - **GPU:** Für Nod gilt dieselbe Wahl wie für jede Fernansicht (`chooseGPU` in `viewer/gpu.go`, mit „auto“ VA-API vor NVENC; das Gerät geht als `/dev/dri/renderD*` in den Container, `VIEWER_GPU=vaapi`, Chromium ohne `--disable-gpu`). Der Kachel-Betrieb kodiert aber immer auf dem Prozessor (`hello.gpu` „cpu“); die Grafik hilft erst im Videomodus, in den Nod auf einem breiten Bildschirm bis 2.01 kaum kam. VA-API ist hier nicht gemessen (keine Intel-Grafik in der Entwicklungs-VM); ebenso nicht das Zeichnen und Dekodieren im Browser der Person bei 3440 × 1440, echte Netze und Handys.
+
 `GET /api/v1/viewer/status`: Abbild geladen/lädt/fehlt, GPU-Geräte, offene Ansichten mit RAM, geschätzter Platz für weitere.
 
 ## Lebenslauf einer Ansicht
@@ -191,5 +202,5 @@ Apps, die ihren Desktop selbst streamen, zeigt das Fenster **direkt** unter ihre
 - **Rückfall:** Keine Meldung binnen 8 s oder 409: das Fenster zeigt die Fernansicht; im ⋯-Menü steht dann „Direkt nicht erreichbar“.
 - **Umschalter je App** im ⋯-Menü („Über Fernansicht anzeigen“ / „Direkt anzeigen“), gemerkt in diesem Browser (`titanos.direct`).
 - **Sicherheit:** Die Seite erlaubt `frame-src https:`, der Header von titand engt das auf `https://*.<Endung>` der App-Namen ein (`api/ui.go` `narrowFrames`); beide Richtlinien gelten. Die Anmeldung der App selbst bleibt an (`WEB_AUTHENTICATION`, `CUSTOM_USER`): das Gate prüft WebSockets nicht.
-- **Fehlt direkt:** Zwischenablage über TitanOS, Hochladen in Freigaben, „Öffnen mit“, Leerlauf-Ende und die Speichergrenzen der Fernansicht. Am Handy bleibt es bei der Fernansicht.
+- **Fehlt direkt:** Zwischenablage über TitanOS (die App nutzt die des Browsers selbst; Rahmen mit `clipboard-read`/`clipboard-write`), Hochladen in Freigaben, „Öffnen mit“, Leerlauf-Ende und die Speichergrenzen der Fernansicht. Am Handy bleibt es bei der Fernansicht.
 - **HTTPS-Apps:** Automatische App-Namen übernehmen jetzt `https` aus dem WebUI-Label (`appproxy.WebUIHTTPS`); vorher wurden jlesage (5800) und Selkies (3001) per http angesprochen – auch von der Fernansicht. Seit 1.41 (§127-3, Bambu Lab zeigte „The plain HTTP request was sent to HTTPS port“) prüft titand außerdem selbst: Eine Route zu einer App auf diesem NAS ohne `https` und ohne Zertifikatsprüfung wird über HTTPS angesprochen, wenn der Port einen TLS-Handshake beantwortet (`appproxy.speaksTLS`, je Route einmal, solange die App nicht antwortet bei jeder Anfrage neu); die Fernansicht nimmt das Label und denselben Handshake auch ohne HTTPS-Namen.

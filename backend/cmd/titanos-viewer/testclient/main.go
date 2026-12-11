@@ -288,7 +288,9 @@ func main() {
 	addr := flag.String("addr", "", "viewer host:port")
 	key := flag.String("key", "", "session key")
 	wantAudio := flag.Bool("audio", false, "expect audio packets")
-	phase := flag.String("phase", "all", "all | stream (video, size, scale) | big (3840x2160 for 10 s) | hold (wait for bye) | tiles | motion (PLAN 72)")
+	phase := flag.String("phase", "all", "all | stream (video, size, scale) | big (3840x2160 for 10 s) | hold (wait for bye) | tiles | motion (PLAN 72) | scroll (2.02: measure while the page scrolls)")
+	scrollSize := flag.String("size", "3440x1440", "phase scroll: screen size in CSS pixels (scale 1)")
+	scrollFor := flag.Duration("for", 8*time.Second, "phase scroll: how long the wheel turns")
 	wantGPU := flag.String("wantgpu", "cpu", "expected hello.gpu")
 	combo := flag.String("combo", "", "phase keys: shortcuts like ctrl+KeyU,F12 (comma separated), each followed by 1.5 s")
 	typeText := flag.String("text", "", "phase keys: text typed after the shortcuts")
@@ -335,6 +337,9 @@ func main() {
 		exit()
 	case "motion":
 		motionPhase(s, hello)
+		exit()
+	case "scroll":
+		scrollPhase(s, *scrollSize, *scrollFor)
 		exit()
 	case "hold":
 		if m := s.waitText("bye", 60*time.Second, nil); m != nil && m["reason"] == proto.ByeStopped {
@@ -707,4 +712,112 @@ func motionPhase(s *stream, hello map[string]any) {
 	} else {
 		fail("motion-tiles", "no switch back to tiles within 15 s")
 	}
+}
+
+// scrollPhase (2.02, owner: "Vollbild ist sehr stockelig") sets a large
+// screen, turns the wheel like someone reading a long chat and reports
+// what the agent sends: its stats every second (fps, kbps, latency),
+// mode switches, bytes per second, and the time from one wheel tick on a
+// calm screen to the first picture data. Prints "PERF" lines.
+func scrollPhase(s *stream, size string, dur time.Duration) {
+	var w, h int
+	if _, err := fmt.Sscanf(size, "%dx%d", &w, &h); err != nil {
+		fail("scroll", "size %q: %v", size, err)
+		return
+	}
+	s.send(map[string]any{"t": "size", "width": w, "height": h, "scale": 1})
+	if hl := s.waitText("hello", 20*time.Second, func(m map[string]any) bool { return m["width"] == float64(w) }); hl == nil {
+		fail("scroll-size", "no hello with width %d", w)
+		return
+	}
+	time.Sleep(4 * time.Second)
+	data := func() int64 {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.tileBytes + s.auBytes
+	}
+	// Reaction: one tick on a calm screen until the first picture bytes.
+	reaction := func() time.Duration {
+		time.Sleep(2 * time.Second)
+		b0 := data()
+		t0 := time.Now()
+		s.send(map[string]any{"t": "wheel", "dx": 0, "dy": 120})
+		for time.Since(t0) < 3*time.Second {
+			if data() != b0 {
+				return time.Since(t0)
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		return 3 * time.Second
+	}
+	// The pointer over the middle of the page, where a person reads.
+	s.send(map[string]any{"t": "mouse", "x": w / 2, "y": h / 2, "buttons": 0})
+	r1 := reaction()
+	// Drain old text messages.
+	for len(s.text) > 0 {
+		<-s.text
+	}
+	type sec struct {
+		fps, kbps, lat int
+		mode           string
+	}
+	var secs []sec
+	mode := "tiles"
+	var switched []string
+	start := time.Now()
+	stop := make(chan struct{})
+	go func() {
+		dy := 120
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(40 * time.Millisecond):
+			}
+			if i%75 == 74 {
+				dy = -dy // back up after 3 s, a long page has an end
+			}
+			s.send(map[string]any{"t": "wheel", "dx": 0, "dy": dy})
+		}
+	}()
+	b0 := data()
+	deadline := time.After(dur + 5*time.Second)
+	scrolling := true
+	end := time.After(dur)
+loop:
+	for {
+		select {
+		case <-end:
+			close(stop)
+			scrolling = false
+			end = nil
+		case m := <-s.text:
+			switch m["t"] {
+			case "mode":
+				mode = fmt.Sprint(m["mode"])
+				switched = append(switched, fmt.Sprintf("%s@%.1fs", mode, time.Since(start).Seconds()))
+			case "stats":
+				if scrolling {
+					secs = append(secs, sec{int(m["fps"].(float64)), int(m["kbps"].(float64)), int(m["latencyMs"].(float64)), mode})
+				}
+			}
+		case <-deadline:
+			break loop
+		}
+	}
+	total := data() - b0
+	r2 := reaction()
+	var fps, kbps []int
+	sumF, sumK, maxLat := 0, 0, 0
+	for _, x := range secs {
+		fps = append(fps, x.fps)
+		kbps = append(kbps, x.kbps)
+		sumF += x.fps
+		sumK += x.kbps
+		maxLat = max(maxLat, x.lat)
+	}
+	n := max(1, len(secs))
+	fmt.Printf("PERF size=%dx%d scroll=%v fps=%v kbps=%v mean_fps=%.1f mean_kbps=%d max_latency_ms=%d modes=%v bytes=%d reaction_before=%v reaction_after=%v\n",
+		w, h, dur, fps, kbps, float64(sumF)/float64(n), sumK/n, maxLat, switched, total, r1.Round(time.Millisecond), r2.Round(time.Millisecond))
+	pass("scroll", "measured %d seconds", len(secs))
 }
