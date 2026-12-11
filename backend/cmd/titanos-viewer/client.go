@@ -67,8 +67,8 @@ type client struct {
 	queueSum atomic.Int64 // µs waited in the send queue (video)
 	queueN   atomic.Int64
 
-	lastClip string
-	texts    chan string
+	clip  clip
+	texts chan string
 }
 
 func newClient(a *agent, conn *websocket.Conn) *client {
@@ -99,22 +99,27 @@ func (c *client) trySend(msgs ...outMsg) bool {
 }
 
 // sendJSON queues a text message; important ones wait up to 2 s for room.
-func (c *client) sendJSON(v any, important bool) {
+// It reports whether the message was queued.
+func (c *client) sendJSON(v any, important bool) bool {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return
+		return false
 	}
 	m := outMsg{typ: websocket.MessageText, data: b, enq: time.Now()}
-	if c.trySend(m) || !important {
-		return
+	if c.trySend(m) {
+		return true
+	}
+	if !important {
+		return false
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) && c.ctx.Err() == nil {
 		time.Sleep(20 * time.Millisecond)
 		if c.trySend(m) {
-			return
+			return true
 		}
 	}
+	return false
 }
 
 func (c *client) close(reason, text string) {
@@ -196,6 +201,7 @@ func (c *client) finish() {
 // to the control loop.
 func (c *client) reader() {
 	x := c.a.x
+	buttons := 0
 	for {
 		// Not c.ctx: cancelling a Read context closes the connection, and
 		// the writer still has to send "bye". The writer closes the
@@ -225,10 +231,21 @@ func (c *client) reader() {
 		switch m.T {
 		case proto.MsgMouse:
 			x.mouse(m.X, m.Y, m.Buttons)
+			// A click ended: a copy button may have copied (2.02).
+			if buttons != 0 && m.Buttons == 0 {
+				c.watchCopy(false)
+			}
+			buttons = m.Buttons
 		case proto.MsgWheel:
 			x.wheel(m.DX, m.DY)
 		case proto.MsgKey:
 			x.key(m)
+			if isCopyKey(&m) {
+				c.watchCopy(true)
+			}
+		case proto.MsgClipboard:
+			// Before the next message: Ctrl+V follows right after it.
+			c.putClipboard(m.Text)
 		case proto.MsgText:
 			// typed in order on its own goroutine, so a long text does
 			// not block the other input
@@ -350,11 +367,6 @@ func (c *client) control() {
 				} else {
 					restart()
 				}
-			case proto.MsgClipboard:
-				if err := writeClipboard(m.Text); err != nil {
-					log.Printf("clipboard: %v", err)
-				}
-				c.lastClip = m.Text
 			}
 		case address := <-openRequests:
 			// 1.80: a sign-in page for the account's device (upstream.go).
@@ -380,10 +392,7 @@ func (c *client) control() {
 			}
 			c.sendJSON(proto.Stats{T: "stats", FPS: int(f - lastFrames), Kbps: int((b - lastBytes) * 8 / 1000), LatencyMs: lat}, false)
 			lastFrames, lastBytes = f, b
-			if text, ok := readClipboard(); ok && text != c.lastClip {
-				c.lastClip = text
-				c.sendJSON(proto.Clipboard{T: "clipboard", Text: text}, false)
-			}
+			c.sendClipboard(false, false)
 			enforceDownloadLimits()
 			for _, dl := range a.dl.poll() {
 				c.sendJSON(proto.Download{T: "download", Name: dl.Name, Size: dl.Size, ID: dl.ID}, true)

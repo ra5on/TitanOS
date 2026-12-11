@@ -32,11 +32,20 @@ const (
 	sharpenAfter = 300 * time.Millisecond
 	// sharpenBudget bounds the lossless tiles per frame (CPU and bandwidth).
 	sharpenBudget = 48
-	// videoShare and the two durations follow KasmVNC: at least 45 % of the
-	// screen changing for 5 s switches to video, 3 s below goes back.
+	// videoShare and tilesAfter follow KasmVNC: at least 45 % of the
+	// screen changing switches to video, 3 s below goes back.
 	videoShare = 0.45
-	videoAfter = 5 * time.Second
-	tilesAfter = 3 * time.Second
+	// 2.02 (owner: "Vollbild ist sehr stockelig", a 3440 px monitor):
+	// on a wide screen a scrolled chat column is far below 45 % and stayed
+	// in tiles: 18 frames/s at 20 Mbit/s (3440×1440, viewer/test-perf.sh)
+	// against 30 at 7 with H.264. A changed area of 1280×720 or more counts
+	// as much motion too, and video starts after 1 s instead of 5 (pure-Go
+	// JPEG is slower than KasmVNC's encoders). Single calm frames between
+	// two wheel ticks (motionGap) do not end the motion.
+	videoPixels = 1280 * 720
+	videoAfter  = time.Second
+	motionGap   = 400 * time.Millisecond
+	tilesAfter  = 3 * time.Second
 	// detectFPS is the capture rate while H.264 runs, only to notice calm.
 	detectFPS = 4
 )
@@ -74,6 +83,12 @@ func (g *tileGrid) tileRect(i int) rect {
 // first frame) and the share of the screen they cover. It does not take
 // the frame over; commit does, for the tiles that were sent.
 func (g *tileGrid) diff(frame []byte, now time.Time) ([]int, float64) {
+	changed, area := g.diffArea(frame, now)
+	return changed, float64(area) / float64(g.w*g.h)
+}
+
+// diffArea is diff with the changed area in pixels.
+func (g *tileGrid) diffArea(frame []byte, now time.Time) ([]int, int) {
 	var changed []int
 	area := 0
 	stride := g.w * 4
@@ -95,7 +110,7 @@ func (g *tileGrid) diff(frame []byte, now time.Time) ([]int, float64) {
 			area += r.W * r.H
 		}
 	}
-	return changed, float64(area) / float64(g.w*g.h)
+	return changed, area
 }
 
 // commit takes the pixels of the given tiles over as sent.
@@ -270,25 +285,30 @@ func jpegQuality(mode string, moving bool) int {
 type modeSwitch struct {
 	video     bool
 	highSince time.Time
+	lastHigh  time.Time
 	lowSince  time.Time
 }
 
 // update returns true when the mode changes; m.video is the new mode.
-func (m *modeSwitch) update(share float64, now time.Time) bool {
-	high := share >= videoShare
+// share is the changed part of the screen, area the changed pixels.
+func (m *modeSwitch) update(share float64, area int, now time.Time) bool {
+	high := share >= videoShare || area >= videoPixels
 	if high {
+		m.lastHigh = now
 		m.lowSince = time.Time{}
 		if m.highSince.IsZero() {
 			m.highSince = now
 		}
 	} else {
-		m.highSince = time.Time{}
+		if now.Sub(m.lastHigh) > motionGap {
+			m.highSince = time.Time{}
+		}
 		if m.lowSince.IsZero() {
 			m.lowSince = now
 		}
 	}
 	switch {
-	case !m.video && high && now.Sub(m.highSince) >= videoAfter:
+	case !m.video && high && !m.highSince.IsZero() && now.Sub(m.highSince) >= videoAfter:
 		m.video = true
 		m.lowSince = time.Time{}
 		return true

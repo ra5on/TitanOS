@@ -26,6 +26,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/api"
 	"github.com/ra5on/TitanOS/backend/internal/app"
+	"github.com/ra5on/TitanOS/backend/internal/appproxy"
 	"github.com/ra5on/TitanOS/backend/internal/config"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
 	"github.com/ra5on/TitanOS/backend/internal/firewall"
@@ -45,8 +46,10 @@ type options struct {
 	configDir string
 	httpsAddr string
 	httpAddr  string
-	dev       bool
-	devAddr   string
+	// nodDesktopAddr is the port of Nod's desktop app (2.02, nod_desktop.go).
+	nodDesktopAddr string
+	dev            bool
+	devAddr        string
 	// webappsDir holds app archives for development mode (PLAN 66).
 	webappsDir string
 }
@@ -56,6 +59,7 @@ func main() {
 	flag.StringVar(&opts.configDir, "config", "/config", "directory with the persistent configuration")
 	flag.StringVar(&opts.httpsAddr, "https", ":443", "address of the web UI (HTTPS)")
 	flag.StringVar(&opts.httpAddr, "http", ":80", "address that redirects to HTTPS; empty to turn off")
+	flag.StringVar(&opts.nodDesktopAddr, "nod-desktop", ":"+strconv.Itoa(appproxy.NodDesktopPort), "address for Nod's desktop app while an account has its desktop access on; empty to turn off")
 	flag.BoolVar(&opts.dev, "dev", false, "development mode: plain HTTP on -dev-listen, no reboot or poweroff")
 	flag.StringVar(&opts.devAddr, "dev-listen", "127.0.0.1:8080", "address in development mode")
 	flag.StringVar(&opts.webappsDir, "webapps-dir", "", "development mode: folder with web app archives (titanos-webapp-<id>-<version>.zip or the upstream <id>-web-<version>.zip)")
@@ -343,6 +347,7 @@ func run(opts options) error {
 			err = shutdownErr
 		}
 	}
+	w.nodDesktop.Close()
 	// The background services end with the context; a service that hangs
 	// must not keep the daemon from stopping.
 	w.waitServices(shutdownCtx)
@@ -414,7 +419,7 @@ func watchCertificate(ctx context.Context, certs *tlscert.Manager, notifier *not
 func proxyPorts(opts options) (int, []int) {
 	var https int
 	var reserved []int
-	addrs := []string{opts.httpsAddr, opts.httpAddr}
+	addrs := []string{opts.httpsAddr, opts.httpAddr, opts.nodDesktopAddr}
 	if opts.dev {
 		addrs = []string{opts.devAddr}
 	}
@@ -444,6 +449,7 @@ func webPorts(opts options) firewall.WebPorts {
 			ports.HTTP, _ = strconv.Atoi(p)
 		}
 	}
+	ports.NodDesktop = nodDesktopPortNumber(opts)
 	return ports
 }
 

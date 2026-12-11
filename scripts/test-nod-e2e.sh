@@ -18,6 +18,9 @@
 # in <scratch-dir>/shots. Everything is removed at the end (the images stay).
 # 2.01: the harness also connects like Nod's desktop app (desktop key as
 # Bearer, no pass) and the browser part opens Nod as the app's window does.
+# 2.02: copy and paste on every way (test-nod-e2e-clipboard.mjs; reads the
+# NAS side with xclip in the viewer container); NOD_E2E_ONLY=clipboard runs
+# only that.
 set -euo pipefail
 dir=$(realpath -m "${1:?usage: $0 <scratch-dir>}")
 repo=$(cd "$(dirname "$0")/.." && pwd)

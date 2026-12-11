@@ -107,31 +107,54 @@ func TestTileSharpenAndMoving(t *testing.T) {
 	}
 }
 
-func TestModeSwitchFollowsKasmThresholds(t *testing.T) {
+func TestModeSwitchThresholds(t *testing.T) {
 	var m modeSwitch
 	t0 := time.Unix(0, 0)
-	for s := 0; s < 5; s++ {
-		if m.update(0.6, t0.Add(time.Duration(s)*time.Second)) {
-			t.Fatalf("switched after %d s", s)
+	at := func(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
+	big := 4000 * 2000 // a large screen: 45 % are many pixels
+	for ms := 0; ms < 1000; ms += 100 {
+		if m.update(0.6, big, at(ms)) {
+			t.Fatalf("switched after %d ms", ms)
 		}
 	}
-	if !m.update(0.6, t0.Add(5*time.Second)) || !m.video {
-		t.Fatal("no video after 5 s of motion")
+	if !m.update(0.6, big, at(1000)) || !m.video {
+		t.Fatal("no video after 1 s of motion")
 	}
 	// A short calm moment does not go back, three seconds do.
-	m.update(0.1, t0.Add(6*time.Second))
-	m.update(0.5, t0.Add(7*time.Second))
-	if m.update(0.1, t0.Add(8*time.Second)) || !m.video {
+	m.update(0.1, 0, at(2000))
+	m.update(0.5, big, at(3000))
+	if m.update(0.1, 0, at(4000)) || !m.video {
 		t.Fatal("back too early")
 	}
-	if !m.update(0.1, t0.Add(11*time.Second)) || m.video {
+	if !m.update(0.1, 0, at(7000)) || m.video {
 		t.Fatal("no tiles after 3 s of calm")
 	}
-	// Motion interrupted before 5 s starts over.
-	m.update(0.9, t0.Add(20*time.Second))
-	m.update(0.2, t0.Add(23*time.Second))
-	if m.update(0.9, t0.Add(25*time.Second)) || m.video {
+	// Motion interrupted for longer than motionGap starts over.
+	m.update(0.9, big, at(20000))
+	m.update(0.2, 0, at(20600))
+	if m.update(0.9, big, at(21000)) || m.video {
 		t.Fatal("interrupted motion counted")
+	}
+	// Calm frames between wheel ticks (shorter than motionGap) do not.
+	var w modeSwitch
+	for ms := 0; ms <= 1200; ms += 100 {
+		share, area := 0.2, 1500*900 // a scrolled column on a wide screen
+		if ms%200 == 100 {
+			share, area = 0, 0
+		}
+		if w.update(share, area, at(ms)) {
+			break
+		}
+	}
+	if !w.video {
+		t.Fatal("a scrolled column of 1500×900 did not switch to video")
+	}
+	// A small change (typing, a cursor) never switches.
+	var s modeSwitch
+	for ms := 0; ms <= 10000; ms += 100 {
+		if s.update(0.05, 300*200, at(ms)) {
+			t.Fatal("small change switched to video")
+		}
 	}
 }
 

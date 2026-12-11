@@ -6413,7 +6413,7 @@
 	"firewall.svc.webui": "Weboberfläche",
 	"firewall.svcText.webui": "Diese Seiten von TitanOS",
 	"firewall.svc.apps": "HTTPS-Namen für Apps",
-	"firewall.svcText.apps": "Gleicher Port wie die Weboberfläche; TitanOS unterscheidet am Namen",
+	"firewall.svcText.apps": "Gleicher Port wie die Weboberfläche; TitanOS unterscheidet am Namen. Dazu Port 8753 der Nod-Desktop-App, solange jemand sie nutzt",
 	"firewall.svc.buddy": "Backup-Buddy (KI-Agent)",
 	"firewall.svcText.buddy": "Lauscht nur auf Tailscale-Adressen",
 	"firewall.svc.smb": "SMB-Freigaben",

@@ -120,6 +120,7 @@ func TestNodDesktopRoutes(t *testing.T) {
 			t.Fatal(err)
 		}
 		o.Nod = m
+		o.NodDesktopPort = func() (int, bool, string) { return 8753, false, "" }
 	})
 	ts.setup()
 	if res, body := ts.request("POST", "/api/v1/users", map[string]any{"name": "anna", "password": testPassword, "role": "user"}); res.StatusCode != http.StatusCreated {
@@ -144,6 +145,11 @@ func TestNodDesktopRoutes(t *testing.T) {
 	res, body := ts.do(anna, "GET", "/api/v1/nod/desktop", nil)
 	if res.StatusCode != 200 || !strings.Contains(string(body), `"enabled":false`) || !strings.Contains(string(body), `"address":"https://nod-a1b2c3d4e5.thor.local"`) || strings.Contains(string(body), `"key"`) {
 		t.Fatalf("off by default: %d %s", res.StatusCode, body)
+	}
+	// 2.02: the desktop app's own port and its addresses (never the
+	// loopback address the test reaches TitanOS by).
+	if !strings.Contains(string(body), `"port":8753`) || !strings.Contains(string(body), `"addresses":[`) || strings.Contains(string(body), "127.0.0.1:8753") {
+		t.Errorf("port and addresses: %s", body)
 	}
 	if res, body := same(anna, "POST", "/api/v1/nod/desktop/renew", nil); res.StatusCode != http.StatusConflict {
 		t.Errorf("renew while off: %d %s", res.StatusCode, body)
