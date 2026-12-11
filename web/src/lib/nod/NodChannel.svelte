@@ -3,10 +3,12 @@
 	// "Nod x verfügbar" of the signed Nod channel with Prüfen, Installieren
 	// (a copy of every Nod's database first, the Nods show their progress)
 	// and the automatic update (off by default). In the Nod switch of an
-	// account and in Einstellungen › Updates; administrators only.
+	// account and in Einstellungen › Updates; administrators only. As a
+	// group (Einstellungen › Nod) grouped rows of the iOS look (2.02).
 	import { api } from '../api.ts';
 	import { apiErrorText, t } from '../i18n/index.svelte.ts';
 	import SettingGroup from '../components/settings/SettingGroup.svelte';
+	import SettingRow from '../components/settings/SettingRow.svelte';
 	import type { Channel } from './nod.ts';
 
 	let {
@@ -95,23 +97,73 @@
 	</div>
 {/snippet}
 
+{#snippet grouped(channel: Channel)}
+	<SettingGroup id="nod-updates" title={t('nod198.channel.title')} desc={t('nod198.channel.hint')}>
+		<SettingRow
+			icon="download"
+			title={channel.available
+				? t('nod198.channel.available', { version: channel.available })
+				: t('nod198.channel.upToDate', { version: channel.current })}
+		>
+			{#snippet description()}
+				<div class="desc" data-nod-channel role="status">
+					{#if channel.available}
+						<p>{t('nod198.channel.current', { version: channel.current })}</p>
+						<p>{t('nod198.channel.installHint')}</p>
+					{/if}
+					{#if checked}<p>{t('nod198.channel.checked', { time: checked })}</p>{/if}
+					{#if channel.error}<p class="notice-warn small">
+							{t('nod198.channel.error', { error: channel.error })}
+						</p>{/if}
+				</div>
+			{/snippet}
+			{#snippet control()}
+				{#if channel.available}
+					<button
+						type="button"
+						class="btn btn-primary"
+						disabled={busy}
+						onclick={() => void run('/nod/channel/install', {})}
+						>{t('nod198.channel.install', { version: channel.available })}</button
+					>
+				{/if}
+				<button
+					type="button"
+					class="btn"
+					disabled={busy}
+					onclick={() => void run('/nod/channel/check', {})}>{t('nod198.channel.check')}</button
+				>
+			{/snippet}
+		</SettingRow>
+		<SettingRow icon="refresh" title={t('nod198.channel.auto')} for="nod-channel-auto">
+			{#snippet control()}
+				<input
+					id="nod-channel-auto"
+					type="checkbox"
+					class="switch"
+					role="switch"
+					checked={channel.auto}
+					disabled={busy}
+					onchange={(e) => void run('/nod/channel', { auto: e.currentTarget.checked }, 'put')}
+				/>
+			{/snippet}
+		</SettingRow>
+	</SettingGroup>
+	{#if error}<p class="notice-error small" role="alert">{error}</p>{/if}
+{/snippet}
+
 {#if channel}
 	{#if group}
-		<SettingGroup
-			id="nod-updates"
-			title={t('nod198.channel.title')}
-			desc={t('nod198.channel.hint')}
-		>
-			<div class="pad">{@render line(channel)}</div>
-		</SettingGroup>
+		{@render grouped(channel)}
 	{:else}
 		{@render line(channel)}
 	{/if}
 {/if}
 
 <style>
-	.pad {
-		padding: var(--space-2) 0;
+	.desc p {
+		margin: 0;
+		overflow-wrap: anywhere;
 	}
 	.nod-channel {
 		display: grid;
