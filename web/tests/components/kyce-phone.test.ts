@@ -1,9 +1,12 @@
 import { expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { i18n, loadLocale } from '#lib/i18n/index.svelte.ts';
 import { api } from '#lib/api.ts';
 import PhoneHandoff from '#lib/kyce/PhoneHandoff.svelte';
 
 test('Ein Browserentwurf wartet ausschließlich auf das ausgewählte Handy', async () => {
+	i18n.locale = 'de';
+	await loadLocale('de');
 	const devices = [
 		{ id: 'one', name: 'Erstes Handy', paired: true, seen: 20, drafts: [] },
 		{ id: 'two', name: 'Zweites Handy', paired: true, seen: 30, drafts: [] },
