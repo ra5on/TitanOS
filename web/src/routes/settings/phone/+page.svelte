@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PhoneHandoff from '#lib/kyce/PhoneHandoff.svelte';
 	// Handy und Tablet (owner 28.11.2026): everything to connect a phone or a
 	// tablet on one page, in the order a person goes through it – TitanOS as
 	// an app on the home screen (on the iPhone needed for notifications),
@@ -128,3 +129,4 @@
 		/>
 	{/if}
 </SettingGroup>
+<PhoneHandoff />

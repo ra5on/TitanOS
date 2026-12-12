@@ -242,6 +242,7 @@ func (s *Server) registerKyce(mux *routeMux) {
 	mux.HandleFunc("PUT /api/v1/kyce/schedules/{id}", person(s.kyceScheduleUpdate))
 	mux.HandleFunc("DELETE /api/v1/kyce/schedules/{id}", person(s.kyceScheduleDelete))
 	s.registerKyceProjects(mux, person)
+	s.registerKycePhones(mux, person)
 }
 
 // kyceStateRoute is GET /api/v1/kyce/state: what the page needs first.

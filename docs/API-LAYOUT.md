@@ -55,7 +55,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | inprocess | `inprocess.go` | – | 0 |
 | intel | `intel_gpu.go` | `intelGucArea`, `uasQuirksArea` | 1 |
 | ipv64 | `ipv64.go`, `ipv64_area.go` | `ipv64Area` | 1 |
-| kyce | `kyce_agent.go`, `kyce_agent_projects.go`, `kyce_agent_routes.go`, `kyce_agent_schedule.go`, `kyce_agent_tools.go`, `kyce_app_approvals.go`, `kyce_app_assist.go`, `kyce_app_invite.go`, `kyce_app_rights.go`, `kyce_app_trash.go`, `kyce_hamcp.go`, `kyce_helpers.go`, `kyce_layer.go` | `kyceArea` | 9 |
+| kyce | `kyce_agent.go`, `kyce_agent_projects.go`, `kyce_agent_routes.go`, `kyce_agent_schedule.go`, `kyce_agent_tools.go`, `kyce_app_approvals.go`, `kyce_app_assist.go`, `kyce_app_invite.go`, `kyce_app_rights.go`, `kyce_app_trash.go`, `kyce_hamcp.go`, `kyce_helpers.go`, `kyce_layer.go`, `kyce_phones.go` | `kyceArea` | 11 |
 | letsencrypt | `letsencrypt.go` | `ddnsArea`, `letsEncryptArea` | 1 |
 | lifecycle | `lifecycle.go` | – | 1 |
 | login | `login_accounts.go`, `login_appearance.go`, `login_device.go` | `loginLookArea` | 2 |
