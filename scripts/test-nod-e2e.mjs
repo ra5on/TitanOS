@@ -16,8 +16,13 @@
 // NOD_E2E_ONLY=desktop runs only that.
 // 2.02: copy and paste on every way (test-nod-e2e-clipboard.mjs);
 // NOD_E2E_ONLY=clipboard runs only that.
+// 2.03: NOD_E2E_ONLY=rights – the harness drives Nod with a model of the
+// test (nod_e2e_rights_test.go); here the person confirms every card of Nod
+// in the TitanOS UI ("Erlauben"), as on a NAS, until rights.json is there,
+// then its cases are checked.
 // Screenshots go to NOD_E2E_OUT.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 
 const pw = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
@@ -327,6 +332,47 @@ if (info.viewer) {
 if (only === "" || only === "clipboard") {
   const { clipboardChecks } = await import("./test-nod-e2e-clipboard.mjs");
   await clipboardChecks({ browser, info, out, report, failures, session, remoteShown, nodFrame });
+}
+
+// 5. The rights of Nod (2.03): confirm the cards in the TitanOS UI.
+if (only === "rights") {
+  const { ctx, page, log } = await session(byName, false);
+  await page.goto(byName + "/");
+  const deadline = Date.now() + 100 * 60 * 1000;
+  let clicked = 0;
+  // The person takes a moment: a card is confirmed 8 s after it shows, so
+  // TitanOS's wait (3 s in the test) ends first and the model has to call
+  // again with its own variant of the arguments.
+  let since = 0;
+  while (Date.now() < deadline && !existsSync(`${dir}/rights.json`)) {
+    const card = page.locator("[data-approvals] article, [data-approvals] li, [data-approvals] > *").filter({ hasText: "Nod" }).first();
+    const allow = page.locator("[data-approvals]").getByRole("button", { name: "Erlauben" }).first();
+    if (!(await allow.count())) since = 0;
+    else if (!since) since = Date.now();
+    if (since && Date.now() - since > 8000) {
+      since = 0;
+      const said = (await card.innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
+      await page.screenshot({ path: `${out}/rights-card-${clicked + 1}.png` });
+      await allow.click();
+      clicked++;
+      report.push({ name: `rights-card-${clicked}`, ok: true, detail: said });
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: `${out}/rights-card-${clicked}-after.png` });
+    }
+    await page.waitForTimeout(1000);
+  }
+  if (!existsSync(`${dir}/rights.json`)) failures.push("rights: the harness wrote no rights.json");
+  else {
+    const cases = JSON.parse(await readFile(`${dir}/rights.json`, "utf8"));
+    for (const c of cases) {
+      report.push({ name: `rights-${c.name}`, ok: !c.problems?.length, ...c });
+      if (c.problems?.length) failures.push(`rights ${c.name}: ${c.problems.join("; ")}`);
+    }
+    const asked = cases.filter((c) => c.level === "ask").length;
+    if (clicked < asked) failures.push(`rights: ${clicked} cards confirmed in the UI, ${asked} expected`);
+  }
+  if (log.errors.length) failures.push("rights: page errors " + log.errors.join(" | "));
+  await ctx.close();
 }
 
 await browser.close();

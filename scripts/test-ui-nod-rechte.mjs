@@ -1,15 +1,19 @@
 // 2.02 (owner 10.12.2026): the rights of Nod as rows "Nie | Nachfragen |
-// Automatisch" per area and kind of action, in Einstellungen › Nod (the
-// person's choice) and in Benutzer › Konto › Eigener Nod (the
-// administrator's ceiling), on a desktop and on a phone (390 px), German and
-// English, with isolated API data only (nothing reaches a NAS):
-//   1. Einstellungen › Nod: one row per action with three levels; locked
-//      levels show a lock and a line of text; "Alles auf" sets every action
-//      as far as allowed; a choice sends the stored choices of the other
-//      rows unchanged (also those hidden behind "Lesen: Nie");
-//   2. Benutzer › Konto › Eigener Nod › Rechte von Nod: the same rows as the
-//      ceiling, saved as {max: {"area:action": level}};
-//   3. no text is cut off, nothing is wider than the screen.
+// Automatisch" per area and kind of action.
+// 2.03 (owner 11.12.2026: "einmal reicht"): one set per account, edited
+// only in Benutzer › Konto › Nod; Einstellungen › Nod links there for
+// owners and administrators and only shows the rows to ordinary users.
+// On a desktop and on a phone (390 px), German and English, with isolated
+// API data only (nothing reaches a NAS):
+//   1. Einstellungen › Nod as owner: a row "Rechte bearbeiten" to
+//      /users?account=alex&nod=rights, no switches;
+//   2. Einstellungen › Nod as user: the same rows without switches, the
+//      level as text, "Lesen: Nie" locks the rest with text;
+//   3. Benutzer › Konto › Eigener Nod › Rechte von Nod: rows saved as
+//      {rights: {"area:action": level}}, "Alles auf"; the chevrons of the
+//      rows turn (aria-expanded and the computed rotation agree);
+//   4. the link of 1. opens the account with the rights open;
+//   5. no text is cut off, nothing is wider than the screen.
 // PHASE=before only takes the screenshots (for the old pages).
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5173 node scripts/test-ui-nod-rechte.mjs
 import assert from "node:assert/strict";
@@ -41,20 +45,17 @@ const views = [
 ];
 const langs = ["de", "en"];
 
-// One action: choice is what applies now, max the administrator's
-// ceiling, pick the person's own (stored) choice.
-const act = (id, choice, max, pick = choice) => ({ id, choice, max, pick });
+// One action with what applies now.
+const act = (id, choice) => ({ id, choice });
 const areas = () => [
-  { id: "files", write: true, ceiling: "write", actions: [act("read", "auto", "auto"), act("write", "ask", "auto"), act("delete", "ask", "auto")] },
-  // Sending at most ask: the person's "auto" is kept, but ask applies.
-  { id: "mail", write: true, ceiling: "write", actions: [act("read", "auto", "auto"), act("write", "ask", "auto"), act("send", "ask", "ask", "auto"), act("delete", "ask", "auto")] },
-  // The administrator allows reading only.
-  { id: "calendar", write: true, ceiling: "read", off: [], actions: [act("read", "auto", "auto"), act("write", "never", "never", "ask"), act("send", "never", "never", "ask"), act("delete", "never", "never", "ask")] },
-  // The person switched reading off: the rest is never, its picks stay.
-  { id: "contacts", write: true, ceiling: "write", actions: [act("read", "never", "auto"), act("write", "never", "auto", "ask"), act("delete", "never", "auto", "ask")] },
-  { id: "notify", write: true, ceiling: "write", actions: [act("send", "ask", "auto")] },
-  { id: "web", write: false, ceiling: "read", actions: [act("read", "auto", "auto")] },
-  { id: "docker", admin: true, write: true, ceiling: "write", actions: [act("read", "auto", "auto"), act("write", "ask", "ask")] },
+  { id: "files", write: true, actions: [act("read", "auto"), act("write", "ask"), act("delete", "ask")] },
+  { id: "mail", write: true, actions: [act("read", "auto"), act("write", "ask"), act("send", "ask"), act("delete", "never")] },
+  { id: "calendar", write: true, actions: [act("read", "auto"), act("write", "never"), act("send", "never"), act("delete", "never")] },
+  // Reading off: the rest is never (stored "ask" stays).
+  { id: "contacts", write: true, actions: [act("read", "never"), act("write", "ask"), act("delete", "ask")] },
+  { id: "notify", write: true, actions: [act("send", "ask")] },
+  { id: "web", write: false, actions: [act("read", "auto")] },
+  { id: "docker", admin: true, write: true, actions: [act("read", "auto"), act("write", "ask")] },
 ];
 const channel = { current: "0.10.11", pinned: "0.10.11", auto: false, checked: "2026-12-10T11:00:00Z" };
 const nodInfo = {
@@ -83,9 +84,9 @@ const text = {
     rights: "Rechte von Nod",
     docker: "Docker (Apps und Container)",
     calendar: "Kalender",
-    locked: "Vom Administrator gesperrt",
-    atMost: "Höchstens Nachfragen",
     needsRead: "Erst Lesen erlauben",
+    edit: "Rechte bearbeiten",
+    viewHint: "Das legt der Administrator fest",
     own: "Eigener Nod",
     mailOn: "Mail an",
   },
@@ -102,9 +103,9 @@ const text = {
     rights: "Rights of Nod",
     docker: "Docker (apps and containers)",
     calendar: "Calendar",
-    locked: "Locked by the administrator",
-    atMost: "Ask at most",
     needsRead: "Allow reading first",
+    edit: "Edit rights",
+    viewHint: "The administrator sets this",
     own: "Own Nod",
     mailOn: "Mail on",
   },
@@ -132,59 +133,58 @@ async function noClipping(page, selector, label) {
   assert.deepEqual(bad, [], label + ": nothing cut off");
 }
 
-// 1. Einstellungen › Nod.
+// The chevron of an Expander row: aria-expanded and the turn agree.
+async function chevron(button, open, label) {
+  assert.equal(await button.getAttribute("aria-expanded"), String(open), label + ": aria-expanded");
+  const angle = await button.locator(".chev").evaluate((el) => {
+    const m = getComputedStyle(el).transform;
+    if (!m || m === "none") return 0;
+    const [a, b] = m.slice(m.indexOf("(") + 1, -1).split(",").map(Number);
+    return Math.round((Math.atan2(b, a) * 180) / Math.PI);
+  });
+  assert.equal(Math.abs(angle), open ? 180 : 0, label + ": chevron turned " + (open ? "down" : "up"));
+}
+
+// 1./2. Einstellungen › Nod.
 for (const lang of langs) {
   const L = text[lang];
   for (const [label, width, phone] of views) {
-    const name = `${phase}-${label}-${lang}`;
-    const { page } = await create("owner", "graphit", width, lang, phone ? phoneOpts(width) : {});
-    const put = [];
-    await page.route(/\/api\/v1\/nod\/rights$/, (r) => {
-      if (r.request().method() === "PUT") put.push(r.request().postDataJSON());
-      r.fulfill({ json: { areas: areas(), nod: true } });
-    });
-    await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
-    await page.goto(base + "/settings/nod");
-    await page.getByRole("heading", { name: L.mine }).waitFor();
-    await page.waitForTimeout(400);
-    await page.locator("#nod-mine").first().screenshot({ path: `${out}/${name}-settings-nod.png` }).catch(() => page.screenshot({ path: `${out}/${name}-settings-nod.png`, fullPage: true }));
-    if (check) {
-      const mine = page.locator("[data-nod-mine]");
-      // Three levels per row, the locked ones disabled with a lock and text.
-      const send = mine.getByRole("radiogroup", { name: `${L.mail}: ${L.send}` });
-      assert.deepEqual(await send.getByRole("radio").allTextContents(), [L.never, L.ask, L.auto].map((s) => s), name + ": three levels");
-      assert.equal(await send.getByRole("radio", { name: L.ask }).getAttribute("aria-checked"), "true", name + ": ask applies");
-      assert.equal(await send.getByRole("radio", { name: L.auto }).isDisabled(), true, name + ": auto locked");
-      await mine.locator('#nod-mine-mail-send').getByText(L.atMost).waitFor();
-      await mine.locator('#nod-mine-calendar-write').getByText(L.locked).waitFor();
-      await mine.locator('#nod-mine-contacts-write').getByText(L.needsRead).waitFor();
-      assert.equal(await mine.locator('#nod-mine-calendar-write [data-lock]').count() > 0, true, name + ": lock icon");
-      assert.equal(await mine.locator('input[type="checkbox"]').count(), 0, name + ": no check boxes");
-      await noClipping(page, "[data-nod-mine]", name);
-      // A choice: the other rows keep their stored choices.
-      await mine.getByRole("radiogroup", { name: `${L.mail}: ${L.read}` }).getByRole("radio", { name: L.ask }).click();
-      await page.waitForTimeout(300);
-      assert.equal(put.length, 1, name + ": choice saved");
-      assert.equal(put[0].choices["mail:read"], "ask");
-      assert.equal(put[0].choices["mail:send"], "auto", name + ": stored auto under the ceiling kept");
-      assert.equal(put[0].choices["contacts:write"], "ask", name + ": pick behind Lesen: Nie kept");
-      assert.equal(put[0].choices["calendar:write"], "ask", name + ": pick under never kept");
-      // Alles auf Automatisch: as far as allowed.
-      await page.getByRole("radiogroup", { name: L.all }).getByRole("radio", { name: L.auto }).click();
-      await page.waitForTimeout(300);
-      assert.equal(put.length, 2, name + ": all saved");
-      const all = put[1].choices;
-      assert.equal(all["files:delete"], "auto");
-      assert.equal(all["mail:send"], "ask", name + ": at most ask");
-      assert.equal(all["docker:write"], "ask");
-      assert.equal(all["calendar:write"], "ask", name + ": locked rows keep their pick");
-      assert.equal(all["contacts:read"], "auto");
-      // Alles auf Nie.
-      await page.getByRole("radiogroup", { name: L.all }).getByRole("radio", { name: L.never }).click();
-      await page.waitForTimeout(300);
-      assert.ok(Object.values(put[2].choices).every((c) => c === "never"), name + ": all never");
+    for (const role of ["owner", "user"]) {
+      const name = `${phase}-${label}-${lang}-${role}`;
+      const { page } = await create(role, "graphit", width, lang, phone ? phoneOpts(width) : {});
+      const put = [];
+      await page.route(/\/api\/v1\/nod\/rights$/, (r) => {
+        if (r.request().method() === "PUT") put.push(r.request().postDataJSON());
+        r.fulfill({ json: { areas: areas(), nod: true, admin: role === "owner" } });
+      });
+      await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
+      await page.goto(base + "/settings/nod");
+      await page.getByRole("heading", { name: L.mine }).waitFor();
+      await page.waitForTimeout(400);
+      await page.locator("[data-nod-mine]").first().screenshot({ path: `${out}/${name}-settings-nod.png` });
+      if (check) {
+        const mine = page.locator("[data-nod-mine]");
+        assert.equal(await mine.getByRole("radiogroup").count(), 0, name + ": nothing to switch here");
+        assert.equal(await mine.getByRole("radio").count(), 0, name + ": no radios");
+        if (role === "owner") {
+          assert.equal(await mine.getAttribute("data-nod-mine"), "admin");
+          const link = mine.getByRole("link", { name: L.edit });
+          assert.equal(await link.getAttribute("href"), "/users?account=alex&nod=rights", name + ": link to the account");
+        } else {
+          assert.equal(await mine.getAttribute("data-nod-mine"), "view");
+          await mine.getByText(L.viewHint).first().waitFor();
+          assert.equal(await mine.locator("#nod-view-mail-send [data-level]").getAttribute("data-level"), "ask");
+          await mine.locator("#nod-view-mail-send").getByText(L.ask).waitFor();
+          assert.equal(await mine.locator("#nod-view-contacts-write [data-level]").getAttribute("data-level"), "never", name + ": reading off");
+          await mine.locator("#nod-view-contacts-write").getByText(L.needsRead).waitFor();
+          assert.equal(await mine.locator("#nod-view-files-read [data-level]").getAttribute("data-level"), "auto");
+          assert.equal(await mine.getByRole("link", { name: L.edit }).count(), 0, name + ": no link for users");
+        }
+        await noClipping(page, "[data-nod-mine]", name);
+        assert.equal(put.length, 0, name + ": nothing saved");
+      }
+      await page.close();
     }
-    await page.close();
   }
 }
 
@@ -202,7 +202,7 @@ async function openAccount(page, L, name) {
   });
 }
 
-// 2. Benutzer › Konto › Eigener Nod › Rechte von Nod.
+// 3. Benutzer › Konto › Eigener Nod › Rechte von Nod.
 for (const lang of langs) {
   const L = text[lang];
   for (const [label, width, phone] of views) {
@@ -217,29 +217,62 @@ for (const lang of langs) {
     });
     await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
     await openAccount(page, L, name);
-    await page.locator("button[aria-expanded]", { hasText: L.rights }).first().click();
+    const exp = page.locator("button[aria-expanded]", { hasText: L.rights }).first();
+    if (check) await chevron(exp, false, name + " closed");
+    await exp.click();
     const rights = page.locator("[data-nod-rights]");
     await rights.waitFor();
     await page.waitForTimeout(400);
     await rights.screenshot({ path: `${out}/${name}-account-rights.png` });
     if (check) {
+      await chevron(exp, true, name + " open");
       const row = rights.getByRole("radiogroup", { name: `${L.docker}: ${L.write}` });
-      assert.equal(await row.getByRole("radio", { name: L.ask }).getAttribute("aria-checked"), "true", name + ": ceiling ask");
+      assert.equal(await row.getByRole("radio", { name: L.ask }).getAttribute("aria-checked"), "true", name + ": ask");
+      assert.deepEqual(await row.getByRole("radio").allTextContents(), [L.never, L.ask, L.auto], name + ": three levels");
       assert.equal(await rights.locator('input[type="checkbox"]').count(), 0, name + ": no check boxes");
+      // Reading off locks the rest of the area with a lock and text.
+      await rights.locator("#nod-edit-contacts-write").getByText(L.needsRead).waitFor();
+      assert.equal(await rights.locator("#nod-edit-contacts-write [data-lock]").count() > 0, true, name + ": lock icon");
       await noClipping(page, "[data-nod-rights]", name);
       await row.getByRole("radio", { name: L.never }).click();
       await page.waitForTimeout(300);
-      assert.equal(sent.length, 1, name + ": ceiling saved");
-      assert.equal(sent[0].max["docker:write"], "never");
-      assert.equal(sent[0].max["mail:send"], "ask", name + ": others kept");
-      assert.equal(sent[0].max["calendar:write"], "never");
-      assert.equal(sent[0].max["files:read"], "auto");
-      await page.getByRole("radiogroup", { name: L.all }).getByRole("radio", { name: L.ask }).click();
+      assert.equal(sent.length, 1, name + ": saved");
+      assert.equal(sent[0].max, undefined, name + ": no ceiling any more");
+      assert.equal(sent[0].rights["docker:write"], "never");
+      assert.equal(sent[0].rights["mail:send"], "ask", name + ": others kept");
+      assert.equal(sent[0].rights["contacts:write"], "ask", name + ": stored level behind Lesen: Nie kept");
+      assert.equal(sent[0].rights["files:read"], "auto");
+      await page.getByRole("radiogroup", { name: L.all }).getByRole("radio", { name: L.auto }).click();
       await page.waitForTimeout(300);
-      assert.ok(Object.values(sent[1].max).every((c) => c === "ask"), name + ": all ask");
+      assert.ok(Object.values(sent[1].rights).every((c) => c === "auto"), name + ": all auto");
+      // Closing turns the chevron back.
+      await exp.click();
+      await page.waitForTimeout(300);
+      await chevron(exp, false, name + " closed again");
     }
     await page.close();
   }
+}
+
+// 4. The link of Einstellungen › Nod opens the own account, rights open.
+if (check) {
+  const { page } = await create("owner", "graphit", 1280, "de", {});
+  await page.route(/\/api\/v1\/users\/[^/]+\/mail$/, (r) => r.fulfill({ json: { enabled: true } }));
+  await page.route(/\/api\/v1\/users\/alex\/nod$/, (r) => r.fulfill({ json: nodInfo }));
+  await page.route(/\/api\/v1\/users\/alex\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas() } }));
+  await page.route(/\/api\/v1\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas(), nod: true, admin: true } }));
+  await page.route(/\/api\/v1\/nod\/desktop$/, (r) => r.fulfill({ json: { nod: true, enabled: false, ca: false } }));
+  await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: nodInfo }));
+  await page.goto(base + "/settings/nod");
+  await page.getByRole("link", { name: text.de.edit }).click();
+  await page.waitForURL(/\/users\?account=alex&nod=rights/);
+  const apps = page.locator("button[aria-expanded]", { hasText: text.de.mailOn }).first();
+  for (let i = 0; i < 10 && (await apps.getAttribute("aria-expanded")) !== "true"; i++) {
+    await apps.click();
+    await page.waitForTimeout(300);
+  }
+  await page.locator("[data-nod-rights]").waitFor({ timeout: 20000 });
+  await page.close();
 }
 
 // 3. Screenshots as the owner sees the pages (standard look, glass): the
@@ -256,10 +289,12 @@ const desktop = {
   since: "2026-12-10T10:00:00Z",
   ip: "192.168.1.20",
   ca: true,
+  addresses: [{ url: "https://titan-test.example-tailnet.ts.net:8753", kind: "tailnet", trusted: true }],
+  tailscale: { state: "ok", name: "titan-test.example-tailnet.ts.net" },
 };
 async function routes(page) {
   await page.route(/\/api\/v1\/nod\/desktop$/, (r) => r.fulfill({ json: desktop }));
-  await page.route(/\/api\/v1\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas(), nod: true } }));
+  await page.route(/\/api\/v1\/nod\/rights$/, (r) => r.fulfill({ json: { areas: areas(), nod: true, admin: true } }));
   await page.route(/\/api\/v1\/nod$/, (r) => r.fulfill({ json: { ...nodInfo, channel: { ...channel, available: "0.10.12" } } }));
   await page.route(/\/api\/v1\/users\/[^/]+\/mail$/, (r) => r.fulfill({ json: { enabled: true } }));
   await page.route(/\/api\/v1\/users\/sam\/nod$/, (r) => r.fulfill({ json: nodInfo }));

@@ -41,6 +41,7 @@
 	"error.invalid_message": "Die Nachricht ist leer oder zu lang.",
 	"error.invalid_model": "Das ist kein gültiger Modellname. Ein Beispiel: gpt-oss:20b",
 	"error.invalid_nod_rights": "Diese Rechte von Nod passen nicht. Lade die Seite neu und wähle erneut.",
+	"error.nod_rights_admin": "Die Rechte von Nod legt ein Administrator unter Benutzer › Konto › Nod fest.",
 	"error.invalid_prefs": "Diese Einstellungen lassen sich nicht speichern.",
 	"error.invalid_profile": "Die Anweisungen dürfen höchstens 4000 Zeichen lang sein.",
 	"error.invalid_receipt": "Das lässt sich nicht mehr rückgängig machen: Die Frist dafür ist abgelaufen oder der Beleg ist ungültig.",

@@ -11,6 +11,10 @@
 //      Nod switch has none (the key is the account's own);
 //   3. no text is cut off: nothing in the part is wider than its box or the
 //      screen, long address and key wrap.
+// 2.03 (owner 11.12.2026: "Verbindung zum PC per IP ging nicht, nur per
+// Tailscale"): only https://<nas>.<tailnet>.ts.net:8753 with "Kopieren", no
+// IP, no ca.cer, no certutil, no "Weitere Adressen"; without Tailscale or
+// its certificate a hint with the way there (link for administrators).
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5186 node scripts/test-ui-nod-desktop.mjs
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
@@ -30,17 +34,14 @@ const views = [
   ["phone", 390, true],
 ];
 const text = {
-  de: { enable: "Desktop-Zugang einschalten", show: "Anzeigen", renew: "Schlüssel erneuern", off: "Desktop-Zugang aus", title: "Desktop-App verbinden", cert: "ca.cer herunterladen", more: "Weitere Adressen", user: "Eigener Nod" },
-  en: { enable: "Turn desktop access on", show: "Show", renew: "Renew key", off: "Turn desktop access off", title: "Connect the desktop app", cert: "Download ca.cer", more: "More addresses", user: "Own Nod" },
+  de: { enable: "Desktop-Zugang einschalten", show: "Anzeigen", renew: "Schlüssel erneuern", off: "Desktop-Zugang aus", title: "Desktop-App verbinden", more: "Weitere Adressen", user: "Eigener Nod", https: "HTTPS-Zertifikat von Tailscale" },
+  en: { enable: "Turn desktop access on", show: "Show", renew: "Renew key", off: "Turn desktop access off", title: "Connect the desktop app", more: "More addresses", user: "Own Nod", https: "HTTPS certificate from Tailscale" },
 };
 const host = "nod-3f9a1c7be2.titan-test-mit-langem-namen.local";
-const ipURL = "https://192.168.1.20:8753";
-const addresses = [
-  { url: ipURL, kind: "ip", trusted: false },
-  { url: "https://100.101.102.103:8753", kind: "tailscale", trusted: false },
-  { url: "https://titan-test-mit-langem-namen.tail1a2b3c.ts.net:8753", kind: "tailnet", trusted: true },
-];
-const off = { nod: true, enabled: false, address: "https://" + host, host, local: true, ip: "192.168.1.20", ca: true, port: 8753, portOpen: false, addresses };
+const tsURL = "https://titan-test-mit-langem-namen.tail1a2b3c.ts.net:8753";
+const addresses = [{ url: tsURL, kind: "tailnet", trusted: true }];
+const tailscale = { state: "ok", name: "titan-test-mit-langem-namen.tail1a2b3c.ts.net" };
+const off = { nod: true, enabled: false, address: "https://" + host, host, local: true, ip: "192.168.1.20", ca: true, port: 8753, portOpen: false, addresses, tailscale };
 const keys = ["k7Qe_3bXr9LmT2vY8pW1sZ4nH6cJ0dF5gA-uR2iO8eK", "N2mB5vC8xZ1lK4jH7gF0dS3aP6oI9uY2tR5eW8qE1rT"];
 const on = (n) => ({ ...off, enabled: true, portOpen: true, key: keys[n], since: "2026-12-10T20:00:00Z" });
 const areas = [{ id: "files", write: true, ceiling: "write", actions: [{ id: "read", choice: "auto" }] }];
@@ -69,13 +70,14 @@ async function noClipping(page, root, where) {
   assert.deepEqual(bad, [], `${where}: cut off`);
 }
 
-async function mockDesktop(page, sent) {
-  let state = off;
+async function mockDesktop(page, sent, without) {
+  const plain = without ? { ...off, addresses: [], tailscale: { state: without } } : off;
+  let state = plain;
   await page.route(/\/api\/v1\/nod\/desktop$/, (r) => {
     if (r.request().method() === "PUT") {
       const body = r.request().postDataJSON();
       sent.push(["PUT", body.enabled]);
-      state = body.enabled ? on(0) : off;
+      state = body.enabled ? { ...on(0), addresses: plain.addresses, tailscale: plain.tailscale } : plain;
     }
     r.fulfill({ json: state });
   });
@@ -101,18 +103,16 @@ for (const lang of ["de", "en"]) {
     assert.equal(await part.locator("[data-nod-key]").count(), 0, `${lang} ${label}: no key while off`);
     await part.getByRole("button", { name: T.enable }).click();
     await part.locator("[data-nod-address]").waitFor();
-    assert.equal(await part.locator("[data-nod-address]").innerText(), ipURL);
+    assert.equal(await part.locator("[data-nod-address]").innerText(), tsURL, `${lang} ${label}: the tailnet name`);
     // Hidden until "Anzeigen".
     assert.equal(await part.locator("[data-nod-key]").count(), 0, `${lang} ${label}: key hidden at first`);
     await part.getByRole("button", { name: T.show, exact: true }).click();
     assert.equal(await part.locator("[data-nod-key]").innerText(), keys[0]);
-    assert.equal(await part.locator("[data-nod-hosts]").count(), 0, `${lang} ${label}: no hosts line any more`);
-    assert.match(await part.getByRole("link", { name: T.cert }).getAttribute("href"), /\/api\/v1\/certs\/ca\.cer$/);
-    assert.equal(await part.locator("[data-nod-command]").innerText(), 'certutil -user -addstore Root "%USERPROFILE%\\Downloads\\ca.cer"');
-    const more = await part.locator("[data-nod-more]").innerText();
-    for (const a of addresses.slice(1)) assert.ok(more.includes(a.url), `${lang} ${label}: ${a.url} listed`);
-    assert.ok(more.includes(lang === "de" ? "ohne Zertifikat" : "no certificate needed"), `${lang} ${label}: trusted name marked`);
-    await page.getByText(T.more).first().waitFor();
+    const all = await part.innerText();
+    for (const gone of ["192.168.1.20", "100.101.102.103", "ca.cer", "certutil", T.more])
+      assert.ok(!all.includes(gone), `${lang} ${label}: no ${gone}`);
+    assert.equal(await part.locator("[data-nod-command], [data-nod-more], [data-nod-cert]").count(), 0);
+    assert.equal(await part.locator("[data-nod-ts-hint]").count(), 0, `${lang} ${label}: no hint with Tailscale`);
     await noClipping(page, "[data-nod-desktop]", `${lang} ${label} settings`);
     await page.screenshot({ path: `${out}/${lang}-${label}-settings-on.png`, fullPage: true });
     // Renew: asks first, then a new key.
@@ -131,6 +131,31 @@ for (const lang of ["de", "en"]) {
     assert.equal(await part.locator("[data-nod-key]").count(), 0);
     assert.deepEqual(sent, [["PUT", true], ["POST", "renew"], ["PUT", false]], `${lang} ${label}: requests`);
     await page.close();
+  }
+
+  // 1b. Without Tailscale or its certificate: a hint instead of an address.
+  for (const [label, width, phone] of views) {
+    for (const [role, without] of [["user", "missing"], ["owner", "https"]]) {
+      const { page } = await create(role, "graphit", width, lang, phone ? phoneOpts(width) : {});
+      await page.route(/\/api\/v1\/nod\/rights$/, (r) => r.fulfill({ json: { areas, nod: true } }));
+      await mockDesktop(page, [], without);
+      await page.goto(base + "/settings/nod");
+      const part = page.locator("[data-nod-desktop]");
+      await part.getByRole("button", { name: T.enable }).click();
+      const h = part.locator("[data-nod-ts-hint]");
+      await h.waitFor();
+      assert.equal(await h.getAttribute("data-nod-ts-hint"), without);
+      assert.equal(await part.locator("[data-nod-address]").count(), 0, `${lang} ${label} ${without}: no address`);
+      const said = await h.innerText();
+      assert.ok(said.includes("MagicDNS"), `${lang} ${label}: MagicDNS on the PC`);
+      assert.ok(said.includes(T.https), `${lang} ${label}: certificate of Tailscale`);
+      const link = part.locator("[data-nod-ts-link]");
+      assert.equal(await link.count(), role === "owner" ? 1 : 0, `${lang} ${label}: link for administrators`);
+      if (role === "owner") assert.equal(await link.getAttribute("href"), "/settings/network?tab=remote");
+      await noClipping(page, "[data-nod-desktop]", `${lang} ${label} hint`);
+      await page.screenshot({ path: `${out}/${lang}-${label}-hint-${without}.png`, fullPage: true });
+      await page.close();
+    }
   }
 
   // 2. The account's Nod switch: the item for the own account only.
@@ -158,7 +183,13 @@ for (const lang of ["de", "en"]) {
       const item = page.locator("button[aria-expanded]", { hasText: T.title });
       assert.equal(await item.count(), mine ? 1 : 0, `${lang} ${label}: item for ${account}`);
       if (mine) {
+        assert.equal(await item.first().getAttribute("aria-expanded"), "false");
+        // 2.03: closed, the chevron stands (it turned with the open group around it).
+        assert.equal(await item.first().locator(".chev").evaluate((el) => getComputedStyle(el).transform), "none", `${lang} ${label}: chevron closed`);
         await item.first().click();
+        assert.equal(await item.first().getAttribute("aria-expanded"), "true", `${lang} ${label}: open`);
+        const turn = await item.first().locator(".chev").evaluate((el) => getComputedStyle(el).transform);
+        assert.notEqual(turn, "none", `${lang} ${label}: chevron turned`);
         const part = page.locator("[data-nod-desktop]");
         await part.getByRole("button", { name: T.enable }).click();
         await part.getByRole("button", { name: T.show, exact: true }).click();

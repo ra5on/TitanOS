@@ -35,8 +35,9 @@ func mcpNodServer(t *testing.T) (*testServer, auth.User, string) {
 	ts.server.mcp.mu.Lock()
 	ts.server.mcp.now = func() time.Time { clock = clock.Add(time.Minute); return clock }
 	ts.server.mcp.mu.Unlock()
+	wait := nodApprovalWait
 	nodApprovalWait = 50 * time.Millisecond
-	t.Cleanup(func() { nodApprovalWait = 40 * time.Second })
+	t.Cleanup(func() { nodApprovalWait = wait })
 	_, plain, err := ts.server.tokens.CreateAgent(owner, "Nod", "nod", ts.server.nodScopes(owner))
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +45,8 @@ func mcpNodServer(t *testing.T) (*testServer, auth.User, string) {
 	return ts, owner, plain
 }
 
-// nodChoices sets the person's choices for every area and kind of action.
+// nodChoices sets the one set of rights (2.03) for every area and kind of
+// action, as an administrator under Users › account › Nod.
 func (ts *testServer) nodChoices(u auth.User, choice string) {
 	ts.t.Helper()
 	choices := map[string]string{}
@@ -56,18 +58,27 @@ func (ts *testServer) nodChoices(u auth.User, choice string) {
 			choices[a.ID+":"+act] = choice
 		}
 	}
-	data, _ := json.Marshal(map[string]any{"choices": choices})
-	req, _ := http.NewRequest("PUT", ts.url+"/api/v1/nod/rights", strings.NewReader(string(data)))
-	req.Header.Set("Origin", ts.url)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := ts.client.Do(req)
-	if err != nil {
-		ts.t.Fatal(err)
+	if code, body := ts.nodPut("/api/v1/users/"+u.Name+"/nod/rights", map[string]any{"rights": choices}); code != 200 {
+		ts.t.Fatalf("rights %s: %d %s", choice, code, body)
 	}
-	res.Body.Close()
-	if res.StatusCode != 200 {
-		ts.t.Fatalf("choices %s: %d", choice, res.StatusCode)
+}
+
+// nodRan waits until TitanOS has run (or refused) the decided call.
+func (ts *testServer) nodRan(id string) {
+	ts.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		st := &ts.server.kyceAppSt
+		st.mu.Lock()
+		a := st.approvals[id]
+		done := a == nil || a.result != nil
+		st.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	ts.t.Fatalf("approval %s did not run", id)
 }
 
 // openApproval is the newest open approval of Nod for the signed-in owner.
@@ -147,6 +158,9 @@ func TestMCPNodEveryTool(t *testing.T) {
 	var all []entry
 	for _, v := range tools {
 		tool := v.(map[string]any)
+		if tool["name"] == "pending_result" {
+			continue // 2.03: no area, always there
+		}
 		meta := tool["_meta"].(map[string]any)
 		d := tool["description"].(string)
 		if !strings.Contains(d, "Bereich:") || !strings.Contains(d, "Wartet auf Bestätigung") {
@@ -155,15 +169,16 @@ func TestMCPNodEveryTool(t *testing.T) {
 		all = append(all, entry{tool["name"].(string), meta["titanos/act"].(string), d, tool["annotations"].(map[string]any)["openWorldHint"] == true})
 	}
 
-	// Never: every tool refuses with the cause (and is not even listed).
+	// Never: every tool refuses with the cause. 2.03: the tools stay listed,
+	// so a change of the rights counts at once (Nod keeps its list).
 	ts.nodChoices(owner, "never")
-	if left := mcpToolNames(t, ts.mcp(token, "2025-06-18", rpc(1, "tools/list", nil))); len(left) != 0 {
-		t.Errorf("tools at never: %v", left)
+	if left := mcpToolNames(t, ts.mcp(token, "2025-06-18", rpc(1, "tools/list", nil))); len(left) != len(all)+1 {
+		t.Errorf("tools at never: %d, want %d listed", len(left), len(all)+1)
 	}
 	for _, e := range all {
-		reply := ts.mcp(token, "2025-06-18", rpc(7, "tools/call", map[string]any{"name": e.name, "arguments": exampleArgs(e.description)}))
-		if reply.msg["error"] == nil {
-			t.Errorf("%s at never ran: %s", e.name, reply.body)
+		text, isErr, _ := ts.mcpCall(token, e.name, exampleArgs(e.description))
+		if !isErr || !strings.Contains(text, "„Nie“") {
+			t.Errorf("%s at never: %v %q", e.name, isErr, text)
 		}
 	}
 
@@ -203,20 +218,30 @@ func TestMCPNodEveryTool(t *testing.T) {
 			t.Errorf("%s at ask did not wait: %q", e.name, text)
 			continue
 		}
-		ts.decide(ts.openApproval(e.name), false)
+		id := ts.openApproval(e.name)
+		ts.decide(id, false)
+		// 2.03: the next call of the same tool hears the denial once …
+		if text, isErr, _ := ts.mcpCall(token, e.name, exampleArgs(e.description)); !isErr || !strings.Contains(text, "abgelehnt") {
+			t.Errorf("%s after a denial: the refusal expected, got %v %q", e.name, isErr, text)
+		}
+		// … and the one after it asks again.
 		if text, isErr, _ := ts.mcpCall(token, e.name, exampleArgs(e.description)); !strings.HasPrefix(text, "Wartet auf Bestätigung") || isErr {
-			t.Errorf("%s after a denial: a new question expected, got %v %q", e.name, isErr, text)
+			t.Errorf("%s after the refusal: a new question expected, got %v %q", e.name, isErr, text)
 		}
 		ts.decide(ts.openApproval(e.name), false)
+		ts.mcpCall(token, e.name, exampleArgs(e.description))
 	}
 
-	// Ask with the approval: the same call again runs it.
+	// Ask with the approval: TitanOS runs it itself; the same call again,
+	// with other field order and default values, gets the result.
 	event := map[string]any{"title": "Friseur", "start": "2026-11-12T10:00", "calendar": "Termine"}
 	if text, _, _ := ts.mcpCall(token, "calendar_create", event); !strings.HasPrefix(text, "Wartet auf Bestätigung") {
 		t.Fatalf("create at ask: %s", text)
 	}
-	ts.decide(ts.openApproval("calendar_create"), true)
-	if text, isErr, _ := ts.mcpCall(token, "calendar_create", event); isErr || strings.Contains(text, "Wartet") {
+	id := ts.openApproval("calendar_create")
+	ts.decide(id, true)
+	ts.nodRan(id)
+	if text, isErr, _ := ts.mcpCall(token, "calendar_create", map[string]any{"calendar": "Termine ", "start": "2026-11-12T10:00", "title": "Friseur", "notes": ""}); isErr || strings.Contains(text, "Wartet") {
 		t.Fatalf("create after the approval: %v %s", isErr, text)
 	}
 	ts.nodChoices(owner, "auto")
@@ -247,8 +272,9 @@ func TestMCPNodEveryTool(t *testing.T) {
 	}
 }
 
-// The administrator's ceiling is above the person's choice, the scopes of
-// the token follow the rights, and an ordinary MCP token keeps its catalog
+// Rights saved before 2.03 (ceiling and the person's choice) apply as the
+// stricter of both; the scopes of the token follow the role, the tools at
+// never stay listed and refuse; an ordinary MCP token keeps its catalog
 // with confirm=true.
 func TestMCPNodCeilingAndScopes(t *testing.T) {
 	ts, owner, token := mcpNodServer(t)
@@ -258,20 +284,18 @@ func TestMCPNodCeilingAndScopes(t *testing.T) {
 			t.Errorf("scope %s missing: %v", want, scopes)
 		}
 	}
-	if res, body := ts.request("PUT", "/api/v1/users/"+owner.Name+"/nod/rights", map[string]any{"areas": map[string]string{"calendar": "read", "mail:send": "never", "docker": "never"}}); res.StatusCode != http.StatusForbidden {
+	if res, body := ts.request("PUT", "/api/v1/users/"+owner.Name+"/nod/rights", map[string]any{"rights": map[string]string{"calendar:write": "never"}}); res.StatusCode != http.StatusForbidden {
 		// Without Origin from TitanOS the change is refused.
 		t.Fatalf("rights without origin: %d %s", res.StatusCode, body)
 	}
-	data, _ := json.Marshal(map[string]any{"areas": map[string]string{"calendar": "read", "mail:send": "never", "docker": "never"}})
-	req, _ := http.NewRequest("PUT", ts.url+"/api/v1/users/"+owner.Name+"/nod/rights", strings.NewReader(string(data)))
-	req.Header.Set("Origin", ts.url)
-	req.Header.Set("Content-Type", "application/json")
-	res, err := ts.client.Do(req)
-	if err != nil || res.StatusCode != 200 {
-		t.Fatalf("rights: %v %v", err, res)
+	// As saved by 2.02: ceilings in the form before 2.02, the person's auto.
+	person := map[string]string{}
+	for _, a := range nodAreas {
+		for _, act := range nodAreaActions(a) {
+			person[a.ID+":"+act] = "auto"
+		}
 	}
-	res.Body.Close()
-	ts.nodChoices(owner, "auto")
+	ts.setNodRights(owner, kyceAccountRights{Areas: map[string]kyceLevel{"calendar": "read", "mail:send": "never", "docker": "never"}, Person: person})
 	if c := ts.server.nodChoice(owner, "calendar", kyceActWrite); c != "never" {
 		t.Errorf("calendar write at ceiling read: %s", c)
 	}
@@ -281,12 +305,16 @@ func TestMCPNodCeilingAndScopes(t *testing.T) {
 	if c := ts.server.nodChoice(owner, "mail", kyceActWrite); c != "auto" {
 		t.Errorf("mail write: %s", c)
 	}
-	if slices.Contains(ts.server.nodScopes(owner), "docker:read") {
-		t.Error("docker scope at never")
-	}
 	names := mcpToolNames(t, ts.mcp(token, "2025-06-18", rpc(1, "tools/list", nil)))
-	if slices.Contains(names, "calendar_create") || slices.Contains(names, "mail_send") || slices.Contains(names, "docker_list") || !slices.Contains(names, "calendar_search") {
-		t.Errorf("tools after the ceiling: %v", names)
+	for _, n := range []string{"calendar_create", "docker_list", "calendar_search", "pending_result"} {
+		if !slices.Contains(names, n) {
+			t.Errorf("%s not listed: %v", n, names)
+		}
+	}
+	for _, n := range []string{"calendar_create", "docker_list"} {
+		if text, isErr, _ := ts.mcpCall(token, n, map[string]any{"title": "X", "start": "2026-11-12T10:00"}); !isErr || !strings.Contains(text, "„Nie“") {
+			t.Errorf("%s at never: %v %q", n, isErr, text)
+		}
 	}
 	// An ordinary token: the catalog under Kyce's rights as before.
 	plain := ts.mcpToken("alex", "mcp", "pim:read", "pim:write")

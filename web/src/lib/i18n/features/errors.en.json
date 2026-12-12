@@ -41,6 +41,7 @@
 	"error.invalid_message": "The message is empty or too long.",
 	"error.invalid_model": "This is not a valid model name. An example: gpt-oss:20b",
 	"error.invalid_nod_rights": "These rights of Nod do not fit. Reload the page and choose again.",
+	"error.nod_rights_admin": "An administrator sets the rights of Nod under Users › account › Nod.",
 	"error.invalid_prefs": "These settings cannot be saved.",
 	"error.invalid_profile": "The instructions may be at most 4000 characters long.",
 	"error.invalid_receipt": "This can no longer be undone: the time for it has run out or the receipt is not valid.",

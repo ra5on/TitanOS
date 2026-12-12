@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -35,6 +36,13 @@ type kyceApproval struct {
 	State   string          `json:"state"` // pending, approved, denied
 	Created time.Time       `json:"created"`
 	Expires time.Time       `json:"expires"`
+	// Nod (2.03, nod_approvals.go): the call is bound to the tool and its
+	// arguments in canonical form (key), and TitanOS runs it itself once
+	// the person decides (run); done is closed when result is there.
+	key    string
+	run    func(context.Context) nodOutcome
+	done   chan struct{}
+	result *nodOutcome
 }
 
 func (s *Server) kyceApprovalsPrune(now time.Time) {
@@ -164,5 +172,6 @@ func (s *Server) kyceApprovalDecide(w http.ResponseWriter, r *http.Request) {
 	v := *a
 	st.mu.Unlock()
 	s.kyceOnApproval(u.Name, v.ID, in.Approve)
+	s.nodApprovalDecided(v.ID, in.Approve)
 	writeJSON(w, http.StatusOK, v)
 }

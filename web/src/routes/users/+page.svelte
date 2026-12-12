@@ -2,6 +2,7 @@
 	import { api, type Account, type Role, type Share } from '#lib/api.ts';
 	import { inWindow } from '#lib/desktop/frame.ts';
 	import { tick } from 'svelte';
+	import { page } from '$app/state';
 	import AccountDetail from './AccountDetail.svelte';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
@@ -239,8 +240,10 @@
 	}
 
 	// PLAN 75-20 (U2): the chosen account; at first one's own.
-	let chosen = $state('');
-	let showDetail = $state(false);
+	// 2.03: /users?account=<name> opens that account (Einstellungen › Nod
+	// links to the rights of the own Nod).
+	let chosen = $state(page.url.searchParams.get('account') ?? '');
+	let showDetail = $state(!!page.url.searchParams.get('account'));
 	let narrow = $state(matchMedia('(max-width: 720px)').matches);
 	$effect(() => {
 		const query = matchMedia('(max-width: 720px)');
