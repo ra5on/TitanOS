@@ -203,8 +203,8 @@ export function mergeContacts(
 	return api.post<Merged>('/contacts/merge', { book: BOOK, keep, drop, contact, photo });
 }
 
-export async function loadContact(id: string): Promise<Contact> {
-	const c = sanitizeContact(await api.get<unknown>(one(id)));
+export async function loadContact(id: string, sourceBook = book): Promise<Contact> {
+	const c = sanitizeContact(await api.get<unknown>(`/contacts/${enc(sourceBook)}/${enc(id)}`));
 	if (!c) throw bad();
 	return c;
 }

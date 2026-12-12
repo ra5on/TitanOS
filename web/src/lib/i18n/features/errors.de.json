@@ -153,5 +153,8 @@
 	"error.volume_not_mounted": "Das Volume ist nicht eingebunden.",
 	"error.whatif_unavailable": "Das Durchspielen ist gerade nicht möglich.",
 	"error.nod_no_description": "Der App Store hat noch keine Beschreibung von Nod geladen; Nod bleibt auf der Version dieses TitanOS.",
-	"error.nod_desktop_off": "Der Desktop-Zugang ist aus."
+	"error.nod_desktop_off": "Der Desktop-Zugang ist aus.",
+	"error.phone_conflict": "Der Entwurf hat sich geändert. Aktualisiere die Liste.",
+	"error.phone_denied": "Die Handykopplung ist ungültig oder abgelaufen.",
+	"error.phone_request": "Auftrag nicht gespeichert. Prüfe Nummer, Textlänge, Geräteanzahl und Datenvolume."
 }

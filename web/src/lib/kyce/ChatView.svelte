@@ -6,6 +6,11 @@
 	import { tick } from 'svelte';
 	import Icon from '../components/Icon.svelte';
 	import { t } from '../i18n/index.svelte.ts';
+	import PhoneHandoff from './PhoneHandoff.svelte';
+	let phoneDraft = $state<{ chat: string; text: string } | null>(null);
+	$effect(() => {
+		if (phoneDraft && phoneDraft.chat !== (chat?.id ?? '')) phoneDraft = null;
+	});
 	import Composer from './Composer.svelte';
 	import { answerStatusText, longDate, turns, type LiveRun } from './logic.ts';
 	import { renderAnswer } from './markdown.ts';
@@ -181,6 +186,14 @@
 	<div class="bottom">
 		{#if canAsk}
 			{#if context}{@render context()}{/if}
+			{#if phoneDraft !== null}
+				<button class="btn" onclick={() => (phoneDraft = null)}>{t('phone.kyce.back')}</button>
+				<PhoneHandoff initialText={phoneDraft.text} />
+			{:else}
+				<button class="btn" onclick={() => (phoneDraft = { chat: chat?.id ?? '', text: draft })}
+					>{t('phone.kyce.continue')}</button
+				>
+			{/if}
 			<Composer
 				bind:this={composer}
 				bind:value={draft}
