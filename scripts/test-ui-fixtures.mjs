@@ -180,7 +180,11 @@ export function fixtureFactory(browser, errors) {
         // mode (PLAN 61) has scripts/test-ui-desktop.mjs.
         if (nativeShell) localStorage.removeItem("titanos.layout");
         else localStorage.setItem("titanos.layout", "classic");
-        localStorage.setItem("titanos.appearance", JSON.stringify({ theme }));
+        // A new desktop frame shares storage with its parent. Do not reset
+        // the loaded account appearance while the frame is starting up.
+        if (window === window.top) {
+          localStorage.setItem("titanos.appearance", JSON.stringify({ theme }));
+        }
       },
       { theme, locale, nativeShell },
     );
