@@ -310,13 +310,15 @@ Image-Probelauf aus (`release.yml`). Er baut und startet nur das System, ohne
 Plugins (`WITHOUT_PLUGINS=1`); ein solches Paket lehnt `verify-release.py` ab,
 außer mit `--without-plugins`. Die Plugins werden in
 [ra5on/TitanOS-Plugins](https://github.com/ra5on/TitanOS-Plugins) gebaut,
-gegen ein frisches TitanOS-Abbild in QEMU geprüft und dort signiert
+gegen ein frisches TitanOS-Abbild in QEMU geprüft und von TitanOS signiert
 (`docs/PLUGIN-REPO.md`). Ein Tag eines vollen Releases holt mit
 `scripts/plugin-set.py fetch` die Sätze für den Kernel seines Abbilds; fehlt der
 Kernel-Satz, stößt er ihn dort per `repository_dispatch` an (Repository-Secret
 `PLUGINS_DISPATCH_TOKEN`, ein Fine-grained-Token nur für TitanOS-Plugins mit
-„Contents: read and write“) und wartet, bis er veröffentlicht ist (Freigabe im
-Plugin-Repository). `scripts/plugin-set.py import` legt die Plugins mit der
+„Contents: read and write“) und wartet auf die Veröffentlichung des Satzes.
+`plugin-sign-request.yml` fordert die Entwurfsprüfung in TitanOS mit dem
+eigenen Workflow-Token an. Die Freigaberegeln stehen in `docs/AUTOPILOT.md`.
+`scripts/plugin-set.py import` legt die Plugins mit der
 Version `<Satzversion>-titanos-<Basis>` nach `out/plugins`; das Release signiert
 diese Manifeste neu, damit NAS bis 0.35 sie wie bisher annehmen. Actions ›
 Release › „Run workflow“ nimmt einen vorhandenen Satz, sonst nur das System. Solche Läufe

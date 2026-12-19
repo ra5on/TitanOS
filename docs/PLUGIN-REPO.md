@@ -107,11 +107,20 @@ Signiert und veröffentlicht wird in TitanOS (`.github/workflows/plugin-sign.yml
   Release-Tag aus, der ihn enthält, denn das Environment `release` erlaubt nur
   Tags `v*`. Ein Tag reicht: Das volle Release, das auf seinen Kernel-Satz wartet,
   ist zu dem Zeitpunkt noch nicht veröffentlicht. Dieser Lauf wartet auf die Freigabe des Projektinhabers.
-- Wartet ein volles Release auf seinen Kernel-Satz, stößt `release.yml` das Signieren
-  selbst an, sobald im Plugin-Repository ein Entwurf liegt (höchstens alle 10 Minuten,
-  `gh workflow run plugin-sign.yml` mit `PLUGINS_DISPATCH_TOKEN`). Der Zeitplan alle
-  15 Minuten fällt bei GitHub manchmal aus; 1.20 wartete am 23.11.2026 deshalb
-  1,5 Stunden auf die Signatur.
+- Bei einem Release von einem Versions-Tag beobachtet
+  `plugin-sign-request.yml` auf dem Hauptzweig den Schritt für die Kernel-Plugins.
+  Alle zwei Minuten liest der Job den Status des genauen Build-Versuchs. Während
+  dieser Schritt läuft, startet er höchstens alle zehn Minuten die Entwurfsprüfung
+  von `plugin-sign.yml` auf `main`. Er verwendet dafür das kurzlebige
+  `GITHUB_TOKEN` von TitanOS mit `actions: write`. Er lädt weder Quellcode noch
+  Artefakte des beobachteten Laufs. Pull Requests sind ausgeschlossen.
+  Bei einem beendeten Build oder abgeschlossenen Plugin-Schritt endet die Prüfung.
+  Nach fünf aufeinanderfolgenden API-Lesefehlern bricht sie ab. Die zeitgesteuerte
+  Prüfung bleibt unabhängig davon aktiv.
+- `PLUGINS_DISPATCH_TOKEN` bleibt auf TitanOS-Plugins beschränkt. Der alte
+  Aufruf damit im TitanOS-Release scheiterte bei 2.05 mit HTTP 403. Bei älteren
+  Tags kann diese Warnung noch im Build stehen. Maßgeblich sind der separate
+  Lauf „Request plugin signing“ und der signierte Katalog.
 - Vor dem Signieren eines Satzes prüft er für jede Datei des Entwurfs den
   Herkunftsnachweis (GitHub Artifact Attestation, `gh attestation verify`):
   gebaut von `release.yml` des Plugin-Repositorys auf dessen Zweig `main`.

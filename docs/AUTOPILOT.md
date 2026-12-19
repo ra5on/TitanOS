@@ -69,6 +69,21 @@ offene). Die NAS bleiben auf ihrer Version. Solange der gescheiterte Tag ohne
 Release besteht, schneidet der Autopilot keinen neuen; nach der Klärung den
 Tag löschen oder den Release-Lauf wiederholen.
 
+### Wenn ein Kernel-Satz zu spät erscheint
+
+Im Release-Lauf ist dann der Schritt „Plugin sets for the kernel of this image“
+abgelaufen. Prüfe in „Plugin sets“ die Signierung und im signierten Plugin-Katalog
+den Namen des Kernels und die Debian-Paketversion. Sind beide passend und ist
+der Tag weiterhin das ausstehende Sicherheitsupdate, im fehlgeschlagenen Lauf
+„Re-run failed jobs“ wählen. Damit laufen der Build und alle nachfolgenden
+Prüfungen erneut. Der Autopilot veröffentlicht bei Erfolg automatisch.
+
+„Request plugin signing“ läuft auf dem Hauptzweig und unterstützt auch
+Wiederholungen älterer Tags. Während das Image auf Plugins wartet, fordert
+dieser Job mit dem TitanOS-Workflow-Token die normale Entwurfsprüfung an.
+Signatur, Herkunftsprüfung, Freigaben und der Zeitplan bleiben bei „Plugin sets“.
+Die Trennung der beiden Repositorys steht in [PLUGIN-REPO.md](PLUGIN-REPO.md).
+
 ## Schalter
 
 | Repository-Variable | Wirkung |
