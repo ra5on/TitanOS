@@ -44,6 +44,7 @@ ALLOWED = (
     # Signs and publishes plugin sets in CI (PLAN 75: newest draft per tag);
     # nothing of it is in the image.
     ".github/workflows/plugin-sign.yml",
+    ".github/workflows/plugin-sign-request.yml",
     # The image of the remote view (PLAN 63) is a release asset of its own,
     # built for every release and loaded by titand; it is not in the system
     # squashfs. make-release.sh and third-party-licenses.py only pack it.

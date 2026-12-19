@@ -1,0 +1,63 @@
+name: Request plugin signing
+
+# The autopilot inherits release.yml from the last published tag. Listen on
+# the default branch so older tags and retries get the same help. Never run
+# code or download artifacts from the triggering run. Only request the usual
+# draft check on main; plugin-sign.yml decides what may actually be signed.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [in_progress]
+
+permissions: {}
+
+jobs:
+  request:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      startsWith(github.event.workflow_run.head_branch, 'v') &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      actions: write
+    steps:
+      - name: Request the draft check while the image waits for plugins
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          # A retry of just the publish job has no image job in this attempt.
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs"
+          failures=0
+          next=0
+          while true; do
+            if ! state=$(gh api "$jobs" --jq '
+              if (.jobs | length) == 0 then "queued"
+              else [.jobs[] | select(.name == "Release image")][0] |
+              if . == null or .status == "completed" then "completed"
+              else ([.steps[]? | select(.name == "Plugin sets for the kernel of this image")][0].status // "queued")
+              end end'); then
+              failures=$((failures + 1))
+              if (( failures >= 5 )); then exit 1; fi
+              echo "::warning::Could not read release jobs; retrying."
+            else
+              failures=0
+              case "$state" in
+                completed) exit 0 ;;
+                in_progress)
+                  # Drafts may take an hour to build. Check at most every
+                  # ten minutes, even when GitHub rejects the dispatch.
+                  if (( SECONDS >= next )); then
+                    next=$((SECONDS + 600))
+                    gh workflow run plugin-sign.yml --repo "$GITHUB_REPOSITORY" --ref main ||
+                      echo "::warning::Draft check dispatch failed; scheduled checks remain active."
+                  fi
+                  ;;
+              esac
+            fi
+            sleep 120
+          done
