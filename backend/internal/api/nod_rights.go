@@ -5,19 +5,27 @@ package api
 // so that Kyce for Android and Nod never share a choice. Per area and kind
 // of action there are three levels, never, ask and auto (2.02, owner
 // 10.12.2026: "ob er was nicht darf, ob er was darf mit Nachfragen und ob
-// er das automatisch darf"). An administrator sets per account the
-// ceiling of every action (Max; before 2.02 only per area never, read,
-// read and write plus single actions off, which still counts where Max
-// has no entry); below it the person chooses never, ask or auto. Ab Werk:
-// reading is auto, every change, sending and deleting asks. Ask means: the
-// MCP call waits for the person's approval in TitanOS (notification and
-// approval card), whatever Nod's own trust check decided; for reading too.
+// er das automatisch darf").
+//
+// 2.03 (owner 11.12.2026: "Wir haben bei Nod 2 mal Einstellung für
+// Berechtigung, einmal reicht"): one set per account, set by an owner or
+// administrator under Users › account › Nod (also for their own account);
+// Settings › Nod only shows it. Stored as before in Max (the ceiling of
+// 2.02) and Person (the person's choice of 1.98–2.02), both the same set,
+// and Areas in the form before 2.02, so every older version allows no
+// more. What was saved before 2.03 applies as the stricter of ceiling and
+// choice (nodChoice), unchanged, until the next save writes that as the
+// one set. Ab Werk: reading is auto, every change, sending and deleting
+// asks. Ask means: the MCP call waits for the person's approval in TitanOS
+// (notification and approval card), whatever Nod's own trust check
+// decided; for reading too (nod_approvals.go).
 //
 // The rights live in /config/system/kyce-app.json under "nod" (read once,
 // kept in RAM, written only when someone saves).
 
 import (
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -188,18 +196,20 @@ func (s *Server) nodChoice(u auth.User, areaID, action string) string {
 	return nodLower(nodPick(r, areaID, action), limit)
 }
 
-// nodScopes are the scopes of the Nod's token: mcp and those of the areas
-// its rights reach at all (the tools check the rights on every call).
+// nodScopes are the scopes of the Nod's token: mcp and those of every area
+// the role of the account has (2.03: the tools check the rights on every
+// call; a tool at never stays listed and refuses, so a change of the
+// rights counts at once).
 func (s *Server) nodScopes(u auth.User) []string {
 	scopes := map[string]bool{"mcp": true}
 	scopeOf := map[string]string{"files": "files", "mail": "pim", "calendar": "pim", "contacts": "pim", "reminders": "pim", "notes": "pim",
 		"docker": "docker", "vms": "vms", "home": "system", "system": "system", "notify": "system", "web": "system", "help": "system"}
 	for _, a := range nodAreas {
 		base := scopeOf[a.ID]
+		if a.Admin && !u.Role.CanAdminister() {
+			continue
+		}
 		for _, act := range nodAreaActions(a) {
-			if s.nodChoice(u, a.ID, act) == "never" {
-				continue
-			}
 			kind := "write"
 			if act == kyceActRead || base == "system" && (a.ID == "notify" || a.ID == "web" || a.ID == "help") {
 				kind = "read"
@@ -307,10 +317,10 @@ func (s *Server) nodRightsSaved(u auth.User) {
 	}
 }
 
-// handleUserNodRights is GET/PUT /api/v1/users/{name}/nod/rights: the
-// administrator's ceilings for an account's Nod: {max: {"area:action":
-// "never"|"ask"|"auto"}} (2.02) or, as before, {areas: {id: level,
-// "id:action": "never"}}.
+// handleUserNodRights is GET/PUT /api/v1/users/{name}/nod/rights: the one
+// set of rights of an account's Nod (2.03): {rights: {"area:action":
+// "never"|"ask"|"auto"}}; {max: …} of 2.02 means the same; the form before
+// 2.02 ({areas: {id: level, "id:action": "never"}}) still sets ceilings.
 func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 	account, ok := s.opts.Users.Get(r.PathValue("name"))
 	if !ok {
@@ -325,13 +335,21 @@ func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Areas map[string]kyceLevel `json:"areas"`
 			// Max (2.02): the ceiling per "area:action", never, ask or
-			// auto; actions not named keep theirs.
+			// auto; actions not named keep theirs. Since 2.03 the one set
+			// of rights, like Rights.
 			Max map[string]string `json:"max"`
+			// Rights (2.03): the one set per "area:action": never, ask or
+			// auto; actions not named keep what applies now.
+			Rights map[string]string `json:"rights"`
 		}
 		if !readJSON(w, r, &body) {
 			return
 		}
+		if body.Rights != nil {
+			body.Max = body.Rights
+		}
 		var max map[string]string
+		single := body.Max != nil
 		if body.Max != nil {
 			max = map[string]string{}
 			for key, l := range body.Max {
@@ -351,7 +369,9 @@ func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 					if l, ok := body.Max[key]; ok {
 						max[key] = l
 					} else {
-						max[key] = s.nodActionMax(account, a.ID, act)
+						// What applies now (the stricter of the ceiling and
+						// the person's choice before 2.03): never more.
+						max[key] = s.nodChoice(account, a.ID, act)
 					}
 				}
 			}
@@ -377,6 +397,12 @@ func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 			cur.Areas = body.Areas
 			// The form before 2.02 replaces the ceilings per action.
 			cur.Max = max
+			if single {
+				// 2.03: one set of rights. The person's choice is the same
+				// set, so that 2.02 (the lower of both) and 1.98–2.01 (the
+				// choice under the ceiling per area) allow exactly this.
+				cur.Person = maps.Clone(max)
+			}
 			v.Nod[account.Name] = cur
 		})
 		if err != nil {
@@ -389,46 +415,15 @@ func (s *Server) handleUserNodRights(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"areas": s.nodRightsView(account)})
 }
 
-// handleNodRightsMine is GET/PUT /api/v1/nod/rights: the person's choices
-// for their Nod ({choices: {"area:action": "auto"|"ask"|"never"}}).
+// handleNodRightsMine is GET /api/v1/nod/rights: the rights of the
+// person's own Nod to read (2.03: one set per account, set by an owner or
+// administrator under Users › account › Nod; PUT is refused).
 func (s *Server) handleNodRightsMine(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	if r.Method == http.MethodPut {
-		var in struct {
-			Choices map[string]string `json:"choices"`
-		}
-		if !readJSONBody(w, r, &in) {
-			return
-		}
-		for key, c := range in.Choices {
-			id, action, _ := strings.Cut(key, ":")
-			a, ok := nodAreaByID(id)
-			if !ok || !slices.Contains(nodAreaActions(a), action) || c != "auto" && c != "ask" && c != "never" {
-				writeError(w, http.StatusBadRequest, "invalid_nod_rights", "unknown area, action or choice")
-				return
-			}
-		}
-		err := s.kyceAppSave(func(v *kyceAppSettings) {
-			if v.Nod == nil {
-				v.Nod = map[string]kyceAccountRights{}
-			}
-			cur, ok := v.Nod[u.Name]
-			if !ok || !cur.Created.Equal(u.Created) {
-				cur = kyceAccountRights{Created: u.Created}
-			}
-			person := map[string]string{}
-			for key, c := range in.Choices {
-				person[key] = c
-			}
-			cur.Person = person
-			v.Nod[u.Name] = cur
-		})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "config_write_failed", "could not save")
-			return
-		}
-		s.nodRightsSaved(u)
+		writeError(w, http.StatusForbidden, "nod_rights_admin", "the rights of Nod are set under Users › account › Nod")
+		return
 	}
 	has := s.opts.Nod != nil && s.opts.Nod.Has(u.Name)
-	writeJSON(w, http.StatusOK, map[string]any{"areas": s.nodRightsView(u), "nod": has})
+	writeJSON(w, http.StatusOK, map[string]any{"areas": s.nodRightsView(u), "nod": has, "admin": u.Role.CanAdminister()})
 }

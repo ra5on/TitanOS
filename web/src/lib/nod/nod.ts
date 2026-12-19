@@ -5,9 +5,9 @@ import { areaLabel } from '../kyce-app/kyce-app.ts';
 export type Choice = 'auto' | 'ask' | 'never';
 export type Level = 'never' | 'read' | 'write';
 /**
- * One kind of action of an area: what applies now (choice), the
- * administrator's ceiling (max, 2.02) and the person's own choice (pick),
- * kept while the ceiling or "Lesen: Nie" hide it.
+ * One kind of action of an area: what applies now (choice). 2.02 NAS also
+ * send the old ceiling (max) and the person's old choice (pick); since 2.03
+ * the account has one set, edited in Benutzer › Konto › Nod.
  */
 export type NodAction = { id: string; choice?: Choice; max?: Choice; pick?: Choice };
 export type NodArea = {
@@ -44,25 +44,10 @@ export function nodAreas(v: { areas?: unknown } | null | undefined): NodArea[] {
 	);
 }
 
-const ORDER: Record<Choice, number> = { never: 0, ask: 1, auto: 2 };
 const isChoice = (c: unknown): c is Choice => c === 'never' || c === 'ask' || c === 'auto';
 
-/** The lower of two levels (never < ask < auto). */
-export function lower(a: Choice, b: Choice): Choice {
-	return ORDER[a] <= ORDER[b] ? a : b;
-}
-
-/** The administrator's ceiling of an action; from the area's ceiling when an older NAS sends none. */
-export function actionMax(a: NodArea, act: NodAction): Choice {
-	if (isChoice(act.max)) return act.max;
-	const ceiling = a.ceiling ?? 'never';
-	if (ceiling === 'never' || (act.id !== 'read' && ceiling !== 'write')) return 'never';
-	return (a.off ?? []).includes(act.id) ? 'never' : 'auto';
-}
-
-/** The person's own choice of an action (missing: reading auto, the rest ask). */
-export function actionPick(act: NodAction): Choice {
-	if (isChoice(act.pick)) return act.pick;
+/** What applies to an action now (2.03: the one set of the account). */
+export function actionLevel(act: NodAction): Choice {
 	if (isChoice(act.choice)) return act.choice;
 	return act.id === 'read' ? 'auto' : 'ask';
 }

@@ -21,6 +21,10 @@
 # 2.02: copy and paste on every way (test-nod-e2e-clipboard.mjs; reads the
 # NAS side with xclip in the viewer container); NOD_E2E_ONLY=clipboard runs
 # only that.
+# 2.03: NOD_E2E_ONLY=rights runs the rights of Nod end to end: a model of
+# the test (nod_e2e_rights_test.go) calls a read and a change at Nie,
+# Nachfragen and Automatisch, test-nod-e2e.mjs confirms every card in the
+# TitanOS UI; model.jsonl and rights.json land in <scratch-dir>.
 set -euo pipefail
 dir=$(realpath -m "${1:?usage: $0 <scratch-dir>}")
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -32,7 +36,7 @@ rm -f "$dir/info.json" "$dir/stop"
 # NOD_E2E_ONLY=desktop (2.01): only Nod's desktop app, without the remote
 # view (no VIEWER_IMAGE needed).
 image=
-if [ "${NOD_E2E_ONLY:-}" != desktop ]; then
+if [ "${NOD_E2E_ONLY:-}" != desktop ] && [ "${NOD_E2E_ONLY:-}" != rights ]; then
 	image=$(docker image inspect --format '{{.Id}}' "${VIEWER_IMAGE:?set VIEWER_IMAGE}")
 fi
 server=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["images"]["server"])' "$repo/backend/internal/nod/version.json")
@@ -73,9 +77,9 @@ docker run -d --name "$name" --user 0 --network host \
 	-v "$compose":/usr/local/lib/docker/cli-plugins/docker-compose:ro \
 	-v "$dir:$dir" -v "$ui:$ui:ro" -v "$mnt:$mnt" -e NOD_E2E_MNT="$mnt" \
 	-e NOD_E2E_DIR="$dir" -e NOD_E2E_UI="$ui" -e NOD_E2E_VIEWER="$image" \
-	-e NOD_E2E_DOMAIN="${NOD_E2E_DOMAIN:-}" \
+	-e NOD_E2E_DOMAIN="${NOD_E2E_DOMAIN:-}" -e NOD_E2E_ONLY="${NOD_E2E_ONLY:-}" \
 	--entrypoint "$dir/api.test" "$server" \
-	-test.run '^TestNodE2E$' -test.v -test.timeout 60m >/dev/null
+	-test.run '^TestNodE2E$' -test.v -test.timeout 120m >/dev/null
 for _ in $(seq 1 600); do
 	[ -f "$dir/info.json" ] && break
 	docker inspect -f '{{.State.Running}}' "$name" | grep -q true || { docker logs "$name" | tail -40; exit 1; }

@@ -114,6 +114,11 @@ func (s *Server) inferUsing(ctx context.Context, u auth.User, p personalModelPro
 		model = p.Cloud
 	} else {
 		client = s.personal.localModel
+		if client == nil {
+			// 2.03: no local model is set up in titand (mail_summarize
+			// panicked here); the caller reads the mails itself instead.
+			return "", errModelOffline
+		}
 		status := resolvePersonalLocal(ctx, client, p.Local)
 		switch status.State {
 		case "ready":

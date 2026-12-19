@@ -2,12 +2,12 @@
 	// 2.02 (owner 10.12.2026: "ob er was nicht darf, ob er was darf mit
 	// Nachfragen und ob er das automatisch darf"): the rights of Nod as one
 	// row per area and kind of action with exactly three levels, Nie |
-	// Nachfragen | Automatisch, and one row "Alles auf" above. The same rows
-	// serve the person's choice (mode "mine", Einstellungen › Nod) and the
-	// administrator's ceiling (mode "max", Benutzer › Konto › Eigener Nod).
-	// A level the ceiling locks is disabled with a lock and a line of text,
-	// never by colour alone. The rows send the whole map; values hidden by
-	// the ceiling or by "Lesen: Nie" go back unchanged.
+	// Nachfragen | Automatisch, and one row "Alles auf" above.
+	// 2.03 (owner 11.12.2026: "einmal reicht"): one set per account. Mode
+	// "edit" (Benutzer › Konto › Nod, owners and administrators) changes it;
+	// mode "view" (Einstellungen › Nod of an ordinary user) shows the same
+	// rows without switches. Reading at never makes the rest of the area
+	// never: those rows show a lock and a line of text, never colour alone.
 	import Icon, { type IconName } from '../components/Icon.svelte';
 	import Segments from '../components/Segments.svelte';
 	import SettingGroup from '../components/settings/SettingGroup.svelte';
@@ -15,9 +15,7 @@
 	import { t } from '../i18n/index.svelte.ts';
 	import {
 		actionKey,
-		actionMax,
-		actionPick,
-		lower,
+		actionLevel,
 		nodActionLabel,
 		nodAreaLabel,
 		type Choice,
@@ -35,7 +33,7 @@
 		onchange,
 	}: {
 		areas: NodArea[];
-		mode: 'mine' | 'max';
+		mode: 'edit' | 'view';
 		busy?: boolean;
 		/** Heading and sentence of the first group (with "Alles auf"). */
 		title?: string;
@@ -43,7 +41,7 @@
 		/** The id of the first group (anchor of the settings search). */
 		group?: string;
 		/** The whole map {"area:action": level} to save. */
-		onchange: (values: Record<string, Choice>) => void;
+		onchange?: (values: Record<string, Choice>) => void;
 	} = $props();
 
 	const LEVELS: Choice[] = ['never', 'ask', 'auto'];
@@ -63,71 +61,47 @@
 		vms: 'monitor',
 		system: 'drives',
 	};
+	// The level as text in the view, with a symbol (not by colour alone).
+	const LEVEL_ICON: Record<Choice, IconName> = { never: 'lock', ask: 'chat', auto: 'check' };
 	const levelLabel = (c: Choice) => t(('nod202.level.' + c) as 'nod202.level.never');
+	const view = $derived(mode === 'view');
 
-	/** What is stored per action: the person's pick or the ceiling. */
+	/** What applies per action. */
 	const stored = $derived.by(() => {
 		const out: Record<string, Choice> = {};
 		for (const a of areas)
-			for (const act of a.actions ?? [])
-				out[actionKey(a, act)] = mode === 'mine' ? actionPick(act) : actionMax(a, act);
+			for (const act of a.actions ?? []) out[actionKey(a, act)] = actionLevel(act);
 		return out;
 	});
 
-	/** Why a row is locked: the ceiling, or reading at never. */
-	function lock(a: NodArea, act: NodAction): 'locked' | 'atMost' | 'needsRead' | '' {
-		if (mode === 'max') return '';
-		const max = actionMax(a, act);
-		if (max === 'never') return 'locked';
+	/** Reading at never stops the other actions of the area. */
+	function needsRead(a: NodArea, act: NodAction): boolean {
 		const read = (a.actions ?? []).find((x) => x.id === 'read');
-		if (act.id !== 'read' && read && stored[actionKey(a, read)] === 'never') return 'needsRead';
-		return max === 'ask' ? 'atMost' : '';
-	}
-
-	/** The level that applies now (what the row shows). */
-	function shown(a: NodArea, act: NodAction): Choice {
-		const v = stored[actionKey(a, act)];
-		if (mode === 'max') return v;
-		const why = lock(a, act);
-		if (why === 'locked' || why === 'needsRead') return 'never';
-		return lower(v, actionMax(a, act));
+		return act.id !== 'read' && !!read && stored[actionKey(a, read)] === 'never';
 	}
 
 	function options(a: NodArea, act: NodAction) {
-		const why = lock(a, act);
-		const max = actionMax(a, act);
-		return LEVELS.map((c) => {
-			const off = why === 'needsRead' ? c !== 'never' : mode === 'mine' && lower(c, max) !== c;
-			return {
-				value: c,
-				label: levelLabel(c),
-				disabled: off,
-				icon: off ? ('lock' as const) : undefined,
-			};
-		});
+		const off = needsRead(a, act);
+		return LEVELS.map((c) => ({
+			value: c,
+			label: levelLabel(c),
+			disabled: view || (off && c !== 'never'),
+			icon: off && c !== 'never' ? ('lock' as const) : undefined,
+		}));
 	}
 
 	function set(key: string, c: Choice) {
-		onchange({ ...stored, [key]: c });
+		onchange?.({ ...stored, [key]: c });
 	}
 
-	/** "Alles auf": every action as far as allowed; a locked one keeps its pick. */
+	/** "Alles auf": every action at once. */
 	function setAll(c: Choice) {
-		const next: Record<string, Choice> = { ...stored };
-		for (const a of areas)
-			for (const act of a.actions ?? []) {
-				const key = actionKey(a, act);
-				if (mode === 'max') next[key] = c;
-				else {
-					const max = actionMax(a, act);
-					next[key] = max === 'never' ? (c === 'never' ? 'never' : stored[key]) : lower(c, max);
-				}
-			}
-		onchange(next);
+		const next: Record<string, Choice> = {};
+		for (const key of Object.keys(stored)) next[key] = c;
+		onchange?.(next);
 	}
 	const all = $derived.by(() => {
-		const values = new Set<Choice>();
-		for (const a of areas) for (const act of a.actions ?? []) values.add(shown(a, act));
+		const values = new Set<Choice>(Object.values(stored));
 		return values.size === 1 ? [...values][0] : ('' as Choice);
 	});
 	const allLabel = $derived(t('nod202.all'));
@@ -135,23 +109,20 @@
 
 <div class="nod-levels" data-nod-levels={mode}>
 	<SettingGroup id={group} {title} {desc}>
-		<SettingRow
-			id="nod-{mode}-all-row"
-			icon="sparkle"
-			title={allLabel}
-			desc={t(mode === 'mine' ? 'nod202.all.mine' : 'nod202.all.max')}
-		>
-			{#snippet control()}
-				<Segments
-					compact
-					label={allLabel}
-					options={LEVELS.map((c) => ({ value: c, label: levelLabel(c) }))}
-					value={all}
-					disabled={busy}
-					onchange={setAll}
-				/>
-			{/snippet}
-		</SettingRow>
+		{#if !view}
+			<SettingRow id="nod-{mode}-all-row" icon="sparkle" title={allLabel} desc={t('nod203.all')}>
+				{#snippet control()}
+					<Segments
+						compact
+						label={allLabel}
+						options={LEVELS.map((c) => ({ value: c, label: levelLabel(c) }))}
+						value={all}
+						disabled={busy}
+						onchange={setAll}
+					/>
+				{/snippet}
+			</SettingRow>
+		{/if}
 	</SettingGroup>
 	{#each areas as a (a.id)}
 		<SettingGroup id="nod-{mode}-{a.id}">
@@ -161,25 +132,31 @@
 				title={nodAreaLabel(a.id)}
 			/>
 			{#each a.actions ?? [] as act (act.id)}
-				{@const why = lock(a, act)}
+				{@const why = needsRead(a, act)}
 				<SettingRow id="nod-{mode}-{a.id}-{act.id}" title={nodActionLabel(act.id)}>
 					{#snippet description()}
 						{#if why}
 							<span class="note" data-lock
-								><Icon name="lock" size={13} /><span>{t(('nod202.' + why) as 'nod202.locked')}</span
-								></span
+								><Icon name="lock" size={13} /><span>{t('nod202.needsRead')}</span></span
 							>
 						{/if}
 					{/snippet}
 					{#snippet control()}
-						<Segments
-							compact
-							label={nodAreaLabel(a.id) + ': ' + nodActionLabel(act.id)}
-							options={options(a, act)}
-							value={shown(a, act)}
-							disabled={busy}
-							onchange={(c) => set(actionKey(a, act), c)}
-						/>
+						{#if view}
+							{@const level = why ? 'never' : stored[actionKey(a, act)]}
+							<span class="level" data-level={level}
+								><Icon name={LEVEL_ICON[level]} size={15} /><span>{levelLabel(level)}</span></span
+							>
+						{:else}
+							<Segments
+								compact
+								label={nodAreaLabel(a.id) + ': ' + nodActionLabel(act.id)}
+								options={options(a, act)}
+								value={why ? 'never' : stored[actionKey(a, act)]}
+								disabled={busy}
+								onchange={(c) => set(actionKey(a, act), c)}
+							/>
+						{/if}
 					{/snippet}
 				</SettingRow>
 			{/each}
@@ -204,6 +181,16 @@
 		color: var(--muted);
 		font-size: var(--text-sm);
 		overflow-wrap: anywhere;
+	}
+	.level {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-weight: 500;
+		overflow-wrap: anywhere;
+	}
+	.level[data-level='never'] {
+		color: var(--muted);
 	}
 	.note :global(svg) {
 		flex: none;

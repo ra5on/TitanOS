@@ -18,6 +18,7 @@ var mcpExamples = map[string]string{
 	"backup_restore_files": `{"job":"tank-taeglich","snapshot":"2026-12-01T03:00:00Z","volume":"tank","paths":["/mnt/tank/Dokumente/Rechnung.pdf"],"reason":"Versehentlich gelöscht"}`,
 	"backup_schedule":      `{"job":"tank-taeglich","action":"pause","reason":"Umbau am Wochenende"}`,
 	"calendar_list":        `{}`,
+	"calendar_invite":      `{"account":"79e12e4acad6","to":"kim@example.org","collection":"termine","object":"termin.ics"}`,
 	"contacts_create":      `{"first":"Anna","last":"Müller","emails":[{"type":"home","value":"anna@example.org"}],"phones":[{"type":"mobile","value":"+49 170 1234567"}]}`,
 	"contacts_duplicates":  `{}`,
 	"disk_tests":           `{}`,

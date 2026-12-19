@@ -27,7 +27,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 )
@@ -191,105 +190,34 @@ func cutOrigin(loc, origin string) (string, bool) {
 // desktop app.
 type DesktopAddress struct {
 	URL string `json:"url"`
-	// Kind: "ip" (home network), "tailscale" (the NAS's address in the
-	// tailnet), "netbird", "tailnet" (its name in the tailnet, with
-	// Tailscale's certificate) or "domain" (a name of Let's Encrypt).
+	// Kind: "tailnet" (the NAS's name in the tailnet, with Tailscale's
+	// certificate; 2.03 the only kind offered).
 	Kind string `json:"kind"`
-	// Trusted: the certificate for it is one Windows trusts already (Let's
-	// Encrypt through Tailscale or an own domain); for addresses it is the
-	// one of TitanOS's authority, installed once.
+	// Trusted: the certificate for it is one Windows trusts already.
 	Trusted bool `json:"trusted"`
 }
 
-// interfaceIPv4 is the IPv4 address of an interface ("" none).
-var interfaceIPv4 = func(name string) netip.Addr {
-	iface, err := net.InterfaceByName(name)
-	if err != nil || iface.Flags&net.FlagUp == 0 {
-		return netip.Addr{}
-	}
-	addrs, _ := iface.Addrs()
-	for _, a := range addrs {
-		if ipnet, ok := a.(*net.IPNet); ok {
-			if addr, ok := netip.AddrFromSlice(ipnet.IP); ok && addr.Unmap().Is4() {
-				return addr.Unmap()
-			}
-		}
-	}
-	return netip.Addr{}
-}
-
-// primaryAddr is the NAS's address in the home network.
-var primaryAddr = func() netip.Addr {
-	addr, _ := netip.ParseAddr(primaryIPv4())
-	return addr
-}
-
-// DesktopAddresses lists the addresses of NodDesktopPort for the app,
-// best first: the address the person reached TitanOS with (when it is
-// the NAS's in the home network or a VPN), the NAS's address in the home
-// network, its address in Tailscale and NetBird, then names with a
-// certificate Windows trusts without anything installed (Tailscale's name
-// of the NAS, Let's Encrypt). tailnet and domains are those names;
-// wildcards are left out.
-//
-// opened is the name the person reached TitanOS by: when it is one of
-// those trusted names, it goes first (it works on that device already).
-func DesktopAddresses(opened string, local netip.Addr, port int, tailnet, domains []string) []DesktopAddress {
+// DesktopAddresses lists the addresses of NodDesktopPort for the app
+// (2.03, owner 11.12.2026: "Verbindung zum PC per IP ging nicht, nur per
+// Tailscale, sollten wir dann auch nur anzeigen"): only the NAS's names in
+// the tailnet that Tailscale's certificate covers (titand serves it there
+// by SNI, tlscert.Manager.GetCertificate), so the app connects without
+// installing anything; wildcards are left out. Addresses in the home
+// network, Tailscale's and NetBird's addresses and own domains are not
+// offered any more (the port still answers them).
+func DesktopAddresses(port int, tailnet []string) []DesktopAddress {
 	out := []DesktopAddress{}
 	seen := map[string]bool{}
-	add := func(host, kind string, trusted bool) {
-		u := "https://" + net.JoinHostPort(host, strconv.Itoa(port))
-		if host == "" || seen[u] {
-			return
-		}
-		seen[u] = true
-		out = append(out, DesktopAddress{URL: u, Kind: kind, Trusted: trusted})
-	}
-	ts, nb := interfaceIPv4("tailscale0"), interfaceIPv4("wt0")
-	kindOf := func(a netip.Addr) string {
-		switch {
-		case ts.IsValid() && a == ts:
-			return "tailscale"
-		case nb.IsValid() && a == nb:
-			return "netbird"
-		case cgnat.Contains(a):
-			return "tailscale"
-		}
-		return "ip"
-	}
-	ipv4 := func(a netip.Addr) string {
-		if a = a.Unmap(); !a.Is4() || a.IsLoopback() || !(a.IsPrivate() || cgnat.Contains(a)) {
-			return ""
-		}
-		return a.String()
-	}
-	opened = hostOnly(opened)
-	for _, list := range []struct {
-		names []string
-		kind  string
-	}{{tailnet, "tailnet"}, {domains, "domain"}} {
-		for _, name := range list.names {
-			if opened != "" && strings.EqualFold(name, opened) {
-				add(opened, list.kind, true)
-			}
-		}
-	}
-	add(ipv4(local), kindOf(local.Unmap()), false)
-	add(ipv4(primaryAddr()), "ip", false)
-	add(ipv4(ts), "tailscale", false)
-	add(ipv4(nb), "netbird", false)
 	for _, name := range tailnet {
-		if !strings.Contains(name, "*") {
-			add(strings.ToLower(name), "tailnet", true)
+		name = strings.ToLower(strings.TrimSuffix(name, "."))
+		if name == "" || strings.Contains(name, "*") || !strings.HasSuffix(name, ".ts.net") {
+			continue
 		}
-	}
-	for _, name := range domains {
-		if !strings.Contains(name, "*") {
-			add(strings.ToLower(name), "domain", true)
+		u := "https://" + net.JoinHostPort(name, strconv.Itoa(port))
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, DesktopAddress{URL: u, Kind: "tailnet", Trusted: true})
 		}
 	}
 	return out
 }
-
-// cgnat is the shared address space Tailscale's addresses come from.
-var cgnat = netip.MustParsePrefix("100.64.0.0/10")

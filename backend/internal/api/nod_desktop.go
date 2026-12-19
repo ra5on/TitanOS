@@ -3,9 +3,7 @@ package api
 import (
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/netip"
 	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/appproxy"
@@ -28,6 +26,11 @@ import (
 // home network, in Tailscale and NetBird, then names whose certificate
 // Windows trusts without anything installed (appproxy.DesktopAddresses).
 // The name of the Nod stays as "address" for older pages.
+//
+// 2.03 (owner 11.12.2026): only Tailscale's name of the NAS with Tailscale's
+// certificate is offered; "tailscale" tells the page why there is none
+// ("missing": no Tailscale on the NAS or not connected, "https": its HTTPS
+// certificate is off or not there yet, "ok").
 func (s *Server) nodDesktopOut(r *http.Request, info nod.DesktopInfo) map[string]any {
 	out := map[string]any{"nod": info.Nod, "enabled": info.Enabled}
 	if info.Address != "" {
@@ -52,18 +55,33 @@ func (s *Server) nodDesktopOut(r *http.Request, info nod.DesktopInfo) map[string
 			if problem != "" {
 				out["portProblem"] = problem
 			}
-			var local netip.Addr
-			if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-				if ap, err := netip.ParseAddrPort(addr.String()); err == nil {
-					local = ap.Addr()
-				}
-			}
-			var tailnet, domains []string
+			var tailnet []string
 			if s.opts.Certificate != nil {
-				tailnet, domains = s.opts.Certificate.TrustedNames()
+				tailnet, _ = s.opts.Certificate.TrustedNames()
 			}
-			out["addresses"] = appproxy.DesktopAddresses(r.Host, local, port, tailnet, domains)
+			out["addresses"] = appproxy.DesktopAddresses(port, tailnet)
+			out["tailscale"] = s.nodDesktopTailscale()
 		}
+	}
+	return out
+}
+
+// nodDesktopTailscale is the state of Tailscale for the desktop app.
+func (s *Server) nodDesktopTailscale() map[string]any {
+	out := map[string]any{"state": "missing"}
+	if s.opts.Tailscale == nil {
+		return out
+	}
+	st := s.opts.Tailscale.Status()
+	if st.Name != "" {
+		out["name"] = st.Name
+	}
+	switch {
+	case !st.Active || st.State != "Running":
+	case st.HTTPS.State != "ok":
+		out["state"] = "https"
+	default:
+		out["state"] = "ok"
 	}
 	return out
 }

@@ -1,9 +1,15 @@
 package main
 
 import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"slices"
@@ -127,4 +133,91 @@ func TestNodDesktopPortFirewall(t *testing.T) {
 	if webPorts(off).NodDesktop != 0 || nodDesktopPortNumber(options{dev: true, nodDesktopAddr: ":8753"}) != 0 {
 		t.Error("port without -nod-desktop or in development mode")
 	}
+}
+
+// 2.03 (owner 11.12.2026: "Verbindung zum PC per IP ging nicht, nur per
+// Tailscale"): the port serves Tailscale's certificate for the NAS's name
+// in the tailnet when the app asks for that name (SNI), the same manager
+// as the web UI; a client that trusts only the issuer of that certificate
+// (as Windows trusts Let's Encrypt, which signs ts.net names) connects by
+// the name, while the address without a name gets TitanOS's own.
+func TestNodDesktopPortTailnetSNI(t *testing.T) {
+	certs, err := tlscert.NewManager(config.Open(t.TempDir()), "thor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A stand-in for Tailscale's certificate: its own issuer, the name only.
+	issuer, issuerKey := testIssuer(t)
+	name := "thor.tail1a2b.ts.net"
+	leaf := testLeaf(t, issuer, issuerKey, name)
+	certs.SetTailnet(&leaf)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	p := &nodDesktopPort{addr: addr, handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "nod desktop")
+	}), tls: &tls.Config{GetCertificate: certs.GetCertificate, MinVersion: tls.VersionTLS12}}
+	p.Set(true)
+	defer p.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(issuer)
+	_, port, _ := net.SplitHostPort(addr)
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: pool},
+		// The name resolves to the NAS (MagicDNS on the PC).
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, addr)
+		},
+	}}
+	res, err := client.Get("https://" + name + ":" + port + "/api/session")
+	if err != nil {
+		t.Fatalf("by the tailnet name: %v", err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if string(body) != "nod desktop" {
+		t.Fatalf("body %q", body)
+	}
+	conn, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: pool, ServerName: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := conn.ConnectionState().PeerCertificates[0]
+	conn.Close()
+	if !slices.Contains(got.DNSNames, name) || got.CheckSignatureFrom(issuer) != nil {
+		t.Errorf("served %v", got.DNSNames)
+	}
+	// By the address the issuer of the tailnet does not vouch.
+	if _, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: pool, ServerName: "127.0.0.1"}); err == nil {
+		t.Error("the tailnet certificate was served for the address")
+	}
+}
+
+func testIssuer(t *testing.T) (*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test issuer"}, NotBefore: time.Now().Add(-time.Hour),
+		NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := x509.ParseCertificate(der)
+	return c, key
+}
+
+func testLeaf(t *testing.T, issuer *x509.Certificate, issuerKey *ecdsa.PrivateKey, name string) tls.Certificate {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		KeyUsage: x509.KeyUsageDigitalSignature}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, issuer, &key.PublicKey, issuerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }

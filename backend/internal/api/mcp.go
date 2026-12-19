@@ -508,7 +508,13 @@ func (s *Server) mcpRun(session *mcpSession, tool mcpTool, args json.RawMessage)
 	if len(bytes.TrimSpace(args)) == 0 || string(bytes.TrimSpace(args)) == "null" {
 		args = json.RawMessage("{}")
 	}
-	ctx, cancel := context.WithTimeout(session.r.Context(), 2*time.Minute)
+	limit := 2 * time.Minute
+	if session.token.Agent == nodAgent {
+		// 2.03: a call of Nod that asks waits up to nodApprovalWait for the
+		// person (nod_approvals.go).
+		limit = max(limit, nodApprovalWait+time.Minute)
+	}
+	ctx, cancel := context.WithTimeout(session.r.Context(), limit)
 	defer cancel()
 	rec := &pendingActivity{}
 	ctx = context.WithValue(ctx, activityKey{}, rec)

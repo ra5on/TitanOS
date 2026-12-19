@@ -134,117 +134,124 @@ func TestNodRightsLegacyUnchanged(t *testing.T) {
 	}
 }
 
-// The ceiling per action: saved in the new form, read back, at most ask
-// clamps the person's auto, and the form before 2.02 written beside it is
-// never more permissive (only "ask" becomes the person's own choice).
-func TestNodRightsMaxPerAction(t *testing.T) {
+// 2.03: one set of rights per account. Saved in the new form it applies
+// exactly; Max and Person hold the same set and the form before 2.02 is
+// written beside it, so 2.02 and 1.98–2.01 allow nothing more. Rights saved
+// before (ceiling and choice) apply as the stricter of both, also for the
+// actions a later save does not name. The person cannot set them.
+func TestNodRightsSingleSet(t *testing.T) {
 	ts, owner := mcpPIMServer(t)
 	path := "/api/v1/users/" + owner.Name + "/nod/rights"
-	max := map[string]string{"mail:send": "ask", "mail:delete": "never", "calendar:read": "ask", "calendar:write": "never",
-		"calendar:send": "never", "calendar:delete": "never", "contacts:read": "never", "contacts:write": "never", "contacts:delete": "never",
-		"docker:write": "ask", "web:read": "never"}
-	if code, body := ts.nodPut(path, map[string]any{"max": max}); code != 200 {
+	order := map[string]int{"never": 0, "ask": 1, "auto": 2}
+	// As 2.02 left it: the ceiling ask for mail:send, the person never for
+	// contacts:write and auto for calendar:write (ceiling never).
+	ts.setNodRights(owner, kyceAccountRights{Max: map[string]string{"mail:send": "ask", "calendar:write": "never"},
+		Person: map[string]string{"mail:send": "auto", "contacts:write": "never", "calendar:write": "auto", "files:write": "auto"}})
+	before := map[string]string{}
+	for _, a := range nodAreas {
+		for _, act := range nodAreaActions(a) {
+			before[a.ID+":"+act] = ts.server.nodChoice(owner, a.ID, act)
+		}
+	}
+	if before["mail:send"] != "ask" || before["contacts:write"] != "never" || before["calendar:write"] != "never" || before["files:write"] != "auto" || before["mail:write"] != "ask" {
+		t.Fatalf("stricter of both: %v", before)
+	}
+	// One action saved: every other one keeps what applied (no gain).
+	if code, body := ts.nodPut(path, map[string]any{"rights": map[string]string{"web:read": "ask"}}); code != 200 {
 		t.Fatalf("save: %d %s", code, body)
 	}
-	if code, body := ts.nodPut("/api/v1/nod/rights", map[string]any{"choices": map[string]string{"mail:send": "auto", "calendar:read": "auto", "docker:write": "auto", "files:write": "auto"}}); code != 200 {
-		t.Fatalf("choices: %d %s", code, body)
-	}
-	for key, want := range map[string]string{"mail:send": "ask", "mail:delete": "never", "mail:read": "auto", "mail:write": "ask",
-		"calendar:read": "ask", "calendar:write": "never", "contacts:read": "never", "docker:write": "ask", "docker:read": "auto",
-		"web:read": "never", "files:write": "auto"} {
+	for key, want := range before {
+		if key == "web:read" {
+			want = "ask"
+		}
 		area, act, _ := strings.Cut(key, ":")
 		if got := ts.server.nodChoice(owner, area, act); got != want {
-			t.Errorf("%s: %s, want %s", key, got, want)
+			t.Errorf("%s after saving another action: %s, want %s", key, got, want)
 		}
+	}
+	rights := map[string]string{"mail:read": "auto", "mail:write": "never", "mail:send": "ask", "mail:delete": "never", "calendar:read": "ask",
+		"calendar:write": "auto", "contacts:read": "never", "contacts:write": "auto", "docker:write": "ask", "web:read": "never", "files:write": "auto"}
+	if code, body := ts.nodPut(path, map[string]any{"rights": rights}); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
 	}
 	// Kept on the stick: read again from the file, as after a restart.
 	ts.server.kyceAppSt.mu.Lock()
 	ts.server.kyceAppSt.loaded = false
 	ts.server.kyceAppSt.mu.Unlock()
-	if m := ts.server.nodActionMax(owner, "mail", "send"); m != "ask" {
-		t.Errorf("mail:send after reading the file again: %s", m)
-	}
-	if m := ts.server.nodActionMax(owner, "contacts", "read"); m != "never" {
-		t.Errorf("contacts:read after reading the file again: %s", m)
-	}
-	// Read back: max and the person's own pick per action.
-	res, body := ts.request("GET", path, nil)
-	var view struct {
-		Areas []nodAreaView `json:"areas"`
-	}
-	if res.StatusCode != 200 || json.Unmarshal(body, &view) != nil {
-		t.Fatalf("get: %d %s", res.StatusCode, body)
-	}
-	seen := 0
-	for _, a := range view.Areas {
-		for _, act := range a.Actions {
-			if want, ok := max[a.ID+":"+act.ID]; ok {
-				seen++
-				if act.Max != want {
-					t.Errorf("%s:%s max %s, want %s", a.ID, act.ID, act.Max, want)
-				}
-			} else if act.Max != "auto" {
-				t.Errorf("%s:%s max %s, want auto (kept)", a.ID, act.ID, act.Max)
-			}
-		}
-		if a.ID == "mail" && a.Actions[2].Pick != "auto" {
-			t.Errorf("pick of mail:send lost: %+v", a.Actions[2])
-		}
-	}
-	if seen != len(max) {
-		t.Errorf("saw %d of %d ceilings", seen, len(max))
-	}
-	// The form before 2.02 beside it.
 	r, has := ts.server.nodRightsOf(owner)
-	if r.Areas["contacts"] != kyceNever || r.Areas["calendar"] != kyceRead || r.Areas["mail"] != kyceWrite || r.Areas["web"] != kyceNever || r.Areas["mail:delete"] != kyceNever {
-		t.Errorf("legacy areas: %v", r.Areas)
+	for key, want := range rights {
+		area, act, _ := strings.Cut(key, ":")
+		if key == "contacts:write" {
+			want = "never" // reading at never stops the rest of the area
+		}
+		if got := ts.server.nodChoice(owner, area, act); got != want {
+			t.Errorf("%s: %s, want %s", key, got, want)
+		}
+		if r.Max[key] != rights[key] || r.Person[key] != rights[key] {
+			t.Errorf("%s stored as max %q, person %q", key, r.Max[key], r.Person[key])
+		}
 	}
+	// No older version allows more: 2.02 takes the lower of Max and Person
+	// (both the set), 1.98–2.01 the choice under the ceiling per area.
 	for _, a := range nodAreas {
 		for _, act := range nodAreaActions(a) {
-			now, old := ts.server.nodChoice(owner, a.ID, act), legacyNodChoice(r, has, owner, a.ID, act)
-			if (now == "never") != (old == "never") || max[a.ID+":"+act] != "ask" && now != old {
+			now := ts.server.nodChoice(owner, a.ID, act)
+			if old := legacyNodChoice(r, has, owner, a.ID, act); order[old] > order[now] {
 				t.Errorf("%s:%s now %s, an older titand %s", a.ID, act, now, old)
 			}
 		}
 	}
-	// Only some actions named: the others keep theirs.
-	if code, body := ts.nodPut(path, map[string]any{"max": map[string]string{"mail:send": "auto"}}); code != 200 {
-		t.Fatalf("save one: %d %s", code, body)
+	// The view: choice is what applies; GET for the person, PUT refused.
+	res, body := ts.request("GET", "/api/v1/nod/rights", nil)
+	var view struct {
+		Areas []nodAreaView `json:"areas"`
+		Admin bool          `json:"admin"`
 	}
-	if m := ts.server.nodActionMax(owner, "mail", "delete"); m != "never" {
-		t.Errorf("mail:delete after saving another action: %s", m)
+	if res.StatusCode != 200 || json.Unmarshal(body, &view) != nil || !view.Admin {
+		t.Fatalf("get: %d %s", res.StatusCode, body)
+	}
+	for _, a := range view.Areas {
+		for _, act := range a.Actions {
+			if act.Choice != ts.server.nodChoice(owner, a.ID, act.ID) {
+				t.Errorf("view %s:%s %s", a.ID, act.ID, act.Choice)
+			}
+		}
+	}
+	if code, _ := ts.nodPut("/api/v1/nod/rights", map[string]any{"choices": map[string]string{"mail:send": "auto"}}); code != http.StatusForbidden {
+		t.Errorf("person's own PUT: %d", code)
+	}
+	// The form of 2.02 ({max}) means the same set.
+	if code, body := ts.nodPut(path, map[string]any{"max": map[string]string{"mail:send": "auto"}}); code != 200 {
+		t.Fatalf("save max: %d %s", code, body)
 	}
 	if c := ts.server.nodChoice(owner, "mail", "send"); c != "auto" {
-		t.Errorf("mail:send after raising: %s", c)
-	}
-	// The form before 2.02 replaces the ceilings per action.
-	if code, body := ts.nodPut(path, map[string]any{"areas": map[string]string{"mail": "read"}}); code != 200 {
-		t.Fatalf("legacy save: %d %s", code, body)
-	}
-	if m := ts.server.nodActionMax(owner, "mail", "send"); m != "never" {
-		t.Errorf("legacy save kept max: %s", m)
-	}
-	if m := ts.server.nodActionMax(owner, "calendar", "read"); m != "auto" {
-		t.Errorf("calendar:read after a legacy save: %s", m)
+		t.Errorf("mail:send after max: %s", c)
 	}
 	// Invalid levels and an administrators' area for a user are refused.
 	for _, bad := range []map[string]string{{"mail:send": "write"}, {"mail:fly": "ask"}, {"nope:read": "ask"}} {
-		if code, _ := ts.nodPut(path, map[string]any{"max": bad}); code != http.StatusBadRequest {
+		if code, _ := ts.nodPut(path, map[string]any{"rights": bad}); code != http.StatusBadRequest {
 			t.Errorf("%v: %d", bad, code)
 		}
 	}
 	if res, body := ts.request("POST", "/api/v1/users", map[string]any{"name": "anna", "password": testPassword, "role": "user"}); res.StatusCode != http.StatusCreated {
 		t.Fatalf("user: %d %s", res.StatusCode, body)
 	}
-	if code, _ := ts.nodPut("/api/v1/users/anna/nod/rights", map[string]any{"max": map[string]string{"docker:read": "ask"}}); code != http.StatusBadRequest {
+	if code, _ := ts.nodPut("/api/v1/users/anna/nod/rights", map[string]any{"rights": map[string]string{"docker:read": "ask"}}); code != http.StatusBadRequest {
 		t.Errorf("docker for a user: %d", code)
 	}
-	if code, body := ts.nodPut("/api/v1/users/anna/nod/rights", map[string]any{"max": map[string]string{"files:write": "ask"}}); code != 200 {
+	if code, body := ts.nodPut("/api/v1/users/anna/nod/rights", map[string]any{"rights": map[string]string{"files:write": "ask"}}); code != 200 {
 		t.Fatalf("user save: %d %s", code, body)
 	}
 	anna, _ := ts.users.Get("anna")
-	if r, _ := ts.server.nodRightsOf(anna); r.Max["docker:read"] != "" || r.Areas["docker"] != "" {
+	if r, _ := ts.server.nodRightsOf(anna); r.Max["docker:read"] != "" || r.Areas["docker"] != "" || r.Person["docker:read"] != "" {
 		t.Errorf("administrators' areas stored for a user: %+v", r)
+	}
+	// The form before 2.02 still sets ceilings.
+	if code, body := ts.nodPut(path, map[string]any{"areas": map[string]string{"mail": "read"}}); code != 200 {
+		t.Fatalf("legacy save: %d %s", code, body)
+	}
+	if c := ts.server.nodChoice(owner, "mail", "send"); c != "never" {
+		t.Errorf("legacy save: %s", c)
 	}
 }
 
@@ -266,12 +273,12 @@ func TestMCPNodLevels(t *testing.T) {
 			args map[string]any
 		}{{"calendar_search", read}, {"calendar_create", event}} {
 			if level == "never" {
-				// Not offered and refused.
-				if slices.Contains(mcpToolNames(t, ts.mcp(token, "2025-06-18", rpc(1, "tools/list", nil))), call.tool) {
-					t.Errorf("%s listed at never", call.tool)
+				// 2.03: still listed, refused with the cause.
+				if !slices.Contains(mcpToolNames(t, ts.mcp(token, "2025-06-18", rpc(1, "tools/list", nil))), call.tool) {
+					t.Errorf("%s not listed at never", call.tool)
 				}
-				if reply := ts.mcp(token, "2025-06-18", rpc(7, "tools/call", map[string]any{"name": call.tool, "arguments": call.args})); reply.msg["error"] == nil {
-					t.Errorf("%s at never ran: %s", call.tool, reply.body)
+				if text, isErr, _ := ts.mcpCall(token, call.tool, call.args); !isErr || !strings.Contains(text, "„Nie“") {
+					t.Errorf("%s at never: %v %q", call.tool, isErr, text)
 				}
 				continue
 			}
@@ -283,6 +290,7 @@ func TestMCPNodLevels(t *testing.T) {
 					continue
 				}
 				ts.decide(ts.openApproval(call.tool), false)
+				ts.mcpCall(token, call.tool, call.args) // hears the refusal
 			case "auto":
 				if isErr || strings.Contains(text, "Wartet") {
 					t.Errorf("%s at auto: %v %q", call.tool, isErr, text)
@@ -290,11 +298,11 @@ func TestMCPNodLevels(t *testing.T) {
 			}
 		}
 	}
-	// The person's never for reading stops the other actions too.
-	if code, body := ts.nodPut("/api/v1/nod/rights", map[string]any{"choices": map[string]string{"calendar:read": "never", "calendar:write": "auto"}}); code != 200 {
-		t.Fatalf("choices: %d %s", code, body)
+	// Never for reading stops the other actions of the area too.
+	if code, body := ts.nodPut(path, map[string]any{"rights": map[string]string{"calendar:read": "never", "calendar:write": "auto"}}); code != 200 {
+		t.Fatalf("rights: %d %s", code, body)
 	}
-	if reply := ts.mcp(token, "2025-06-18", rpc(7, "tools/call", map[string]any{"name": "calendar_create", "arguments": event})); reply.msg["error"] == nil {
-		t.Errorf("create with reading at never ran: %s", reply.body)
+	if text, isErr, _ := ts.mcpCall(token, "calendar_create", event); !isErr {
+		t.Errorf("create with reading at never ran: %s", text)
 	}
 }
