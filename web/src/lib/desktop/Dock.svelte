@@ -719,7 +719,7 @@
 		font-weight: 700;
 		line-height: 20px;
 	}
-	/* 1.80: an app coming up (Nod starting): a clock, its state as title and in the label. */
+	/* 1.80: an app coming up: a clock, its state as title and in the label. */
 	.badge.busy {
 		display: grid;
 		place-items: center;

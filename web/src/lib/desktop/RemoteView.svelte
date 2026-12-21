@@ -7,7 +7,6 @@
 	import Icon from '../components/Icon.svelte';
 	import { formatBytes } from '../format.ts';
 	import { t } from '../i18n/index.svelte.ts';
-	import OpenAsk from './OpenAsk.svelte';
 	import RemoteControls from './RemoteControls.svelte';
 	import { RemoteSession } from './remote-session.svelte.ts';
 
@@ -184,9 +183,6 @@
 			</div>
 		{/if}
 	</div>
-	{#if s.openAsk}
-		<OpenAsk url={s.openAsk} app={title} onclose={() => (s.openAsk = '')} />
-	{/if}
 </div>
 
 <style>

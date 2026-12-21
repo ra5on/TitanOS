@@ -35,7 +35,7 @@ Agent → Browser:
 - `{"t":"hello","codec":"tiles",…}` (seit 0.68): Kachel-Betrieb, kein Decoder; danach kommen `0x04`-Kacheln, zuerst der ganze Bildschirm.
 - `{"t":"mode","mode":"tiles"|"video"}` (seit 0.68) – welche Übertragung gerade läuft (Anzeige im ⋯-Menü).
 - `{"t":"stats","fps":59,"kbps":4200,"latencyMs":18}` – jede Sekunde.
-- `{"t":"clipboard","text":"…"}` – die Zwischenablage im NAS-Browser hat sich geändert (höchstens 1 MiB). Seit 2.02 auch nach einer Kopiertaste (Strg/⌘+C, +X, Strg+Einfg) innerhalb von 1,5 s, dann immer, auch unverändert; nach einem Klick früher als im Sekundentakt. Die Seite legt den Text auf die Zwischenablage des Geräts, wenn die Person gerade kopiert oder geklickt hat (`docs/NOD.md` „Kopieren und Einfügen“).
+- `{"t":"clipboard","text":"…"}` – die Zwischenablage im NAS-Browser hat sich geändert (höchstens 1 MiB). Seit 2.02 auch nach einer Kopiertaste (Strg/⌘+C, +X, Strg+Einfg) innerhalb von 1,5 s, dann immer, auch unverändert; nach einem Klick früher als im Sekundentakt. Die Seite legt den Text auf die Zwischenablage des Geräts, wenn die Person gerade kopiert oder geklickt hat.
 - `{"t":"download","name":"bild.jpg","size":12345,"id":"d1"}` – eine Datei wurde heruntergeladen; abholen über `GET /api/v1/viewer/{app}/downloads/{id}`.
 - `{"t":"cursor","shape":"pointer"|"text"|"default"|…}` – Mauszeigerform (der Zeiger wird nicht ins Bild gezeichnet).
 - `{"t":"bye","reason":"idle"|"logout"|"stopped"|"error","text":"…"}`.

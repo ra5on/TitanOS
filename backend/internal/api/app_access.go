@@ -37,13 +37,6 @@ type dockerApp struct {
 	// "novnc", "selkies" or "kasmvnc"; such an app opens directly in its
 	// window when the browser reaches its name.
 	Stream string `json:"stream,omitempty"`
-	// Title is shown instead of the app's name (1.69: "Nod").
-	Title string `json:"title,omitempty"`
-	// State says what an app that is not running is doing (1.80, an
-	// account's Nod): "starting", "updating" or "installing"; the desktop
-	// shows it in words and its window waits. Empty for Docker apps;
-	// older web UIs ignore it.
-	State string `json:"state,omitempty"`
 }
 
 // appStream tells from a container's image (and the container port of its

@@ -28,8 +28,8 @@ import (
 // Like the calls of the remote view they work without the manager's
 // settings; they fail like any engine call while Docker does not answer.
 
-// NodLabel marks the containers of the Nods of the accounts (PLAN §149,
-// package nod: nod.Label); titand manages them, they are no apps.
+// NodLabel marks the containers of Nod (up to 2.05); until retire has
+// removed them they are no apps.
 const NodLabel = "titanos.nod"
 
 // KyceLabel marked the container and network of a Kyce instance of an

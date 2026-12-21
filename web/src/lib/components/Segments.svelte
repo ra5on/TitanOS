@@ -12,8 +12,8 @@
 	}: {
 		/** `hint`: the full name when the label is short ("S"), for screen readers and the tooltip. */
 		/**
-		 * `disabled`: this one cannot be chosen (2.02: a level the administrator
-		 * locked); `icon` stands before the label (e.g. a lock), never alone.
+		 * `disabled`: this one cannot be chosen; `icon` stands before the label
+		 * (e.g. a lock), never alone.
 		 */
 		options: { value: T; label: string; hint?: string; disabled?: boolean; icon?: IconName }[];
 		value: T;

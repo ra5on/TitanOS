@@ -16,7 +16,7 @@ export type DockerProgram = {
 	/** Where its window points; empty without a web interface. */
 	url: string;
 	running: boolean;
-	/** 1.80: what an app that does not run yet is doing (Nod: starting, updating, installing). */
+	/** 1.80: what an app that does not run yet is doing (starting, updating, installing). */
 	state?: string;
 	updates: number;
 };
@@ -31,7 +31,7 @@ export type MineApp = {
 	running?: boolean;
 	/** PLAN 75-14: the desktop stream the app brings itself (novnc, selkies, kasmvnc). */
 	stream?: string;
-	/** 1.80: an account's Nod that is coming up: "starting", "updating" or "installing". */
+	/** 1.80: what an app that does not run is doing: "starting", "updating" or "installing". */
 	state?: string;
 };
 
@@ -86,7 +86,7 @@ export function watchSources(): () => void {
 	};
 }
 
-// 1.80: while a window waits for its app to come up (Nod starting or being
+// 1.80: while a window waits for its app to come up (starting or being
 // updated), the list is asked every few seconds instead of every 20, so the
 // window loads again soon after the app is back.
 const SLOW_MS = 20000;

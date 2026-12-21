@@ -5,10 +5,9 @@
 
 const key = 'titanos.direct';
 
-/** The app streams its desktop itself (GET /apps/mine `stream`); 1.69: an
- * account's Nod (PLAN §149) opens directly under its own name too. */
+/** The app streams its desktop itself (GET /apps/mine `stream`). */
 export function hasOwnStream(stream: string | undefined): boolean {
-	return stream === 'novnc' || stream === 'selkies' || stream === 'kasmvnc' || stream === 'nod';
+	return stream === 'novnc' || stream === 'selkies' || stream === 'kasmvnc';
 }
 
 function read(): Record<string, 'direct' | 'remote'> {
@@ -48,7 +47,7 @@ export function isDirectHello(data: unknown): boolean {
 
 /**
  * 1.80: what the enter page says. `ok: false` – the name was reached, but the
- * app does not answer yet (Nod while it starts): the window waits and asks
+ * app does not answer yet (it still starts): the window waits and asks
  * again instead of taking the remote view. NAS before 1.80 only send ok.
  */
 export function directAnswer(data: unknown): 'ok' | 'waiting' | null {
@@ -59,23 +58,8 @@ export function directAnswer(data: unknown): 'ok' | 'waiting' | null {
 /** How often a direct window asks again while the app does not answer. */
 export const DIRECT_RETRY_MS = 5000;
 
-/** An account's Nod (backend: nod.App, "nod-" and ten hex digits). */
-export function isNodApp(app: string): boolean {
-	return /^nod-[0-9a-f]{10}$/.test(app);
-}
-
 /** What GET /apps/mine says of one app (sources.svelte.ts MineApp). */
 type Listed = { app: string; stream?: string; state?: string; running?: boolean };
-
-/**
- * 1.80: the window of a Nod closes when the Nod is no longer listed (switched
- * off, the account locked, failed). Only a list that loaded counts: `null`
- * (the request failed) never closes a window.
- */
-export function nodGone(app: string, mine: Listed[] | null, seenAsNod: boolean): boolean {
-	if (!mine || !(seenAsNod || isNodApp(app))) return false;
-	return !mine.some((m) => m.app === app);
-}
 
 /** 1.80: what a listed app that is not running is doing ("" when it runs or is just off). */
 export function comingUp(entry: Listed | undefined): '' | 'starting' | 'updating' | 'installing' {
@@ -83,7 +67,7 @@ export function comingUp(entry: Listed | undefined): '' | 'starting' | 'updating
 	return state === 'starting' || state === 'updating' || state === 'installing' ? state : '';
 }
 
-/** 1.80: a listed Nod that does not run and will not by itself soon. */
+/** 1.80: a listed app that does not run and will not by itself soon. */
 export function stuck(entry: Listed | undefined): '' | 'failed' | 'locked' | 'stopped' {
 	const state = entry?.state;
 	return state === 'failed' || state === 'locked' || state === 'stopped' ? state : '';

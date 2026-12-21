@@ -4,7 +4,6 @@
 	import { tick } from 'svelte';
 	import { phoneView } from '#lib/desktop/mode.svelte.ts';
 	import BrowserApps from '#lib/webapps/BrowserApps.svelte';
-	import NodAppCenter from '#lib/nod/NodAppCenter.svelte';
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import {
 		api,
@@ -377,9 +376,6 @@
 		</SettingGroup>
 	</form>
 {/if}
-
-<!-- 2.01: Nod and its updates from the App Store (administrators). -->
-{#if !sourcesOpen}<NodAppCenter />{/if}
 
 {#if store && (!phone || !sourcesOpen)}
 	<div class="layout" class:mobile-catalog={phone}>

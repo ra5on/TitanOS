@@ -292,7 +292,7 @@
 		<button type="button" class="list-row" onclick={() => onopen(p.key)}>
 			<DesktopIcon image={p.icon} name={p.label} gradient="blue" size={24} />
 			<span class="ellipsis grow">{p.label}</span>
-			<!-- 1.80: a Nod coming up says so ("startet"), not "gestoppt". -->
+			<!-- 1.80: an app coming up says so ("startet"), not "gestoppt". -->
 			<span class="state" class:on={p.running}
 				>{p.running
 					? t('desktop.widget.running')

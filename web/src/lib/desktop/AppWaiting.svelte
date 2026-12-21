@@ -1,7 +1,7 @@
 <script lang="ts">
-	// 1.80: what a window (or the page /nod) shows while its app is not there
-	// to show: Nod starting, being updated, not answering yet. In words with a
-	// symbol, never only a colour; a way to try again where that helps.
+	// 1.80: what a window shows while its app is not there to show: starting,
+	// being updated, not answering yet. In words with a symbol, never only a
+	// colour; a way to try again where that helps.
 	import type { Snippet } from 'svelte';
 	import { t } from '../i18n/index.svelte.ts';
 
@@ -10,16 +10,13 @@
 		text = '',
 		busy = true,
 		onretry,
-		link,
 		splash,
 	}: {
 		title: string;
 		text?: string;
-		/** A running bar: the app is on its way (not for a final state like "no Nod"). */
+		/** A running bar: the app is on its way (not for a final state like "failed"). */
 		busy?: boolean;
 		onretry?: () => void;
-		/** A way on, e.g. back to TitanOS from the page /nod. */
-		link?: { href: string; label: string };
 		splash?: Snippet;
 	} = $props();
 </script>
@@ -30,7 +27,6 @@
 	{#if busy}<span class="bar" aria-hidden="true"><span></span></span>{/if}
 	{#if text}<p>{text}</p>{/if}
 	{#if onretry}<button type="button" class="btn" onclick={onretry}>{t('common.retry')}</button>{/if}
-	{#if link}<a class="btn" href={link.href}>{link.label}</a>{/if}
 </div>
 
 <style>

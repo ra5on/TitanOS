@@ -185,10 +185,6 @@ export class RemoteSession extends RemoteMedia {
 			case 'mode':
 				this.streamMode = msg.mode;
 				break;
-			case 'open':
-				// Never opened by itself: the page shows the address and asks.
-				this.openAsk = msg.url;
-				break;
 			case 'clipboard':
 				this.remoteClip = msg.text;
 				this.copied = false;
@@ -340,7 +336,7 @@ export class RemoteSession extends RemoteMedia {
 					this.mouse(p.x, p.y, 0, true);
 					this.mouse(p.x, p.y, 1);
 					this.mouse(p.x, p.y, 0);
-					// 2.02: a copy button of the app (Nod) copies on the NAS.
+					// 2.02: a copy button of the app copies on the NAS.
 					this.armCopy(COPY_CLICK_WAIT);
 				}
 			}
@@ -350,7 +346,7 @@ export class RemoteSession extends RemoteMedia {
 		if (!this.live) return;
 		const p = this.point(event);
 		if (p) this.mouse(p.x, p.y, event.buttons);
-		// 2.02: a copy button of the app (Nod) copies on the NAS.
+		// 2.02: a copy button of the app copies on the NAS.
 		if (event.button === 0) this.armCopy(COPY_CLICK_WAIT);
 	};
 
@@ -458,8 +454,7 @@ export class RemoteSession extends RemoteMedia {
 		this.clipSent = true;
 	};
 
-	// ---- 2.02: this device's clipboard (owner: "Ich kann in Nod nicht
-	// kopieren und nicht einfügen") ----
+	// ---- 2.02: this device's clipboard ----
 
 	/** Resolves the pending write to this device's clipboard (armCopy). */
 	copyWait: ((text: string) => void) | null = null;
