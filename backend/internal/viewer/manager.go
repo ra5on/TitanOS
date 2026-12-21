@@ -119,9 +119,6 @@ type Manager struct {
 	Leased  func() map[string]bool
 	// Route is the app's HTTPS name target (host port and scheme), if any.
 	Route func(app string) (port int, scheme string, ok bool)
-	// Personal is an account's own app without a WebUI label (1.72, Nod):
-	// its container, the port inside and the name its browser must use.
-	Personal func(app string) (Personal, bool)
 	// MemAvailable is MemAvailable of /proc/meminfo in bytes.
 	MemAvailable func() (uint64, error)
 	// MemTotal is MemTotal of /proc/meminfo: the overall cap of views.
@@ -477,46 +474,22 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	if err := m.admit(ctx, s); err != nil {
 		return err
 	}
-	var personal *Personal
-	if m.Personal != nil {
-		if p, ok := m.Personal(s.key.app); ok {
-			personal = &p
-		}
+	endpoints, err := m.Engine.AppEndpoints(ctx, s.key.app)
+	if err != nil {
+		return err
 	}
 	routePort, scheme := 0, "http"
-	var target target
-	if personal != nil {
-		// Only its own account, and only the image of this release: an
-		// older agent knows no VIEWER_UPSTREAM.
-		if personal.Owner != s.key.user {
-			return ErrNoWebUI
-		}
-		if !personal.Running {
-			return ErrNotRunning
-		}
-		if personal.Container == "" || personal.Port < 1 || personal.Port > 65535 || !proto.ValidHost(personal.Host) || personal.Bearer == "" {
-			return ErrNoWebUI
-		}
-		if !m.currentImage(image) {
-			return ErrImageNotReady
-		}
-		target.id, target.port = personal.Container, personal.Port
-	} else {
-		endpoints, err := m.Engine.AppEndpoints(ctx, s.key.app)
-		if err != nil {
-			return err
-		}
-		if m.Route != nil {
-			if port, sch, ok := m.Route(s.key.app); ok {
-				routePort = port
-				if sch != "" {
-					scheme = sch
-				}
+	if m.Route != nil {
+		if port, sch, ok := m.Route(s.key.app); ok {
+			routePort = port
+			if sch != "" {
+				scheme = sch
 			}
 		}
-		if target, err = pickTarget(endpoints, routePort); err != nil {
-			return err
-		}
+	}
+	target, err := pickTarget(endpoints, routePort)
+	if err != nil {
+		return err
 	}
 	profile, err := m.profileDir(s.key.user, s.key.app)
 	if err != nil {
@@ -564,7 +537,7 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	if scheme != "https" && target.https {
 		scheme = "https"
 	}
-	if scheme != "https" && personal == nil {
+	if scheme != "https" {
 		if pin = appKeyPin(ctx, hostPort(appAddress, target.port)); pin != "" {
 			scheme = "https"
 		}
@@ -572,9 +545,6 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	// The app's stable name on the view's network, not its address there
 	// (docker.ViewerAppAlias): the origin, and with it the login, stays.
 	appURL := fmt.Sprintf("%s://%s%s", scheme, hostPort(docker.ViewerAppAlias, target.port), target.path)
-	if personal != nil {
-		appURL = "https://" + personal.Host + "/"
-	}
 	policy, err := m.writePolicy(name, appURL)
 	if err != nil {
 		return err
@@ -609,11 +579,7 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 		}
 	}
 	spec.Env = viewerEnv(appURL, hex.EncodeToString(secret), kind, gpu, settings)
-	if personal != nil {
-		spec.Env = append(spec.Env,
-			"VIEWER_UPSTREAM=http://"+hostPort(appAddress, personal.Port),
-			"VIEWER_UPSTREAM_BEARER="+personal.Bearer)
-	} else if scheme == "https" {
+	if scheme == "https" {
 		// PLAN 74: the app's own certificate, so its browser shows no warning page.
 		if pin == "" {
 			pin = appKeyPin(ctx, hostPort(appAddress, target.port))
@@ -812,22 +778,6 @@ type target struct {
 	path string
 	// https: the WebUI label names an HTTPS address ("https://[host]:3003").
 	https bool
-}
-
-// Personal is an app of one account the view reaches by name (1.72, the
-// owner: "wie Bambu Lab ein eigenes Fenster" for Nod). Nod answers only
-// under its public name (Host and Origin) and only with its bearer token,
-// which the app proxy adds for the owner's pass. The view has no way to
-// the proxy, so its browser opens https://<Host> and the agent maps that
-// name to a proxy of its own in the container (VIEWER_UPSTREAM), which
-// adds the token and talks to the container on the view's network.
-type Personal struct {
-	Owner     string
-	Container string // name or ID of the container that answers
-	Port      int    // port inside the container (plain HTTP)
-	Host      string // public name, with ":port" when not 443
-	Bearer    string
-	Running   bool
 }
 
 // pickTarget finds the container that publishes the app's web port (the

@@ -79,9 +79,8 @@ ALLOWED = (
     "webapps/",
     "scripts/fetch-webapps.py",
     "scripts/tests/test_fetch_webapps.py",
-    # Nod (PLAN §149): its images are built in ra5on/TitanOS-Apps (nod.yml),
-    # pinned in backend/internal/nod/version.json; the probe, the package
-    # lists and the workflow are never in the image.
+    # Nod (removed in 2.06): its probe and package lists were never in the
+    # image; removing them is no system change.
     "build/nod/",
     "scripts/nod/",
     # The example agent is published as its own image, not in the system.

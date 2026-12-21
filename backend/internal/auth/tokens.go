@@ -41,12 +41,9 @@ type APIToken struct {
 	AccountKey     string    `json:"accountKey,omitempty"`
 	Scopes         []string  `json:"scopes"`
 	Created        time.Time `json:"created"`
-	// MCPOnly: the token works only at the MCP server, never on the REST
-	// API (1.80: the token of an account's Nod).
-	MCPOnly bool `json:"mcpOnly,omitempty"`
-	// Agent names the agent the token belongs to (1.98: "nod", the token of
-	// an account's Nod): MCP then offers the agent's tools under its own
-	// rights (docs/NOD.md). Older titand ignore the field.
+	// MCPOnly and Agent mark the tokens of the accounts' Nods (1.80–2.05);
+	// no other token was made with them (retired).
+	MCPOnly  bool      `json:"mcpOnly,omitempty"`
 	Agent    string    `json:"agent,omitempty"`
 	LastUsed time.Time `json:"lastUsed,omitempty"`
 	Hash     string    `json:"hash,omitempty"`
@@ -94,6 +91,13 @@ func (token APIToken) ofAccount(user User) bool {
 	return token.User == user.Name && token.AccountCreated.Equal(user.Created) && token.AccountKey == TokenAccountKey(user)
 }
 
+// retired reports whether token belonged to an account's Nod. Nod is gone
+// (2.06) and with it the approvals its tools asked the person for: such a
+// token opens nothing any more, neither MCP nor the REST API. It stays
+// stored, so that a fall-back to the release before finds its Nod working,
+// until RevokeRetired (retire.Nod) removes it.
+func (token APIToken) retired() bool { return token.MCPOnly || token.Agent != "" }
+
 // List returns the tokens of user that are still valid.
 func (t *Tokens) List(user User) []APIToken {
 	t.mu.Lock()
@@ -101,7 +105,7 @@ func (t *Tokens) List(user User) []APIToken {
 	t.loadLocked()
 	list := []APIToken{}
 	for _, token := range t.tokens {
-		if token.ofAccount(user) {
+		if token.ofAccount(user) && !token.retired() {
 			token.Hash = ""
 			token.AccountKey = ""
 			token.Scopes = slices.Clone(token.Scopes)
@@ -112,55 +116,6 @@ func (t *Tokens) List(user User) []APIToken {
 }
 
 func (t *Tokens) Create(user User, name string, scopes []string) (APIToken, string, error) {
-	return t.create(user, name, scopes, false, "")
-}
-
-// CreateMCPOnly makes a token that works only at the MCP server.
-func (t *Tokens) CreateMCPOnly(user User, name string, scopes []string) (APIToken, string, error) {
-	return t.create(user, name, scopes, true, "")
-}
-
-// CreateAgent makes the MCP-only token of an agent of the account (1.98:
-// "nod"); the scopes follow the agent's rights (SetScopes).
-func (t *Tokens) CreateAgent(user User, name, agent string, scopes []string) (APIToken, string, error) {
-	return t.create(user, name, scopes, true, agent)
-}
-
-// SetScopes changes the scopes of an agent's token when its rights change.
-// The stick is written only when they differ.
-func (t *Tokens) SetScopes(user User, id string, scopes []string) error {
-	scopes = slices.Compact(slices.Sorted(slices.Values(scopes)))
-	for _, scope := range scopes {
-		if !slices.Contains(TokenScopes, scope) || (!user.Role.CanAdminister() && AdminScope(scope)) {
-			return ErrInvalidToken
-		}
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.loadLocked()
-	if !t.loaded {
-		return ErrNotLoaded
-	}
-	i := slices.IndexFunc(t.tokens, func(token APIToken) bool { return token.ID == id && token.ofAccount(user) })
-	if i < 0 {
-		return ErrNotFound
-	}
-	if t.tokens[i].Agent == "" {
-		return ErrInvalidToken
-	}
-	if slices.Equal(t.tokens[i].Scopes, scopes) {
-		return nil
-	}
-	next := slices.Clone(t.tokens)
-	next[i].Scopes = scopes
-	if err := t.store.WriteJSON(tokenFile, next); err != nil {
-		return err
-	}
-	t.tokens = next
-	return nil
-}
-
-func (t *Tokens) create(user User, name string, scopes []string, mcpOnly bool, agent string) (APIToken, string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.loadLocked()
@@ -182,7 +137,7 @@ func (t *Tokens) create(user User, name string, scopes []string, mcpOnly bool, a
 	}
 	count := 0
 	for _, token := range t.tokens {
-		if token.ofAccount(user) {
+		if token.ofAccount(user) && !token.retired() {
 			count++
 		}
 	}
@@ -200,7 +155,7 @@ func (t *Tokens) create(user User, name string, scopes []string, mcpOnly bool, a
 	id := hex.EncodeToString(idBytes)
 	plain := "titanos_" + id + "_" + base64.RawURLEncoding.EncodeToString(secret)
 	hash := sha256.Sum256([]byte(plain))
-	token := APIToken{ID: id, Name: name, User: user.Name, AccountCreated: user.Created, AccountKey: TokenAccountKey(user), Scopes: scopes, Created: time.Now().UTC(), MCPOnly: mcpOnly, Agent: agent, Hash: hex.EncodeToString(hash[:])}
+	token := APIToken{ID: id, Name: name, User: user.Name, AccountCreated: user.Created, AccountKey: TokenAccountKey(user), Scopes: scopes, Created: time.Now().UTC(), Hash: hex.EncodeToString(hash[:])}
 	// Left-overs of an earlier account of this name go with this write.
 	next := slices.DeleteFunc(slices.Clone(t.tokens), func(old APIToken) bool { return old.User == user.Name && !old.ofAccount(user) })
 	next = append(next, token)
@@ -240,6 +195,9 @@ func (t *Tokens) Lookup(plain string) (APIToken, bool) {
 		if token.ID != parts[1] {
 			continue
 		}
+		if token.retired() {
+			return APIToken{}, false
+		}
 		expected, err := hex.DecodeString(token.Hash)
 		if err != nil || subtle.ConstantTimeCompare(hash[:], expected) != 1 {
 			return APIToken{}, false
@@ -263,6 +221,26 @@ func (t *Tokens) Revoke(user, id string) error {
 	next := slices.DeleteFunc(slices.Clone(t.tokens), func(token APIToken) bool { return token.User == user && token.ID == id })
 	if len(next) == len(t.tokens) {
 		return ErrNotFound
+	}
+	if err := t.store.WriteJSON(tokenFile, next); err != nil {
+		return err
+	}
+	t.tokens = next
+	return nil
+}
+
+// RevokeRetired removes the tokens of the accounts' Nods for good. The
+// stick is written only if there were any.
+func (t *Tokens) RevokeRetired() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.loadLocked()
+	if !t.loaded {
+		return ErrNotLoaded
+	}
+	next := slices.DeleteFunc(slices.Clone(t.tokens), APIToken.retired)
+	if len(next) == len(t.tokens) {
+		return nil
 	}
 	if err := t.store.WriteJSON(tokenFile, next); err != nil {
 		return err

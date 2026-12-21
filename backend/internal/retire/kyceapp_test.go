@@ -19,8 +19,8 @@ func (f *kyceDocker) Run(_ context.Context, _ string, name string, args ...strin
 	switch {
 	case strings.HasPrefix(line, "docker ps"):
 		return "k1\nk2\n", nil
-	case line == "docker network ls -q --filter name=titanos-kyce-":
-		return "n1\n", nil
+	case line == "docker network ls --format {{.Name}} --filter name=titanos-kyce-":
+		return "titanos-kyce-a_default\nmy-titanos-kyce-net\n", nil
 	case line == "docker image ls -q --no-trunc ghcr.io/ra5on/kyce-server":
 		return "sha256:b\nsha256:b\n", nil
 	}
@@ -60,11 +60,14 @@ func TestKyceAppStep(t *testing.T) {
 	if err := step.Do(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"docker rm -f k1 k2", "docker network rm n1", "docker image rm -f sha256:b"}
+	want := []string{"docker rm -f k1 k2", "docker network rm titanos-kyce-a_default", "docker image rm -f sha256:b"}
 	for _, w := range want {
 		if !strings.Contains(strings.Join(d.calls, ";"), w) {
 			t.Errorf("missing %q in %v", w, d.calls)
 		}
+	}
+	if strings.Contains(strings.Join(d.calls, ";"), "network rm my-") {
+		t.Errorf("removed a network of someone else: %v", d.calls)
 	}
 	if strings.Count(strings.Join(d.calls, ";"), "image rm") != 1 {
 		t.Errorf("image removed twice: %v", d.calls)
@@ -87,8 +90,8 @@ func TestKyceAppStep(t *testing.T) {
 	if err := KyceApp(store, d, nil, func() string { return filepath.Join(vol, "elsewhere") }).Do(context.Background()); err == nil {
 		t.Fatal("removed next to a foreign root")
 	}
-	if kyceAppDir("/mnt/tank/.titanos/docker") != "/mnt/tank/.titanos/kyce" || kyceAppDir("/") != "" {
-		t.Fatal("kyceAppDir")
+	if besideDocker("/mnt/tank/.titanos/docker", "kyce") != "/mnt/tank/.titanos/kyce" || besideDocker("/", "kyce") != "" {
+		t.Fatal("besideDocker")
 	}
 }
 

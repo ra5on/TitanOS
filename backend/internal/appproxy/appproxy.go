@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"maps"
 	"net"
-	"net/http"
 	"net/netip"
 	"os"
 	"regexp"
@@ -25,7 +24,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/config"
 	"github.com/ra5on/TitanOS/backend/internal/netguard"
 )
@@ -159,9 +157,6 @@ type Manager struct {
 	// Access is the browser gate of Docker apps (package appaccess); nil
 	// lets every request through.
 	Access Gatekeeper
-	// PersonalMCP answers TitanOS's MCP on a personal name (PLAN §149): it
-	// must take only a token of owner, the account the name belongs to.
-	PersonalMCP func(w http.ResponseWriter, r *http.Request, owner string)
 	// UIHosts are further names the web UI is reached under (Let's
 	// Encrypt, dynamic DNS, the tailnet); with the NAS's name and addresses
 	// they may frame apps. Called at most once a minute, from RAM only.
@@ -197,14 +192,6 @@ type Manager struct {
 	// routes made from them (RAM only, see auto.go).
 	autoInput map[string]AutoApp
 	auto      map[string]Route
-	// personal are the names that belong to one account (Nod, PLAN §149,
-	// personal.go), personalRoutes their routes; RAM only.
-	personal       map[string]Personal
-	personalRoutes map[string]Route
-	// desktopFails counts wrong keys of Nod's desktop app per address
-	// (personal_desktop.go), made on first need.
-	desktopOnce  sync.Once
-	desktopFails *auth.Limiter
 }
 
 // NewManager returns a manager with no routes; Load reads them.
@@ -515,11 +502,6 @@ func (m *Manager) routeByKey(key string) (Route, bool) {
 		routes = m.settings.Targets
 	}
 	route, ok := routes[name]
-	if kind == "app" {
-		if own, mine := m.personalRoutes[name]; mine {
-			route, ok = own, true
-		}
-	}
 	if !ok && kind == "app" && m.autoActive() {
 		route, ok = m.auto[name]
 	}
@@ -815,12 +797,9 @@ func (m *Manager) enabled() []entry {
 	}
 	var out []entry
 	for app, route := range m.settings.Apps {
-		if _, mine := m.personalRoutes[app]; route.Enabled && !mine {
+		if route.Enabled {
 			out = append(out, entry{"app:" + app, route})
 		}
-	}
-	for app, route := range m.personalRoutes {
-		out = append(out, entry{"app:" + app, route})
 	}
 	for id, route := range m.settings.Targets {
 		if route.Enabled {
@@ -910,9 +889,6 @@ func (m *Manager) Route(app string) (Route, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	route, ok := m.settings.Apps[app]
-	if own, mine := m.personalRoutes[app]; mine {
-		route, ok = own, true
-	}
 	if !ok && m.autoActive() {
 		route, ok = m.auto[app]
 	}

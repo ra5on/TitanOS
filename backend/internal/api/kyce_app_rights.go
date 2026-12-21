@@ -157,10 +157,6 @@ type kyceAccountRights struct {
 	// Person are the choices of the person per area: auto, ask, never
 	// (missing: auto). Only the person sets them (kyceMineRoute).
 	Person map[string]string `json:"person,omitempty"`
-	// Max is the administrator's ceiling per "area:action" for a Nod
-	// (2.02, nod_rights.go): never, ask or auto. Missing: the ceiling
-	// follows from Areas as before. Kyce does not use it.
-	Max map[string]string `json:"max,omitempty"`
 	// Stopped is the person's emergency stop (PUT /api/v1/kyce/stop).
 	Stopped bool `json:"stopped,omitempty"`
 	// Off: an administrator switched Kyce off for this account (owner
@@ -182,9 +178,10 @@ type kyceAppSettings struct {
 	// Stopped is the administrator's stop for the whole NAS: no runs, no
 	// schedules, no Home Assistant answers until it is off again.
 	Stopped bool `json:"stopped,omitempty"`
-	// Nod are the rights of the accounts' Nods (1.98, nod_rights.go): the
-	// same model, kept apart from Kyce's.
-	Nod map[string]kyceAccountRights `json:"nod,omitempty"`
+	// Nod are the rights the Nods of the accounts had (1.98–2.05). Nothing
+	// reads them any more; they are only written back as they are, so that
+	// a fall-back finds every restriction, until RetireNod drops them.
+	Nod json.RawMessage `json:"nod,omitempty"`
 }
 
 type kyceAppState struct {
@@ -248,7 +245,6 @@ func (s *Server) kyceApp() kyceAppSettings {
 	}
 	out := st.v
 	out.Accounts = maps.Clone(st.v.Accounts)
-	out.Nod = maps.Clone(st.v.Nod)
 	return out
 }
 

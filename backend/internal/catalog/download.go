@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 
@@ -154,19 +153,9 @@ func isTemplate(name string) bool {
 	return true
 }
 
-// nodFile is the description of Nod in an archive (2.01, docs/NOD.md
-// "Nod aus dem App Store"): nod/nod.json at the top of the source, below
-// the one folder a forge puts around its archives. Only the built-in
-// source's counts (fetch).
-var nodFile = regexp.MustCompile(`^(?:[^/]+/)?nod/nod\.json$`)
-
-// isNodDescription reports whether a file of an archive is Nod's description.
-func isNodDescription(name string) bool { return nodFile.MatchString(name) }
-
-// keep stores a file of an archive if it could be a compose file or is
-// Nod's description.
+// keep stores a file of an archive if it could be a compose file.
 func keep(files map[string]string, name string, r io.Reader) {
-	if len(files) >= maxTemplates || !isTemplate(name) && !isNodDescription(name) {
+	if len(files) >= maxTemplates || !isTemplate(name) {
 		return
 	}
 	content, err := io.ReadAll(io.LimitReader(r, maxTemplateBytes+1))
@@ -183,7 +172,7 @@ func unpackZip(data []byte) (map[string]string, error) {
 	}
 	files := map[string]string{}
 	for _, file := range archive.File {
-		if file.FileInfo().IsDir() || file.UncompressedSize64 > maxTemplateBytes || !isTemplate(file.Name) && !isNodDescription(file.Name) {
+		if file.FileInfo().IsDir() || file.UncompressedSize64 > maxTemplateBytes || !isTemplate(file.Name) {
 			continue
 		}
 		if r, err := file.Open(); err == nil {

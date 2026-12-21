@@ -1,14 +1,14 @@
 // Package retire takes away what a removed feature of TitanOS left on the
-// NAS (1.92: the old KI-Agent and the Kyce mirror; 1.94: the Kyce app per account; docs/KYCE.md),
-// once and only after the release that removed it has proved itself.
+// NAS (1.92: the old KI-Agent and the Kyce mirror; 1.94: the Kyce app per
+// account, docs/KYCE.md; 2.06: Nod), once and only after the release that
+// removed it has proved itself.
 //
 // A fall-back to the release before must still find everything: the work
 // waits until the running system and its app are confirmed and then a
 // further week (Grace), in which "Zurück zur vorigen Version" stays a way
 // back with the data. /config/system/retired.json notes when this release
 // was first seen and which steps are done; it is written twice per step at
-// most, never in a loop. 1.98 brought Nod back: its step of 1.92 is gone,
-// so a Nod that comes back keeps the data an account left.
+// most, never in a loop.
 package retire
 
 import (
@@ -51,10 +51,10 @@ type Runner struct {
 	// Every is how often Run looks again (an hour unless a test sets it).
 	Every time.Duration
 	// Kept are steps of earlier releases for features a later release
-	// brought back (1.98: "nod"). They are noted as done at once, settled
-	// or not, so that a fall-back to such a release does not take away
-	// what this one made (a Nod made on 1.98 would go with 1.92–1.97's
-	// step "nod").
+	// brought back (1.98–2.05: "nod", the step of 1.92–1.97). They are noted
+	// as done at once, settled or not, so that a fall-back to such a release
+	// does not take away what a later one made, before this release's own
+	// step is due.
 	Kept []string
 
 	// st is the state as read once from the stick, then kept in RAM: the

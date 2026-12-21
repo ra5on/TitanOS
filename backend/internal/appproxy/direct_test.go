@@ -39,26 +39,6 @@ func TestDirectHost(t *testing.T) {
 	}
 }
 
-// 2.00: an account's name (Nod) only under the address it was started
-// with: with a domain of one's own that is the domain, and a web UI reached
-// by the .local name takes the remote view instead of a page Nod refuses.
-func TestDirectHostPersonal(t *testing.T) {
-	m, _ := newTestManager(t)
-	m.SetPersonal(map[string]Personal{"nod-ab12cd34ef": {Port: 43117, Bearer: "tok", Owner: "anna"}})
-	if got, ok := m.DirectHost("nod-ab12cd34ef", "nas.local"); !ok || got != "nod-ab12cd34ef.nas.local" {
-		t.Errorf("without a domain: %q %v", got, ok)
-	}
-	if err := m.SetDomain("home.example.org"); err != nil {
-		t.Fatal(err)
-	}
-	if got, ok := m.DirectHost("nod-ab12cd34ef", "nas.local"); ok {
-		t.Errorf("by .local with a domain: %q", got)
-	}
-	if got, ok := m.DirectHost("nod-ab12cd34ef", "home.example.org"); !ok || got != "nod-ab12cd34ef.home.example.org" {
-		t.Errorf("by the domain: %q %v", got, ok)
-	}
-}
-
 // The enter page of a direct window tells only the web UI's origins that
 // the app was reached, by a script with a nonce, then goes on.
 func TestDirectEnterPage(t *testing.T) {
@@ -148,16 +128,6 @@ func TestDirectEnterPageAsksTheApp(t *testing.T) {
 	}
 	if probedHost != "immich.nas.local|" {
 		t.Errorf("probe asked as %q (the app's name, never a token)", probedHost)
-	}
-	// A personal name (Nod) is asked without its token too.
-	var nodSeen string
-	nodPort := upstreamPort(t, func(w http.ResponseWriter, r *http.Request) {
-		nodSeen = r.Header.Get("Authorization")
-		w.WriteHeader(http.StatusUnauthorized)
-	})
-	f.m.SetPersonal(map[string]Personal{"nod-a1b2": {Port: nodPort, Bearer: "secret", Owner: "anna"}})
-	if !f.m.answers(t.Context(), "nod-a1b2", "nod-a1b2.nas.local") || nodSeen != "" {
-		t.Errorf("Nod's probe: token %q", nodSeen)
 	}
 	if f.m.answers(t.Context(), "gone", "gone.nas.local") {
 		t.Error("an app without a route answers")

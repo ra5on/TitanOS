@@ -47,14 +47,14 @@ func writeClipboard(text string) error {
 	return cmd.Run()
 }
 
-// 2.02 (owner 10.12.2026: "Ich kann in Nod nicht kopieren und nicht
-// einfügen"): the clipboard between the person's device and the browser
-// on the NAS.
+// 2.02 (owner 10.12.2026: copying and pasting did not work in the remote
+// view): the clipboard between the person's device and the browser on the
+// NAS.
 //
 // Paste: the browser sends the person's text ("clipboard") and right
 // after it the key Ctrl+V. Keys go straight to X in the reader, the
 // clipboard went through the control loop: Ctrl+V could reach Chromium
-// before xclip owned the new text, and Nod pasted the old one. The reader
+// before xclip owned the new text, and the app pasted the old one. The reader
 // now sets the clipboard itself, before it reads the next message.
 //
 // Copy: the NAS clipboard was read once a second and only shown in the
