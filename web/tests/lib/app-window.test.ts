@@ -1,5 +1,5 @@
 // 1.80: the enter page's "not answering yet" keeps the window of an app with
-// its own stream waiting instead of the remote view. What Nod (up to 2.05, an
+// its own stream waiting instead of the remote view. What Nod (up to 2.06, an
 // app of its own per account) left on the desktop stays harmless.
 import { afterEach, expect, test } from 'vitest';
 import { directAnswer, hasOwnStream } from '#lib/desktop/direct.ts';

@@ -112,7 +112,7 @@ export type Message = {
 	references: string;
 	flags: Flags;
 	text: string;
-	/** 2.06: the readable text of the HTML, only when `text` is empty. */
+	/** 2.07: the readable text of the HTML, only when `text` is empty. */
 	textFromHtml?: string;
 	html: string;
 	externalImages: boolean;
@@ -170,7 +170,7 @@ export type MailSettings = { signatures: Signature[]; rules: Rule[]; pushContent
 /** A saved draft: its uid counts only in the mailbox it lies in. */
 export type DraftRef = { account: string; uid: number };
 
-/** A mail answered or forwarded; `account` (2.06) when it lies in another mailbox than the one written from. */
+/** A mail answered or forwarded; `account` (2.07) when it lies in another mailbox than the one written from. */
 export type SourceRef = { account?: string; folder: string; uid: number };
 
 /** The `meta` part of POST /send and POST /draft. */
@@ -185,7 +185,7 @@ export type SendMeta = {
 	signature: string;
 	/** The draft this one replaces, 0 for none in the mailbox written from. */
 	draftUid: number;
-	/** 2.06: that draft when it lies in another mailbox (the sender was changed). */
+	/** 2.07: that draft when it lies in another mailbox (the sender was changed). */
 	oldDraft?: DraftRef;
 	/**
 	 * Parts of an existing mail taken along (forwarding, a draft opened

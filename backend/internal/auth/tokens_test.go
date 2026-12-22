@@ -97,7 +97,7 @@ func TestTokensOfAnEarlierAccountDoNotCount(t *testing.T) {
 	}
 }
 
-// 2.06: the tokens of the accounts' Nods open nothing any more, are not
+// 2.07: the tokens of the accounts' Nods open nothing any more, are not
 // listed and take no place, but stay on the stick for a fall-back until
 // RevokeRetired; the other tokens stay as they are.
 func TestTokensOfNodAreRetired(t *testing.T) {

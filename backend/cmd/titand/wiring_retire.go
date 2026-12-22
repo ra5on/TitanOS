@@ -18,7 +18,7 @@ func (w *titand) startRetire() {
 	}
 	ctx := w.ctx
 	// What runs in containers and is gone from titand stops at once: Nod
-	// (2.06) and the Kyce containers of 1.92/1.93 (1.94: Kyce is built in
+	// (2.07) and the Kyce containers of 1.92/1.93 (1.94: Kyce is built in
 	// again). Their data stays for a way back until their steps below.
 	w.background(func() {
 		w.stopRetired(ctx, func(ctx context.Context) error {

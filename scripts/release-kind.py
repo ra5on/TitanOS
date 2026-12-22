@@ -83,7 +83,7 @@ ALLOWED = (
     "webapps/",
     "scripts/fetch-webapps.py",
     "scripts/tests/test_fetch_webapps.py",
-    # Nod (removed in 2.06): its probe and package lists were never in the
+    # Nod (removed in 2.07): its probe and package lists were never in the
     # image; removing them is no system change.
     "build/nod/",
     "scripts/nod/",

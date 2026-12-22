@@ -1,6 +1,6 @@
 // Package retire takes away what a removed feature of TitanOS left on the
 // NAS (1.92: the old KI-Agent and the Kyce mirror; 1.94: the Kyce app per
-// account, docs/KYCE.md; 2.06: Nod), once and only after the release that
+// account, docs/KYCE.md; 2.07: Nod), once and only after the release that
 // removed it has proved itself.
 //
 // A fall-back to the release before must still find everything: the work
@@ -51,7 +51,7 @@ type Runner struct {
 	// Every is how often Run looks again (an hour unless a test sets it).
 	Every time.Duration
 	// Kept are steps of earlier releases for features a later release
-	// brought back (1.98–2.05: "nod", the step of 1.92–1.97). They are noted
+	// brought back (1.98–2.06: "nod", the step of 1.92–1.97). They are noted
 	// as done at once, settled or not, so that a fall-back to such a release
 	// does not take away what a later one made, before this release's own
 	// step is due.

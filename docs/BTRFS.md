@@ -132,7 +132,7 @@ Jeder Commit schreibt sie auf alle benutzten Platten. Ein normaler Neustart und
 eine Platte, die nur fehlte, solange das Volume nicht eingebunden war, lösen
 deshalb keine Prüfung aus. Der Vermerk steht in `/config`, damit ihn ein Neustart
 mitten in der Prüfung nicht verliert; er entfällt auch, wenn die Platte durch eine
-neue ersetzt wird. Platten, die schon unter einer Version vor 2.06 zurückkamen
+neue ersetzt wird. Platten, die schon unter einer Version vor 2.07 zurückkamen
 und seither eingebunden waren, erkennt titand nicht mehr: dort die Prüfung einmal
 von Hand starten.
 
@@ -167,7 +167,7 @@ Platte. Der Vermerk steht nur in `/config`: Nach dem Einspielen einer älteren
 Konfigurationssicherung oder dem Übernehmen des Volumes auf einem anderen NAS ist
 er weg.
 
-**VMs starten solange nicht von selbst** (`vm/olddisks.go`, seit 2.06): Liegt eine
+**VMs starten solange nicht von selbst** (`vm/olddisks.go`, seit 2.07): Liegt eine
 Platte, die Firmware-Einstellungen oder ein direkt benutztes Abbild einer VM auf
 so einem Volume, lehnt `vm.Start` mit `vm_old_disks` ab, solange nicht eine Person
 die Warnung auf der VM-Seite bestätigt hat (`acceptOldDisks`, zählt nur aus einer

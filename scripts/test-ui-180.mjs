@@ -1,7 +1,7 @@
 // 1.80 (Durchsicht 180): an app with its own desktop stream
 // - a direct window whose enter page says "not answering yet" (ok: false)
 //   shows "… startet noch …" and asks again, never the proxy's 502;
-// - 2.06: what Nod left behind (a stored window, its place in the dock and
+// - 2.07: what Nod left behind (a stored window, its place in the dock and
 //   among the favorites) shows nothing;
 // - a large iPhone held sideways gets the phone's frame, not the desktop.
 // Isolated API data only; nothing reaches a NAS.
@@ -139,7 +139,7 @@ async function open(width, phone, state, path = "/") {
   await ctx.close();
 }
 
-// 3. What Nod (up to 2.05) left behind: its stored window stays closed, the
+// 3. What Nod (up to 2.06) left behind: its stored window stays closed, the
 // dock and the phone's favorites leave its place out; the rest is there.
 {
   const OLD = "docker:nod-ab12cd34ef";
