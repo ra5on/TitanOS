@@ -7,6 +7,7 @@ import (
 
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	pa "github.com/ra5on/TitanOS/backend/internal/personalagent"
+	"github.com/ra5on/TitanOS/backend/internal/tmail"
 )
 
 // calendar_invite (Kyce app, owner 07.12.2026 "alles kann Kyce"): invite
@@ -86,6 +87,9 @@ func (s *Server) kyceInviteModelTool(u auth.User) *personalModelTool {
 			// The caller checked rights and the approved plan just before.
 			msg.Authorize = nil
 			if _, err := s.opts.Mail.Send(ctx, u.Name, id, msg); err != nil {
+				if errors.Is(err, tmail.ErrSMTPUnconfirmed) {
+					err = errMailUnconfirmed
+				}
 				return "", err
 			}
 			if a.Cancel {

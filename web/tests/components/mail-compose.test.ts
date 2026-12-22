@@ -181,6 +181,22 @@ test('sending without a recipient says so; a refused send shows the server answe
 	expect(screen.getByRole('alert').textContent).toContain('nicht angenommen');
 });
 
+test('a send without an answer says that the e-mail may be out, and keeps the text', async () => {
+	sendAnswer = () =>
+		reply(502, { error: { code: 'mail_send_unconfirmed', message: 'may have been sent' } });
+	render(Compose);
+	const subject = (await screen.findByLabelText('Betreff')) as HTMLInputElement;
+	await fireEvent.input(subject, { target: { value: 'Angebot' } });
+	await fireEvent.input(screen.getByLabelText('An:'), { target: { value: 'ben@example.org,' } });
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	const alert = await screen.findByRole('alert');
+	expect(alert.textContent).toContain('Unklar, ob die E-Mail verschickt wurde');
+	expect(alert.textContent).toContain('bevor du sie noch einmal sendest');
+	expect(alert.textContent).not.toContain('nicht angenommen');
+	expect(subject.value).toBe('Angebot');
+	expect(calls.filter((c) => c.url.pathname.endsWith('/send')).length).toBe(1);
+});
+
 test('throwing away a draft asks first, with Abbrechen first', async () => {
 	render(Compose);
 	const subject = await screen.findByLabelText('Betreff');

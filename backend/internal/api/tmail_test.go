@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -601,6 +602,7 @@ func TestMailVagueErrorsForUsers(t *testing.T) {
 	}{
 		{"bob", tmail.ErrTLS, "mail_unreachable"}, {"bob", tmail.ErrTimeout, "mail_unreachable"},
 		{"bob", fmt.Errorf("%w: 554 relay denied for 10.0.0.5", tmail.ErrSendFailed), "mail_send_failed"},
+		{"bob", errors.Join(tmail.ErrSMTPUnconfirmed, fmt.Errorf("%w: lost 10.0.0.5", tmail.ErrSendFailed)), "mail_send_unconfirmed"},
 		{"alex", tmail.ErrTLS, "mail_tls"}, {"alex", tmail.ErrTimeout, "mail_timeout"},
 	} {
 		user, _ := ts.users.Get(c.user)
@@ -614,6 +616,50 @@ func TestMailVagueErrorsForUsers(t *testing.T) {
 		if c.user == "bob" && strings.Contains(rec.Body.String(), "10.0.0.5") {
 			t.Errorf("server text for a user: %s", rec.Body)
 		}
+	}
+}
+
+// mailPost posts a mail (what: "send" or "draft") with an optional upload.
+func (ts *testServer) mailPost(client *http.Client, mailbox, what, meta, upload string) (int, []byte) {
+	ts.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	mw.WriteField("meta", meta)
+	if upload != "" {
+		fw, _ := mw.CreateFormFile("file", upload)
+		fw.Write([]byte("Inhalt von " + upload))
+	}
+	mw.Close()
+	req, _ := http.NewRequest("POST", ts.url+"/api/v1/mail/accounts/"+mailbox+"/"+what, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	res, err := client.Do(req)
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return res.StatusCode, body
+}
+
+// The connection breaks after the mail went out: the answer says that it
+// may be sent, not that it was refused.
+func TestMailSendUnconfirmed(t *testing.T) {
+	ts, srv, _ := newMailServer(t)
+	ts.grantMail("alex")
+	id := ts.addMailbox(ts.client, srv)
+	meta := `{"to":["bob@example.net"],"subject":"Angebot","text":"x"}`
+	srv.RejectData.Store(true)
+	if status, body := ts.mailPost(ts.client, id, "send", meta, ""); status != 502 || errorCode(t, body) != "mail_send_failed" || !strings.Contains(string(body), "fixture rejected") {
+		t.Fatalf("refused: %d %s", status, body)
+	}
+	srv.RejectData.Store(false)
+	srv.LoseDataReply.Store(true)
+	status, body := ts.mailPost(ts.client, id, "send", meta, "")
+	if status != 502 || errorCode(t, body) != "mail_send_unconfirmed" || !strings.Contains(string(body), "may have been sent") {
+		t.Fatalf("answer lost: %d %s", status, body)
+	}
+	if len(srv.Sent()) != 1 {
+		t.Fatalf("sent: %d", len(srv.Sent()))
 	}
 }
 

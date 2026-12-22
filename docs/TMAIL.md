@@ -129,6 +129,7 @@ Beim Bau des Backends genauer festgelegt oder geändert. Routen, Felder und Code
 | `mail_not_found` | 404 | Postfach, Ordner, Nachricht oder Teil fehlt |
 | `mail_folder_exists` | 409 | Ordner gibt es schon |
 | `mail_send_failed` | 502 | SMTP lehnt ab; `message` enthält Code und Text des Servers (einzeilig, höchstens 300 Zeichen) |
+| `mail_send_unconfirmed` | 502 | **neu (2.06):** Die Verbindung brach ab oder die Zeit lief ab, nachdem das Senden begonnen hatte: Die Mail kann schon verschickt sein. Keine Kopie in „Gesendet“ durch T-Mail, der Entwurf bleibt. Fester Text ohne Antwort des Servers, für alle Rollen gleich. Die Oberfläche rät, erst beim Empfänger oder in „Gesendet“ nachzusehen; die Werkzeuge `mail_send` und `calendar_invite` (Kyce, MCP) sagen dem Modell, dass es nicht von selbst erneut senden darf |
 | `mail_invalid` | 400 | Eingabe ungültig; `message` nennt das Feld |
 | `mail_password_required` | 400 | **neu:** Host von IMAP oder SMTP geändert (oder „prüfen“ gegen andere Hosts) ohne neues Passwort – ein gespeichertes Passwort geht nie an einen anderen Host |
 | `mail_no_password` | 409 | **neu:** kein Passwort gespeichert |
