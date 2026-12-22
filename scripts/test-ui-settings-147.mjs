@@ -19,7 +19,7 @@
 // UI_SHOTS=<folder> also saves screenshots.
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
-import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
+import { cutTextIn, fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 
 const playwright = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const base = process.env.UI_URL || "http://127.0.0.1:5277";
@@ -50,7 +50,8 @@ const areas = list
     id: /id: '([^']+)'/.exec(block)?.[1] ?? "",
     admin: /admin: true/.test(block),
   }))
-  .filter((area) => area.id);
+  // Hidden since 1.98 (web/src/lib/kyce/visible.ts).
+  .filter((area) => area.id && (area.id !== "kyce" || kyceVisible));
 assert.ok(areas.length >= 25, `settings areas read from the source: ${areas.length}`);
 const groups = ["system", "appearance", "data", "network", "security", "hardware", "smarthome"];
 

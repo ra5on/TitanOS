@@ -44,7 +44,7 @@ try {
     .waitFor();
   assert.equal(data.maintenance.history.length, 1);
   await page.goto(base + "/tools/monitoring");
-  await page.getByRole("img", { name: "CPU (%)", exact: true }).waitFor();
+  await page.getByRole("slider", { name: "CPU (%)", exact: true }).waitFor();
   assert.equal(
     await page.locator('svg[aria-label="CPU (%)"] polyline').count(),
     2,

@@ -114,12 +114,15 @@ try {
       conflict: "rename",
     });
     // The job shows in the existing jobs list with size, speed and cancel.
+    // 1.43: the list opens from the pill in the head.
+    await page.locator("button.jobs-pill:visible").click();
     const jobs = page.getByRole("region", { name: "Dateiaufträge" });
     await jobs.first().waitFor();
     assert.match(await jobs.first().textContent(), /Von Link herunterladen/);
     assert.match(await jobs.first().textContent(), /debian-13\.iso/);
     await jobs.first().getByRole("button", { name: "Abbrechen" }).waitFor();
     await page.screenshot({ path: `${out}/owner-job.png` });
+    await page.keyboard.press("Escape");
     // The empty-area context menu offers the same entry.
     const browserArea = page.locator("section.browser");
     const box = await browserArea.boundingBox();

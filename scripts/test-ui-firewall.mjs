@@ -383,6 +383,8 @@ try {
   {
     const { ctx, page, data } = await create("owner");
     data.system.version = "0.31.0";
+    // The "neu" badges last 30 days after their release (28.10.2026).
+    await page.clock.setSystemTime(new Date("2026-11-01T12:00:00Z"));
     await page.setViewportSize({ width: 1440, height: 1000 });
     const fw = firewallData();
     const acme = { value: acmeData("http-01") };
@@ -409,15 +411,16 @@ try {
           ]),
         ),
       );
-    assert.deepEqual(byGroup["Netzwerk und Fernzugriff"], [
+    // 1.82: "Netzwerk" and "Sicherheit und Zugriff", WireGuard in the latter.
+    assert.deepEqual(byGroup["Netzwerk"], [
       "/settings/network",
-      "/settings/wireguard",
       "/settings/ddns",
       "/settings/letsencrypt",
       "/settings/proxy",
+      "/settings/cluster",
     ]);
     assert.ok(
-      byGroup["Sicherheit und Konten"].includes("/settings/firewall"),
+      byGroup["Sicherheit und Zugriff"].includes("/settings/firewall"),
       "the firewall stands with the security settings",
     );
     for (const area of ["firewall", "letsencrypt", "ddns"])

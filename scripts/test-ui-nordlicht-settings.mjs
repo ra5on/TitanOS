@@ -161,6 +161,17 @@ async function check(width) {
     );
     const settings = () =>
       desktop ? page.frameLocator('iframe[data-app="app:settings"]') : page;
+    // 1.82: in a window the backups are a program of their own.
+    const backups = () =>
+      desktop ? page.frameLocator('iframe[data-app="app:backup"]') : page;
+    const closeBackups = async () => {
+      if (!desktop) return;
+      const win = page.locator("section.win", {
+        has: page.locator('iframe[data-app="app:backup"]'),
+      });
+      await win.locator(".ctl.close").click();
+      await win.waitFor({ state: "detached" });
+    };
     const openSetting = async (href) => {
       if (!desktop) return page.goto(base + href);
       await page
@@ -202,12 +213,14 @@ async function check(width) {
         .click();
       await page.waitForURL("**/settings/backups/data#backup-nacht");
     }
-    const failed = settings().locator("#backup-nacht");
+    const failed = backups().locator("#backup-nacht");
     await failed
       .locator(".notice-error")
       .getByText("Dieses Laufwerk ist nicht (mehr) angeschlossen.")
       .waitFor();
     if (desktop) {
+      await closeBackups();
+      await openSetting("/settings/timezone");
       await settings().locator(".sub-head").waitFor();
       assert.equal(await page.locator("section.win nav.side").count(), 0);
       await openSetting("/settings");
@@ -248,12 +261,12 @@ async function check(width) {
     const result = settings().locator(".groups .hit a").first();
     await result.waitFor();
     await search().press("Enter");
-    await settings().locator("#restore-files").waitFor();
-    await settings()
+    await backups().locator("#restore-files").waitFor();
+    await backups()
       .locator("#backup-nacht")
       .getByRole("button", { name: "Wiederherstellen …", exact: true })
       .click();
-    const dialog = settings().getByRole("dialog");
+    const dialog = backups().getByRole("dialog");
     await dialog
       .getByRole("radio", { name: "Einzelne Dateien und Ordner" })
       .check();
@@ -262,6 +275,7 @@ async function check(width) {
     await dialog.getByText("/mnt/Safe/restore-nacht").waitFor();
     assert.deepEqual(restore.paths, [recovered]);
     assert.equal(restore.volume, "Safe");
+    await closeBackups();
     await openSetting("/settings?area=notifications");
     await settings()
       .locator("main h1")

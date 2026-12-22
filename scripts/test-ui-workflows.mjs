@@ -33,7 +33,8 @@ try {
   await page.waitForFunction(() =>
     document.body.textContent.includes("Documents"),
   );
-  await page.waitForTimeout(300);
+  for (let i = 0; i < 50 && !data.files.includes("share/Documents"); i++)
+    await page.waitForTimeout(100);
   assert.ok(data.files.includes("share/Documents"));
   await page.goto(base + "/files?root=share%2FDocuments&path=archive");
   await page.getByRole("button", { name: "archive", exact: true }).waitFor();

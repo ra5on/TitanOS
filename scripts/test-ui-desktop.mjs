@@ -451,7 +451,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   );
   // PLAN 67: dragging a program from the desktop or from the main menu into the dock pins it.
   await page
-    .locator(".icons > .ico", { hasText: "Docker" })
+    .locator(".icons .ico", { hasText: "Docker" })
     .first()
     .dragTo(dock, { force: true });
   await dock
@@ -468,7 +468,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
     .waitFor({ timeout: 5000 });
   await page.keyboard.press("Escape");
   // An icon dragged to a free spot stays there.
-  const icon = page.locator(".icons > .ico", { hasText: "Speicher" });
+  const icon = page.locator(".icons .ico", { hasText: "Speicher" });
   const before = await icon.boundingBox();
   const area = await page.locator(".desk-area").boundingBox();
   await icon.dragTo(page.locator(".desk-area"), {
@@ -481,7 +481,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   // PLAN 66: while an icon is dragged the grid shows, the target cell is
   // marked, the icon stays faint in its place; all gone after the drop.
   {
-    const moving = page.locator(".icons > .ico", { hasText: "Freigaben" });
+    const moving = page.locator(".icons .ico", { hasText: "Freigaben" });
     const box = await moving.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + 24);
     await page.mouse.down();
@@ -630,7 +630,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
     "dock: arrow right",
   );
   // The menu key on a desktop icon opens its menu; arrows and Escape work.
-  await page.locator(".icons > .ico").first().focus();
+  await page.locator(".icons .ico").first().focus();
   await page.keyboard.press("Shift+F10");
   await page.locator("[role=menu]").first().waitFor();
   await page.keyboard.press("ArrowDown");
@@ -638,7 +638,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   await page.keyboard.press("Escape");
   await page.locator("[role=menu]").waitFor({ state: "detached" });
   // Every control of a window's title bar has a name.
-  await page.locator(".icons > .ico", { hasText: "Docker" }).first().click();
+  await page.locator(".icons .ico", { hasText: "Docker" }).first().click();
   const unnamed = await page
     .locator("section.win header.titlebar button")
     .evaluateAll(
@@ -669,7 +669,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   const places = () =>
     page.evaluate(() =>
       Object.fromEntries(
-        [...document.querySelectorAll(".icons > .ico[data-key]")].map((el) => [
+        [...document.querySelectorAll(".icons .ico[data-key]")].map((el) => [
           el.dataset.key,
           el.style.left + "," + el.style.top,
         ]),
@@ -898,7 +898,7 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
   now = await labels();
   assert.equal(now[1], fromLabel, "dragged in front of the second program");
   assert.ok(await launcher.isVisible(), "the menu stays open after reordering");
-  assert.equal(await page.locator(".icons > .ico.dragging").count(), 0);
+  assert.equal(await page.locator(".icons .ico.dragging").count(), 0);
   await shot(page, "15-menue-eigene-reihenfolge");
   // Saved per account.
   await page.waitForTimeout(1800);

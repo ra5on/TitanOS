@@ -224,6 +224,9 @@ for (const theme of themes) {
     const { page } = made;
     await page.goto(base + "/");
     await page.waitForSelector("section.win iframe", { timeout: 15000 });
+    // The window's page has its answers: nothing moves between measuring the
+    // texts and taking the picture.
+    await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(1500);
     const tag = `${theme}-${glass}`;
     results.push(...(await check(page, `${tag}-desktop`)));

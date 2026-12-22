@@ -327,6 +327,9 @@ try {
   assert.equal(await pageOf(page, "app:shares"), 1, "kept after a reload");
   assert.equal(await page.locator(".home .widget").count(), 2);
 
+  // The widgets moved the program to the second page.
+  await page.locator(".dots .dot-btn").nth(await pageOf(page, "app:storage")).tap();
+  await page.waitForTimeout(500);
   // The dock goes into the dock by the bar too.
   await longPress(
     page,

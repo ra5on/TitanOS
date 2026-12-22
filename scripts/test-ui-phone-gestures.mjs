@@ -254,6 +254,8 @@ try {
   await page.waitForFunction(() => window.__badges.at(-1) === 2);
   assert.ok(!(await second.innerText()).includes("Neu"), "the row is marked read");
   assert.ok(data.readTimes.includes(notices[1].time), "read state sent to the NAS");
+  // The row slides back first; a tap during the swipe's end belongs to it.
+  await page.waitForTimeout(400);
   await unread.tap();
   await center.locator('button[aria-pressed="true"]').filter({ hasText: /^Ungelesen/ }).waitFor();
   assert.deepEqual(await center.locator("[data-notice]").evaluateAll(rows => rows.map(r => r.dataset.notice)), ["3", "1"]);

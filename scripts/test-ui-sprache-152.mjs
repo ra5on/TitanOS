@@ -240,7 +240,7 @@ const sent = (seen, method, p) => seen.filter((s) => s.method === method && s.p 
 // ---------- after the move: the choice, states, Phonon ----------
 await test("Wahl je Richtung mit Haken, Zustand als Wort, Phonon mit Schlüssel-Hinweis", async () => {
   const { ctx, page, seen, data } = await open(1100, "hell", moved());
-  await page.getByRole("heading", { level: 1, name: /^Sprache$/ }).first().waitFor();
+  await page.getByRole("heading", { level: 1, name: /^Spracheingabe und Sprachausgabe$/ }).first().waitFor();
   const stt = page.getByRole("radiogroup", { name: "App für Sprache zu Text" });
   const tts = page.getByRole("radiogroup", { name: "App für Text zu Sprache" });
   // Speech to text: none or Whisper (Wyoming), which is chosen and running.

@@ -156,7 +156,7 @@ async function layout(ctx, page) {
     const dock = document.querySelector(".dock");
     return {
       window: rect(document.querySelector("section.win")),
-      icons: list(".icons > .ico", (el) => [
+      icons: list(".icons .ico", (el) => [
         el.dataset.key,
         el.style.left,
         el.style.top,

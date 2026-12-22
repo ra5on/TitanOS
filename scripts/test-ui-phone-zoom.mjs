@@ -150,7 +150,7 @@ try {
       .locator("[data-file-name='Garten.png']")
       .waitFor({ timeout: 15000 });
     const preview = async (name) => {
-      await page.locator(`[data-file-name='${name}'] .entry-more`).tap();
+      await page.locator(`[data-file-name='${name}'] .more`).tap();
       await page.getByRole("menuitem", { name: /Vorschau/ }).tap();
     };
     await preview("Garten.png");
