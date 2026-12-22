@@ -63,3 +63,37 @@ func TestDraggedSeries(t *testing.T) {
 		t.Errorf("the new series keeps its end: %s", res.New)
 	}
 }
+
+// The form saves the whole series at another time together with its rule:
+// a Monday series until 20 December becomes one on Tuesdays until the 27th.
+// The page then shows the end that was chosen, not one shifted once more.
+func TestWholeSeriesMovedWithNewRule(t *testing.T) {
+	data := ics("BEGIN:VEVENT", "UID:w", "DTSTAMP:20261101T100000Z",
+		"DTSTART;TZID=Europe/Berlin:20261130T090000", "DTEND;TZID=Europe/Berlin:20261130T100000",
+		"RRULE:FREQ=WEEKLY;UNTIL=20261220T225959Z;BYDAY=MO", "SUMMARY:Team", "END:VEVENT")
+	opt := EditOptions{Local: berlin, Now: now}
+	open := func(in Input) View {
+		t.Helper()
+		res, changed, err := Edit(data, "20261130T080000Z", recur.ScopeAll, in, opt)
+		if err != nil || !changed {
+			t.Fatalf("edit: %v %v", changed, err)
+		}
+		v, err := Open(res.Data, "", berlin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	repeat := func(day, until string) Opt[recur.Simple] {
+		return Opt[recur.Simple]{Set: true, Value: &recur.Simple{Freq: "weekly", Interval: 1, ByDay: []string{day}, Until: until}}
+	}
+	v := open(Input{Start: "2026-12-01T09:00", End: "2026-12-01T10:00", Repeat: repeat("TU", "2026-12-27")})
+	if v.Rule == nil || v.Rule.Until != "2026-12-27" || v.Occurrences == nil || *v.Occurrences != 4 {
+		t.Errorf("with a new rule: %+v, %v occurrences", v.Rule, v.Occurrences)
+	}
+	// An hour later with the rule as it was: the same three, the same end.
+	v = open(Input{Start: "2026-11-30T10:00", End: "2026-11-30T11:00", Repeat: repeat("MO", "2026-12-20")})
+	if v.Rule == nil || v.Rule.Until != "2026-12-20" || v.Occurrences == nil || *v.Occurrences != 3 {
+		t.Errorf("an hour later: %+v, %v occurrences", v.Rule, v.Occurrences)
+	}
+}

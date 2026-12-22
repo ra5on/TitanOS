@@ -423,8 +423,9 @@ func (e *editor) all(change Change) error {
 		if shift != nil {
 			e.mapDates(c, ical.PropExceptionDates, shift)
 			e.mapDates(c, ical.PropRecurrenceDates, shift)
-			if r := ruleOf(c); r != nil && r.Until != nil && !r.Until.IsDate() {
-				u := shift(*r.Until)
+			// A rule written by the change names its end already.
+			if r := ruleOf(c); r != nil && r.Until != nil && !r.Until.IsDate() && ruleText(c) == ruleText(m.Component) {
+				u := e.moveUntil(*r.Until, old, newStart, shift)
 				r.Until = &u
 				setRule(c, r)
 			}
@@ -486,6 +487,28 @@ func (e *editor) shifter(old, moved tz.Value) func(tz.Value) tz.Value {
 		}
 		return valueLike(at, v, local)
 	}
+}
+
+// moveUntil moves UNTIL along with DTSTART (shift, from old to moved) so
+// that the same occurrences stay. One at the end of a day means that day
+// (Simple.Rule and iOS write it so): it moves by the days DTSTART moved and
+// stays at the end of the day, also where the shift alone would reach the
+// day after – the page would show that one.
+func (e *editor) moveUntil(u, old, moved tz.Value, shift func(tz.Value) tz.Value) tz.Value {
+	local := e.opt.Local
+	from, to := old.InZone(local), moved.InZone(local)
+	date := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	at := untilIn(u, from, false, local)
+	day := date(at).Add(date(to).Sub(date(from)))
+	next := shift(u)
+	if (at.Hour() == 23 && at.Minute() == 59) || date(untilIn(next, to, false, local)).After(day) {
+		like := tz.Value{Kind: tz.KindUTC}
+		if moved.Kind == tz.KindFloating {
+			like.Kind = tz.KindFloating
+		}
+		return valueLike(time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, to.Location()), like, local)
+	}
+	return next
 }
 
 // fixUntil puts UNTIL into the form the (possibly changed) DTSTART needs.
@@ -624,6 +647,14 @@ func ruleOf(c *ical.Component) *Rule {
 		return nil
 	}
 	return r
+}
+
+// ruleText is the RRULE as written, "" without one.
+func ruleText(c *ical.Component) string {
+	if p := c.Props.Get(ical.PropRecurrenceRule); p != nil {
+		return p.Value
+	}
+	return ""
 }
 
 func setRule(c *ical.Component, r *Rule) {

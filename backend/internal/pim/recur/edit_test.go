@@ -375,6 +375,79 @@ DTEND;TZID=Europe/Berlin:20261026T153000`)
 	}
 }
 
+// The whole series moved: UNTIL goes along so that the same occurrences
+// stay, and an UNTIL at the end of a day stays at the end of the day the
+// page shows. A rule the change wrote itself is taken as it is.
+func TestWholeSeriesUntil(t *testing.T) {
+	daily := func(start, until string) []byte {
+		return ics("UID:s\nDTSTAMP:20261201T000000Z\nSUMMARY:S\nDTSTART;TZID=Europe/Berlin:" + start + "\nDURATION:PT30M\nRRULE:FREQ=DAILY;UNTIL=" + until)
+	}
+	for _, c := range []struct {
+		name, start, until string
+		by                 time.Duration
+		want, last         string
+	}{
+		{"an hour later", "20261218T090000", "20261220T225959Z", time.Hour, "20261220T225959Z", "12-20 10:00 S"},
+		{"an hour earlier", "20261218T090000", "20261220T225959Z", -time.Hour, "20261220T225959Z", "12-20 08:00 S"},
+		{"past midnight", "20261218T233000", "20261220T225959Z", time.Hour, "20261221T225959Z", "12-21 00:30 S"},
+		{"two days later", "20261218T090000", "20261220T225959Z", 48 * time.Hour, "20261222T225959Z", "12-22 09:00 S"},
+		// 23:00 of the 20th, as an earlier version left it after moving back.
+		{"near the end of the day", "20261218T080000", "20261220T220000Z", 2 * time.Hour, "20261220T225959Z", "12-20 10:00 S"},
+		{"the last start itself", "20261218T090000", "20261220T080000Z", time.Hour, "20261220T090000Z", "12-20 10:00 S"},
+	} {
+		r, err := Update(daily(c.start, c.until), "", "", ScopeAll, moveBy(t, c.by), editOpt(t))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := propValue(component(t, r.Data, "s", ""), "RRULE"); got != "FREQ=DAILY;UNTIL="+c.want {
+			t.Errorf("%s: RRULE %s, want UNTIL=%s", c.name, got, c.want)
+		}
+		if got := list(t, r.Data); len(got) != 3 || got[2] != c.last {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+
+	// Moved and given a new rule at once: its UNTIL is meant as written.
+	r, err := Update(daily("20261218T090000", "20261220T225959Z"), "", "", ScopeAll, func(c *ical.Component) error {
+		c.Props.Get(ical.PropRecurrenceRule).Value = "FREQ=DAILY;UNTIL=20261227T225959Z"
+		return moveBy(t, 48*time.Hour)(c)
+	}, editOpt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := propValue(component(t, r.Data, "s", ""), "RRULE"); got != "FREQ=DAILY;UNTIL=20261227T225959Z" {
+		t.Errorf("new rule: %s", got)
+	}
+
+	// Into another zone: the end of the day there; from a floating series too.
+	floating := ics("UID:s\nDTSTAMP:20261201T000000Z\nSUMMARY:S\nDTSTART:20261218T090000\nDURATION:PT30M\nRRULE:FREQ=DAILY;UNTIL=20261220T235959")
+	for name, b := range map[string][]byte{"zoned": daily("20261218T090000", "20261220T225959Z"), "floating": floating} {
+		r, err = Update(b, "", "", ScopeAll, func(c *ical.Component) error {
+			ny, err := time.LoadLocation("America/New_York")
+			if err != nil {
+				return err
+			}
+			tz.Value{Time: time.Date(2026, 12, 18, 9, 0, 0, 0, ny), Kind: tz.KindZoned, TZID: "America/New_York"}.SetProp(c.Props.Get(ical.PropDateTimeStart))
+			return nil
+		}, editOpt(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := propValue(component(t, r.Data, "s", ""), "RRULE"); got != "FREQ=DAILY;UNTIL=20261221T045959Z" {
+			t.Errorf("%s to another zone: %s", name, got)
+		}
+		equal(t, list(t, r.Data), "12-18 15:00 S", "12-19 15:00 S", "12-20 15:00 S")
+	}
+	// A floating series keeps a floating end.
+	r, err = Update(floating, "", "", ScopeAll, moveBy(t, time.Hour), editOpt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := propValue(component(t, r.Data, "s", ""), "RRULE"); got != "FREQ=DAILY;UNTIL=20261220T235959" {
+		t.Errorf("floating: %s", got)
+	}
+}
+
 func TestEditErrors(t *testing.T) {
 	b := weekly("FREQ=WEEKLY;COUNT=6")
 	if _, err := Update(b, "", "20261117T080000Z", ScopeThis, setSummary("x"), editOpt(t)); !errors.Is(err, ErrNoOccurrence) {
