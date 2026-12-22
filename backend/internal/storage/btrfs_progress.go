@@ -55,6 +55,7 @@ var btrfsRunning = regexp.MustCompile(`(?mi)^status:\s*running`)
 var btrfsFinished = regexp.MustCompile(`(?mi)^status:\s*finished`)
 var btrfsScrubStart = regexp.MustCompile(`(?mi)^scrub started:\s*(\S.*?)\s*$`)
 var btrfsCanceled = regexp.MustCompile(`(?m)^Started on .*, canceled on `)
+var btrfsSuspended = regexp.MustCompile(`(?m)^Started on .*, suspended on `)
 var btrfsErrors = regexp.MustCompile(`uncorrectable_errors:\s*(\d+)`)
 
 func parseBtrfsProgress(scrub, replace string) btrfsProgress {

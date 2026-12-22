@@ -449,6 +449,17 @@ var replaceStartWait = 2 * time.Second
 // Only with -B does btrfs say why it failed; without, it is gone at once and
 // the status just reads "canceled".
 func (m *Manager) startReplace(ctx context.Context, volume VolumeConfig, missing, part, point string) error {
+	// One that failed is "suspended" again after a restart, its disk gone, and
+	// Btrfs then refuses every new one. One that runs is never suspended.
+	status, err := m.runner.Run(ctx, "", "btrfs", "replace", "status", "-1", point)
+	if err != nil {
+		return err
+	}
+	if btrfsSuspended.MatchString(status) {
+		if _, err := m.runner.Run(ctx, "", "btrfs", "replace", "cancel", point); err != nil {
+			return err
+		}
+	}
 	ended := make(chan error, 1)
 	go func() {
 		_, err := m.runner.Run(context.WithoutCancel(ctx), "", "btrfs", "replace", "start", "-B", missing, part, point)

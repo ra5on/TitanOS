@@ -115,3 +115,25 @@ func TestLateFailureOnlyForgetsTheNewMember(t *testing.T) {
 		t.Fatal(all)
 	}
 }
+
+// As seen on a real volume: after a restart the failed one is suspended, and
+// Btrfs refuses the next until it is canceled.
+func TestReplaceAgainAfterRestart(t *testing.T) {
+	for status, cancel := range map[string]bool{
+		"Started on 22.Dec 02:20:05, suspended on  1.Jan 00:00:00 at 0.0%, 0 write errs, 0 uncorr. read errs\n": true,
+		replaceCanceled:   false,
+		"Never started\n": false,
+	} {
+		m, runner, _, _ := missingDisk(t)
+		runner.replace = status
+		runner.replaceEnds <- nil
+		if err := m.AddDisk(context.Background(), "tank", "sdc", true, idOf(m, "sdc")); err != nil {
+			t.Fatal(err)
+		}
+		canceled := slices.IndexFunc(runner.btrfs, func(c string) bool { return strings.HasPrefix(c, "replace cancel") })
+		started := slices.IndexFunc(runner.btrfs, func(c string) bool { return strings.HasPrefix(c, "replace start") })
+		if (canceled >= 0) != cancel || started < canceled {
+			t.Fatalf("%q: %v", status, runner.btrfs)
+		}
+	}
+}

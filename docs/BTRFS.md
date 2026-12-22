@@ -214,7 +214,11 @@ durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
   Meldung (`volume_replace_no_space`, sonst `volume_replace_failed`); dafür läuft
   `btrfs replace start` mit `-B` im Hintergrund, denn der Status sagt nur
   „canceled“. Setzt der Kernel einen Ersatz nach einem Neustart selbst fort und
-  der scheitert, steht der Grund nur im Kernelprotokoll.
+  der scheitert, steht der Grund nur im Kernelprotokoll. Gelöschter Platz zählt
+  erst wieder als nicht zugeteilt, wenn Btrfs ganze leere Blöcke zurückgibt (in
+  der Wegwerf-VM nach etwa einer halben Minute). Nach einem Neustart steht ein
+  gescheiterter Ersatz auf „suspended“ und Btrfs lehnt jeden neuen ab; titand
+  bricht ihn deshalb vorher mit `btrfs replace cancel` ab.
 
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
