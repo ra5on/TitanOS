@@ -48,6 +48,7 @@ beforeEach(() => {
 	mail.accounts = [account];
 	mail.folders = {
 		a1: [{ path: 'Drafts', name: 'Drafts', role: 'drafts', unread: 0, total: 0 }],
+		b2: [{ path: 'Entwürfe', name: 'Entwürfe', role: 'drafts', unread: 0, total: 0 }],
 	};
 	vi.stubGlobal(
 		'fetch',
@@ -346,4 +347,128 @@ test('leaving while the e-mail is being sent waits for the answer', async () => 
 	// No draft was made beside the e-mail under way, and the page is still there.
 	expect(metas('draft')).toEqual([]);
 	expect(gotoCalls).toEqual([]);
+});
+
+/** A second mailbox; "Von" changes to it. */
+const other: MailAccount = { ...account, id: 'b2', name: 'Arbeit', email: 'me@work.example' };
+async function writeFrom(id: string) {
+	await fireEvent.change(screen.getByLabelText('Von'), { target: { value: id } });
+}
+const boxes = (what: 'draft' | 'send') =>
+	calls
+		.filter((c) => c.url.pathname.endsWith('/' + what))
+		.map((c) => c.url.pathname.split('/').at(-2));
+
+test('a changed sender takes the draft along by its own mailbox', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	mail.accounts = [account, other];
+	const { container } = render(Compose);
+	const subject = await screen.findByLabelText('Betreff');
+	const input = container.querySelector('input[type=file]') as HTMLInputElement;
+	const file = new File(['abc'], 'plan.txt', { type: 'text/plain' });
+	Object.defineProperty(input, 'files', { value: [file], configurable: true });
+	await fireEvent.change(input);
+	await vi.advanceTimersByTimeAsync(31_000);
+	await writeFrom('b2');
+	await vi.advanceTimersByTimeAsync(31_000);
+	await fireEvent.input(subject, { target: { value: 'Plan' } });
+	await vi.advanceTimersByTimeAsync(31_000);
+	expect(boxes('draft')).toEqual(['a1', 'b2', 'b2']);
+	const [, moved, next] = metas('draft');
+	// The UID of a1 never stands for a draft of b2.
+	expect(moved).toMatchObject({ draftUid: 0, oldDraft: { account: 'a1', uid: 41 } });
+	expect(moved.attachFrom).toEqual({ parts: ['10'] });
+	expect(next.draftUid).toBe(42);
+	expect(next.oldDraft).toBeUndefined();
+});
+
+test('a save still running for the old sender changes nothing for the new one', async () => {
+	mail.accounts = [account, other];
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('An:'), {
+		target: { value: 'ben@example.org,' },
+	});
+	const first = gate<void>();
+	beforeDraft = () => first.wait;
+	tryNavigate('/mail'); // saves now
+	await waitFor(() => expect(boxes('draft')).toEqual(['a1']));
+	beforeDraft = async () => reply(502, { error: { code: 'mail_unreachable', message: 'x' } });
+	await writeFrom('b2');
+	first.open();
+	// The draft of a1 came in after the change: it is still the one of a1.
+	await screen.findByRole('dialog', { name: 'Seite verlassen?' });
+	expect(metas('draft')[1]).toMatchObject({ draftUid: 0, oldDraft: { account: 'a1', uid: 41 } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	await waitFor(() => expect(boxes('send')).toEqual(['b2']));
+	expect(metas('send')[0]).toMatchObject({ draftUid: 0, oldDraft: { account: 'a1', uid: 41 } });
+});
+
+test.each([
+	['reply', 'answers'],
+	['forward', 'forwards'],
+])('a %s from another mailbox names the one its mail lies in', async (mode, field) => {
+	mail.accounts = [account, other];
+	message = {
+		attachments: [
+			{ part: '2', name: 'plan.txt', type: 'text/plain', size: 3, inline: false, cid: '' },
+		],
+	};
+	page.url = new URL(`http://nas.test/mail/compose?a=a1&mode=${mode}&f=INBOX&uid=7`);
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('An:'), {
+		target: { value: 'ben@example.org,' },
+	});
+	await writeFrom('b2');
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	await waitFor(() => expect(boxes('send')).toEqual(['b2']));
+	const [meta] = metas('send');
+	expect(meta[field]).toEqual({ account: 'a1', folder: 'INBOX', uid: 7 });
+	if (mode === 'forward')
+		expect(meta.attachFrom).toEqual({ account: 'a1', folder: 'INBOX', uid: 7, parts: ['2'] });
+});
+
+test('sending waits for a draft being saved and takes that one', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('An:'), {
+		target: { value: 'ben@example.org,' },
+	});
+	const first = gate<void>();
+	beforeDraft = () => first.wait;
+	await vi.advanceTimersByTimeAsync(31_000);
+	expect(boxes('draft')).toEqual(['a1']);
+	const sent = gate<Response>();
+	sendAnswer = () => sent.wait;
+	await fireEvent.input(screen.getByLabelText('Betreff'), { target: { value: 'Plan' } });
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	expect(boxes('send')).toEqual([]);
+	first.open();
+	await waitFor(() => expect(boxes('send')).toEqual(['a1']));
+	expect(metas('send')[0]).toMatchObject({ draftUid: 41, subject: 'Plan' });
+	// No draft beside the e-mail under way.
+	await vi.advanceTimersByTimeAsync(61_000);
+	expect(boxes('draft')).toEqual(['a1']);
+	sent.open(reply(204));
+	await waitFor(() => expect(gotoCalls).toEqual(['/mail']));
+});
+
+test('throwing away removes the draft where it lies, also one still being saved', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	mail.accounts = [account, other];
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('Betreff'), { target: { value: 'Etwas' } });
+	const first = gate<void>();
+	beforeDraft = () => first.wait;
+	await vi.advanceTimersByTimeAsync(31_000);
+	await writeFrom('b2');
+	await fireEvent.click(screen.getByRole('button', { name: /Verwerfen/ }));
+	const dialog = await screen.findByRole('dialog', { name: 'E-Mail verwerfen?' });
+	await fireEvent.click(dialog.querySelector('.btn-danger')!);
+	first.open();
+	await waitFor(() => expect(gotoCalls).toEqual(['/mail']));
+	const removed = calls.filter((c) => c.url.pathname.endsWith('/delete'));
+	expect(
+		removed.map((c) => [c.url.pathname.split('/').at(-2), JSON.parse(c.body as string)]),
+	).toEqual([['a1', { folder: 'Drafts', uids: [41] }]]);
 });

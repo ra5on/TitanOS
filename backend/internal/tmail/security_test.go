@@ -687,6 +687,34 @@ func TestAnswerMarksAnswered(t *testing.T) {
 	}
 }
 
+// The mail answered from another mailbox: the open program hears of the
+// mailbox it lies in, not of the one that sent.
+func TestAnswerFromAnotherMailbox(t *testing.T) {
+	e := newEnv(t)
+	source, sender := e.addMailbox(), e.addMailbox()
+	e.deliver("INBOX", "From: bob@example.net\nSubject: Frage\nMessage-ID: <frage-1@example.net>\n\nWie?\n")
+	events, stop := e.m.Subscribe("alex")
+	defer stop()
+	if _, err := e.m.Send(t.Context(), "alex", sender, Outgoing{To: []Address{{Addr: "bob@example.net"}}, Text: "So.",
+		Answers: &MailRef{Account: source, Folder: "INBOX", UID: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type != "flags" {
+				continue
+			}
+			if data := ev.Data.(map[string]any); data["account"] != source || data["folder"] != "INBOX" {
+				t.Fatalf("event: %v, source %s", data, source)
+			}
+			return
+		case <-time.After(3 * time.Second):
+			t.Fatal("no event")
+		}
+	}
+}
+
 // Only texts that look like web addresses are compared, by registrable
 // domain; file names, versions and mail addresses are no targets.
 func TestLinkMismatchOnlyForWebAddresses(t *testing.T) {

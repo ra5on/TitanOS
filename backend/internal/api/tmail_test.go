@@ -663,6 +663,136 @@ func TestMailSendUnconfirmed(t *testing.T) {
 	}
 }
 
+// senderChange is an account with two mailboxes on two servers, whose UIDs
+// collide: each has a mail with the same Message-ID and an attachment of
+// its own in the INBOX (UID 1), and b holds a draft (UID 1) of its own.
+type senderChange struct {
+	*testServer
+	a, b       *tmailtest.Servers
+	boxA, boxB string
+}
+
+func newSenderChange(t *testing.T) senderChange {
+	t.Helper()
+	ts, a, _ := newMailServer(t)
+	b := tmailtest.Start(t)
+	a.Pool.AddCert(b.Leaf)
+	ts.grantMail("alex")
+	mail := func(file string) string {
+		return "From: bob@example.net\nMessage-ID: <frage@example.net>\nSubject: Frage\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n--b\nContent-Type: text/plain\n\nx\n" +
+			"--b\nContent-Type: text/plain\nContent-Disposition: attachment; filename=" + file + "\n\nInhalt\n--b--\n"
+	}
+	a.Deliver("INBOX", mail("plan.txt"))
+	b.Deliver("INBOX", mail("geheim.txt"))
+	b.Deliver("Drafts", "Subject: Anderer Entwurf\nMIME-Version: 1.0\nContent-Type: text/plain\n\nbleibt\n")
+	return senderChange{ts, a, b, ts.addMailbox(ts.client, a), ts.addMailbox(ts.client, b)}
+}
+
+// draftInA saves a draft with an upload in a; its UID is the one b's own
+// draft has.
+func (c senderChange) draftInA() {
+	c.t.Helper()
+	status, body := c.mailPost(c.client, c.boxA, "draft", `{"subject":"E","text":"eins"}`, "anlage.txt")
+	if status != 200 || !strings.Contains(string(body), `"uid":1,`) && !strings.Contains(string(body), `"uid":1}`) {
+		c.t.Fatalf("draft in a: %d %s", status, body)
+	}
+}
+
+// flags are the flags of the mail in the INBOX of a mailbox.
+func (c senderChange) flags(box string) tmail.Flags {
+	c.t.Helper()
+	_, body := c.request("GET", "/api/v1/mail/accounts/"+box+"/messages?folder=INBOX", nil)
+	var page tmail.Page
+	if err := json.Unmarshal(body, &page); err != nil || len(page.Messages) != 1 {
+		c.t.Fatalf("INBOX of %s: %v %s", box, err, body)
+	}
+	return page.Messages[0].Flags
+}
+
+// ownDraftOfB fails when b's own draft is gone.
+func (c senderChange) ownDraftOfB() {
+	c.t.Helper()
+	if _, body := c.request("GET", "/api/v1/mail/accounts/"+c.boxB+"/message?folder=Drafts&uid=1", nil); !strings.Contains(string(body), "Anderer Entwurf") {
+		c.t.Errorf("b's own draft is gone: %s", body)
+	}
+}
+
+// The person changes the sender while writing: the draft, the mail
+// answered or forwarded and their attachments stay those of the mailbox
+// they lie in, never the ones with the same UID in the new one.
+func TestMailSenderChanged(t *testing.T) {
+	t.Run("draft moves", func(t *testing.T) {
+		c := newSenderChange(t)
+		c.draftInA()
+		status, body := c.mailPost(c.client, c.boxB, "draft", `{"subject":"E","text":"zwei","oldDraft":{"account":"`+c.boxA+`","uid":1},"attachFrom":{}}`, "")
+		if status != 200 || !strings.Contains(string(body), "anlage.txt") {
+			t.Errorf("draft in b: %d %s", status, body)
+		}
+		if a, b := c.a.Count("Drafts"), c.b.Count("Drafts"); a != 0 || b != 2 {
+			t.Errorf("drafts: a %d, b %d", a, b)
+		}
+		c.ownDraftOfB()
+	})
+	t.Run("send", func(t *testing.T) {
+		c := newSenderChange(t)
+		c.draftInA()
+		meta := `{"to":["bob@example.net"],"subject":"E","text":"zwei","inReplyTo":"<frage@example.net>","oldDraft":{"account":"` + c.boxA + `","uid":1},` +
+			`"attachFrom":{"parts":["*"]},"answers":{"account":"` + c.boxA + `","folder":"INBOX","uid":1}}`
+		// Refused: the draft stays where it is.
+		c.b.RejectData.Store(true)
+		if status, body := c.mailPost(c.client, c.boxB, "send", meta, ""); status != 502 || c.a.Count("Drafts") != 1 || c.flags(c.boxA).Answered {
+			t.Errorf("refused: %d %s, drafts in a %d", status, body, c.a.Count("Drafts"))
+		}
+		c.b.RejectData.Store(false)
+		if status, body := c.mailPost(c.client, c.boxB, "send", meta, ""); status != 200 {
+			t.Fatalf("send: %d %s", status, body)
+		}
+		if sent := c.b.Sent(); len(sent) != 1 || !strings.Contains(string(sent[0].Data), "anlage.txt") || len(c.a.Sent()) != 0 {
+			t.Errorf("sent: %d from b, %d from a", len(sent), len(c.a.Sent()))
+		}
+		if a, b := c.a.Count("Drafts"), c.b.Count("Drafts"); a != 0 || b != 1 {
+			t.Errorf("drafts: a %d, b %d", a, b)
+		}
+		if !c.flags(c.boxA).Answered || c.flags(c.boxB).Answered {
+			t.Errorf("answered: a %v, b %v", c.flags(c.boxA).Answered, c.flags(c.boxB).Answered)
+		}
+		c.ownDraftOfB()
+	})
+	t.Run("forward", func(t *testing.T) {
+		c := newSenderChange(t)
+		status, body := c.mailPost(c.client, c.boxB, "send", `{"to":["bob@example.net"],"subject":"Fwd","text":"x",`+
+			`"attachFrom":{"account":"`+c.boxA+`","folder":"INBOX","uid":1,"parts":["*"]},"forwards":{"account":"`+c.boxA+`","folder":"INBOX","uid":1}}`, "")
+		if status != 200 {
+			t.Fatalf("send: %d %s", status, body)
+		}
+		if data := string(c.b.Sent()[0].Data); !strings.Contains(data, "plan.txt") || strings.Contains(data, "geheim.txt") {
+			t.Errorf("another mail's attachment went out:\n%s", data)
+		}
+		if !c.flags(c.boxA).Forwarded || c.flags(c.boxB).Forwarded {
+			t.Errorf("forwarded: a %v, b %v", c.flags(c.boxA).Forwarded, c.flags(c.boxB).Forwarded)
+		}
+	})
+	t.Run("mailbox of another account", func(t *testing.T) {
+		c := newSenderChange(t)
+		c.draftInA()
+		bob := c.guest("bob")
+		c.grantMail("bob")
+		boxBob := c.addMailbox(bob, c.b)
+		for _, ref := range []string{`"oldDraft":{"account":"%s","uid":1}`, `"attachFrom":{"account":"%s","folder":"INBOX","uid":1,"parts":["*"]}`,
+			`"answers":{"account":"%s","folder":"INBOX","uid":1}`, `"forwards":{"account":"%s","folder":"INBOX","uid":1}`} {
+			meta := `{"to":["bob@example.net"],"subject":"E","text":"x",` + fmt.Sprintf(ref, c.boxA) + `}`
+			for _, what := range []string{"send", "draft"} {
+				if status, body := c.mailPost(bob, boxBob, what, meta, ""); status != 404 || errorCode(t, body) != "mail_not_found" {
+					t.Errorf("%s with %s: %d %s", what, ref, status, body)
+				}
+			}
+		}
+		if len(c.b.Sent()) != 0 || c.a.Count("Drafts") != 1 || c.b.Count("Drafts") != 1 || c.flags(c.boxA).Answered {
+			t.Errorf("sent %d, drafts a %d, b %d", len(c.b.Sent()), c.a.Count("Drafts"), c.b.Count("Drafts"))
+		}
+	})
+}
+
 // Interface: the question before deleting an account counts its mailboxes.
 func TestMailAccountsInAccountData(t *testing.T) {
 	ts, srv, _ := newMailServer(t)

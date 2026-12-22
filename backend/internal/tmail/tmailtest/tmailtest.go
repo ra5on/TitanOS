@@ -48,6 +48,8 @@ type Servers struct {
 	SMTPAddr string
 	// Pool trusts the servers' certificate.
 	Pool *x509.CertPool
+	// Leaf is that certificate, for a pool that trusts two pairs of servers.
+	Leaf *x509.Certificate
 	// Mailbox is the IMAP account (folders INBOX, Sent, Drafts, Trash,
 	// Archiv).
 	Mailbox *imapmemserver.User
@@ -84,7 +86,7 @@ func Start(t testing.TB) *Servers {
 	t.Helper()
 	s := &Servers{t: t}
 	cert, pool := Certificate(t)
-	s.Pool = pool
+	s.Pool, s.Leaf = pool, cert.Leaf
 	tlsCfg := &tls.Config{Certificates: []tls.Certificate{cert}}
 
 	mem := imapmemserver.New()

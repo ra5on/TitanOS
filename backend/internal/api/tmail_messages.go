@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -464,17 +465,23 @@ type sendMeta struct {
 	References string     `json:"references"`
 	Signature  string     `json:"signature"`
 	DraftUID   uint32     `json:"draftUid"`
+	// OldDraft is the draft instead of DraftUID when it lies in another
+	// mailbox of the account: {account, uid} (2.06, the sender was changed).
+	OldDraft *tmail.MailRef `json:"oldDraft"`
 	// Answers is the mail this one answers (marked "answered").
 	Answers *tmail.MailRef `json:"answers"`
 	// Forwards is the mail this one forwards (marked $Forwarded, 1.12).
 	Forwards *tmail.MailRef `json:"forwards"`
 	// AttachFrom takes parts of a mail along (forwarding, a draft opened
-	// again). Without uid it is the draft draftUid, its folder found by
-	// T-Mail; parts ["*"] (or none, for the draft) are all attachments.
+	// again). Without uid it is the draft draftUid or oldDraft, its folder
+	// found by T-Mail; parts ["*"] (or none, for the draft) are all
+	// attachments. Account is the mailbox of the mail, "" the one written
+	// from.
 	AttachFrom *struct {
-		Folder string   `json:"folder"`
-		UID    uint32   `json:"uid"`
-		Parts  []string `json:"parts"`
+		Account string   `json:"account"`
+		Folder  string   `json:"folder"`
+		UID     uint32   `json:"uid"`
+		Parts   []string `json:"parts"`
 	} `json:"attachFrom"`
 }
 
@@ -610,20 +617,26 @@ func (a tmailArea) handleSend(draft bool) http.HandlerFunc {
 			attached = append(attached, tmail.File{Name: info.Name(), Type: mime.TypeByExtension(extOf(info.Name())), Data: data})
 		}
 		if from := meta.AttachFrom; from != nil {
-			if from.UID == 0 && meta.DraftUID != 0 {
+			source := cmp.Or(from.Account, id)
+			replaced := tmail.MailRef{Account: id, UID: meta.DraftUID}
+			if meta.DraftUID == 0 && meta.OldDraft != nil {
+				replaced = *meta.OldDraft
+			}
+			if from.UID == 0 && replaced.UID != 0 {
 				// The parts of the draft this save replaces: uploads are
 				// not sent again with every save.
-				drafts, err := a.mail.DraftsFolder(r.Context(), user.Name, id)
+				source = cmp.Or(replaced.Account, id)
+				drafts, err := a.mail.DraftsFolder(r.Context(), user.Name, source)
 				if err != nil {
 					a.mailError(w, r, err)
 					return
 				}
-				from.Folder, from.UID = drafts, meta.DraftUID
+				from.Folder, from.UID = drafts, replaced.UID
 				if len(from.Parts) == 0 {
 					from.Parts = []string{"*"}
 				}
 			}
-			list, err := a.mail.Attachments(r.Context(), user.Name, id, from.Folder, from.UID)
+			list, err := a.mail.Attachments(r.Context(), user.Name, source, from.Folder, from.UID)
 			if err != nil {
 				a.mailError(w, r, err)
 				return
@@ -654,7 +667,7 @@ func (a tmailArea) handleSend(draft bool) http.HandlerFunc {
 			}
 			var real int64
 			for _, part := range from.Parts {
-				data, info, err := a.mail.PartBytes(r.Context(), user.Name, id, from.Folder, from.UID, part, left)
+				data, info, err := a.mail.PartBytes(r.Context(), user.Name, source, from.Folder, from.UID, part, left)
 				if err != nil {
 					a.mailError(w, r, err)
 					return
@@ -671,7 +684,7 @@ func (a tmailArea) handleSend(draft bool) http.HandlerFunc {
 			}
 		}
 		out := tmail.Outgoing{To: meta.To, Cc: meta.Cc, Bcc: meta.Bcc, Subject: meta.Subject, Text: meta.Text, InReplyTo: meta.InReplyTo,
-			References: meta.References, Signature: meta.Signature, DraftUID: meta.DraftUID, Files: attached, Answers: meta.Answers, Forwards: meta.Forwards}
+			References: meta.References, Signature: meta.Signature, DraftUID: meta.DraftUID, OldDraft: meta.OldDraft, Files: attached, Answers: meta.Answers, Forwards: meta.Forwards}
 		if draft {
 			uid, list, err := a.mail.SaveDraft(r.Context(), user.Name, id, out)
 			if err != nil {

@@ -30,6 +30,8 @@ const (
 	commandTimeout = 60 * time.Second
 	fetchTimeout   = 120 * time.Second
 	sendTimeout    = 120 * time.Second
+	// tidyTimeout is for cleaning up in another mailbox after sending.
+	tidyTimeout = 10 * time.Second
 )
 
 var errForbiddenTarget = fmt.Errorf("%w", ErrHostForbidden)

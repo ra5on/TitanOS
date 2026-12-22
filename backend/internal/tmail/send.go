@@ -2,6 +2,7 @@ package tmail
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/mail"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,6 +48,9 @@ type Outgoing struct {
 	// DraftUID is the draft this mail replaces (removed after sending or
 	// after the new draft is kept).
 	DraftUID uint32
+	// OldDraft is that draft when it lies in another mailbox of the account
+	// (the sender was changed while writing); its Folder is not used.
+	OldDraft *MailRef
 	Files    []File
 	// Answers is the mail this one answers; it is marked "answered" after
 	// sending. Without it the mail of InReplyTo is looked for in the INBOX.
@@ -57,8 +62,41 @@ type Outgoing struct {
 
 // MailRef names a mail of a mailbox.
 type MailRef struct {
-	Folder string `json:"folder"`
-	UID    uint32 `json:"uid"`
+	// Account is the mailbox the mail lies in, "" the one that sends.
+	Account string `json:"account,omitempty"`
+	Folder  string `json:"folder"`
+	UID     uint32 `json:"uid"`
+}
+
+// otherMailboxes are the mailboxes besides id that hold a mail out names,
+// each once. One the account does not have is ErrNotFound.
+func (m *Manager) otherMailboxes(user, id string, out Outgoing) ([]string, error) {
+	var others []string
+	for _, ref := range []*MailRef{out.OldDraft, out.Answers, out.Forwards} {
+		if ref == nil || ref.Account == "" || ref.Account == id || slices.Contains(others, ref.Account) {
+			continue
+		}
+		if _, err := m.mailbox(user, ref.Account); err != nil {
+			return nil, err
+		}
+		others = append(others, ref.Account)
+	}
+	return others, nil
+}
+
+// tidyOther removes a draft or sets marks in another mailbox once the mail
+// is sent or the new draft kept. The answer waits for it, so a mailbox that
+// is busy or does not answer gets little time: the mail must not look
+// unsent because of it.
+func (m *Manager) tidyOther(ctx context.Context, user, box string, work func(c *imapclient.Client, s *session)) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), tidyTimeout)
+	defer cancel()
+	if err := m.withIMAP(ctx, user, box, tidyTimeout, func(c *imapclient.Client, s *session) error {
+		work(c, s)
+		return nil
+	}); err != nil {
+		slog.Warn("T-Mail: old draft or marks in another mailbox not done", "account", user, "code", Code(err))
+	}
 }
 
 // SendResult says what happened besides sending.
@@ -364,6 +402,10 @@ func (m *Manager) Send(ctx context.Context, user, id string, out Outgoing) (Send
 	if want := out.ExpectedFrom; want != nil && (want.Name != mb.SenderName || !strings.EqualFold(want.Addr, mb.Email)) {
 		return SendResult{}, invalid("mailbox identity changed since approval")
 	}
+	others, err := m.otherMailboxes(user, id, out)
+	if err != nil {
+		return SendResult{}, err
+	}
 	if m.authFailed(user, mb) {
 		return SendResult{}, ErrAuthFailed
 	}
@@ -391,7 +433,29 @@ func (m *Manager) Send(ctx context.Context, user, id string, out Outgoing) (Send
 		return result, nil
 	}
 	m.learn(user, append(append(append([]Address{}, out.To...), out.Cc...), out.Bcc...))
-	var answered, forwarded *MailRef
+	var marked []MailRef
+	// tidy removes the draft and marks the mails answered and forwarded, as
+	// far as they lie in the mailbox box.
+	tidy := func(c *imapclient.Client, s *session, box string) {
+		here := func(ref *MailRef) bool { return ref != nil && cmp.Or(ref.Account, id) == box }
+		note := func(ref *MailRef) {
+			if ref != nil {
+				marked = append(marked, MailRef{Account: box, Folder: ref.Folder, UID: ref.UID})
+			}
+		}
+		if box == id && out.DraftUID != 0 {
+			removeDraft(c, s, out.DraftUID)
+		}
+		if here(out.OldDraft) && out.OldDraft.UID != 0 {
+			removeDraft(c, s, out.OldDraft.UID)
+		}
+		if here(out.Answers) || out.Answers == nil && box == id {
+			note(m.markAnswered(c, s, out))
+		}
+		if here(out.Forwards) {
+			note(markForwarded(c, s, out.Forwards))
+		}
+	}
 	// The copy and the draft after the mail went out: their failure does
 	// not make the mail unsent.
 	err = m.withIMAP(context.WithoutCancel(ctx), user, id, commandTimeout, func(c *imapclient.Client, s *session) error {
@@ -414,24 +478,22 @@ func (m *Manager) Send(ctx context.Context, user, id string, out Outgoing) (Send
 		if !canContinue() {
 			return nil
 		}
-		if out.DraftUID != 0 {
-			removeDraft(c, s, out.DraftUID)
-		}
-		if ref := m.markAnswered(c, s, out); ref != nil {
-			answered = ref
-		}
-		if ref := markForwarded(c, s, out.Forwards); ref != nil {
-			forwarded = ref
-		}
+		tidy(c, s, id)
 		return nil
 	})
 	if err != nil {
 		slog.Warn("T-Mail: sent mail not filed", "account", user, "code", Code(err))
 	}
-	for _, ref := range []*MailRef{answered, forwarded} {
-		if ref != nil {
-			m.events.publish(user, Event{Type: "flags", Data: map[string]any{"account": id, "folder": ref.Folder, "uids": []uint32{ref.UID}}})
+	// One mailbox after the other, never one inside the other: each holds
+	// its connection.
+	for _, box := range others {
+		if !canContinue() {
+			break
 		}
+		m.tidyOther(ctx, user, box, func(c *imapclient.Client, s *session) { tidy(c, s, box) })
+	}
+	for _, ref := range marked {
+		m.events.publish(user, Event{Type: "flags", Data: map[string]any{"account": ref.Account, "folder": ref.Folder, "uids": []uint32{ref.UID}}})
 	}
 	return result, nil
 }
@@ -493,6 +555,9 @@ func (m *Manager) SaveDraft(ctx context.Context, user, id string, out Outgoing) 
 	if err != nil {
 		return 0, nil, err
 	}
+	if _, err := m.otherMailboxes(user, id, out); err != nil {
+		return 0, nil, err
+	}
 	data, _, err := m.compose(user, mb, out, true)
 	if err != nil {
 		return 0, nil, err
@@ -519,6 +584,11 @@ func (m *Manager) SaveDraft(ctx context.Context, user, id string, out Outgoing) 
 		}
 		return nil
 	})
+	// The old draft in another mailbox goes once the new one is kept and
+	// can be named: until then the page still takes the attachments of it.
+	if old := out.OldDraft; err == nil && uid != 0 && old != nil && old.UID != 0 {
+		m.tidyOther(ctx, user, cmp.Or(old.Account, id), func(c *imapclient.Client, s *session) { removeDraft(c, s, old.UID) })
+	}
 	return uid, attachments, err
 }
 
