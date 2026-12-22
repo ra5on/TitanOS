@@ -455,6 +455,10 @@ func TestWatcherLeavesOutdatedCopiesToTheStorage(t *testing.T) {
 				t.Errorf("%s %s does not name VM disks: %q", lang, kind, text)
 			}
 		}
+		// A VM that ran on old data stays damaged whatever disk is replaced.
+		if text := texts[lang]["volume_outdated"][1]; !strings.Contains(strings.ToLower(text), "backup wiederherstellen") && !strings.Contains(text, "from a backup") {
+			t.Errorf("%s: no way out for VMs that ran since: %q", lang, text)
+		}
 	}
 }
 

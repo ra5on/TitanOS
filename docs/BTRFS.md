@@ -145,6 +145,25 @@ Platte abziehen (Name und Seriennummer stehen im Protokoll), starten und eine
 leere Platte hinzufügen. Zieht man die andere ab, bleibt nur der alte Stand der
 VM-Platten. „Platte tauschen“ ist dafür nicht der Weg.
 
+Das gilt nur eingeschränkt (am 22.12.2026 in einer Wegwerf-VM mit NOCOW-Dateien
+durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
+
+- Liefen seit der Rückkehr keine VMs, ist danach jede Kopie richtig. Neue
+  Schreibzugriffe gehen auf beide Kopien, die andere Platte hat also immer den
+  neuesten Stand.
+- Liefen VMs, kann Schaden bleiben: Wer weniger als einen ganzen 4-KiB-Block
+  schreibt, liest den Rest vorher, womöglich aus der alten Kopie, und schreibt
+  das Gemisch auf **beide** Platten. Ebenso rechnet ein Gast mit alten Daten
+  weiter. Kein Umbau macht das rückgängig: VM prüfen oder aus einem Backup
+  wiederherstellen (ein vollständig neu geschriebenes Abbild ist auf beiden
+  Kopien richtig).
+- Kam vorher schon eine **andere** Platte zurück und wurde nur geprüft, halten
+  beide Platten je einen Teil des neuesten Stands. Dann keine abziehen, sondern
+  die VMs aus einem Backup wiederherstellen.
+- Das Ersetzen braucht auf den übrigen Platten Platz für neue Blockgruppen. Sind
+  sie fast ganz zugeteilt (`btrfs filesystem show`, `used`), bricht es mit
+  „no space“ ab, das Volume bleibt „Eingeschränkt“; die Daten bleiben erhalten.
+
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 
