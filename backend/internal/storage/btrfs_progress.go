@@ -110,6 +110,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		return
 	}
 	defer m.actions.Unlock()
+	m.passOutdatedNews()
 	mounts := m.readMounts() // once per round, not once per volume
 	var mounted []string
 	volumes := m.configured()
@@ -122,6 +123,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		return
 	}
 	states := map[string]btrfsProgress{}
+	unsure := map[string]bool{} // which disks are in use was not read
 	for _, volume := range volumes {
 		if !slices.Contains(mounted, volume.Name) {
 			continue
@@ -142,6 +144,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		state.Missing = btrfsMissing(show)
 		if showErr != nil {
 			state.Missing = previous.Missing // unknown: keep what was seen
+			unsure[volume.Name] = true
 		}
 		state.Missing = max(state.Missing, m.btrfsUnused(volume.FilesystemUUID))
 		// An observation failure must not let the standby worker treat a
@@ -181,7 +184,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		}
 	}
 	for _, volume := range volumes {
-		if state, ok := states[volume.Name]; ok && (state.profiled || state.State != "" || state.Missing > 0) {
+		if state, ok := states[volume.Name]; ok && !unsure[volume.Name] && (state.profiled || state.State != "" || state.Missing > 0) {
 			m.renewOutdated(ctx, volume, state)
 		}
 	}

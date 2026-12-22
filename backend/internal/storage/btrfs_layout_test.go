@@ -110,6 +110,8 @@ type layoutRunner struct {
 	scrubEnds chan error
 	// generations by partition, for the superblocks; devid is the order.
 	generations map[string]int
+	sameID      map[string]int // partitions with another devid
+	showErr     error
 	removed     chan struct{}
 }
 
@@ -128,6 +130,9 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			for i, d := range r.devices {
 				for _, part := range d.Children {
 					if n, ok := r.generations[part.KName]; ok && part.KName == args[2] {
+						if id := r.sameID[part.KName]; id > 0 {
+							i = id - 1
+						}
 						return fmt.Sprintf("superblock: bytenr=65536, device=%s\ngeneration\t\t%d\nchunk_root_generation\t%d\ndev_item.devid\t\t%d\n", part.KName, n, n+100, i+1), nil
 					}
 				}
@@ -137,7 +142,7 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			r.dfs++
 			return r.df, nil
 		case strings.HasPrefix(command, "filesystem show"):
-			return r.btrfsShow, nil
+			return r.btrfsShow, r.showErr
 		}
 		r.btrfs = append(r.btrfs, command)
 		if strings.HasPrefix(command, "scrub start") && r.scrubEnds != nil {

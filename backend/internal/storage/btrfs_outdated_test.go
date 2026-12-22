@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -31,13 +32,7 @@ func returned(t *testing.T, newest, old int) (m *Manager, runner *layoutRunner, 
 
 func hearOutdated(m *Manager) *[]string {
 	told := &[]string{}
-	m.OnOutdated = func(volume string, renewed bool) {
-		word := "back"
-		if renewed {
-			word = "renewed"
-		}
-		*told = append(*told, volume+" "+word)
-	}
+	m.OnOutdated(func(volume, what string) { *told = append(*told, volume+" "+what) })
 	return told
 }
 
@@ -83,7 +78,7 @@ func TestReturnedDiskIsCheckedOnce(t *testing.T) {
 	runner.mounted[m.MountPoint("tank")] = false
 	m.mountAll(ctx)
 	look(VolumeOK, 1)
-	if got := strings.Join(*told, ", "); got != "tank back, tank renewed" {
+	if got := strings.Join(*told, ", "); got != "tank found, tank renewed" {
 		t.Fatal(got)
 	}
 }
@@ -218,5 +213,66 @@ func TestStoppedCheckOfOutdatedCopies(t *testing.T) {
 	next.refreshBtrfs(ctx)
 	if v := tankState(t, next); v.State != VolumeOK || v.Outdated {
 		t.Fatalf("after the check: %+v", v)
+	}
+}
+
+// The volumes are mounted before anyone listens; the news must not be lost.
+func TestOutdatedDiskIsToldLater(t *testing.T) {
+	m, _, now, _ := returned(t, 40, 30)
+	m.OnOutdated(nil)
+	m.mountAll(context.Background())
+	m.refreshBtrfs(context.Background())
+	told := hearOutdated(m)
+	for range 2 {
+		*now = now.Add(btrfsIdleInterval)
+		m.refreshBtrfs(context.Background())
+	}
+	if got := strings.Join(*told, ", "); got != "tank found" {
+		t.Fatal(got)
+	}
+}
+
+func TestCheckOfOutdatedCopiesWithErrors(t *testing.T) {
+	m, runner, now, told := returned(t, 40, 30)
+	ctx := context.Background()
+	m.mountAll(ctx)
+	m.refreshBtrfs(ctx)
+	runner.scrub = strings.Replace(scrubStatus("Tue Dec 22 12:00:30 2026", "finished"), "errors: 0", "errors: 4", 1)
+	// Which disks are in use must be known when the check counts.
+	runner.showErr = errors.New("busy")
+	*now = now.Add(btrfsBusyInterval)
+	m.refreshBtrfs(ctx)
+	if !tankState(t, m).Outdated {
+		t.Fatal("counted without knowing the disks")
+	}
+	runner.showErr = nil
+	*now = now.Add(btrfsIdleInterval)
+	m.refreshBtrfs(ctx)
+	if v := tankState(t, m); v.Outdated || v.Mismatches != 4 {
+		t.Fatalf("%+v", v)
+	}
+	if got := strings.Join(*told, ", "); got != "tank found, tank errors" {
+		t.Fatal(got)
+	}
+}
+
+// The disk that was replaced, plugged in again without being wiped, has the
+// ID of the new one; that one is not outdated.
+func TestReplacedDiskPluggedInAgain(t *testing.T) {
+	m, runner, _, told := returned(t, 40, 40)
+	runner.devices = append(runner.devices, btrfsMember("sdc"))
+	runner.generations["/dev/sdc1"], runner.sameID = 30, map[string]int{"/dev/sdc1": 2}
+	m.mountAll(context.Background())
+	if cfg, _ := m.find("tank"); len(cfg.Outdated) != 0 || len(*told) != 0 {
+		t.Fatalf("%v %v", cfg.Outdated, *told)
+	}
+}
+
+func TestNoDiskLeavesWithOutdatedCopies(t *testing.T) {
+	m, runner := layoutManager(t, btrfsMember("sda"), btrfsMember("sdb"), btrfsMember("sdc"))
+	m.volumes[0].Devices, m.volumes[0].Outdated = 3, []string{"2"}
+	runner.usage = "Data,RAID1: Size:2000000000, Used:1000000000 (50.00%)\n"
+	if err := m.RemoveBtrfsDisk(context.Background(), "tank", "sda"); !errors.Is(err, ErrNotPossible) {
+		t.Fatal(err)
 	}
 }

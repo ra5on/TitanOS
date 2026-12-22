@@ -184,8 +184,8 @@ func realMirror(t *testing.T, replace bool) {
 	}
 	// After the next mount it is used again.
 	sh("umount", point)
-	var told []bool
-	m.OnOutdated = func(_ string, renewed bool) { told = append(told, renewed) }
+	var told []string
+	m.OnOutdated(func(_, what string) { told = append(told, what) })
 	remount := func() {
 		t.Helper()
 		m.noteOutdated(ctx, volume())
@@ -207,7 +207,7 @@ func realMirror(t *testing.T, replace bool) {
 		m.btrfsProbed = time.Time{}
 		m.refreshBtrfs(ctx)
 	}
-	if len(volume().Outdated) != 0 || len(told) != 2 || told[0] || !told[1] || m.btrfsState("tank").Errors != 0 {
+	if len(volume().Outdated) != 0 || strings.Join(told, " ") != "found renewed" || m.btrfsState("tank").Errors != 0 {
 		t.Fatalf("after the check: %v %v %+v", volume().Outdated, told, m.btrfsState("tank"))
 	}
 	t.Logf("first check: %s", sh("btrfs", "scrub", "status", point))

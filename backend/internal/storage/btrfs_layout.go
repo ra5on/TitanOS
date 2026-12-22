@@ -343,6 +343,11 @@ func (m *Manager) RemoveBtrfsDisk(ctx context.Context, name, diskName string) er
 	if !m.readMounts()[point] || m.btrfsState(volume.Name).Missing > 0 {
 		return fmt.Errorf("%w: the volume must be complete and mounted", ErrNotPossible)
 	}
+	if len(volume.Outdated) > 0 {
+		// Moving the data reads one copy of each block; for files without
+		// checksums that can be the old one, which would then be the only one.
+		return fmt.Errorf("%w: a disk holds outdated copies", ErrNotPossible)
+	}
 	devices, err := m.blockDevices(ctx)
 	if err != nil {
 		return err

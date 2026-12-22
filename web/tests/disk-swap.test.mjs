@@ -149,6 +149,8 @@ test('a Btrfs volume that has all its disks needs no replacement', () => {
 		assert.equal(degradedCause(volume), cause);
 		assert.ok(!needsSwap(volume));
 		assert.ok(!swapCandidates(volume, disks).some((c) => c.mode === 'rebuild'));
+		if (volume.outdated)
+			assert.ok(swapCandidates(volume, disks).every((c) => c.mode === 'impossible'));
 	}
 	const alone = mirror({ members: [{ disk: 'sda', state: 'active' }] });
 	assert.equal(degradedCause(alone), 'degraded');

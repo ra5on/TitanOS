@@ -48,6 +48,8 @@ export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 			let mode: SwapMode;
 			if (noCopy) mode = 'impossible';
 			else if (failed) mode = 'rebuild';
+			// Taking a disk out copies the data; of VM disks maybe the old copy.
+			else if (volume.outdated) mode = 'impossible';
 			else if (volume.filesystem === 'btrfs')
 				mode = volume.members.length > 1 ? 'addRemove' : 'impossible';
 			else if (volume.state !== 'ok' || member.state !== 'active') mode = 'impossible';

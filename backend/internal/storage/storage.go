@@ -338,10 +338,11 @@ type Manager struct {
 	// OnReshaped is told when taking a disk out of a Btrfs volume ended.
 	OnReshaped func(volume string, err error)
 	// btrfsScrubs are the checks that renew outdated copies (protected by
-	// actions). OnOutdated is told when a disk is back with old copies and
-	// when the check has renewed them.
-	btrfsScrubs map[string]btrfsScrub
-	OnOutdated  func(volume string, renewed bool)
+	// actions), outdatedNews what onOutdated is still to be told (volume,
+	// what; protected by actions).
+	btrfsScrubs  map[string]btrfsScrub
+	outdatedNews [][2]string
+	onOutdated   func(volume, what string) // protected by mu
 	// OnCacheMissing is told when a volume's cache SSD is not there at
 	// mount; OnCacheRemoved when a write cache was written back and removed.
 	OnCacheMissing, OnCacheRemoved func(volume string)

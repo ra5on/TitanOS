@@ -450,7 +450,7 @@ func TestWatcherLeavesOutdatedCopiesToTheStorage(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	for _, lang := range []string{"de", "en"} {
-		for _, kind := range []string{"volume_outdated", "volume_renewed"} {
+		for _, kind := range []string{"volume_outdated", "volume_renewed", "volume_renew_errors"} {
 			if text := texts[lang][kind]; !strings.Contains(text[1], "VM") {
 				t.Errorf("%s %s does not name VM disks: %q", lang, kind, text)
 			}

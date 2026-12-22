@@ -121,7 +121,9 @@ eine **Prüfung (Scrub)** erneuert alle. TitanOS startet sie einmal von selbst,
 nach der Balance oder gleich, wenn keine nötig ist (bei drei Platten mit RAID 1
 fehlen keine Kopien, veraltet sind sie trotzdem). Bis sie ganz durchgelaufen ist,
 steht das Volume auf „Prüfung“ oder „Eingeschränkt“ (`outdated`), nie auf „OK“;
-es gibt die Meldungen `volume_outdated` und danach `volume_renewed`. Wird sie
+es gibt die Meldungen `volume_outdated` und danach `volume_renewed` (oder
+`volume_renew_errors`, wenn Fehler blieben). So lange lässt sich keine Platte
+herausnehmen: Das Umkopieren könnte von VM-Platten die alte Kopie nehmen. Wird sie
 abgebrochen, beginnt sie nach 24 Stunden oder einem Neustart von vorn.
 
 Ob eine Platte etwas verpasst hat, liest titand vor dem Einbinden an der
@@ -138,6 +140,10 @@ Dateien ohne Prüfsummen (NOCOW, also **VM-Platten** unter `vms/`) kann Btrfs ni
 unterscheiden: Lesezugriffe liefern dann je nach Prozess den alten oder den neuen
 Inhalt, auch nach Prüfung und Balance. Mit VMs auf dem Volume die alte Platte
 deshalb nicht wieder anschließen, sondern gelöscht als Ersatzplatte hinzufügen.
+Ist sie schon wieder in Benutzung: VMs ausschalten, NAS herunterfahren, genau diese
+Platte abziehen (Name und Seriennummer stehen im Protokoll), starten und eine
+leere Platte hinzufügen. Zieht man die andere ab, bleibt nur der alte Stand der
+VM-Platten. „Platte tauschen“ ist dafür nicht der Weg.
 
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -39,7 +40,7 @@ func (m *Manager) noteOutdated(ctx context.Context, volume VolumeConfig) {
 		slog.Warn("Btrfs members not compared before mounting", "name", volume.Name, "err", err)
 		return
 	}
-	generations := map[string]uint64{}
+	generations, labels := map[string]uint64{}, map[string]string{}
 	newest := uint64(0)
 	for _, part := range btrfsParts(devices, volume.FilesystemUUID) {
 		super, err := m.runner.Run(ctx, "", "btrfs", "inspect-internal", "dump-super", part.KName)
@@ -48,8 +49,11 @@ func (m *Manager) noteOutdated(ctx context.Context, volume VolumeConfig) {
 			slog.Warn("generation of a Btrfs member not read", "name", volume.Name, "device", part.KName, "err", err)
 			continue
 		}
+		// A replaced disk that was not wiped has the ID of its successor.
 		n, _ := strconv.ParseUint(generation[1], 10, 64)
-		generations[id[1]] = n
+		if n >= generations[id[1]] {
+			generations[id[1]], labels[id[1]] = n, diskLabel(devices, part)
+		}
 		newest = max(newest, n)
 	}
 	var outdated []string
@@ -62,11 +66,62 @@ func (m *Manager) noteOutdated(ctx context.Context, volume VolumeConfig) {
 		return
 	}
 	slices.Sort(outdated)
-	slog.Warn("a disk of a Btrfs volume is back with old data, a check will renew it", "name", volume.Name, "devid", outdated, "generations", generations)
-	m.setOutdated(volume.Name, append(slices.Clone(volume.Outdated), outdated...))
-	if m.OnOutdated != nil {
-		m.OnOutdated(volume.Name, false)
+	for _, id := range outdated {
+		slog.Warn("a disk of a Btrfs volume is back with old data, a check will renew it", "name", volume.Name, "disk", labels[id], "devid", id, "generation", generations[id], "newest", newest)
 	}
+	m.setOutdated(volume.Name, append(slices.Clone(volume.Outdated), outdated...))
+	m.tellOutdated(volume.Name, OutdatedFound)
+}
+
+// diskLabel names the disk a member is on so that a person can find it.
+func diskLabel(devices []blockDevice, part blockDevice) string {
+	for _, disk := range devices {
+		label := ""
+		disk.walk(func(node blockDevice) {
+			if node.KName == part.KName {
+				label = strings.Join(strings.Fields(disk.KName+" "+disk.Model+" "+disk.Serial), " ")
+			}
+		})
+		if label != "" {
+			return label
+		}
+	}
+	return part.KName
+}
+
+// What is told about outdated copies.
+const (
+	OutdatedFound   = "found"   // a disk is back with old copies
+	OutdatedRenewed = "renewed" // the check has renewed them
+	OutdatedErrors  = "errors"  // the check is done, but not all could be corrected
+)
+
+// OnOutdated sets who is told about outdated copies. The first mount can be
+// before that: what there is to tell waits for it.
+func (m *Manager) OnOutdated(tell func(volume, what string)) {
+	m.mu.Lock()
+	m.onOutdated = tell
+	m.mu.Unlock()
+}
+
+// tellOutdated tells it now, or with the next look once somebody listens.
+// Called with actions held.
+func (m *Manager) tellOutdated(volume, what string) {
+	m.outdatedNews = append(m.outdatedNews, [2]string{volume, what})
+	m.passOutdatedNews()
+}
+
+func (m *Manager) passOutdatedNews() {
+	m.mu.RLock()
+	tell := m.onOutdated
+	m.mu.RUnlock()
+	if tell == nil {
+		return
+	}
+	for _, news := range m.outdatedNews {
+		tell(news[0], news[1])
+	}
+	m.outdatedNews = nil
 }
 
 // setOutdated saves the members with old copies. If the stick cannot be
@@ -122,9 +177,11 @@ func (m *Manager) renewOutdated(ctx context.Context, volume VolumeConfig, state 
 		slog.Info("outdated copies of a Btrfs volume renewed", "name", volume.Name, "uncorrectable", state.Errors)
 		m.setOutdated(volume.Name, nil)
 		delete(m.btrfsScrubs, volume.Name)
-		if m.OnOutdated != nil {
-			m.OnOutdated(volume.Name, true)
+		what := OutdatedRenewed
+		if state.Errors > 0 {
+			what = OutdatedErrors
 		}
+		m.tellOutdated(volume.Name, what)
 		return
 	case known && m.now().Sub(scrub.at) < btrfsRestoreRetry:
 		return

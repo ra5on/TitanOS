@@ -231,13 +231,16 @@ func (w *titand) wireNotifications() error {
 	// what runs on them around locking (encryption.go).
 	wireEncryption(w.volumes, w.folders, w.machines, w.systemContainers, w.notifier, w.logs, func() *shutdown.Manager { return w.ending })
 	w.volumes.OnCacheMissing = func(volume string) { w.notifier.Notify(notify.Error, "volume_cache_missing", volume) }
-	w.volumes.OnOutdated = func(volume string, renewed bool) {
-		if renewed {
+	w.volumes.OnOutdated(func(volume, what string) {
+		switch what {
+		case storage.OutdatedFound:
+			w.notifier.Notify(notify.Warning, "volume_outdated", volume)
+		case storage.OutdatedRenewed:
 			w.notifier.Notify(notify.Info, "volume_renewed", volume)
-			return
+		case storage.OutdatedErrors:
+			w.notifier.Notify(notify.Error, "volume_renew_errors", volume)
 		}
-		w.notifier.Notify(notify.Warning, "volume_outdated", volume)
-	}
+	})
 	w.volumes.OnCacheRemoved = func(volume string) { w.notifier.Notify(notify.Info, "volume_cache_removed", volume) }
 	w.background(func() { w.volumes.RunCacheCleaner(ctx) })
 	w.volumes.OnReshaped = func(volume string, err error) {
