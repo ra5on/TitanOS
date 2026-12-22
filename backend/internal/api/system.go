@@ -161,8 +161,7 @@ func (a powerArea) handlePowerCancel(w http.ResponseWriter, r *http.Request) {
 		slog.Info("waiting power action cancelled", "action", action, "user", currentUser(r).Name, "ip", remoteIP(r))
 	}
 	if a.shutdown() != nil {
-		// Starting the guests again is no matter of the browser's request.
-		if err := a.shutdown().Cancel(context.WithoutCancel(r.Context())); err == nil {
+		if err := a.shutdown().Cancel(); err == nil {
 			slog.Info("going down called off", "user", currentUser(r).Name, "ip", remoteIP(r))
 		}
 	}

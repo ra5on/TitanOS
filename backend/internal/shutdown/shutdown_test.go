@@ -19,15 +19,62 @@ type fake struct {
 	docker    []string
 	dockerOn  bool
 	dockerErr error
-	started   []string
-	powered   chan string
+	// broken guests fail to start that many times.
+	broken  map[string]int
+	started []string
+	powered chan string
 }
 
 func newFake() *fake {
 	return &fake{
 		vms: map[string]bool{"haos": true, "win": true}, stubborn: map[string]bool{},
 		lxc: map[string]bool{"pihole": true}, docker: []string{"immich-server", "immich-db"}, dockerOn: true,
+		broken:  map[string]int{},
 		powered: make(chan string, 1),
+	}
+}
+
+var errRunning = errors.New("the guest is running")
+
+// start starts a guest as the managers do: one that still runs is refused.
+func (f *fake) start(set map[string]bool, kind, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if set[name] {
+		return errRunning
+	}
+	if f.broken[name] > 0 {
+		f.broken[name]--
+		return errors.New("cannot start")
+	}
+	set[name] = true
+	f.started = append(f.started, kind+":"+name)
+	return nil
+}
+
+// ends lets a guest that was asked to shut down end at last.
+func (f *fake) ends(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.vms[name] = false
+}
+
+func (f *fake) startedNow() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	list := slices.Clone(f.started)
+	slices.Sort(list)
+	return list
+}
+
+func (f *fake) waitStarted(t *testing.T, want ...string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !slices.Equal(f.startedNow(), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("started %v, want %v", f.startedNow(), want)
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
 }
 
@@ -55,27 +102,15 @@ func (f *fake) workloads() Workloads {
 			}
 			return nil
 		},
-		StartVM: func(_ context.Context, name string) error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			f.vms[name] = true
-			f.started = append(f.started, "vm:"+name)
-			return nil
-		},
-		LXC: running(f.lxc),
+		StartVM: func(_ context.Context, name string) error { return f.start(f.vms, "vm", name) },
+		LXC:     running(f.lxc),
 		StopLXC: func(_ context.Context, name string) error {
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			f.lxc[name] = false
 			return nil
 		},
-		StartLXC: func(_ context.Context, name string) error {
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			f.lxc[name] = true
-			f.started = append(f.started, "lxc:"+name)
-			return nil
-		},
+		StartLXC: func(_ context.Context, name string) error { return f.start(f.lxc, "lxc", name) },
 		Containers: func(context.Context) []string {
 			f.mu.Lock()
 			defer f.mu.Unlock()
@@ -210,14 +245,15 @@ func TestADockerEngineThatFailsToStopIsShown(t *testing.T) {
 	}
 }
 
-// Calling it off starts again exactly what was ended.
+// Calling it off starts again exactly what was ended; a VM that is still
+// shutting down as soon as it is off.
 func TestCancelStartsTheGuestsAgain(t *testing.T) {
 	f := newFake()
 	f.stubborn["win"] = true
 	m := testManager(f, time.Minute)
 	m.Begin("reboot", "alex", false, f.power("reboot"))
 	time.Sleep(50 * time.Millisecond)
-	if err := m.Cancel(context.Background()); err != nil {
+	if err := m.Cancel(); err != nil {
 		t.Fatal(err)
 	}
 	if m.Status() != nil {
@@ -226,19 +262,173 @@ func TestCancelStartsTheGuestsAgain(t *testing.T) {
 	if got := powered(t, f, 100*time.Millisecond); got != "" {
 		t.Fatal("went down after cancel")
 	}
-	f.mu.Lock()
-	started := slices.Clone(f.started)
-	f.mu.Unlock()
-	slices.Sort(started)
-	if !slices.Equal(started, []string{"docker", "lxc:pihole", "vm:haos", "vm:win"}) {
-		t.Fatalf("started %v", started)
-	}
-	if err := m.Cancel(context.Background()); !errors.Is(err, ErrNone) {
+	f.waitStarted(t, "docker", "lxc:pihole", "vm:haos")
+	f.ends("win")
+	f.waitStarted(t, "docker", "lxc:pihole", "vm:haos", "vm:win")
+	if err := m.Cancel(); !errors.Is(err, ErrNone) {
 		t.Fatalf("second cancel: %v", err)
 	}
 	// A new start is possible again.
 	if err := m.Begin("reboot", "alex", true, f.power("reboot")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Going down again while guests are being started: none is started any
+// more, and none is forgotten when that is called off too.
+func TestGoingDownAgainKeepsWhatIsStillToStart(t *testing.T) {
+	f := newFake()
+	f.stubborn["win"], f.stubborn["haos"] = true, true
+	m := testManager(f, time.Minute)
+	m.Begin("reboot", "alex", false, f.power("reboot"))
+	time.Sleep(30 * time.Millisecond)
+	m.Cancel()
+	f.waitStarted(t, "docker", "lxc:pihole")
+	if err := m.Begin("reboot", "alex", false, f.power("reboot")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	f.ends("win")
+	time.Sleep(50 * time.Millisecond)
+	if got := f.startedNow(); !slices.Equal(got, []string{"docker", "lxc:pihole"}) {
+		t.Fatalf("started while going down: %v", got)
+	}
+	m.Cancel()
+	f.waitStarted(t, "docker", "docker", "lxc:pihole", "lxc:pihole", "vm:win")
+}
+
+// A start under way is not cut off by the second preparation, which waits
+// for it and then ends that guest too.
+func TestGoingDownAgainWhileGuestsStart(t *testing.T) {
+	for _, slow := range []string{"docker", "win"} {
+		t.Run(slow, func(t *testing.T) {
+			f := newFake()
+			f.stubborn["haos"] = true
+			w := f.workloads()
+			starting, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			hold := func(ctx context.Context) {
+				once.Do(func() {
+					close(starting)
+					<-release
+					if ctx.Err() != nil {
+						t.Error("the start was cut off")
+					}
+				})
+			}
+			startDocker := w.StartDocker
+			w.StartDocker = func(ctx context.Context) error {
+				if slow == "docker" {
+					hold(ctx)
+				}
+				return startDocker(ctx)
+			}
+			w.StartVM = func(ctx context.Context, name string) error {
+				if slow == name {
+					hold(ctx)
+				}
+				return f.start(f.vms, "vm", name)
+			}
+			m := New(w)
+			m.Wait, m.Poll = time.Minute, 5*time.Millisecond
+			m.Begin("reboot", "alex", false, f.power("reboot"))
+			time.Sleep(30 * time.Millisecond)
+			m.Cancel()
+			<-starting
+			m.Begin("reboot", "alex", false, f.power("reboot"))
+			time.Sleep(30 * time.Millisecond)
+			if items := m.Status().Items; len(items) != 0 {
+				t.Errorf("did not wait for the start: %+v", items)
+			}
+			close(release)
+			deadline := time.Now().Add(2 * time.Second)
+			for len(f.workloads().VMs()) != 1 || len(f.workloads().LXC()) != 0 || len(m.Status().Items) == 0 {
+				if time.Now().After(deadline) {
+					t.Fatalf("the guests started meanwhile still run: %+v", m.Status())
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+			f.mu.Lock()
+			f.started = nil
+			f.mu.Unlock()
+			m.Cancel()
+			f.waitStarted(t, "docker", "lxc:pihole", "vm:win")
+		})
+	}
+}
+
+// A VM that never reacts just goes on running. Switched off by hand later,
+// it stays off.
+func TestAGuestThatNeverEndedIsLeftAlone(t *testing.T) {
+	f := newFake()
+	f.stubborn["win"] = true
+	m := testManager(f, 60*time.Millisecond)
+	m.Begin("reboot", "alex", false, f.power("reboot"))
+	time.Sleep(20 * time.Millisecond)
+	m.Cancel()
+	f.waitStarted(t, "docker", "lxc:pihole", "vm:haos")
+	time.Sleep(150 * time.Millisecond)
+	f.ends("win")
+	time.Sleep(50 * time.Millisecond)
+	f.waitStarted(t, "docker", "lxc:pihole", "vm:haos")
+}
+
+// What a guest leaves behind may keep it from starting for a moment.
+func TestAFailedStartIsTriedAgain(t *testing.T) {
+	f := newFake()
+	f.broken["haos"], f.broken["pihole"] = 2, 1<<30
+	m := testManager(f, time.Minute)
+	m.Begin("reboot", "alex", false, func() error { return errors.New("systemctl failed") })
+	time.Sleep(50 * time.Millisecond)
+	m.Cancel()
+	f.waitStarted(t, "docker", "vm:haos", "vm:win")
+}
+
+// Guests ended for another reason (a volume that was to be locked).
+func TestStartAgainWaitsWhileTheNASGoesDown(t *testing.T) {
+	f := newFake()
+	f.vms["win"], f.lxc["pihole"], f.dockerOn = false, false, false
+	m := testManager(f, time.Minute)
+	m.StartAgain([]string{"win"}, []string{"pihole"})
+	f.waitStarted(t, "lxc:pihole", "vm:win")
+
+	f = newFake()
+	f.vms["win"], f.dockerOn, f.stubborn["haos"] = false, false, true
+	m = testManager(f, time.Minute)
+	m.Begin("reboot", "alex", false, f.power("reboot"))
+	m.StartAgain([]string{"win"}, nil)
+	time.Sleep(50 * time.Millisecond)
+	if got := f.startedNow(); len(got) != 0 {
+		t.Fatalf("started while going down: %v", got)
+	}
+	m.Cancel()
+	f.waitStarted(t, "lxc:pihole", "vm:win")
+}
+
+// Called off while the running containers are still being listed.
+func TestCancelBeforeAnythingEnded(t *testing.T) {
+	f := newFake()
+	w := f.workloads()
+	listing, answer := make(chan struct{}), make(chan struct{})
+	w.Containers = func(context.Context) []string {
+		close(listing)
+		<-answer
+		return []string{"immich-db"}
+	}
+	m := New(w)
+	m.Wait, m.Poll = time.Minute, 5*time.Millisecond
+	m.Begin("reboot", "alex", false, f.power("reboot"))
+	<-listing
+	if err := m.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	close(answer)
+	time.Sleep(50 * time.Millisecond)
+	if got := f.startedNow(); len(got) != 0 {
+		t.Errorf("started %v although nothing was ended", got)
+	}
+	if running := f.workloads().VMs(); len(running) != 2 {
+		t.Errorf("ended after it was called off, left %v", running)
 	}
 }
 

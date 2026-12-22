@@ -13,6 +13,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/lxc"
 	"github.com/ra5on/TitanOS/backend/internal/notify"
 	"github.com/ra5on/TitanOS/backend/internal/shares"
+	"github.com/ra5on/TitanOS/backend/internal/shutdown"
 	"github.com/ra5on/TitanOS/backend/internal/storage"
 	"github.com/ra5on/TitanOS/backend/internal/vm"
 )
@@ -27,8 +28,9 @@ const vmStopWait = 2 * time.Minute
 // being locked no longer counts as mounted. VMs and LXC containers do not
 // stop on their own, so locking stops them first, and unlocking starts
 // again the ones locking stopped. Autostart after a start of the NAS
-// happens as usual once the volume is unlocked.
-func wireEncryption(volumes *storage.Manager, folders *shares.Manager, machines *vm.Manager, containers *lxc.Manager, notifier *notify.Manager, logs *logkeep.Manager) {
+// happens as usual once the volume is unlocked. ending is the manager that
+// starts guests again; it is wired later than this.
+func wireEncryption(volumes *storage.Manager, folders *shares.Manager, machines *vm.Manager, containers *lxc.Manager, notifier *notify.Manager, logs *logkeep.Manager, ending func() *shutdown.Manager) {
 	var mu sync.Mutex
 	stopped := map[string][]string{} // volume → "vm:<name>" / "lxc:<name>"
 
@@ -59,11 +61,12 @@ func wireEncryption(volumes *storage.Manager, folders *shares.Manager, machines 
 				continue
 			}
 			slog.Info("stopping LXC container before locking its volume", "container", status.Name, "volume", volume)
+			// Noted first: a stop that failed may still take effect.
+			names = append(names, "lxc:"+status.Name)
 			if err := containers.Action(ctx, status.Name, "stop", with); err != nil {
-				go restart(context.WithoutCancel(ctx), volumes, machines, containers, names)
+				go restart(ending, names)
 				return nil, fmt.Errorf("%w: container %s did not stop: %v", storage.ErrBusy, status.Name, err)
 			}
-			names = append(names, "lxc:"+status.Name)
 		}
 		// Wait for the VMs, then switch off what is left.
 		deadline := time.Now().Add(vmStopWait)
@@ -75,6 +78,7 @@ func wireEncryption(volumes *storage.Manager, folders *shares.Manager, machines 
 			for machines.RunningNames()[name] && time.Now().Before(deadline) {
 				select {
 				case <-ctx.Done():
+					go restart(ending, names)
 					return nil, ctx.Err()
 				case <-time.After(2 * time.Second):
 				}
@@ -82,7 +86,7 @@ func wireEncryption(volumes *storage.Manager, folders *shares.Manager, machines 
 			if machines.RunningNames()[name] {
 				slog.Warn("VM did not shut down, switching it off before locking", "vm", name)
 				if err := machines.Action(ctx, name, "poweroff"); err != nil {
-					go restart(context.WithoutCancel(ctx), volumes, machines, containers, names)
+					go restart(ending, names)
 					return nil, fmt.Errorf("%w: VM %s still runs: %v", storage.ErrBusy, name, err)
 				}
 			}
@@ -96,7 +100,7 @@ func wireEncryption(volumes *storage.Manager, folders *shares.Manager, machines 
 			mu.Lock()
 			delete(stopped, volume)
 			mu.Unlock()
-			go restart(context.WithoutCancel(ctx), volumes, machines, containers, names)
+			go restart(ending, names)
 		}
 		return undo, nil
 	}
@@ -107,7 +111,7 @@ func wireEncryption(volumes *storage.Manager, folders *shares.Manager, machines 
 		mu.Unlock()
 		folders.Kick()
 		if len(names) > 0 {
-			go restart(context.Background(), volumes, machines, containers, names)
+			go restart(ending, names)
 		}
 	}
 }
@@ -122,20 +126,22 @@ func machinesAvailable(machines *vm.Manager, mounted []string) []string {
 	return names
 }
 
-// restart starts the VMs and containers a lock stopped.
-func restart(ctx context.Context, volumes *storage.Manager, machines *vm.Manager, containers *lxc.Manager, names []string) {
+// restart starts the VMs and containers a lock stopped, each once it is
+// off. While the NAS goes down they wait (package shutdown).
+func restart(ending func() *shutdown.Manager, names []string) {
+	var vms, containers []string
+	for _, entry := range names {
+		if name, ok := strings.CutPrefix(entry, "vm:"); ok {
+			vms = append(vms, name)
+		} else if name, ok := strings.CutPrefix(entry, "lxc:"); ok {
+			containers = append(containers, name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
 	// The volume is mounted again before this runs; give shares and the
 	// rest a moment.
 	time.Sleep(2 * time.Second)
-	for _, entry := range names {
-		if name, ok := strings.CutPrefix(entry, "vm:"); ok {
-			if err := machines.Start(ctx, name, volumes.Mounted()); err != nil {
-				slog.Warn("VM not started again after unlocking", "vm", name, "err", err)
-			}
-		} else if name, ok := strings.CutPrefix(entry, "lxc:"); ok {
-			if err := containers.Action(ctx, name, "start", volumes.Mounted()); err != nil {
-				slog.Warn("container not started again after unlocking", "container", name, "err", err)
-			}
-		}
-	}
+	ending().StartAgain(vms, containers)
 }

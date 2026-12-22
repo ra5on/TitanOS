@@ -16,6 +16,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/personalagent"
 	command "github.com/ra5on/TitanOS/backend/internal/run"
 	"github.com/ra5on/TitanOS/backend/internal/shares"
+	"github.com/ra5on/TitanOS/backend/internal/shutdown"
 	"github.com/ra5on/TitanOS/backend/internal/stickwatch"
 	"github.com/ra5on/TitanOS/backend/internal/storage"
 	"github.com/ra5on/TitanOS/backend/internal/sysdata"
@@ -228,7 +229,7 @@ func (w *titand) wireNotifications() error {
 	})
 	// Encrypted volumes: notice after a start, stopping and restarting
 	// what runs on them around locking (encryption.go).
-	wireEncryption(w.volumes, w.folders, w.machines, w.systemContainers, w.notifier, w.logs)
+	wireEncryption(w.volumes, w.folders, w.machines, w.systemContainers, w.notifier, w.logs, func() *shutdown.Manager { return w.ending })
 	w.volumes.OnCacheMissing = func(volume string) { w.notifier.Notify(notify.Error, "volume_cache_missing", volume) }
 	w.volumes.OnCacheRemoved = func(volume string) { w.notifier.Notify(notify.Info, "volume_cache_removed", volume) }
 	w.background(func() { w.volumes.RunCacheCleaner(ctx) })
