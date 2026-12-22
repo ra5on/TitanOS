@@ -11,8 +11,8 @@ import (
 	command "github.com/ra5on/TitanOS/backend/internal/run"
 )
 
-// Nod, the agent an account could have (1.69–1.91 and 1.98–2.05), removed
-// for good in 2.06 (owner 22.12.2026: "nod entfernen"). Its containers
+// Nod, the agent an account could have (1.69–1.91 and 1.98–2.06), removed
+// for good in 2.07 (owner 22.12.2026: "nod entfernen"). Its containers
 // carry the label titanos.nod=<id>; the stack is the project
 // titanos-nod-<id>, Nod itself wanted nod-workspace-… and nod-browser-….
 // Their data lies in .titanos/nod/<id> next to Docker's data root, the list
@@ -39,9 +39,9 @@ var nodImages = []string{
 	"ghcr.io/ra5on/titanos-nod-workspace",
 }
 
-// StopNod stops the running Nods at the first start of 2.06, before their
+// StopNod stops the running Nods at the first start of 2.07, before their
 // host rule goes: nothing manages them any more and nobody can open them.
-// Their data stays, a fall-back to 2.05 starts them again; removing them
+// Their data stays, a fall-back to 2.06 starts them again; removing them
 // waits for Nod.
 func StopNod(ctx context.Context, docker, nft command.Runner) error {
 	if err := (dockerCLI{ctx, docker}).stop(nodLabel); err != nil {
@@ -59,7 +59,7 @@ func StopNod(ctx context.Context, docker, nft command.Runner) error {
 // The step is not called "nod": 1.98 noted that name as done on every NAS
 // (Runner.Kept), so that 1.92–1.97 leave a Nod alone after a fall-back.
 func Nod(store *config.Store, docker, nft command.Runner, dockerRoot func() string, revoke func() error) Step {
-	return Step{Name: "nod-2.06", Fresh: true, Do: func(ctx context.Context) error {
+	return Step{Name: "nod-2.07", Fresh: true, Do: func(ctx context.Context) error {
 		d := dockerCLI{ctx, docker}
 		if err := d.answers(); err != nil {
 			return err

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 2.06: Nod is gone. What the administrator had forbidden an account's Nod
+// 2.07: Nod is gone. What the administrator had forbidden an account's Nod
 // stays in kyce-app.json when Kyce's rights are saved, so that a fall-back
 // to the release before gives a Nod no more than it had; RetireNod drops it
 // with the week (package retire).

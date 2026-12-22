@@ -4,7 +4,7 @@ package main
 // mostly calm, H.264 while much of it moves (transport "auto"), or H.264
 // only (transport "video"). While H.264 runs, a slow raw capture keeps
 // measuring how much changes, so the stream can go back to tiles. A page
-// without a video decoder (2.07: opened without https) gets tiles only.
+// without a video decoder (2.08: opened without https) gets tiles only.
 
 import (
 	"log"

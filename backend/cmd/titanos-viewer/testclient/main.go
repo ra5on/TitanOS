@@ -44,7 +44,7 @@ type stream struct {
 	mu   sync.Mutex
 	// counters
 	aus, keys, audio int
-	pcm              int // uncompressed sound (2.07), 20 ms each
+	pcm              int // uncompressed sound (2.08), 20 ms each
 	auBytes          int64
 	keyNALOK         bool
 	keyNALs          []int
@@ -293,7 +293,7 @@ func main() {
 	addr := flag.String("addr", "", "viewer host:port")
 	key := flag.String("key", "", "session key")
 	wantAudio := flag.Bool("audio", false, "expect audio packets")
-	phase := flag.String("phase", "all", "all | stream (video, size, scale) | big (3840x2160 for 10 s) | hold (wait for bye) | tiles | motion (PLAN 72) | plain (2.07: a page without decoders) | scroll (2.02: measure while the page scrolls)")
+	phase := flag.String("phase", "all", "all | stream (video, size, scale) | big (3840x2160 for 10 s) | hold (wait for bye) | tiles | motion (PLAN 72) | plain (2.08: a page without decoders) | scroll (2.02: measure while the page scrolls)")
 	scrollSize := flag.String("size", "3440x1440", "phase scroll: screen size in CSS pixels (scale 1)")
 	scrollFor := flag.Duration("for", 8*time.Second, "phase scroll: how long the wheel turns")
 	wantGPU := flag.String("wantgpu", "cpu", "expected hello.gpu")

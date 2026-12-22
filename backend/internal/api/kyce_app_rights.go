@@ -178,7 +178,7 @@ type kyceAppSettings struct {
 	// Stopped is the administrator's stop for the whole NAS: no runs, no
 	// schedules, no Home Assistant answers until it is off again.
 	Stopped bool `json:"stopped,omitempty"`
-	// Nod are the rights the Nods of the accounts had (1.98–2.05). Nothing
+	// Nod are the rights the Nods of the accounts had (1.98–2.06). Nothing
 	// reads them any more; they are only written back as they are, so that
 	// a fall-back finds every restriction, until RetireNod drops them.
 	Nod json.RawMessage `json:"nod,omitempty"`

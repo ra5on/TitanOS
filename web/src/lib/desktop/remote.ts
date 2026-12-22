@@ -8,7 +8,7 @@ export const MSG_AUDIO = 0x02;
 export const MSG_UPLOAD = 0x03;
 /** PLAN 72: a changed area of the screen as a picture (tile mode). */
 export const MSG_TILE = 0x04;
-/** 2.07: sound uncompressed, for a page without an Opus decoder. */
+/** 2.08: sound uncompressed, for a page without an Opus decoder. */
 export const MSG_PCM = 0x05;
 /** Hello codec of the tile mode. */
 export const CODEC_TILES = 'tiles';
@@ -641,7 +641,7 @@ export function sanitizeStatus(v: unknown): ViewerStatus {
 }
 
 /**
- * 2.07: browsers offer their decoders (WebCodecs) on https pages only, and
+ * 2.08: browsers offer their decoders (WebCodecs) on https pages only, and
  * some lack the one for sound (Safari before 26).
  */
 export function lacksOf(g: { VideoDecoder?: unknown; AudioDecoder?: unknown }): Lacks {

@@ -466,7 +466,7 @@ type sendMeta struct {
 	Signature  string     `json:"signature"`
 	DraftUID   uint32     `json:"draftUid"`
 	// OldDraft is the draft instead of DraftUID when it lies in another
-	// mailbox of the account: {account, uid} (2.06, the sender was changed).
+	// mailbox of the account: {account, uid} (2.07, the sender was changed).
 	OldDraft *tmail.MailRef `json:"oldDraft"`
 	// Answers is the mail this one answers (marked "answered").
 	Answers *tmail.MailRef `json:"answers"`

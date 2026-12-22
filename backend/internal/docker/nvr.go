@@ -28,7 +28,7 @@ import (
 // Like the calls of the remote view they work without the manager's
 // settings; they fail like any engine call while Docker does not answer.
 
-// NodLabel marks the containers of Nod (up to 2.05); until retire has
+// NodLabel marks the containers of Nod (up to 2.06); until retire has
 // removed them they are no apps.
 const NodLabel = "titanos.nod"
 

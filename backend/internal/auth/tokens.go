@@ -41,7 +41,7 @@ type APIToken struct {
 	AccountKey     string    `json:"accountKey,omitempty"`
 	Scopes         []string  `json:"scopes"`
 	Created        time.Time `json:"created"`
-	// MCPOnly and Agent mark the tokens of the accounts' Nods (1.80–2.05);
+	// MCPOnly and Agent mark the tokens of the accounts' Nods (1.80–2.06);
 	// no other token was made with them (retired).
 	MCPOnly  bool      `json:"mcpOnly,omitempty"`
 	Agent    string    `json:"agent,omitempty"`
@@ -92,7 +92,7 @@ func (token APIToken) ofAccount(user User) bool {
 }
 
 // retired reports whether token belonged to an account's Nod. Nod is gone
-// (2.06) and with it the approvals its tools asked the person for: such a
+// (2.07) and with it the approvals its tools asked the person for: such a
 // token opens nothing any more, neither MCP nor the REST API. It stays
 // stored, so that a fall-back to the release before finds its Nod working,
 // until RevokeRetired (retire.Nod) removes it.

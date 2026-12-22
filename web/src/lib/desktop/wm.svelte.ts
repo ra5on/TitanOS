@@ -38,7 +38,7 @@ export type Win = {
 
 const KEY = 'titanos.desktop.windows';
 
-/** Nod (up to 2.05) as an app: its window would wait for an app that is gone. */
+/** Nod (up to 2.06) as an app: its window would wait for an app that is gone. */
 const NOD_WINDOW = /^docker:nod-[0-9a-f]{10}$/;
 
 export const wm = $state<{

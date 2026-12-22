@@ -176,7 +176,7 @@ function audioMsg(a) {
   return out;
 }
 
-// 20 ms of a tone, 48 kHz stereo, 16 bit big endian (2.07).
+// 20 ms of a tone, 48 kHz stereo, 16 bit big endian (2.08).
 function pcmMsg() {
   const out = Buffer.alloc(9 + 960 * 4);
   out[0] = 5;
@@ -297,7 +297,7 @@ function viewer(page, behave) {
       const msg = JSON.parse(m);
       state.sent.push(msg);
       if (msg.t === "size" && !greeted && mode === "tiles") {
-        // 2.07: without a video decoder the page says so, and its sound
+        // 2.08: without a video decoder the page says so, and its sound
         // comes as samples.
         const plain = msg.tilesOnly && msg.pcm;
         // PLAN 72: the tile mode – hello "tiles", then pictures of areas.
@@ -1026,7 +1026,7 @@ const until = async (fn, what, ms = 5000) => {
   await ctx.close();
 }
 
-// 2.07: TitanOS over plain http – the browser offers neither WebCodecs nor its
+// 2.08: TitanOS over plain http – the browser offers neither WebCodecs nor its
 // clipboard. The view says so, shows the tiles, plays the samples and copies.
 {
   const { ctx, page, v } = await open(1600, 1000, () => "tiles", () => {

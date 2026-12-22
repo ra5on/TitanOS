@@ -1,4 +1,4 @@
-// 2.07 (docs/BTRFS.md): "Platte leeren und neu aufbauen" for a Btrfs disk
+// 2.08 (docs/BTRFS.md): "Platte leeren und neu aufbauen" for a Btrfs disk
 // that came back with old data. The button only opens a dialog that names the
 // disk and what is lost; nothing is sent before the click on the danger
 // button, the danger button never has the focus, a refusal is told in the

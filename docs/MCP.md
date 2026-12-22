@@ -117,7 +117,7 @@ Dateiwerkzeuge sehen nur die Wurzeln des Kontos, ohne Stick, ohne `.titanos`,
 jedem Aufruf erneut. Wird ein Konto herabgestuft, gesperrt, gelöscht oder sein
 Passwort geändert, gilt das sofort auch für MCP.
 
-### Was gerade nicht stimmt (`system_problems`, seit 2.07)
+### Was gerade nicht stimmt (`system_problems`, seit 2.08)
 
 Ein Aufruf ohne Argumente, nur für Besitzer und Administratoren mit
 `system:read`. Die Antwort trennt vier Dinge:
@@ -204,7 +204,7 @@ Die PIM-Werkzeuge haben auf der MCP-Seite die Schalter *Aus* und *An* (kein
 „auch gefährliche“): Was darüber hinaus erlaubt ist, entscheiden die
 Kyce-Rechte.
 
-### Apps aus dem Katalog installieren (seit 2.07)
+### Apps aus dem Katalog installieren (seit 2.08)
 
 Ablauf für einen Client:
 
@@ -452,6 +452,6 @@ ein echtes NAS, Windows-/macOS-Builds von `titanosctl` und das Verhalten von
 Clients bei `confirm`. Das Rate-Limit beginnt nach einem titand-Neustart neu.
 Für 1.93 nicht geprüft: Kyce für Android gegen ein echtes NAS; die
 Mail-Werkzeuge und Notizen über MCP nicht eigens (nur über die gemeinsame
-Werkzeugschicht in den Kyce- und Mail-Tests). Für 2.07 geprüft mit Go-Tests
+Werkzeugschicht in den Kyce- und Mail-Tests). Für 2.08 geprüft mit Go-Tests
 (`apps_install_test.go`, Paket `apptemplate`), Docker dabei durch einen Ersatz
 vertreten; nicht geprüft: eine echte Installation über MCP auf einem NAS.

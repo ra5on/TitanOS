@@ -25,7 +25,7 @@ const (
 	// screen as a picture: codec (1 byte), x, y, w, h (uint16 BE each),
 	// then the JPEG or PNG data. Sent while the hello's codec is "tiles".
 	TypeTile byte = 0x04
-	// TypePCM (2.07): agent → browser, ts µs, 20 ms of sound uncompressed
+	// TypePCM (2.08): agent → browser, ts µs, 20 ms of sound uncompressed
 	// (48 kHz, stereo, 16 bit big endian) for a page that asked for it.
 	TypePCM byte = 0x05
 )
@@ -122,7 +122,7 @@ type ClientMsg struct {
 	// WebP: the browser takes lossless tiles as WebP (size and quality
 	// messages, PLAN 72). Older pages leave it out and get PNG.
 	WebP bool `json:"webp,omitempty"`
-	// TilesOnly and PCM (size messages, 2.07): the page has no decoder for
+	// TilesOnly and PCM (size messages, 2.08): the page has no decoder for
 	// H.264 or Opus. Browsers offer them on https pages only.
 	TilesOnly bool   `json:"tilesOnly,omitempty"`
 	PCM       bool   `json:"pcm,omitempty"`

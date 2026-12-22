@@ -309,7 +309,7 @@ grep -E '^(PASS|FAIL)' "$WORK/motion.log" | grep -v 'auth' | sed 's/^/[motion] /
 docker logs fern63-test-motion 2>&1 | grep -E 'tiles:|video:' | head -6 | sed 's/^/[motion] /'
 docker rm -f fern63-test-motion >/dev/null
 
-echo "== a page without https: tiles and plain sound even while the screen moves (2.07)"
+echo "== a page without https: tiles and plain sound even while the screen moves (2.08)"
 TRANSPORT=video viewer fern63-test-plain -e VIEWER_URL="http://$WEBIP:80/motion.html"
 client -addr "$(ip_of fern63-test-plain):7300" -key "$KEY" -phase plain >"$WORK/plain.log" || FAIL=1
 grep -E '^(PASS|FAIL)' "$WORK/plain.log" | grep -v 'auth' | sed 's/^/[plain] /'
