@@ -91,6 +91,7 @@ export async function searchContacts(
  */
 let listTag = '';
 export async function loadContacts(): Promise<Item[] | null> {
+	const of = book;
 	let res: Response;
 	try {
 		const path = book === BOOK ? '/contacts' : `/contacts?book=${enc(book)}`;
@@ -102,7 +103,8 @@ export async function loadContacts(): Promise<Item[] | null> {
 	if (!res.ok) throw await responseError(res);
 	const list = sanitizeItems(await res.json().catch(() => null));
 	if (!list) throw bad();
-	listTag = res.headers.get('ETag') ?? '';
+	// The book was switched meanwhile: the tag is not that of its list.
+	if (book === of) listTag = res.headers.get('ETag') ?? '';
 	return list;
 }
 /** Forgets the list's ETag (the next load reads the body). */

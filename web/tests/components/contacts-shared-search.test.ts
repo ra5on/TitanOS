@@ -26,7 +26,8 @@ const row = (book: string, id: string, name: string) => ({
 const own = [row('kontakte', 'o1.vcf', 'Olga Eigen'), row('kontakte', 'o2.vcf', 'Otto Eigen')];
 const shared = [row('s1', 'g1.vcf', 'Gerd Geteilt'), row('s1', 'g2.vcf', 'Gisela Geteilt')];
 
-function stub() {
+/** `late`: what the list of a book waits for before it is answered. */
+function stub(late: Record<string, Promise<void> | undefined> = {}) {
 	const asked: string[] = [];
 	vi.stubGlobal(
 		'ResizeObserver',
@@ -47,10 +48,11 @@ function stub() {
 			if (path === '/contacts/search' || q) asked.push(path + u.search);
 			if (path === '/contacts/search')
 				return Promise.resolve(reply(200, { contacts: found(own, q), suggestions: [] }));
-			if (path === '/contacts')
-				return Promise.resolve(
-					reply(200, found(u.searchParams.get('book') === 's1' ? shared : own, q)),
-				);
+			if (path === '/contacts') {
+				const book = u.searchParams.get('book') ?? 'kontakte';
+				const list = reply(200, found(book === 's1' ? shared : own, q));
+				return (late[book] ?? Promise.resolve()).then(() => list);
+			}
 			if (path === '/contacts/overview')
 				return Promise.resolve(
 					reply(200, {
@@ -109,4 +111,25 @@ test('without a book named the own one is searched, whatever the page shows', as
 	const { contacts } = await searchContacts('otto');
 	expect(contacts.map((c) => c.name)).toEqual(['Otto Eigen']);
 	expect(asked).toEqual(['/contacts/search?q=otto']);
+});
+
+test.each([
+	['when the page opens', 'kontakte', '', '?b=s1', ['Gerd', 'Gisela']],
+	['after going there and back', 's1', '?b=s1', '', ['Olga', 'Otto']],
+])('a late list of the book before stays away: %s', async (_, slow, first, then, want) => {
+	let answer = () => {};
+	const late = { [slow]: new Promise<void>((done) => (answer = done)) };
+	stub(late);
+	page.url = new URL('http://nas.test/contacts');
+	render(Contacts);
+	if (first) {
+		await shows('Olga', 'Otto');
+		page.url = new URL('http://nas.test/contacts' + first);
+		await waitFor(() => expect(names()).toEqual([]));
+	}
+	page.url = new URL('http://nas.test/contacts' + then);
+	await shows(...want);
+	answer();
+	await new Promise((r) => setTimeout(r, 30));
+	await shows(...want);
 });
