@@ -146,6 +146,9 @@ zeigt das an. Eine Probe kehrt dann in genau diesen Zustand zurück, nie zur
 unpassenden Konfiguration. Diese bleibt gespeichert, bis eine neue bestätigt
 ist; ein neuer Name des NAS wird darin gespeichert und gesetzt, ohne sie
 anzuwenden.
+In diesem Zustand dürfen auch Netze, an denen VMs oder Container
+hängen, auf einen vorhandenen Anschluss umziehen; die Netze selbst müssen
+bestehen bleiben.
 
 An der angeschlossenen NAS-Konsole öffnet **Strg+Alt+F2** die lokale
 Netzwerkwiederherstellung. NAS-Besitzer/Administrator melden sich mit ihrem

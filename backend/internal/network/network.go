@@ -134,7 +134,9 @@ type Status struct {
 type Manager struct {
 	attachments sync.RWMutex
 	// CheckChange protects configured workloads, including stopped ones.
-	CheckChange func(Config, Config) error
+	// repair: the previous configuration does not fit this machine and is
+	// not in use, so no workload hangs on its connections.
+	CheckChange func(before, after Config, repair bool) error
 	store       *config.Store
 	runner      run.Runner
 	// Disabled leaves the system alone. Set in development mode.
@@ -597,7 +599,7 @@ func (m *Manager) Change(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("%w: topology cannot be replaced by a legacy request", ErrInvalid)
 	}
 	if m.CheckChange != nil {
-		if err := m.CheckChange(cloneTopology(m.active), cloneTopology(cfg)); err != nil {
+		if err := m.CheckChange(cloneTopology(m.active), cloneTopology(cfg), m.refused); err != nil {
 			return err
 		}
 	}
