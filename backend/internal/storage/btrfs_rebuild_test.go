@@ -232,11 +232,17 @@ func TestReturnedDiskIsRebuiltAtTheNextStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Done: the same partition holds the ID again.
-	for status, want := range map[string]string{
-		"Started on 22.Dec 02:57:08, finished on 22.Dec 02:58:08, 0 write errs, 0 uncorr. read errs\n": OutdatedRebuilt,
-		"Started on 22.Dec 02:57:08, finished on 22.Dec 02:58:08, 0 write errs, 3 uncorr. read errs\n": OutdatedRebuildErrors,
-	} {
+	// Done: the same partition holds the ID again. Each case starts from the
+	// same state, whichever came before.
+	const (
+		clean  = "Started on 22.Dec 02:57:08, finished on 22.Dec 02:58:08, 0 write errs, 0 uncorr. read errs\n"
+		faulty = "Started on 22.Dec 02:57:08, finished on 22.Dec 02:58:08, 0 write errs, 3 uncorr. read errs\n"
+	)
+	for _, status := range []string{faulty, clean, faulty} {
+		want := OutdatedRebuildErrors
+		if status == clean {
+			want = OutdatedRebuilt
+		}
 		done := r.start(t, m)
 		told := hearOutdated(done)
 		r.cleared, r.replace = false, status
@@ -246,10 +252,8 @@ func TestReturnedDiskIsRebuiltAtTheNextStart(t *testing.T) {
 		if v.Rebuild != nil || strings.Join(*told, ",") != "tank "+want || (len(v.Returned) == 0) != (want == OutdatedRebuilt) {
 			t.Fatalf("%s: %+v %v", want, v, *told)
 		}
-		if want == OutdatedRebuilt { // the other case starts from the same state
-			if err := done.updateVolume("tank", func(v *VolumeConfig) { *v = m.configured()[0] }); err != nil {
-				t.Fatal(err)
-			}
+		if err := done.updateVolume("tank", func(v *VolumeConfig) { *v = m.configured()[0] }); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
