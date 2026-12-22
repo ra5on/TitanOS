@@ -13,16 +13,23 @@ import (
 
 func TestPhoneHandoffHTTP(t *testing.T) {
 	ts, _ := kyceTestServer(t, &fakeKyceModel{})
-	browser := func(command kyce.PhoneCommand) kyce.PhoneReply {
+	browser := func(command any) kyce.PhoneReply {
 		t.Helper()
 		status, b := ts.kyceReq("POST", "/api/v1/kyce/phones", command)
 		var r kyce.PhoneReply
 		if status != 200 || json.Unmarshal(b, &r) != nil {
-			t.Fatalf("Browser %s: %d %s", command.Op, status, b)
+			t.Fatalf("Browser %+v: %d %s", command, status, b)
 		}
 		return r
 	}
-	link := browser(kyce.PhoneCommand{Op: "pair", Name: "Testhandy"})
+	// Without the password no phone is paired.
+	for _, password := range []string{"", "falsches Passwort"} {
+		if status, b := ts.kyceReq("POST", "/api/v1/kyce/phones", map[string]string{"op": "pair", "name": "Testhandy", "password": password}); status != 403 {
+			t.Fatalf("Kopplung ohne Passwort: %d %s", status, b)
+		}
+	}
+	pair := map[string]string{"op": "pair", "name": "Testhandy", "password": testPassword}
+	link := browser(pair)
 	parts := strings.Split(link.Code, "/")
 	if len(parts) != 3 || parts[1] != link.Device.ID {
 		t.Fatal("Kopplungslink ungültig")
@@ -68,4 +75,14 @@ func TestPhoneHandoffHTTP(t *testing.T) {
 	}
 	browser(kyce.PhoneCommand{Op: "revoke", Device: id})
 	sync(open, key, 403)
+	// A password set anew by an administrator unpairs the phones as well.
+	link = browser(pair)
+	parts = strings.Split(link.Code, "/")
+	id = link.Device.ID
+	sync(kyce.PhoneCommand{Op: "claim", Device: id, Secret: key}, parts[2], 200)
+	ts.server.devicesRevokeAll("alex")
+	sync(kyce.PhoneCommand{Op: "poll", Device: id}, key, 403)
+	if list := browser(kyce.PhoneCommand{Op: "list"}); len(list.Devices) != 0 {
+		t.Fatalf("Noch gekoppelt: %+v", list.Devices)
+	}
 }

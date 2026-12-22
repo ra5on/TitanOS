@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/ra5on/TitanOS/backend/internal/kyce"
 	"io"
+	"log/slog"
 	"net/http"
 )
 
@@ -12,12 +13,10 @@ func (s *Server) registerKycePhones(mux *routeMux, person func(http.HandlerFunc)
 	mux.HandleFunc("POST /api/v1/kyce/phones", person(s.kyceBrowserPhones))
 	mux.HandleFunc("POST /api/v1/kyce-phone/sync", s.guards().clusterLocal(s.kycePhoneSync))
 }
-func phoneCommand(w http.ResponseWriter, r *http.Request) (kyce.PhoneCommand, bool) {
-	var c kyce.PhoneCommand
+func phoneCommand(w http.ResponseWriter, r *http.Request, c any) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
-	ok := readJSONBody(w, r, &c)
-	return c, ok
+	return readJSONBody(w, r, c)
 }
 func phoneResult(w http.ResponseWriter, reply kyce.PhoneReply, err error) {
 	if err == nil {
@@ -39,15 +38,23 @@ func (s *Server) kyceBrowserPhones(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := currentUser(r)
-	c, ok := phoneCommand(w, r)
-	if !ok {
+	var c struct {
+		kyce.PhoneCommand
+		proof
+	}
+	if !phoneCommand(w, r, &c) {
 		return
 	}
 	if c.Op != "revoke" && s.kyceStopped(u) {
 		writeError(w, 403, "kyce_off", "Kyce angehalten")
 		return
 	}
-	out, err := s.kyceStore(u).PhoneRequest(c, "", true)
+	// A paired phone keeps its own key, so an open browser alone does not
+	// pair one: password (and code) or a passkey, as for a device password.
+	if c.Op == "pair" && !s.authArea().reconfirmProof(w, u, c.proof) {
+		return
+	}
+	out, err := s.kyceStore(u).PhoneRequest(c.PhoneCommand, "", true)
 	if out.Code != "" {
 		out.Code = u.Name + "/" + out.Device.ID + "/" + out.Code
 	}
@@ -60,8 +67,8 @@ func (s *Server) kycePhoneSync(w http.ResponseWriter, r *http.Request) {
 		writeRateLimited(w, wait, "Zu viele Kopplungsversuche")
 		return
 	}
-	c, ok := phoneCommand(w, r)
-	if !ok {
+	var c kyce.PhoneCommand
+	if !phoneCommand(w, r, &c) {
 		return
 	}
 	u, ok := s.opts.Users.Get(r.Header.Get("X-Kyce-Account"))
@@ -85,4 +92,16 @@ func (s *Server) kycePhoneSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	phoneResult(w, out, err)
+}
+
+// kycePhonesRevokeAll unpairs the phones of an account, as devicesRevokeAll
+// does with its other devices.
+func (s *Server) kycePhonesRevokeAll(name string) {
+	u, ok := s.opts.Users.Get(name)
+	if !ok {
+		return
+	}
+	if err := s.kyceStore(u).RevokePhones(); err != nil {
+		slog.Warn("Kyce phones not unpaired", "account", name, "err", err)
+	}
 }

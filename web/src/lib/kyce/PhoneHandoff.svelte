@@ -4,12 +4,15 @@
 	import PhoneContact from './PhoneContact.svelte';
 	let { initialText = '' }: { initialText?: string } = $props();
 	import { api, ApiError } from '../api.ts';
+	import ReconfirmFields, { reconfirmComplete } from '../components/ReconfirmFields.svelte';
 	type Draft = { id: string; number: string; text: string; revision: number; opened: boolean };
 	type Phone = { id: string; name: string; paired: boolean; seen: number; drafts: Draft[] | null };
 	type Reply = { devices?: Phone[]; device?: Phone; code?: string };
 	let devices = $state<Phone[]>([]),
 		target = $state(''),
 		name = $state(''),
+		password = $state(''),
+		otp = $state(''),
 		code = $state(''),
 		number = $state(''),
 		body = $state(untrack(() => initialText)),
@@ -42,6 +45,24 @@
 			busy = false;
 		}
 	}
+	function pair(event: SubmitEvent) {
+		event.preventDefault();
+		void action(async () => {
+			if (location.protocol !== 'https:') throw Error(t('phone.kyce.https'));
+			let r: Reply;
+			try {
+				r = await call('pair', { name, password, code: otp.trim() });
+			} catch (e) {
+				if (e instanceof ApiError && e.code === 'invalid_code') otp = '';
+				throw e;
+			}
+			name = password = otp = '';
+			code = location.origin + '#' + r.code;
+			target = r.device!.id;
+			reset();
+			body = initialText;
+		});
+	}
 	function reset() {
 		requestId = '';
 		id = '';
@@ -56,22 +77,16 @@
 
 <section class="phones">
 	<h2>{t('phone.kyce.title')}</h2>
-	<label
-		>{t('phone.kyce.name')}
-		<input bind:value={name} maxlength="60" placeholder={t('phone.kyce.example')} /></label
-	>
-	<button
-		disabled={busy || !name.trim()}
-		onclick={() =>
-			action(async () => {
-				if (location.protocol !== 'https:') throw Error(t('phone.kyce.https'));
-				const r = await call('pair', { name });
-				code = location.origin + '#' + r.code;
-				target = r.device!.id;
-				reset();
-				body = initialText;
-			})}>{t('phone.kyce.pair')}</button
-	>
+	<form onsubmit={pair}>
+		<label
+			>{t('phone.kyce.name')}
+			<input bind:value={name} maxlength="60" placeholder={t('phone.kyce.example')} /></label
+		>
+		{#if name.trim()}<ReconfirmFields bind:password bind:code={otp} />{/if}
+		<button disabled={busy || !name.trim() || !reconfirmComplete(password, otp)}
+			>{t('phone.kyce.pair')}</button
+		>
+	</form>
 	{#if code}<p>{t('phone.kyce.instructions')}</p>
 		<input aria-label={t('phone.kyce.link')} readonly value={code} /><button
 			onclick={() => {
@@ -160,7 +175,8 @@
 </section>
 
 <style>
-	.phones {
+	.phones,
+	.phones form {
 		display: grid;
 		gap: 0.65rem;
 		max-width: 42rem;

@@ -44,6 +44,16 @@ md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 	return linkOpen(tokens, idx, options, env, self);
 };
 
+// A picture is loaded as soon as the answer shows, and its address tells the
+// other side what stands in it; text from outside could make Kyce put what it
+// read there. It stays a link with its name (as in lib/notes/markdown.ts).
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
+	const token = tokens[idx];
+	const src = token.attrGet('src') ?? '';
+	const alt = self.renderInlineAsText(token.children ?? [], options, env);
+	return `<a href="${escape(src)}" target="_blank" rel="noopener noreferrer">${escape(alt || src)}</a>`;
+};
+
 /** The answer as HTML ('' for no text). */
 export function renderAnswer(text: string | undefined | null): string {
 	if (!text) return '';

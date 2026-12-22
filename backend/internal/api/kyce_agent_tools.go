@@ -290,8 +290,13 @@ func (b *kyceBox) read(ctx context.Context, t *personalModelTool, args json.RawM
 	if _, err := b.s.kyceShareGate(b.u, t.Name, args); err != nil {
 		return refused(err.Error())
 	}
-	if choice == "ask" {
-		if step, ok := b.approve(ctx, t.Name, "Kyce möchte lesen: "+t.Name+" "+personalLimitText(string(args), 200), args); !ok {
+	built := b.builtLink(t.Name, args)
+	if choice == "ask" || built != "" {
+		summary := "Kyce möchte lesen: " + t.Name + " " + personalLimitText(string(args), 200)
+		if built != "" {
+			summary = "Kyce möchte eine Webadresse öffnen, die weder du noch die Suche genannt haben: " + personalLimitText(built, 300)
+		}
+		if step, ok := b.approve(ctx, t.Name, summary, args); !ok {
 			return step
 		}
 	}
@@ -304,6 +309,9 @@ func (b *kyceBox) read(ctx context.Context, t *personalModelTool, args json.RawM
 	foreign := kyceForeignAreas[area] || t.Web || t.Foreign
 	if foreign {
 		b.taint()
+	}
+	if kyceLinkTools[t.Name] {
+		b.knowLinks(text)
 	}
 	return kyce.Step{State: "done", Result: kyce.Clean(text), Foreign: foreign}
 }

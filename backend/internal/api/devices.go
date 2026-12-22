@@ -194,6 +194,7 @@ func (s *Server) devicesRevokeAll(name string) {
 	s.devices.RevokeAll(name)
 	s.profileLinks.Forget(name)
 	s.appsRevokeAll(name)
+	s.kycePhonesRevokeAll(name)
 }
 
 // devicesRebind keeps the devices of an account whose second factor the
