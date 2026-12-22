@@ -440,6 +440,9 @@ func (m *Manager) mountWith(ctx context.Context, volume VolumeConfig, degraded b
 	if err != nil {
 		return err
 	}
+	if volume.Filesystem == "btrfs" && degraded {
+		m.commitDegraded(ctx, volume.Name)
+	}
 	if target != nil {
 		m.restartReplace(ctx, target)
 	}

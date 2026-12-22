@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -94,7 +95,12 @@ func TestUnclearTargetIsNotCleared(t *testing.T) {
 		"others do not mount": func(_ *Manager, r *layoutRunner) {
 			r.probeFails = true
 		},
-		"unreadable member": func(_ *Manager, r *layoutRunner) { r.devices = append(r.devices, btrfsMember("sdc")) },
+		"unreadable member":      func(_ *Manager, r *layoutRunner) { r.devices = append(r.devices, btrfsMember("sdc")) },
+		"good member unreadable": func(_ *Manager, r *layoutRunner) { delete(r.generations, "/dev/sda1") },
+		"two up to date": func(_ *Manager, r *layoutRunner) {
+			r.devices = append(r.devices, btrfsMember("sdc"))
+			r.generations["/dev/sdb1"], r.generations["/dev/sdc1"], r.sameID["/dev/sdc1"] = 15, 15, -1
+		},
 		"other file system": func(_ *Manager, r *layoutRunner) { r.fsid = "other" },
 		"two targets": func(_ *Manager, r *layoutRunner) {
 			r.devices = append(r.devices, btrfsMember("sdc"))
@@ -123,5 +129,76 @@ func TestUnclearTargetIsNotCleared(t *testing.T) {
 		if !ran(runner, "subvolid=5,degraded UUID=fs ") {
 			t.Fatal(what, "not mounted without the disk")
 		}
+	}
+}
+
+// Without it a crash before the first commit makes the missing disk look up
+// to date: the mount leaves the generation as it is.
+func TestDegradedMountCommitsAtOnce(t *testing.T) {
+	m, runner, now, _ := targetManager(t, 15, 15)
+	runner.devices = runner.devices[:1]
+	m.mountAll(context.Background())
+	*now = now.Add(btrfsGrace)
+	m.mountAll(context.Background())
+	if !ran(runner, ",degraded UUID=fs ") || !ran(runner, "filesystem sync "+m.MountPoint("tank")) {
+		t.Fatal(runner.commands, runner.btrfs)
+	}
+	m, runner, _, _ = targetManager(t, 15, 15)
+	runner.sameID, runner.btrfsShow, runner.replace = nil, showComplete, ""
+	m.mountAll(context.Background())
+	if !ran(runner, "UUID=fs ") || ran(runner, "filesystem sync") {
+		t.Fatal("a complete volume is left alone:", runner.commands, runner.btrfs)
+	}
+}
+
+// cryptTarget answers for the superblocks inside LUKS containers.
+type cryptTarget struct {
+	*layoutRunner
+	config func() []string
+	// atClear is what the configuration named when the target was cleared.
+	atClear []string
+}
+
+func (r *cryptTarget) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
+	command := name + " " + strings.Join(args, " ")
+	switch {
+	case strings.HasSuffix(command, "dump-super /dev/dm-sda1"):
+		return "fsid\t\t" + testBtrfsUUID + "\ngeneration\t\t15\ndev_item.devid\t\t1\n", nil
+	case strings.HasSuffix(command, "dump-super /dev/dm-sdb1"):
+		return "fsid\t\t" + testBtrfsUUID + "\ngeneration\t\t14\ndev_item.devid\t\t0\n", nil
+	case strings.HasPrefix(command, "wipefs"):
+		r.atClear = r.config()
+	}
+	return r.layoutRunner.Run(ctx, stdin, name, args...)
+}
+
+// If this ends right after clearing, the empty container must not stay a
+// member: it could be neither used nor added again.
+func TestStaleTargetInLUKS(t *testing.T) {
+	m, layout, _, _ := targetManager(t, 15, 14)
+	m.mapperDir = t.TempDir()
+	var devices []blockDevice
+	for name, uuid := range map[string]string{"sda": "aaaaaaaa-1111", "sdb": "bbbbbbbb-2222"} {
+		part := luksPart(name+"1", uuid, true)
+		mapper := m.mapperPath("titanos-crypt-tank-" + uuid[:8])
+		if err := os.WriteFile(mapper, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		part.Children[0].Name = mapper
+		devices = append(devices, tdisk(name, name, part))
+	}
+	layout.devices = devices
+	layout.btrfsShow = strings.ReplaceAll(showWithout2, "/dev/sda1", "/dev/dm-sda1")
+	m.volumes[0].FilesystemUUID = testBtrfsUUID
+	m.volumes[0].Encryption = &EncryptionConfig{UUIDs: []string{"aaaaaaaa-1111", "bbbbbbbb-2222"}}
+	members := func() []string { v, _ := m.find("tank"); return v.Encryption.UUIDs }
+	runner := &cryptTarget{layoutRunner: layout, config: members}
+	m.runner = runner
+	m.mountAll(context.Background())
+	if len(layout.wiped()) != 1 || !ran(layout, "wipefs --all --force /dev/dm-sdb1") || strings.Join(runner.atClear, ",") != "aaaaaaaa-1111" {
+		t.Fatal(layout.wiped(), runner.atClear)
+	}
+	if !ran(layout, "replace start -B 2 "+m.mapperPath("titanos-crypt-tank-bbbbbbbb")) || len(members()) != 2 {
+		t.Fatal(layout.btrfs, members())
 	}
 }

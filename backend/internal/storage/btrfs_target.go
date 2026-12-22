@@ -70,8 +70,9 @@ type staleTarget struct {
 	id     string
 	part   blockDevice
 	source string
-	// before is the volume without the LUKS container of the new disk.
-	before VolumeConfig
+	// before is the volume without the LUKS container of the new disk, with
+	// the one that has it.
+	before, with VolumeConfig
 }
 
 // clearStaleTarget clears, right before a mount, the target of an unfinished
@@ -83,7 +84,7 @@ func (m *Manager) clearStaleTarget(ctx context.Context, volume VolumeConfig) (*s
 	}
 	devices, err := m.blockDevices(ctx)
 	if err != nil {
-		return nil, nil // noteOutdated says so
+		return nil, err // unknown whether there is a target: the next round looks again
 	}
 	supers, complete := m.btrfsSupers(ctx, volume, devices)
 	var targets, others []btrfsSuper
@@ -96,22 +97,38 @@ func (m *Manager) clearStaleTarget(ctx context.Context, volume VolumeConfig) (*s
 		others = append(others, s)
 		newest = max(newest, s.generation)
 	}
-	if !slices.ContainsFunc(targets, func(s btrfsSuper) bool { return s.generation < newest }) {
-		return nil, nil // none, or it was there all the time: the kernel goes on
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	clear := complete && len(targets) == 1 && len(others) > 0
+	if clear && targets[0].generation >= newest {
+		return nil, nil // it was there all the time: the kernel goes on
 	}
 	if last, tried := m.targetTried[volume.Name]; tried && m.now().Sub(last) < targetRetry {
 		return nil, ErrStaleTarget
 	}
 	target := targets[0]
-	slog.Warn("the new disk of a Btrfs volume missed writes before it was complete", "name", volume.Name, "disk", diskLabel(devices, target.part), "generation", target.generation, "newest", newest)
-	id := ""
+	slog.Warn("the new disk of a Btrfs volume may have missed writes before it was complete", "name", volume.Name, "disk", diskLabel(devices, target.part), "generation", target.generation, "newest", newest)
+	id, before := "", volume.clone()
 	switch {
-	case len(targets) > 1 || !complete:
+	case !clear:
 		err = errors.New("not all members are clear")
 	case !strings.EqualFold(target.fsid, volume.FilesystemUUID):
 		err = errors.New("the superblock names another file system")
 	default:
 		id, err = m.withoutTarget(ctx, target, others)
+	}
+	if err == nil && volume.Encryption != nil {
+		// Named in the configuration, but without Btrfs in it, the container
+		// could be neither used nor added again if this ends in the middle.
+		before.Encryption.UUIDs = slices.DeleteFunc(before.Encryption.UUIDs, func(uuid string) bool {
+			return m.mapperPath(cryptName(volume, uuid)) == target.part.Name
+		})
+		if len(before.Encryption.UUIDs) != len(volume.Encryption.UUIDs)-1 {
+			err = errors.New("the LUKS container of the new disk is not known")
+		} else {
+			err = m.updateVolume(volume.Name, func(v *VolumeConfig) { v.Encryption = before.clone().Encryption })
+		}
 	}
 	if err == nil {
 		err = m.clearMember(ctx, target.part)
@@ -121,13 +138,7 @@ func (m *Manager) clearStaleTarget(ctx context.Context, volume VolumeConfig) (*s
 	}
 	delete(m.targetTried, volume.Name)
 	slog.Warn("the outdated copy on the new disk was cleared, its rebuild starts anew", "name", volume.Name, "disk", diskLabel(devices, target.part), "devid", id)
-	cleared := &staleTarget{id: id, part: target.part, source: others[0].part.KName, before: volume.clone()}
-	if volume.Encryption != nil {
-		cleared.before.Encryption.UUIDs = slices.DeleteFunc(cleared.before.Encryption.UUIDs, func(uuid string) bool {
-			return m.mapperPath(cryptName(volume, uuid)) == target.part.Name
-		})
-	}
-	return cleared, nil
+	return &staleTarget{id: id, part: target.part, source: others[0].part.KName, before: before, with: volume.clone()}, nil
 }
 
 // withoutTarget proves that a target can be done without: the other members
@@ -241,10 +252,35 @@ func (m *Manager) targetUnclear(name string, err error) error {
 // restartReplace rebuilds the cleared disk anew, right after the mount.
 func (m *Manager) restartReplace(ctx context.Context, target *staleTarget) {
 	name := target.before.Name
+	if target.with.Encryption != nil {
+		if err := m.updateVolume(name, func(v *VolumeConfig) { v.Encryption = target.with.clone().Encryption }); err != nil {
+			m.replaceFailed(name, err)
+			return
+		}
+	}
 	if err := m.startReplace(ctx, target.before, target.id, target.part.Name, m.MountPoint(name)); err != nil {
 		m.forgetNewMember(ctx, target.before)
 		m.replaceFailed(name, err)
 		return
 	}
 	m.setBtrfsProgress(name, VolumeRebuilding)
+}
+
+// commitDegraded makes the disks in use newer than a missing one, right
+// after a mount without it. The mount itself commits nothing, and VM disks
+// are overwritten in place: after a crash before the first commit a disk
+// that missed writes would look up to date (seen on a real volume).
+func (m *Manager) commitDegraded(ctx context.Context, name string) {
+	point := m.MountPoint(name)
+	info, err := os.Stat(point)
+	if err == nil {
+		// Only a change opens a transaction; this one changes the ctime.
+		err = os.Chtimes(point, time.Time{}, info.ModTime())
+	}
+	if err == nil {
+		_, err = m.runner.Run(ctx, "", "btrfs", "filesystem", "sync", point)
+	}
+	if err != nil {
+		slog.Error("nothing committed after mounting a Btrfs volume without a disk; after a crash that disk could count as up to date", "name", name, "err", err)
+	}
 }

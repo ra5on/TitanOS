@@ -235,6 +235,13 @@ bleibt aus und die Meldung `volume_target_unclear` rät, die neue Platte
 herauszunehmen. Bricht der Start genau nach dem Leeren ab, bleibt das Volume
 eingeschränkt, bis die neue Platte noch einmal hinzugefügt wird.
 
+Damit die Generationen etwas sagen, macht titand nach jedem eingeschränkten
+Einbinden sofort einen Commit (`commitDegraded`). Das Einbinden selbst schreibt
+keinen, und VM-Platten werden an Ort und Stelle überschrieben: Nach einem Absturz
+vor dem ersten Commit sähe die fehlende Platte sonst aktuell aus (ebenfalls in der
+Wegwerf-VM belegt). Offen bleibt der Fall, dass eine Platte im Betrieb ausfällt und
+das NAS vor dem nächsten Commit (höchstens etwa 30 Sekunden) abstürzt.
+
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 
