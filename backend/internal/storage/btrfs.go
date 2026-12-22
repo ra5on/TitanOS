@@ -2,9 +2,11 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -433,16 +435,46 @@ func (m *Manager) replaceMissingBtrfs(ctx context.Context, volume VolumeConfig, 
 	return err
 }
 
+// scrubStartWait is how long starting a check waits for it to fail
+// (replaced in tests).
+var scrubStartWait = 2 * time.Second
+
+// startScrub starts a scrub and returns while it runs. Without -B btrfs
+// leaves a child behind that keeps its output open, so the runner would wait
+// for the end anyway, with the storage actions held.
+func (m *Manager) startScrub(ctx context.Context, name string) error {
+	ended := make(chan error, 1)
+	go func() {
+		_, err := m.runner.Run(ctx, "", "btrfs", "scrub", "start", "-B", m.MountPoint(name))
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 3 {
+			err = nil // it ran and found errors it could not correct: in the status
+		}
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(scrubStartWait):
+	}
+	go func() {
+		if err := <-ended; err != nil {
+			slog.Warn("check of a Btrfs volume ended early", "name", name, "err", err)
+		}
+	}()
+	return nil
+}
+
 func (m *Manager) checkBtrfs(ctx context.Context, volume VolumeConfig, start bool) error {
 	if !m.readMounts()[m.MountPoint(volume.Name)] {
 		return ErrNotPossible
 	}
-	action := "cancel"
-	if start {
-		action = "start"
+	if !start {
+		_, err := m.runner.Run(ctx, "", "btrfs", "scrub", "cancel", m.MountPoint(volume.Name))
+		return err
 	}
-	_, err := m.runner.Run(ctx, "", "btrfs", "scrub", action, m.MountPoint(volume.Name))
-	if err == nil && start {
+	err := m.startScrub(ctx, volume.Name)
+	if err == nil {
 		m.setBtrfsProgress(volume.Name, VolumeChecking)
 	}
 	return err

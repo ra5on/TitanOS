@@ -106,6 +106,8 @@ type layoutRunner struct {
 	df      string // answer to filesystem df
 	dfs     int    // how often it was asked for
 	scrub   string // answer to scrub status
+	// scrubEnds, when set, is what a scrub waits for before it returns.
+	scrubEnds chan error
 	// generations by partition, for the superblocks; devid is the order.
 	generations map[string]int
 	removed     chan struct{}
@@ -138,6 +140,9 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			return r.btrfsShow, nil
 		}
 		r.btrfs = append(r.btrfs, command)
+		if strings.HasPrefix(command, "scrub start") && r.scrubEnds != nil {
+			return "", <-r.scrubEnds
+		}
 		if strings.HasPrefix(command, "device remove") && r.removed != nil {
 			<-r.removed
 			// Btrfs clears its signature on the device it gave up.
@@ -381,5 +386,34 @@ func TestRemovedBtrfsDiskIsFoundAgainByItsPartition(t *testing.T) {
 	}
 	if !strings.Contains(all, "wipefs --all --force /dev/sdd1\n") {
 		t.Fatal("the removed disk was not wiped under its new name:", runner.commands)
+	}
+}
+
+// btrfs scrub start leaves a child that keeps the output open: waiting for
+// it held every storage action, also mounting, for hours.
+func TestBtrfsCheckDoesNotHoldStorageActions(t *testing.T) {
+	ctx := context.Background()
+	defer func(d time.Duration) { scrubStartWait = d }(scrubStartWait)
+	scrubStartWait = time.Second
+	m, runner := layoutManager(t, btrfsMember("sda"), btrfsMember("sdb"))
+	runner.scrubEnds = make(chan error, 1)
+	runner.scrubEnds <- errors.New("already running")
+	if err := m.Check(ctx, "tank", true); err == nil {
+		t.Fatal("a check that did not start was reported as started")
+	}
+	scrubStartWait = 10 * time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- m.Check(ctx, "tank", true) }()
+	defer close(runner.scrubEnds)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("starting a check waits for its end")
+	}
+	if m.ActionsRunning() || tankState(t, m).State != VolumeChecking {
+		t.Fatalf("actions held %v, %+v", m.ActionsRunning(), tankState(t, m))
 	}
 }
