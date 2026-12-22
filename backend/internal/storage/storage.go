@@ -345,6 +345,12 @@ type Manager struct {
 	btrfsRemoving map[string]string
 	// OnReshaped is told when taking a disk out of a Btrfs volume ended.
 	OnReshaped func(volume string, err error)
+	// OnReplaceFailed is told when rebuilding a missing Btrfs disk on a new
+	// one failed after it had started; err is ErrReplaceNoSpace if that is why.
+	OnReplaceFailed func(volume string, err error)
+	// btrfsReplacing are the volumes whose rebuild was started here and will
+	// say itself how it ends (protected by actions).
+	btrfsReplacing map[string]bool
 	// btrfsScrubs are the checks that renew outdated copies (protected by
 	// actions), outdatedNews what onOutdated is still to be told (volume,
 	// what; protected by actions).

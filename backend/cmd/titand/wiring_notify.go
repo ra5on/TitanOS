@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -253,6 +254,13 @@ func (w *titand) wireNotifications() error {
 			return
 		}
 		w.notifier.Notify(notify.Info, "volume_disk_removed", volume)
+	}
+	w.volumes.OnReplaceFailed = func(volume string, err error) {
+		if errors.Is(err, storage.ErrReplaceNoSpace) {
+			w.notifier.Notify(notify.Error, "volume_replace_no_space", volume)
+			return
+		}
+		w.notifier.Notify(notify.Error, "volume_replace_failed", volume)
 	}
 	w.volumes.OnTestInterrupted = func(test storage.DiskTest) {
 		disk := test.Disk

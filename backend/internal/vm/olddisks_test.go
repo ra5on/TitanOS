@@ -100,7 +100,10 @@ func TestOldDisksAreNotStartedBySchedule(t *testing.T) {
 	at := func(h, min int) time.Time { return time.Date(2026, 11, 2, h, min, 5, 0, loc) }
 	events := scheduledVM(t, m, oldMounted, at(6, 50))
 	notify := m.Notify
-	m.Notify = func(severity, kind, subject string) { *told = append(*told, kind+" "+subject); notify(severity, kind, subject) }
+	m.Notify = func(severity, kind, subject string) {
+		*told = append(*told, kind+" "+subject)
+		notify(severity, kind, subject)
+	}
 	m.tick(t, oldMounted, at(7, 0))
 	m.tick(t, oldMounted, at(7, 5))
 	m.tellNotStarted()

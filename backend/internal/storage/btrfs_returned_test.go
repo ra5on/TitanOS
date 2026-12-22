@@ -56,7 +56,6 @@ func TestReturnedDiskStaysKnownAfterTheCheck(t *testing.T) {
 	m, runner, now, told := returned(t, 40, 30)
 	comeBack(t, m, runner, now, 2)
 	m = reloaded(t, m)
-	told2 := hearOutdated(m)
 	list := tankState(t, m).Returned
 	if len(list) != 1 || list[0].ID != "2" || list[0].Model != "M" || list[0].Serial != "SDB" || list[0].Checked != nil || !m.MayHoldOldVMs("tank") {
 		t.Fatalf("%+v", list)
@@ -74,7 +73,7 @@ func TestReturnedDiskStaysKnownAfterTheCheck(t *testing.T) {
 	if list := tankState(t, m).Returned; len(list) != 1 || list[0].Checked == nil || m.MayHoldOldVMs("tank") {
 		t.Fatalf("a confirmed disk is remembered, but holds nothing: %+v", list)
 	}
-	told2 = hearOutdated(m)
+	told2 := hearOutdated(m)
 	// Now the other one: both hold parts of the newest state.
 	comeBack(t, m, runner, now, 1)
 	list = tankState(t, m).Returned

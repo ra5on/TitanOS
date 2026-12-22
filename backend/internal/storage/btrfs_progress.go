@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -25,6 +26,8 @@ type btrfsProgress struct {
 	// scrubbed is when the last scrub began ("Scrub started"), if that one
 	// has reached its end; empty when it was stopped, still runs or never ran.
 	scrubbed string
+	// canceled is set when the last replacement did not reach its end.
+	canceled bool
 }
 
 // btrfsUnused counts the disks a mounted file system knows but does not
@@ -51,6 +54,7 @@ var btrfsPercent = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)% done`)
 var btrfsRunning = regexp.MustCompile(`(?mi)^status:\s*running`)
 var btrfsFinished = regexp.MustCompile(`(?mi)^status:\s*finished`)
 var btrfsScrubStart = regexp.MustCompile(`(?mi)^scrub started:\s*(\S.*?)\s*$`)
+var btrfsCanceled = regexp.MustCompile(`(?m)^Started on .*, canceled on `)
 var btrfsErrors = regexp.MustCompile(`uncorrectable_errors:\s*(\d+)`)
 
 func parseBtrfsProgress(scrub, replace string) btrfsProgress {
@@ -65,6 +69,7 @@ func parseBtrfsProgress(scrub, replace string) btrfsProgress {
 		result.State = VolumeChecking
 		result.Sync = &Sync{RemainingSeconds: -1}
 	}
+	result.canceled = btrfsCanceled.MatchString(replace)
 	if match := btrfsPercent.FindStringSubmatch(replace); match != nil {
 		percent, _ := strconv.ParseFloat(match[1], 64)
 		result.State = VolumeRebuilding
@@ -155,6 +160,10 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		// previously busy mirror as idle.
 		if state.State == "" && (scrubErr != nil && previous.State == VolumeChecking || replaceErr != nil && previous.State == VolumeRebuilding || balanceErr != nil && previous.State == VolumeReshaping) {
 			state = previous
+		}
+		if previous.State == VolumeRebuilding && state.State == "" && state.canceled && !m.btrfsReplacing[volume.Name] {
+			// Taken up again by the kernel after a restart: nobody waits for it.
+			m.replaceFailed(volume.Name, errors.New("canceled by Btrfs, see the kernel log"))
 		}
 		state.Mixed, state.profiled = previous.Mixed, previous.profiled
 		switch layout := btrfsLayouts[btrfsProfile(volume)]; {

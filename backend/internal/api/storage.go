@@ -38,6 +38,7 @@ var storageErrors = []struct {
 	{storage.ErrCacheConfigured, http.StatusConflict, "volume_cache_configured"},
 	{storage.ErrCacheRestart, http.StatusConflict, "volume_cache_restart"},
 	{storage.ErrNotPossible, http.StatusConflict, "not_possible"},
+	{storage.ErrReplaceNoSpace, http.StatusConflict, "replace_no_space"},
 	{storage.ErrOutdatedCopies, http.StatusConflict, "outdated_copies"},
 	{storage.ErrReturnedChanged, http.StatusConflict, "returned_changed"},
 	{storage.ErrReadOnly, http.StatusConflict, "read_only"},

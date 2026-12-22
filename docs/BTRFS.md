@@ -210,6 +210,11 @@ durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
 - Das Ersetzen braucht auf den übrigen Platten Platz für neue Blockgruppen. Sind
   sie fast ganz zugeteilt (`btrfs filesystem show`, `used`), bricht es mit
   „no space“ ab, das Volume bleibt „Eingeschränkt“; die Daten bleiben erhalten.
+  titand nennt den Grund, sofort im Dialog (`replace_no_space`) oder später als
+  Meldung (`volume_replace_no_space`, sonst `volume_replace_failed`); dafür läuft
+  `btrfs replace start` mit `-B` im Hintergrund, denn der Status sagt nur
+  „canceled“. Setzt der Kernel einen Ersatz nach einem Neustart selbst fort und
+  der scheitert, steht der Grund nur im Kernelprotokoll.
 
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.

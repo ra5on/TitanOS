@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -100,6 +101,7 @@ func TestBtrfsCreateProfiles(t *testing.T) {
 // layoutRunner records the btrfs commands too and answers usage/balance.
 type layoutRunner struct {
 	*treeRunner
+	mu      sync.Mutex // scrub and replace run beside the test
 	btrfs   []string
 	usage   string
 	balance string
@@ -107,12 +109,20 @@ type layoutRunner struct {
 	dfs     int    // how often it was asked for
 	scrub   string // answer to scrub status
 	// scrubEnds, when set, is what a scrub waits for before it returns.
-	scrubEnds chan error
+	scrubEnds   chan error
+	replaceEnds chan error // the same for a replacement
+	replace     string     // answer to replace status
 	// generations by partition, for the superblocks; devid is the order.
 	generations map[string]int
 	sameID      map[string]int // partitions with another devid
 	showErr     error
 	removed     chan struct{}
+}
+
+func (r *layoutRunner) note(command string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.btrfs = append(r.btrfs, command)
 }
 
 func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
@@ -123,8 +133,10 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			return r.usage, nil
 		case strings.HasPrefix(command, "balance status"):
 			return r.balance, nil
+		case strings.HasPrefix(command, "replace status"):
+			return r.replace, nil
 		case strings.HasPrefix(command, "scrub status"):
-			r.btrfs = append(r.btrfs, command)
+			r.note(command)
 			return r.scrub, nil
 		case strings.HasPrefix(command, "inspect-internal dump-super"):
 			for i, d := range r.devices {
@@ -144,9 +156,12 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 		case strings.HasPrefix(command, "filesystem show"):
 			return r.btrfsShow, r.showErr
 		}
-		r.btrfs = append(r.btrfs, command)
+		r.note(command)
 		if strings.HasPrefix(command, "scrub start") && r.scrubEnds != nil {
 			return "", <-r.scrubEnds
+		}
+		if strings.HasPrefix(command, "replace start") && r.replaceEnds != nil {
+			return "", <-r.replaceEnds
 		}
 		if strings.HasPrefix(command, "device remove") && r.removed != nil {
 			<-r.removed
@@ -224,7 +239,7 @@ func TestAddDiskReplacesMissingBtrfsMember(t *testing.T) {
 	if err := m.AddDisk(ctx, "tank", "sdc", true, idOf(m, "sdc")); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(runner.btrfs, "\n"); !strings.Contains(got, "replace start 2 /dev/sdc1") || strings.Contains(got, "device add") {
+	if got := strings.Join(runner.btrfs, "\n"); !strings.Contains(got, "replace start -B 2 /dev/sdc1") || strings.Contains(got, "device add") {
 		t.Fatal(got)
 	}
 	if cfg, _ := m.find("tank"); len(cfg.Outdated) != 1 || cfg.Outdated[0] != "1" {

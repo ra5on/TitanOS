@@ -710,6 +710,17 @@ func (m *Manager) undoNewMember(ctx context.Context, volume VolumeConfig, rawPar
 	if volume.Encryption == nil {
 		return
 	}
+	m.forgetNewMember(ctx, volume)
+	_ = m.eraseLUKS(ctx, rawPart)                                       // cleanup, best effort: nothing more can be done if it fails
+	_, _ = m.runner.Run(ctx, "", "wipefs", "--all", "--force", rawPart) // cleanup, best effort: nothing more can be done if it fails
+}
+
+// forgetNewMember puts the LUKS members back as they are in volume. The new
+// disk itself stays as it is: hours later its name can be another disk's.
+func (m *Manager) forgetNewMember(ctx context.Context, volume VolumeConfig) {
+	if volume.Encryption == nil {
+		return
+	}
 	before := slices.Clone(volume.Encryption.UUIDs)
 	if current, ok := m.find(volume.Name); ok && current.Encryption != nil {
 		for _, uuid := range current.Encryption.UUIDs {
@@ -723,8 +734,6 @@ func (m *Manager) undoNewMember(ctx context.Context, volume VolumeConfig, rawPar
 	}); err != nil {
 		slog.Error("LUKS members not put back after a failed step", "name", volume.Name, "err", err)
 	}
-	_ = m.eraseLUKS(ctx, rawPart)                                       // cleanup, best effort: nothing more can be done if it fails
-	_, _ = m.runner.Run(ctx, "", "wipefs", "--all", "--force", rawPart) // cleanup, best effort: nothing more can be done if it fails
 }
 
 // checkNewMemberPassword checks the password before a disk is erased.
