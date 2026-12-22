@@ -139,6 +139,42 @@ test('the draft saves every 30 s only after a change, never twice at once', asyn
 	auto.stop();
 });
 
+test('flush saves again what changed while a save ran, and reports a failure', async () => {
+	let text = 'eins';
+	const saved: string[] = [];
+	const ends: ((err?: Error) => void)[] = [];
+	const save = vi.fn(() => {
+		const at = text;
+		return new Promise<void>((resolve, reject) =>
+			ends.push((err) => {
+				if (err) return reject(err);
+				saved.push(at);
+				resolve();
+			}),
+		);
+	});
+	const auto = createAutosave(save);
+	auto.touch();
+	const first = auto.flush();
+	expect(save).toHaveBeenCalledTimes(1);
+	text = 'zwei';
+	auto.touch();
+	const second = auto.flush();
+	ends[0]();
+	await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+	ends[1]();
+	await Promise.all([first, second]);
+	expect(saved).toEqual(['eins', 'zwei']);
+	expect(auto.dirty()).toBe(false);
+
+	auto.touch();
+	const failing = auto.flush();
+	ends[2](new Error('no NAS'));
+	await expect(failing).rejects.toThrow('no NAS');
+	expect(auto.dirty()).toBe(true);
+	auto.stop();
+});
+
 test('T-Mail shows only with the app release, and a compose window is never taken over', () => {
 	const app = SYSTEM_APPS.find((a) => a.id === 'mail')!;
 	for (const role of ['owner', 'admin', 'user'] as const) {

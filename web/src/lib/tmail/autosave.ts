@@ -7,7 +7,7 @@ export const DRAFT_EVERY_MS = 30_000;
 export type Autosave = {
 	/** Something in the form changed. */
 	touch(): void;
-	/** Saves now if something changed (before closing, say). */
+	/** Saves until no change waits any more (before leaving); rejects when a save fails. */
 	flush(): Promise<void>;
 	/** Whether changes wait for the next save. */
 	dirty(): boolean;
@@ -18,14 +18,15 @@ export function createAutosave(save: () => Promise<void>, every = DRAFT_EVERY_MS
 	let changed = false;
 	let running: Promise<void> | null = null;
 
-	async function run() {
+	function run(): Promise<void> {
 		if (running) return running;
-		if (!changed) return;
+		if (!changed) return Promise.resolve();
 		changed = false;
 		running = save()
-			.catch(() => {
+			.catch((err: unknown) => {
 				// Not saved: the change counts again for the next turn.
 				changed = true;
+				throw err;
 			})
 			.finally(() => {
 				running = null;
@@ -33,12 +34,19 @@ export function createAutosave(save: () => Promise<void>, every = DRAFT_EVERY_MS
 		return running;
 	}
 
-	const timer = setInterval(() => void run(), every);
+	async function flush() {
+		// A save under way misses what changed since it began: save again.
+		if (running) await running.catch(() => {});
+		while (changed) await run();
+	}
+
+	// A failed turn is told by save itself; the next one tries again.
+	const timer = setInterval(() => void run().catch(() => {}), every);
 	return {
 		touch: () => {
 			changed = true;
 		},
-		flush: run,
+		flush,
 		dirty: () => changed,
 		stop: () => clearInterval(timer),
 	};

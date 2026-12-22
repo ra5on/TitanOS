@@ -129,7 +129,11 @@
 	}
 
 	async function saveDraft() {
-		if (!accountId || done) return;
+		if (done) return;
+		if (!accountId) {
+			draftError = t('mail.compose.draftFailed', { reason: t('mail.compose.noAccount') });
+			throw new Error('no mailbox');
+		}
 		const at = edits;
 		draftError = '';
 		const sentFiles = [...files];
@@ -165,16 +169,33 @@
 
 	guardWindowClose(() => (sending ? 'busy' : unsaved && !done ? 'edits' : ''));
 
-	// Leaving the page on the phone (arrow, swipe) keeps what was written as a draft.
+	// Leaving the page on the phone (arrow, swipe) keeps what was written as a
+	// draft. When that fails the page stays and asks.
+	let leaveTo = '';
+	let leaving = $state(false);
+	let askLeave = $state(false);
 	beforeNavigate((nav) => {
-		if (done || !unsaved || nav.willUnload || !nav.to) return;
+		if (done || (!unsaved && !sending) || nav.willUnload || !nav.to) return;
 		nav.cancel();
-		const target = nav.to.url.pathname + nav.to.url.search;
-		void autosave.flush().finally(() => {
-			done = true;
-			void goto(target);
-		});
+		// The answer to a send closes the page or says why it failed.
+		if (sending) return;
+		leaveTo = nav.to.url.pathname + nav.to.url.search;
+		if (!leaving) void leave();
 	});
+	async function leave() {
+		leaving = true;
+		await autosave.flush().catch(() => {}); // draftError says why
+		leaving = false;
+		if (done || sending) return;
+		if (unsaved) askLeave = true;
+		else leaveNow();
+	}
+	function leaveNow() {
+		done = true;
+		askLeave = false;
+		autosave.stop();
+		void goto(leaveTo);
+	}
 
 	function startFrom(msg: Message) {
 		const me = account?.email ?? '';
@@ -521,7 +542,9 @@
 
 		{#if sendError}<p class="notice-error send-error" role="alert">{sendError}</p>{/if}
 		<p class="muted draft" role="status">
-			{#if draftError}<span class="draft-error">{draftError}</span>{:else}{draftNote ||
+			{#if sending}{t('mail.compose.sending')}{:else if leaving}{t(
+					'mail.compose.draftSaving',
+				)}{:else if draftError}<span class="draft-error">{draftError}</span>{:else}{draftNote ||
 					t('mail.compose.draftAuto')}{/if}
 		</p>
 	</form>
@@ -529,6 +552,18 @@
 
 {#if pickingNas}
 	<NasPicker onpick={addNas} onclose={() => (pickingNas = false)} />
+{/if}
+
+{#if askLeave}
+	<Confirm
+		title={t('mail.compose.leaveTitle')}
+		text={t('mail.compose.leaveText')}
+		confirm={t('mail.compose.leaveAnyway')}
+		danger
+		error={draftError}
+		onconfirm={leaveNow}
+		onclose={() => (askLeave = false)}
+	/>
 {/if}
 
 {#if confirmDiscard}
