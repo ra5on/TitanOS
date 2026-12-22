@@ -183,6 +183,9 @@ type Options struct {
 	HomeAssistants *homeassistant.Hub
 	// ConfigBackup saves /config to a volume and restores it on a new stick.
 	ConfigBackup *configbackup.Manager
+	// StickFailing is when the boot stick showed its first error since the
+	// start (zero: none); nil in development mode, where nobody watches it.
+	StickFailing func() time.Time
 	// Diagnose reads the logs and packs bundles for bug reports.
 	Diagnose *diagnose.Manager
 	// SSH switches the SSH access; Certificate holds the certificate of
@@ -257,6 +260,7 @@ type Server struct {
 	appIcon         appIcons
 	dav             davState
 	mcp             mcpState
+	problemSlots    problemSlots
 	// migration is the move from Docker versions to web apps (PLAN 66).
 	migration webappMigration
 	haStore   haStorageState

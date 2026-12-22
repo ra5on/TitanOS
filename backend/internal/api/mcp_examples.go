@@ -40,6 +40,7 @@ var mcpExamples = map[string]string{
 	"speedtest":            `{}`,
 	"stick_backup":         `{"reason":"Vor dem Update sichern"}`,
 	"storage_overview":     `{}`,
+	"system_problems":      `{}`,
 	"system_status":        `{}`,
 	"update_status":        `{}`,
 	"ups_status":           `{}`,

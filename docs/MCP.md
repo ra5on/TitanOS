@@ -76,7 +76,7 @@ Es gibt keine eigene MCP-Werkzeugliste. Die Werkzeuge entstehen bei jedem
 
 - **Fester Werkzeugkatalog** (`catalogTools` in `api/catalog.go`, Werkzeuge in
   `catalog_actions.go`, `catalog_areas.go`, `catalog_files.go`,
-  `catalog_status.go` und `homeassistant*.go`; Typen, Argumentprüfung und
+  `catalog_problems.go`, `catalog_status.go` und `homeassistant*.go`; Typen, Argumentprüfung und
   Handbuch im Paket `backend/internal/toolcatalog`). Lesewerkzeuge liefern
   Daten; Aktionswerkzeuge beschreiben genau einen Aufruf der Web-API, den
   titand in-process mit dem Konto des Tokens ausführt (`inProcessIdentity`,
@@ -103,7 +103,7 @@ Welche Werkzeuge ein Token bekommt, entscheiden seine Bereiche und die
 
 | Bereich | Werkzeuge (Auswahl) | Wer |
 |---|---|---|
-| `system:read` | `docs_search`, `docs_read` (Handbuch); `system_status`, `notifications`, `update_status`, `ups_status`, `storage_overview`, `disk_tests`, `backup_status`, `backup_snapshots`, `backup_files`, `network_status`, `network_diagnostics`, `hardware_status`, `firewall_status`, `accounts_list`, `plugins_list`, `logs_search`, `ha_entities`, `ha_state`, `ha_history`, `ha_capabilities`, `ha_diagnostics`; für Benutzer `nas_info` | alle; die meisten nur Besitzer/Administratoren |
+| `system:read` | `docs_search`, `docs_read` (Handbuch); `system_status`, `system_problems`, `notifications`, `update_status`, `ups_status`, `storage_overview`, `disk_tests`, `backup_status`, `backup_snapshots`, `backup_files`, `network_status`, `network_diagnostics`, `hardware_status`, `firewall_status`, `accounts_list`, `plugins_list`, `logs_search`, `ha_entities`, `ha_state`, `ha_history`, `ha_capabilities`, `ha_diagnostics`; für Benutzer `nas_info` | alle; die meisten nur Besitzer/Administratoren |
 | `system:write` | `volume_create`, `volume_action`, `disk_test`, `share_create`, `share_delete`, `backup_action`, `backup_check`, `backup_restore_files`, `backup_schedule`, `stick_backup`, `firewall_rule_add`, `firewall_rule_remove`, `firewall_unblock`, `account_action`, `plugin_install`, `plugin_switch`, `plugin_update`, `plugin_remove`, `update_action`, `power_action`, `ha_call`, `ha_undo` | nur Besitzer/Administratoren |
 | `files:read` | `files_list`, `file_read`, `document_read`, `files_search`, `file_jobs`, `shares_list`, `my_shares`, `files_read_text` | alle, nur eigene Wurzeln |
 | `files:write` | `file_write`, `document_edit`, `files_move`, `file_copy` und die `files_*`-Routen | alle, nur eigene Wurzeln |
@@ -116,6 +116,42 @@ Dateiwerkzeuge sehen nur die Wurzeln des Kontos, ohne Stick, ohne `.titanos`,
 `.env` und Teildateien. Die Handler prüfen Rolle, Freigaberechte und Wurzeln bei
 jedem Aufruf erneut. Wird ein Konto herabgestuft, gesperrt, gelöscht oder sein
 Passwort geändert, gilt das sofort auch für MCP.
+
+### Was gerade nicht stimmt (`system_problems`, seit 2.07)
+
+Ein Aufruf ohne Argumente, nur für Besitzer und Administratoren mit
+`system:read`. Die Antwort trennt vier Dinge:
+
+| Feld | Inhalt |
+|---|---|
+| `problems` | offene Probleme, schwerste zuerst, höchstens 100 (`omittedProblems` zählt den Rest): `severity` (`error`, `warning`, `info`), `check` (Bereich), `kind` (feste Kennung), `object`, `since`, `meaning`, `detail`, `nextTool` und `manual` (Argumente für `docs_read`) |
+| `checkedAndOK` | geprüft und in Ordnung |
+| `notChecked` | nicht prüfbar, mit Grund. Ein Bereich mit einem solchen Eintrag steht nie in `checkedAndOK` |
+| `notInUse` | ausgeschaltet oder nicht eingerichtet |
+
+Geprüft werden: Volumes, Platten (SMART, Temperatur), regelmäßige
+Volume-Prüfung, übrige Wartung, Boot-Stick und seine Sicherung, Backups,
+Replikation, Docker, Container, App-Installation, VMs, Updates, Freigaben,
+Netzwerk, Firewall, DynDNS, eigene und Let's-Encrypt-Zertifikate, USV, Uhrzeit
+und die Benachrichtigungen der letzten sieben Tage zu Ereignissen ohne eigenen
+Zustand (Lüfter, Arbeitsspeicher, Skripte, zurückgerollte App-Updates). Nicht
+geprüft werden Linux-Container, WireGuard, SSH, Kameras, Home Assistant,
+Cluster, Tailscale/NetBird und Kontingente der Freigaben.
+
+- Das Werkzeug liest nur, was titand schon weiß, und übernimmt dessen Urteil
+  und Schwellen. Es weckt keine Platte, startet keine SMART-Abfrage, schreibt
+  nichts und fragt nichts im Internet ab. SMART-Werte sind deshalb so alt wie
+  der letzte Blick auf die Platte.
+- Alle Prüfungen laufen nebeneinander und haben zusammen vier Sekunden. Eine
+  hängende hält die anderen nicht auf und steht unter `notChecked`.
+- Docker braucht zusätzlich `docker:read`, VMs `vms:read`, Freigaben
+  `files:read`. Fehlt der Bereich, steht das unter `notChecked`.
+- `since` steht nur da, wo titand den Zeitpunkt kennt; bei fehlgeschlagenen
+  Aufträgen ist es der letzte Lauf. Fehler des Sticks, der Freigaben und die
+  Ergebnisse der Replikation kennt titand erst seit seinem Start.
+- Fehlertexte sind gekürzt. Von Adressen bleibt nur der Rechnername, Kennwörter
+  und Schlüssel werden entfernt, Seriennummern und die Ausgabe von
+  App-Installationen fehlen ganz.
 
 ### Kalender, Kontakte, Mail und Notizen (PIM)
 

@@ -80,7 +80,7 @@ var toolAreas = map[string]string{
 	"docs_search": toolcatalog.AreaSystem, "docs_read": toolcatalog.AreaSystem, "files_list": toolcatalog.AreaFiles, "document_read": toolcatalog.AreaFiles, "file_read": toolcatalog.AreaFiles, "file_jobs": toolcatalog.AreaFiles, "files_search": toolcatalog.AreaFiles,
 	"folder_create": toolcatalog.AreaFiles, "file_rename": toolcatalog.AreaFiles, "file_delete": toolcatalog.AreaFiles,
 	"file_write": toolcatalog.AreaFiles, "document_edit": toolcatalog.AreaFiles, "files_move": toolcatalog.AreaFiles, "files_organize": toolcatalog.AreaFiles, "file_copy": toolcatalog.AreaFiles,
-	"system_status": toolcatalog.AreaSystem, "notifications": toolcatalog.AreaSystem, "nas_info": toolcatalog.AreaSystem, "my_shares": toolcatalog.AreaFiles,
+	"system_status": toolcatalog.AreaSystem, "system_problems": toolcatalog.AreaSystem, "notifications": toolcatalog.AreaSystem, "nas_info": toolcatalog.AreaSystem, "my_shares": toolcatalog.AreaFiles,
 	"network_status": toolcatalog.AreaSystem, "hardware_status": toolcatalog.AreaSystem, "logs_search": toolcatalog.AreaSystem, "ups_status": toolcatalog.AreaSystem,
 	"update_status": toolcatalog.AreaUpdates, "update_action": toolcatalog.AreaUpdates, "power_action": toolcatalog.AreaUpdates,
 	"storage_overview": toolcatalog.AreaStorage, "disk_tests": toolcatalog.AreaStorage, "volume_action": toolcatalog.AreaStorage,
@@ -139,6 +139,7 @@ func (s *Server) statusTools(user auth.User) []toolcatalog.Tool {
 		linesArg := map[string]any{"type": "integer", "minimum": 1, "maximum": 200, "description": "How many of the newest lines, 50 if left out."}
 		tools = append(tools,
 			reading("system_status", "Name, version, uptime, CPU load, memory and temperatures of the NAS.", nil, false, noArgs(s.toolSystemStatus)),
+			reading("system_problems", "What is wrong with the NAS right now, in one call; start here when looking for a fault. problems: severity, check, object, since (if known; for a failed job its last run), meaning, detail, nextTool (tool to call next) and manual (arguments for docs_read). checkedAndOK is in order, notChecked could not be judged (never call that in order), notInUse is switched off or not set up. Covers volumes, disks, boot stick, backups, replication, Docker, VMs, updates, shares, network, firewall, dynamic DNS, certificates, UPS, clock and recent notifications. Reads only what TitanOS knows already; wakes no disk.", nil, true, s.toolProblems(user)),
 			reading("notifications", "The latest notifications of the NAS (disk and volume problems, backups, updates …), newest first, kept since the last start.",
 				schema(map[string]any{
 					"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "description": "How many, 20 if left out."},

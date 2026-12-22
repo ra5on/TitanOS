@@ -7546,6 +7546,7 @@
 	"mcp.tool.shares_list": "Shares",
 	"mcp.tool.stick_backup": "Back up the stick now",
 	"mcp.tool.storage_overview": "Volumes and disks with state",
+	"mcp.tool.system_problems": "What is wrong with the NAS right now",
 	"mcp.tool.system_status": "CPU, memory, temperatures",
 	"mcp.tool.update_action": "Check, install or roll back an update",
 	"mcp.tool.update_status": "Version and available update",

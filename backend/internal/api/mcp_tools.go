@@ -39,6 +39,7 @@ import (
 // mcpGerman are German lines for the descriptions of reading tools.
 var mcpGerman = map[string]string{
 	"system_status":    "Name, Version, Laufzeit, CPU-Last, Arbeitsspeicher und Temperaturen des NAS.",
+	"system_problems":  "Was am NAS gerade nicht stimmt, in einem Aufruf: Schwere, Bereich, Objekt, seit wann, Bedeutung und wo es weitergeht; dazu, was in Ordnung ist und was sich nicht prüfen ließ.",
 	"nas_info":         "Name und TitanOS-Version des NAS.",
 	"notifications":    "Die letzten Meldungen des NAS (Platten, Volumes, Sicherungen …), neueste zuerst.",
 	"ups_status":       "Zustand der USV: auf Batterie, Ladung, Restlaufzeit.",
