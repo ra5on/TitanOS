@@ -224,7 +224,7 @@ func (m *Manager) addBtrfsDisk(ctx context.Context, volume VolumeConfig, diskNam
 	if !ok {
 		return ErrInvalidLevel
 	}
-	if profile != btrfsProfile(volume) && (len(volume.Outdated) > 0 || openReturned(volume)) {
+	if profile != btrfsProfile(volume) && holdsOldCopies(volume) {
 		return ErrOutdatedCopies // see RemoveBtrfsDisk
 	}
 	devices, err := m.blockDevices(ctx)
@@ -318,7 +318,7 @@ func (m *Manager) ConvertBtrfs(ctx context.Context, name, profile string) error 
 	if btrfsDiskCount(volume) < layout.minDisks {
 		return ErrTooFewDisks
 	}
-	if len(volume.Outdated) > 0 || openReturned(volume) {
+	if holdsOldCopies(volume) {
 		return ErrOutdatedCopies // see RemoveBtrfsDisk
 	}
 	slog.Info("converting Btrfs volume", "name", name, "from", btrfsProfile(volume), "to", profile)
@@ -349,7 +349,7 @@ func (m *Manager) RemoveBtrfsDisk(ctx context.Context, name, diskName string) er
 	if !m.readMounts()[point] || m.btrfsState(volume.Name).Missing > 0 {
 		return fmt.Errorf("%w: the volume must be complete and mounted", ErrNotPossible)
 	}
-	if len(volume.Outdated) > 0 || openReturned(volume) {
+	if holdsOldCopies(volume) {
 		// Moving the data reads one copy of each block; for files without
 		// checksums that can be the old one, which would then be the only one.
 		return ErrOutdatedCopies

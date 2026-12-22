@@ -165,6 +165,7 @@ func (w *titand) wireApplications() error {
 	// Copies of the VM settings go only to volumes mounted right now.
 	w.machines.Mounted = w.volumes.Mounted
 	w.machines.OldDisks = w.volumes.MayHoldOldVMs
+	w.machines.RebuildAsked = w.volumes.RebuildAsked
 	if err := w.machines.Load(); err != nil {
 		slog.Warn("VMs not readable from /config", "err", err)
 	}

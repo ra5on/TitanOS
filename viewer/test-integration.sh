@@ -24,7 +24,7 @@ WORK=$(mktemp -d)
 NET=fern63-test-net
 KEY=fern63-test-key-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
 FAIL=0
-CONTAINERS="fern63-test-viewer fern63-test-viewer2 fern63-test-gpu fern63-test-web fern63-test-other fern63-test-client fern63-test-keys"
+CONTAINERS="fern63-test-viewer fern63-test-viewer2 fern63-test-gpu fern63-test-web fern63-test-other fern63-test-client fern63-test-keys fern63-test-tiles fern63-test-motion fern63-test-plain"
 
 cleanup() {
 	# shellcheck disable=SC2086
@@ -82,6 +82,7 @@ cat >"$WORK/www/motion.html" <<'EOF'
 const c=document.getElementById('c'),x=c.getContext('2d');let run=true,n=0;
 function f(){c.width=innerWidth;c.height=innerHeight;if(run){for(let i=0;i<400;i++){x.fillStyle='hsl('+((n*7+i*13)%360)+',80%,50%)';x.fillRect(Math.random()*c.width,Math.random()*c.height,120,120)}}else{x.fillStyle='#204060';x.fillRect(0,0,c.width,c.height)}n++;requestAnimationFrame(f)}
 addEventListener('mousedown',()=>{run=false});f();
+try{const ac=new AudioContext();const o=ac.createOscillator();o.frequency.value=440;o.connect(ac.destination);o.start()}catch(e){}
 </script></body></html>
 EOF
 
@@ -307,6 +308,12 @@ client -addr "$(ip_of fern63-test-motion):7300" -key "$KEY" -phase motion >"$WOR
 grep -E '^(PASS|FAIL)' "$WORK/motion.log" | grep -v 'auth' | sed 's/^/[motion] /'
 docker logs fern63-test-motion 2>&1 | grep -E 'tiles:|video:' | head -6 | sed 's/^/[motion] /'
 docker rm -f fern63-test-motion >/dev/null
+
+echo "== a page without https: tiles and plain sound even while the screen moves (2.08)"
+TRANSPORT=video viewer fern63-test-plain -e VIEWER_URL="http://$WEBIP:80/motion.html"
+client -addr "$(ip_of fern63-test-plain):7300" -key "$KEY" -phase plain >"$WORK/plain.log" || FAIL=1
+grep -E '^(PASS|FAIL)' "$WORK/plain.log" | grep -v 'auth' | sed 's/^/[plain] /'
+docker rm -f fern63-test-plain >/dev/null
 
 echo "== keys of a German keyboard arrive as named keys (PLAN 90-3)"
 viewer fern63-test-keys -e VIEWER_URL="http://$WEBIP:80/keys.html"

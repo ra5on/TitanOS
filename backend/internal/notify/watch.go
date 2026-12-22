@@ -15,8 +15,8 @@ import (
 // once when the upper value is passed and again only after the lower one
 // was reached in between.
 const (
-	fullPercent, roomyPercent = 90, 85
-	hotCelsius, coolCelsius   = 55, 50
+	FullPercent, roomyPercent = 90, 85
+	HotCelsius, coolCelsius   = 55, 50
 	// startGrace is how long after the start a volume that is not (yet)
 	// there is not reported as failed or missing: mdadm starts an array
 	// with a missing disk only after its last-resort timer, Btrfs waits a
@@ -147,7 +147,7 @@ func (w *Watcher) Observe(status storage.Status) {
 
 		if volume.Mounted && volume.SizeBytes > 0 {
 			percent := int(volume.UsedBytes * 100 / volume.SizeBytes)
-			if percent >= fullPercent && !w.full[name] {
+			if percent >= FullPercent && !w.full[name] {
 				w.full[name] = true
 				w.notify.Notify(Warning, "volume_full", name)
 			} else if percent < roomyPercent {
@@ -171,7 +171,7 @@ func (w *Watcher) Observe(status storage.Status) {
 			delete(w.unhealthy, key)
 		}
 		w.observeWear(key, label, disk.SmartWarnings, disk.SmartDefects)
-		if disk.Smart.TemperatureC >= hotCelsius && !w.hot[key] {
+		if disk.Smart.TemperatureC >= HotCelsius && !w.hot[key] {
 			w.hot[key] = true
 			w.notify.Notify(Warning, "disk_hot", label)
 		} else if disk.Smart.TemperatureC < coolCelsius {

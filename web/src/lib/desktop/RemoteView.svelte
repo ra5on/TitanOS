@@ -159,12 +159,6 @@
 				{:else if s.phase === 'hostnet'}
 					<h3>{t('viewer.hostnet.title')}</h3>
 					<p>{t('viewer.hostnet.text')}</p>
-				{:else if s.phase === 'unsupported' || s.phase === 'insecure'}
-					<h3>{t('viewer.unsupported.title')}</h3>
-					<p>{t(s.phase === 'insecure' ? 'viewer.insecure.text' : 'viewer.unsupported.text')}</p>
-				{:else if s.phase === 'codec'}
-					<h3>{t('viewer.unsupported.title')}</h3>
-					<p>{t('viewer.codec.text', { codec: s.hello?.codec ?? '' })}</p>
 				{:else}
 					<h3>{t('viewer.ended.title')}</h3>
 					<p>{t(s.endKey)}</p>

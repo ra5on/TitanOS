@@ -20,6 +20,7 @@ FAT-fs (sdb1): Directory bread(block 8192) failed
 	if len(got) != 1 || !strings.Contains(got[0], "sdb") {
 		t.Fatalf("reports: %q", got)
 	}
+	first := now
 	w.Failed(errors.New("input/output error"))
 	if len(got) != 1 {
 		t.Fatal("reported again within the quiet time")
@@ -28,6 +29,9 @@ FAT-fs (sdb1): Directory bread(block 8192) failed
 	w.Failed(errors.New("input/output error"))
 	if len(got) != 2 || !strings.Contains(got[1], "configuration") {
 		t.Fatalf("after the quiet time: %q", got)
+	}
+	if !w.FailingSince().Equal(first) {
+		t.Fatalf("failing since %v, want %v", w.FailingSince(), first)
 	}
 }
 

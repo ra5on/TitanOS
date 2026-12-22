@@ -249,6 +249,60 @@ vor dem ersten Commit sähe die fehlende Platte sonst aktuell aus (ebenfalls in 
 Wegwerf-VM belegt). Offen bleibt der Fall, dass eine Platte im Betrieb ausfällt und
 das NAS vor dem nächsten Commit (höchstens etwa 30 Sekunden) abstürzt.
 
+**Zurückgekehrte Platte an Ort und Stelle neu aufbauen** (seit 2.08,
+`storage/btrfs_rebuild.go`): Btrfs kann eine benutzte Platte nicht durch sich
+selbst ersetzen. Ein Administrator beauftragt es deshalb am Volume („Platte leeren
+und neu aufbauen“, nur im Browser, `POST …/volumes/{name}/returned/rebuild` mit der
+gezeigten Platte, `DELETE` nimmt den Auftrag zurück). Geleert wird erst beim
+nächsten Start des NAS direkt vor dem Einbinden, danach bindet titand das Volume
+ohne sie ein und baut sie mit `btrfs replace` auf derselben Partition neu auf.
+
+Beauftragen lässt es sich nur, wenn alles davon stimmt:
+
+- Das Volume ist gespiegelt, unverschlüsselt, vollständig eingebunden, nichts läuft
+  darauf, keine Kopie fehlt. Verschlüsselte Volumes lehnt titand ab
+  (`rebuild_encrypted`): Dafür ist der Ablauf nicht belegt.
+- Es kam nur **eine** Platte je zurück, auch früher bestätigte zählen
+  (`rebuild_two_disks`).
+- Die Platte ist eindeutig: PARTUUID, Seriennummer (Pflicht, nur einmal vorhanden),
+  Modell, Geräte-ID und UUID des Dateisystems passen, alle Superblöcke sind lesbar.
+- Eine Prüfung seit der Rückkehr, höchstens 35 Tage alt, lief auf allen Platten zu
+  Ende, fand auf den übrigen nichts und ließ nirgends etwas Unlösbares
+  (`rebuild_check_first`). Nach einem Neustart kann ihr Ergebnis weg sein, dann
+  noch einmal prüfen.
+- Die Fehlerzähler (`btrfs device stats`) der übrigen Platten stehen auf 0.
+- Auf jeder übrigen Platte ist genug nicht zugeteilt: 3 × 1 GiB (bei kleinen Platten
+  je ein Zehntel der Größe) + 64 MiB.
+- Alle VMs auf dem Volume sind aus. Bis zum Neustart startet dort keine, auch nicht
+  nach Bestätigung (`vm_rebuild_pending`).
+
+Direkt vor dem Leeren prüft titand das alles noch einmal, statt der Prüfung die
+Fehlerzähler, und zusätzlich, dass die übrigen Platten auf demselben Stand sind und
+allein, nur lesend, einbindbar sind. Passt etwas nicht oder ist der Auftrag älter als
+24 Stunden, wird nichts geleert, der Auftrag endet (`volume_not_rebuilt`) und das
+Volume läuft wie vorher.
+
+Der Stand steht vor jedem Schritt in `volumes.json` (`rebuild.state`):
+
+| Stand | Bedeutung nach einem Absturz |
+|---|---|
+| `asked` | nichts geschehen; beim nächsten Start beginnt es von vorn |
+| `erasing` | Leeren hatte vielleicht begonnen: neu prüfen und leeren. Geht das nicht sicher, bleibt das Volume aus (`volume_rebuild_stuck`), bis jemand den Auftrag zurücknimmt oder die Platte abzieht |
+| `erased` | Platte ist leer: Ist sie eindeutig dieselbe und noch leer, beginnt der Aufbau ohne Wartezeit von selbst. War er schon im Gang, gilt „Unterbrochener Ersatz“; das Volume kommt dann erst nach der Wartezeit von 3 Minuten, weil der Kernel es bis dahin nur eingeschränkt einbinden würde |
+
+Ab `erasing` bindet titand das Volume nie mit der alten Kopie ein, auch nicht, wenn beim
+nächsten Start gerade die andere Platte fehlt. Ist der Aufbau
+fehlerfrei fertig, enden Auftrag und Vermerk (`volume_returned_rebuilt`); mit Lese-
+oder Schreibfehlern bleibt der Vermerk (`volume_rebuild_errors`). Schäden in VMs aus
+der Zeit davor bleiben. Bis zum Ende fehlt eine Kopie: Bei zwei Platten darf die
+andere nicht ausfallen, deshalb vorher ein Backup.
+
+Geprüft am 22.12.2026 in einer VM mit dem Abbild von 2.05 und titand 2.08 (Kernel
+6.12, zwei Platten): Platte im Betrieb abgezogen, weitergeschrieben (auch in eine
+Datei ohne Prüfsummen), Rückkehr, Auftrag, Neustart, Neuaufbau. Danach startete das
+NAS nur mit der neu aufgebauten Platte, alle Prüfsummen stimmten. Nicht geprüft:
+echte Platten und ein Stromausfall während des Neuaufbaus.
+
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 

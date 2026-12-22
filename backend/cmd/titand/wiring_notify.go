@@ -242,6 +242,12 @@ func (w *titand) wireNotifications() error {
 			w.notifier.Notify(notify.Info, "volume_returned_rebuilt", volume)
 		case storage.OutdatedTarget:
 			w.notifier.Notify(notify.Error, "volume_target_unclear", volume)
+		case storage.OutdatedNotRebuilt:
+			w.notifier.Notify(notify.Warning, "volume_not_rebuilt", volume)
+		case storage.OutdatedRebuildStuck:
+			w.notifier.Notify(notify.Error, "volume_rebuild_stuck", volume)
+		case storage.OutdatedRebuildErrors:
+			w.notifier.Notify(notify.Error, "volume_rebuild_errors", volume)
 		case storage.OutdatedRenewed:
 			w.notifier.Notify(notify.Info, "volume_renewed", volume)
 		case storage.OutdatedErrors:

@@ -1,0 +1,21 @@
+# No main service named: the one with the web interface becomes it.
+x-titanos:
+  name: Media
+  icon: https://example.org/media.svg
+  paths:
+    /media: {label: Media, suggest: media}
+    /output: {label: Output, suggest: share}
+  ports:
+    "8096": {webui: true}
+services:
+  helper:
+    image: example/helper
+    environment: [MODE=fast, "PAIR=a=b", UNSET, "TZ="]
+    ports: ["8096:1"]
+  player:
+    image: example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    ports:
+      - {target: 8096, published: "8097", protocol: tcp, mode: ingress}
+      - {target: 1900, published: 1900, protocol: udp}
+    volumes: ["./config:/config", "./media:/media:ro", "./output:/output"]
+    labels: ["titanos.icon=https://example.org/old.svg"]

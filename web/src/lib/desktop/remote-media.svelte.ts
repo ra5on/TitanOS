@@ -12,27 +12,22 @@ import {
 	loadView,
 	MAX_DECODE_QUEUE,
 	CODEC_TILES,
+	lacksOf,
 	parseAudio,
+	parsePCM,
 	parseTile,
 	crispScale,
 	parseVideo,
 	saveView,
+	sizeMessage,
 	type Gpu,
+	type Lacks,
 	type Quality,
 	type Transport,
 	type ImageStatus,
 } from './remote.ts';
 
-export type Phase =
-	| 'connecting'
-	| 'live'
-	| 'image'
-	| 'memory'
-	| 'hostnet'
-	| 'ended'
-	| 'unsupported'
-	| 'insecure'
-	| 'codec';
+export type Phase = 'connecting' | 'live' | 'image' | 'memory' | 'hostnet' | 'ended';
 
 export class RemoteMedia {
 	readonly #app: () => string;
@@ -53,6 +48,8 @@ export class RemoteMedia {
 	image = $state<ImageStatus>();
 	prefs: ReturnType<typeof loadView>;
 	noAudio = $state(false);
+	/** What this browser cannot decode; the NAS then sends tiles and samples. */
+	lacks = $state<Lacks>(lacksOf(globalThis as never));
 	remoteClip = $state('');
 	clipDraft = $state('');
 	clipSent = $state(false);
@@ -136,6 +133,20 @@ export class RemoteMedia {
 	volumeText = $derived.by(() => formatPercent(this.prefs.muted ? 0 : this.prefs.volume * 100));
 	quality = $derived.by<Quality>(() => this.prefs.quality ?? 'auto');
 
+	/** The visible area and what this browser lacks; the NAS follows both. */
+	sendSize = () => {
+		clearTimeout(this.sizeTimer);
+		if (this.box.w > 0 && this.box.h > 0)
+			this.send(
+				sizeMessage(
+					this.box.w,
+					this.box.h,
+					window.devicePixelRatio || 1,
+					$state.snapshot(this.lacks),
+				),
+			);
+	};
+
 	send = (msg: object) => {
 		if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
 	};
@@ -170,6 +181,8 @@ export class RemoteMedia {
 			this.sizeCanvas(width, height);
 			return;
 		}
+		// The agent starts before it knows this browser; its tiles follow.
+		if (this.lacks.tilesOnly) return;
 		this.streamMode = 'video';
 		if (codec !== this.supportedCodec) {
 			const base: VideoDecoderConfig = { codec, optimizeForLatency: true };
@@ -183,8 +196,9 @@ export class RemoteMedia {
 			}
 			if (mine !== this.generation) return;
 			if (!config) {
-				this.phase = 'codec';
-				this.stop();
+				// Some Chromium builds have no H.264.
+				this.lacks = { ...this.lacks, tilesOnly: true };
+				this.sendSize();
 				return;
 			}
 			this.videoConfig = config;
@@ -311,11 +325,7 @@ export class RemoteMedia {
 	// ---- Sound ----
 
 	configureAudio = () => {
-		if (this.audioDecoder) return;
-		if (typeof AudioDecoder !== 'function') {
-			this.noAudio = true;
-			return;
-		}
+		if (this.audioDecoder || this.lacks.pcm) return;
 		try {
 			this.audioDecoder = new AudioDecoder({
 				output: this.play,
@@ -326,7 +336,8 @@ export class RemoteMedia {
 			this.audioDecoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 });
 		} catch {
 			this.audioDecoder = null;
-			this.noAudio = true;
+			this.lacks = { ...this.lacks, pcm: true };
+			this.sendSize();
 		}
 	};
 
@@ -369,27 +380,43 @@ export class RemoteMedia {
 		}
 	};
 
-	// A small jitter buffer: play ~60 ms behind, never further ahead than 250 ms.
+	onPCM = (buf: ArrayBuffer) => {
+		const ctx = this.audioCtx;
+		if (!ctx || ctx.state !== 'running' || this.prefs.muted) return;
+		const sound = parsePCM(buf);
+		if (!sound) return;
+		const buffer = ctx.createBuffer(2, sound.left.length, 48000);
+		buffer.copyToChannel(sound.left, 0);
+		buffer.copyToChannel(sound.right, 1);
+		this.schedule(ctx, buffer);
+	};
+
 	play = (data: AudioData) => {
 		const ctx = this.audioCtx;
-		if (!ctx || !this.gain) return data.close();
+		if (!ctx) return data.close();
 		try {
 			const buffer = ctx.createBuffer(data.numberOfChannels, data.numberOfFrames, data.sampleRate);
 			for (let c = 0; c < data.numberOfChannels; c++)
 				data.copyTo(buffer.getChannelData(c), { planeIndex: c, format: 'f32-planar' });
-			const now = ctx.currentTime;
-			if (this.nextAudio < now + 0.005) this.nextAudio = now + AUDIO_JITTER;
-			if (this.nextAudio > now + AUDIO_MAX_AHEAD) return;
-			const source = ctx.createBufferSource();
-			source.buffer = buffer;
-			source.connect(this.gain);
-			source.start(this.nextAudio);
-			this.nextAudio += buffer.duration;
+			this.schedule(ctx, buffer);
 		} catch {
 			// Skip this packet.
 		} finally {
 			data.close();
 		}
+	};
+
+	// A small jitter buffer: play ~60 ms behind, never further ahead than 250 ms.
+	schedule = (ctx: AudioContext, buffer: AudioBuffer) => {
+		if (!this.gain) return;
+		const now = ctx.currentTime;
+		if (this.nextAudio < now + 0.005) this.nextAudio = now + AUDIO_JITTER;
+		if (this.nextAudio > now + AUDIO_MAX_AHEAD) return;
+		const source = ctx.createBufferSource();
+		source.buffer = buffer;
+		source.connect(this.gain);
+		source.start(this.nextAudio);
+		this.nextAudio += buffer.duration;
 	};
 
 	setVolume = (value: number) => {

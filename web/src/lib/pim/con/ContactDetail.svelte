@@ -36,6 +36,7 @@
 	} from '../contacts.ts';
 	import { birthdayLine, typeLabel } from '../contacts-text.ts';
 	import Avatar from './Avatar.svelte';
+	import { copyText } from '#lib/copy-text.ts';
 
 	type Props = {
 		contact: Contact;
@@ -110,25 +111,7 @@
 	let copied = $state('');
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	async function copy(key: string, text: string) {
-		let ok = false;
-		try {
-			await navigator.clipboard.writeText(text);
-			ok = true;
-		} catch {
-			const area = document.createElement('textarea');
-			area.value = text;
-			area.setAttribute('readonly', '');
-			area.style.position = 'fixed';
-			area.style.opacity = '0';
-			document.body.append(area);
-			area.select();
-			try {
-				ok = document.execCommand('copy');
-			} catch {
-				ok = false;
-			}
-			area.remove();
-		}
+		const ok = await copyText(text);
 		copied = ok ? key : '';
 		clearTimeout(timer);
 		timer = setTimeout(() => (copied = ''), 2000);

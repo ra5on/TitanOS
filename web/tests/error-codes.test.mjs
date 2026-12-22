@@ -40,6 +40,14 @@ const NOT_SHOWN = new Map([
 	['file_protected', 'tool result of the catalog'],
 	['file_read_only', 'tool result of the catalog'],
 	['tool_timeout', 'tool result of the catalog'],
+	// The installation over MCP (apps_install.go); the browser installs with
+	// POST /docker/apps.
+	['app_data_exists', 'tool result of app_install'],
+	['app_fields_invalid', 'tool result of app_install'],
+	['app_not_installable', 'tool result of app_install'],
+	['app_port_in_use', 'tool result of app_install'],
+	['app_source_not_allowed', 'tool result of app_install'],
+	['app_template_changed', 'tool result of app_install'],
 	// Home Assistant asks this endpoint, not a person.
 	['assist_not_allowed', 'Ollama endpoint for Home Assistant Assist'],
 	// The admin node answers another node of the cluster (agentClusterHandler);

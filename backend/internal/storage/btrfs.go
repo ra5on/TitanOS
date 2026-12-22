@@ -138,7 +138,7 @@ func (m *Manager) mountBtrfs(ctx context.Context, volume VolumeConfig, devices [
 		m.btrfsSeen[volume.Name] = now
 	}
 	m.seenMu.Unlock()
-	waited := now.Sub(first) >= btrfsGrace
+	waited := now.Sub(first) >= btrfsGrace || m.rebuildReady(ctx, volume, len(parts))
 	if len(parts) >= btrfsDiskCount(volume) {
 		err := m.mountWith(ctx, volume, false)
 		if err == nil {
@@ -235,6 +235,11 @@ func (m *Manager) btrfsStatus(volume *Volume, status *Status, devices []blockDev
 	}
 	volume.Outdated = len(cfg.Outdated) > 0 && len(volume.Members) >= btrfsDiskCount(cfg) && state.Missing == 0
 	volume.Returned = returnedView(cfg)
+	if cfg.Rebuild != nil {
+		view := *cfg.Rebuild
+		view.PartUUID = ""
+		volume.Rebuild = &view
+	}
 	if state.State != "" {
 		volume.State, volume.Sync = state.State, state.Sync
 	}

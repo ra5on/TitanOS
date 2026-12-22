@@ -134,7 +134,7 @@ func (m *Manager) clearStaleTarget(ctx context.Context, volume VolumeConfig) (*s
 		err = m.clearMember(ctx, target.part)
 	}
 	if err != nil {
-		return nil, m.targetUnclear(volume.Name, err)
+		return nil, m.targetUnclear(volume.Name, OutdatedTarget, err)
 	}
 	delete(m.targetTried, volume.Name)
 	slog.Warn("the outdated copy on the new disk was cleared, its rebuild starts anew", "name", volume.Name, "disk", diskLabel(devices, target.part), "devid", id)
@@ -142,45 +142,56 @@ func (m *Manager) clearStaleTarget(ctx context.Context, volume VolumeConfig) (*s
 }
 
 // withoutTarget proves that a target can be done without: the other members
-// alone mount, read-only and without touching them, and say that a
-// replacement of exactly one missing device has not ended. It returns the ID
-// of that device.
-func (m *Manager) withoutTarget(ctx context.Context, target btrfsSuper, others []btrfsSuper) (id string, err error) {
+// alone mount and say that a replacement of exactly one missing device has
+// not ended. It returns the ID of that device.
+func (m *Manager) withoutTarget(ctx context.Context, target btrfsSuper, others []btrfsSuper) (string, error) {
+	id, look, err := m.probeWithout(ctx, target, others)
+	if err != nil {
+		return "", err
+	}
+	// Mounted read-only the kernel leaves it at "29.3% done".
+	if !btrfsSuspended.MatchString(look.status) && !btrfsPercent.MatchString(look.status) {
+		return "", fmt.Errorf("no unfinished replacement: %s", strings.TrimSpace(look.status))
+	}
+	return id, nil
+}
+
+// probeWithout mounts the other members without one, read-only and without
+// touching them, and returns which single device they miss and what they say.
+func (m *Manager) probeWithout(ctx context.Context, without btrfsSuper, others []btrfsSuper) (id string, look btrfsLook, err error) {
 	point := m.probePoint
 	if point == "" {
 		point = "/run/titanos/btrfs-probe"
 	}
 	if err := os.MkdirAll(point, 0o700); err != nil {
-		return "", err
+		return "", look, err
 	}
 	if m.readMounts()[point] { // titand ended in the middle
 		if _, err := m.runner.Run(ctx, "", "umount", point); err != nil {
-			return "", err
+			return "", look, err
 		}
 	}
-	// An error only says that the kernel did not know it yet; whether the
-	// target is left out is checked below.
-	_, _ = m.runner.Run(ctx, "", "btrfs", "device", "scan", "--forget", target.part.KName)
+	// An error only says that the kernel did not know it yet; whether it is
+	// left out is checked below.
+	_, _ = m.runner.Run(ctx, "", "btrfs", "device", "scan", "--forget", without.part.KName)
 	if _, err := m.runner.Run(ctx, "", "mount", "-t", "btrfs", "-o", "ro,noatime,degraded,rescue=nologreplay", others[0].part.KName, point); err != nil {
-		return "", fmt.Errorf("the other disks do not mount without it: %w", err)
+		return "", look, fmt.Errorf("the other disks do not mount without it: %w", err)
 	}
 	defer func() {
 		if _, e := m.runner.Run(context.WithoutCancel(ctx), "", "umount", point); e != nil && err == nil {
 			err = e
 		}
 	}()
-	show, err := m.runner.Run(ctx, "", "btrfs", "filesystem", "show", "--raw", point)
-	if err != nil {
-		return "", err
+	if look, err = m.lookAt(ctx, point); err != nil {
+		return "", look, err
 	}
-	status, err := m.runner.Run(ctx, "", "btrfs", "replace", "status", "-1", point)
-	if err != nil {
-		return "", err
-	}
-	// Mounted read-only the kernel leaves it at "29.3% done".
-	if !btrfsSuspended.MatchString(status) && !btrfsPercent.MatchString(status) {
-		return "", fmt.Errorf("no unfinished replacement: %s", strings.TrimSpace(status))
-	}
+	id, err = onlyMissing(look.show, others)
+	return id, look, err
+}
+
+// onlyMissing returns the ID of the one device a file system misses, if all
+// others and nothing else are in use.
+func onlyMissing(show string, others []btrfsSuper) (id string, err error) {
 	present := 0
 	for _, match := range btrfsDeviceLine.FindAllStringSubmatch(show, -1) {
 		path := strings.TrimSpace(match[3])
@@ -210,6 +221,10 @@ func (m *Manager) clearMember(ctx context.Context, part blockDevice) error {
 	if _, err := m.runner.Run(ctx, "", "wipefs", "--all", "--force", part.KName); err != nil {
 		return err
 	}
+	// Out of the write cache of the disk too: what is saved next says it is gone.
+	if _, err := m.runner.Run(ctx, "", "sync", part.KName); err != nil {
+		return err
+	}
 	if there, err := m.btrfsMagic(part.KName); err != nil || there {
 		return fmt.Errorf("superblock still on %s: %v", part.KName, err)
 	}
@@ -236,15 +251,15 @@ func (m *Manager) btrfsMagic(device string) (bool, error) {
 }
 
 // targetUnclear keeps a volume unmounted and tells so once.
-func (m *Manager) targetUnclear(name string, err error) error {
+func (m *Manager) targetUnclear(name, what string, err error) error {
 	_, told := m.targetTried[name]
 	if m.targetTried == nil {
 		m.targetTried = map[string]time.Time{}
 	}
 	m.targetTried[name] = m.now()
-	slog.Error("Btrfs volume not mounted: its new disk is out of date and was not cleared", "name", name, "err", err)
+	slog.Error("Btrfs volume not mounted: a disk with an old copy was not cleared", "name", name, "err", err)
 	if !told {
-		m.tellOutdated(name, OutdatedTarget)
+		m.tellOutdated(name, what)
 	}
 	return fmt.Errorf("%w: %v", ErrStaleTarget, err)
 }
@@ -252,6 +267,18 @@ func (m *Manager) targetUnclear(name string, err error) error {
 // restartReplace rebuilds the cleared disk anew, right after the mount.
 func (m *Manager) restartReplace(ctx context.Context, target *staleTarget) {
 	name := target.before.Name
+	if target.id == "" {
+		return
+	}
+	// The mount can have found another disk with this ID.
+	show, err := m.runner.Run(ctx, "", "btrfs", "filesystem", "show", "--raw", m.MountPoint(name))
+	if err == nil && !missingID(show, target.id) {
+		err = fmt.Errorf("device %s is not missing", target.id)
+	}
+	if err != nil {
+		m.replaceFailed(name, err)
+		return
+	}
 	if target.with.Encryption != nil {
 		if err := m.updateVolume(name, func(v *VolumeConfig) { v.Encryption = target.with.clone().Encryption }); err != nil {
 			m.replaceFailed(name, err)
@@ -283,4 +310,10 @@ func (m *Manager) commitDegraded(ctx context.Context, name string) {
 	if err != nil {
 		slog.Error("nothing committed after mounting a Btrfs volume without a disk; after a crash that disk could count as up to date", "name", name, "err", err)
 	}
+}
+
+func missingID(show, id string) bool {
+	return slices.ContainsFunc(btrfsDeviceLine.FindAllStringSubmatch(show, -1), func(match []string) bool {
+		return match[1] == id && strings.Contains(strings.ToLower(match[3]), "missing")
+	})
 }

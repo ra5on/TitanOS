@@ -414,7 +414,10 @@ func (m *Manager) mountWith(ctx context.Context, volume VolumeConfig, degraded b
 	if err != nil {
 		return err
 	}
-	target, err := m.clearStaleTarget(ctx, volume)
+	target, err := m.prepareRebuild(ctx, volume)
+	if err == nil && target == nil {
+		target, err = m.clearStaleTarget(ctx, volume)
+	}
 	if err != nil {
 		return err
 	}

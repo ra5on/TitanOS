@@ -497,6 +497,21 @@ func TestWatcherWarnsOnce(t *testing.T) {
 	}
 }
 
+// CachedMessagesFor never reads the volume and says what is missing.
+func TestCachedMessagesLeaveTheVolumeAlone(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, bellFile), []byte(`[{"kind":"old","time":"2026-12-01T10:00:00Z"},{"kind":"new","time":"2026-12-02T10:00:00Z"}]`), 0o600)
+	m, _ := newManager(t)
+	m.SetPersonalDataDir(func() (string, bool) { return dir, true })
+	if list, complete := m.CachedMessagesFor("alex"); len(list) != 0 || complete {
+		t.Fatalf("before the bell was loaded: %+v %v", list, complete)
+	}
+	m.LoadBell()
+	if list, complete := m.CachedMessagesFor("alex"); !complete || len(list) != 2 || list[0].Kind != "new" {
+		t.Errorf("newest first: %+v %v", list, complete)
+	}
+}
+
 // The bell survives a restart when a volume holds it.
 func TestBellKeptOnTheVolume(t *testing.T) {
 	dir := t.TempDir()

@@ -69,7 +69,11 @@ type mcpState struct {
 }
 
 // mcpCall marks the requests an MCP tool makes to the routes of the API.
-type mcpCall struct{ token string }
+type mcpCall struct {
+	token  string
+	scopes []string
+}
+
 type mcpCallKey struct{}
 
 func (s *Server) mcpSettings() mcpSettings {
@@ -501,7 +505,7 @@ func (s *Server) mcpRun(session *mcpSession, tool mcpTool, args json.RawMessage)
 	defer cancel()
 	rec := &pendingActivity{}
 	ctx = context.WithValue(ctx, activityKey{}, rec)
-	ctx = context.WithValue(ctx, mcpCallKey{}, &mcpCall{token: session.token.Name})
+	ctx = context.WithValue(ctx, mcpCallKey{}, &mcpCall{token: session.token.Name, scopes: session.token.Scopes})
 	out, status, err := tool.run(ctx, session, args)
 	if env.activity != nil {
 		action := rec.action

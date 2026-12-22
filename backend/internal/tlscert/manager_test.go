@@ -55,11 +55,18 @@ func TestCustomCertificate(t *testing.T) {
 		t.Fatalf("at first: %+v", own)
 	}
 
+	if _, ok := m.Custom(); ok {
+		t.Error("TitanOS's own certificate counts as custom")
+	}
+
 	certPEM, keyPEM := issue(t, nil)
 	if err := m.SetCustom(certPEM, keyPEM); err != nil {
 		t.Fatal(err)
 	}
 	info := m.Info()
+	if custom, ok := m.Custom(); !ok || custom.Fingerprint != info.Fingerprint {
+		t.Errorf("Custom: %+v %v", custom, ok)
+	}
 	if info.Kind != KindCustom || info.Issuer != "Home CA" || len(info.Names) != 1 || info.Names[0] != "nas.example.org" || info.Fingerprint == own.Fingerprint {
 		t.Errorf("custom: %+v", info)
 	}
@@ -165,5 +172,20 @@ func TestTailnetCertificateOnlyForItsName(t *testing.T) {
 	m.SetTailnet(nil)
 	if got, _ := m.GetCertificate(&tls.ClientHelloInfo{ServerName: "titan.bleak-locrian.ts.net"}); got == &cert {
 		t.Fatal("certificate kept after removal")
+	}
+}
+
+// Custom is asked by a reading tool: it must not issue and store a
+// certificate as Info does.
+func TestCustomNeverWrites(t *testing.T) {
+	store := config.Open(t.TempDir())
+	m, err := NewManager(store, "nas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := store.Writes()
+	m.Custom()
+	if store.Writes() != before {
+		t.Error("Custom wrote to /config")
 	}
 }

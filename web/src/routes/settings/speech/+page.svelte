@@ -19,6 +19,7 @@
 	import { formatBytes, formatDateTime, formatDecimal } from '#lib/format.ts';
 	import { apiErrorText, i18n, t, type MessageKey } from '#lib/i18n/index.svelte.ts';
 	import { record, toWav16k } from '#lib/speech-audio.ts';
+	import { copyText } from '#lib/copy-text.ts';
 
 	type Role = 'stt' | 'tts';
 	type Engine = 'whisper' | 'piper' | 'phonon';
@@ -248,18 +249,7 @@
 		}
 	}
 	async function copy(text: string) {
-		try {
-			await navigator.clipboard.writeText(text);
-		} catch {
-			const area = document.createElement('textarea');
-			area.value = text;
-			area.style.position = 'fixed';
-			area.style.opacity = '0';
-			document.body.appendChild(area);
-			area.select();
-			document.execCommand('copy');
-			area.remove();
-		}
+		await copyText(text);
 		copied = text;
 		setTimeout(() => copied === text && (copied = ''), 1800);
 	}

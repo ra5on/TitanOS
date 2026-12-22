@@ -459,6 +459,15 @@ const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png` });
     .waitFor({ timeout: 5000 });
   await page.locator(".topbar [data-menu-button]").click();
   await page.locator(".launcher").waitFor();
+  // force below does not wait for the menu to stand still: a drag that starts
+  // while it opens misses the program.
+  await page
+    .locator(".launcher")
+    .evaluate((menu) =>
+      Promise.allSettled(
+        menu.getAnimations({ subtree: true }).map((a) => a.finished),
+      ),
+    );
   await page
     .locator(".launcher .prog", { hasText: "Sicherung" })
     .first()

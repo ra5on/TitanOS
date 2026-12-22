@@ -129,6 +129,10 @@ const (
 	OutdatedErrors  = "errors"  // the check is done, but not all could be corrected
 	OutdatedRebuilt = "rebuilt" // the disk was rebuilt: nothing old is left
 	OutdatedTarget  = "target"  // not mounted: ErrStaleTarget
+	// Of a rebuild in place (btrfs_rebuild.go):
+	OutdatedNotRebuilt    = "not-rebuilt"    // refused right before clearing, nothing changed
+	OutdatedRebuildStuck  = "rebuild-stuck"  // not mounted: the disk could not be cleared
+	OutdatedRebuildErrors = "rebuild-errors" // done, but not everything could be copied
 )
 
 // OnOutdated sets who is told about outdated copies. The first mount can be

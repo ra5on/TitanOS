@@ -134,6 +134,8 @@ type VolumeConfig struct {
 	// rebuilt since; unlike Outdated it stays after the scrub
 	// (btrfs_returned.go).
 	Returned []ReturnedDisk `json:"returned,omitempty"`
+	// Rebuild is the ordered rebuild of a returned disk (btrfs_rebuild.go).
+	Rebuild *DiskRebuild `json:"rebuild,omitempty"`
 }
 
 // Volume is a configured volume with its live state.
@@ -167,6 +169,8 @@ type Volume struct {
 	// disks) can be old; one without Checked keeps VMs from starting by
 	// themselves.
 	Returned []ReturnedDisk `json:"returned,omitempty"`
+	// Rebuild is the ordered rebuild of a returned disk (btrfs_rebuild.go).
+	Rebuild *DiskRebuild `json:"rebuild,omitempty"`
 	// Mismatches is what the last check found: blocks whose copies differ.
 	Mismatches uint64 `json:"mismatches"`
 	// ShareQuotas is one of the Quotas* states.
@@ -412,6 +416,14 @@ func (m *Manager) Load() error {
 	return m.loadDiskSleep()
 }
 
+// Loaded reports whether the volumes were read from /config; until then an
+// empty list says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.loaded
+}
+
 // configured returns a deep copy of the volumes: callers change their copy
 // and save it (updateVolume). Cache and Encryption are pointers; shared,
 // a change would reach RAM even when saving it to /config failed.
@@ -436,6 +448,10 @@ func (v VolumeConfig) clone() VolumeConfig {
 	}
 	v.Outdated = slices.Clone(v.Outdated)
 	v.Returned = slices.Clone(v.Returned)
+	if v.Rebuild != nil {
+		r := *v.Rebuild
+		v.Rebuild = &r
+	}
 	return v
 }
 

@@ -156,6 +156,14 @@ func (m *Manager) Load(ctx context.Context) error {
 	return m.applyLocked(ctx)
 }
 
+// Loaded reports whether the settings were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 func (m *Manager) refreshHome() bool {
 	var own []string
 	if m.HomeNetworks != nil {

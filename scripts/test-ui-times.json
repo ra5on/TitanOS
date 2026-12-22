@@ -24,6 +24,7 @@
   "direct": 28,
   "disk-sleep-times": 46,
   "disk-swap": 8,
+  "returned-disk": 12,
   "dock-clear": 29,
   "docker-146": 394,
   "docker-open-width": 9,

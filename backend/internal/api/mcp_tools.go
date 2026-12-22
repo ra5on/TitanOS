@@ -38,22 +38,25 @@ import (
 
 // mcpGerman are German lines for the descriptions of reading tools.
 var mcpGerman = map[string]string{
-	"system_status":    "Name, Version, Laufzeit, CPU-Last, Arbeitsspeicher und Temperaturen des NAS.",
-	"nas_info":         "Name und TitanOS-Version des NAS.",
-	"notifications":    "Die letzten Meldungen des NAS (Platten, Volumes, Sicherungen …), neueste zuerst.",
-	"ups_status":       "Zustand der USV: auf Batterie, Ladung, Restlaufzeit.",
-	"storage_overview": "Volumes (RAID, Zustand, Größe, Belegung, Wiederaufbau) und Platten (Modell, Rolle, SMART, Temperatur).",
-	"disk_tests":       "Laufende und beendete Plattenprüfungen mit Fortschritt und Ergebnis.",
-	"backup_status":    "Sicherungsaufträge mit Ziel, letztem Lauf, letztem Erfolg, nächstem Lauf und ob einer überfällig ist.",
-	"shares_list":      "Die SMB/NFS-Freigaben mit Volume und Verfügbarkeit.",
-	"my_shares":        "Die Freigaben, die dieses Konto öffnen darf, mit Schreibrecht und freiem Platz.",
-	"files_list":       "Ordner im Dateimanager auflisten; ohne root die Wurzeln, die das Konto öffnen darf.",
-	"file_read":        "Textdatei oder Word-/Excel-/PDF-Dokument mit den Rechten des Kontos lesen.",
-	"file_jobs":        "Kopier- und Verschiebeaufträge dieses Kontos mit Fortschritt.",
-	"docker_list":      "Docker-Container mit ID, Zustand, Image, App, CPU, Speicher, Ports und verfügbaren Image-Updates.",
-	"container_logs":   "Die neuesten Protokollzeilen eines Containers; Adressen, Kontonamen und Geheimnisse ersetzt.",
-	"vm_list":          "Virtuelle Maschinen mit Zustand, vCPUs, Speicher, Last und Adressen.",
-	"lxc_list":         "Systemcontainer (LXC) mit Zustand, Distribution, CPU und Speicher.",
+	"system_status":       "Name, Version, Laufzeit, CPU-Last, Arbeitsspeicher und Temperaturen des NAS.",
+	"system_problems":     "Was am NAS gerade nicht stimmt, in einem Aufruf: Schwere, Bereich, Objekt, seit wann, Bedeutung und wo es weitergeht; dazu, was in Ordnung ist und was sich nicht prüfen ließ.",
+	"nas_info":            "Name und TitanOS-Version des NAS.",
+	"notifications":       "Die letzten Meldungen des NAS (Platten, Volumes, Sicherungen …), neueste zuerst.",
+	"ups_status":          "Zustand der USV: auf Batterie, Ladung, Restlaufzeit.",
+	"storage_overview":    "Volumes (RAID, Zustand, Größe, Belegung, Wiederaufbau) und Platten (Modell, Rolle, SMART, Temperatur).",
+	"disk_tests":          "Laufende und beendete Plattenprüfungen mit Fortschritt und Ergebnis.",
+	"backup_status":       "Sicherungsaufträge mit Ziel, letztem Lauf, letztem Erfolg, nächstem Lauf und ob einer überfällig ist.",
+	"shares_list":         "Die SMB/NFS-Freigaben mit Volume und Verfügbarkeit.",
+	"my_shares":           "Die Freigaben, die dieses Konto öffnen darf, mit Schreibrecht und freiem Platz.",
+	"files_list":          "Ordner im Dateimanager auflisten; ohne root die Wurzeln, die das Konto öffnen darf.",
+	"file_read":           "Textdatei oder Word-/Excel-/PDF-Dokument mit den Rechten des Kontos lesen.",
+	"file_jobs":           "Kopier- und Verschiebeaufträge dieses Kontos mit Fortschritt.",
+	"docker_list":         "Docker-Container mit ID, Zustand, Image, App, CPU, Speicher, Ports und verfügbaren Image-Updates; appSetups zeigt laufende, fertige und gescheiterte Einrichtungen.",
+	"app_catalog":         "App-Katalog durchsuchen: Name, Kategorie, Beschreibung, schon installiert.",
+	"app_catalog_details": "Was die Installation einer App bedeutet: Felder, Ordner, Ports, fehlende Angaben, Hinweise und ob sie über MCP geht.",
+	"container_logs":      "Die neuesten Protokollzeilen eines Containers; Adressen, Kontonamen und Geheimnisse ersetzt.",
+	"vm_list":             "Virtuelle Maschinen mit Zustand, vCPUs, Speicher, Last und Adressen.",
+	"lxc_list":            "Systemcontainer (LXC) mit Zustand, Distribution, CPU und Speicher.",
 }
 
 // mcpSkip are catalog tools MCP leaves out: the public API has a tool of
@@ -174,7 +177,7 @@ func mcpToolScope(tool toolcatalog.Tool) string {
 // level of each call; this list only says which tools the MCP page offers
 // "also dangerous actions" for.
 var mcpDangerous = map[string]bool{
-	"app_action": true, "apps_update_all": true, "vm_action": true, "lxc_action": true, "volume_action": true, "volume_create": true,
+	"app_action": true, "app_install": true, "apps_update_all": true, "vm_action": true, "lxc_action": true, "volume_action": true, "volume_create": true,
 	"disk_test": true, "share_delete": true, "account_action": true, "update_action": true, "power_action": true,
 	"file_write": true, "document_edit": true, "files_move": true, "file_copy": true, "backup_restore_files": true, "backup_schedule": true,
 	"firewall_rule_add": true, "firewall_rule_remove": true, "firewall_unblock": true,

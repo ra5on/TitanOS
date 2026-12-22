@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"path/filepath"
 
+	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/catalog"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
+	"github.com/ra5on/TitanOS/backend/internal/files"
 	"github.com/ra5on/TitanOS/backend/internal/hwcheck"
 	"github.com/ra5on/TitanOS/backend/internal/shares"
 	"github.com/ra5on/TitanOS/backend/internal/storage"
@@ -50,11 +52,17 @@ type appStoreArea struct {
 	storage  *storage.Manager
 	settings *system.Settings
 	hwcheck  *hwcheck.Checker
+	// installer and fileRoots are for installations over MCP
+	// (apps_install.go).
+	installer func() appInstaller
+	fileRoots func(user auth.User) []files.Root
+	shares    *shares.Manager
 }
 
 // appStoreArea is the area of the server.
 func (s *Server) appStoreArea() appStoreArea {
-	return appStoreArea{catalog: s.opts.Catalog, docker: s.opts.Docker, storage: s.opts.Storage, settings: s.opts.Settings, hwcheck: s.opts.HWCheck}
+	return appStoreArea{catalog: s.opts.Catalog, docker: s.opts.Docker, storage: s.opts.Storage, settings: s.opts.Settings, hwcheck: s.opts.HWCheck,
+		installer: s.appInstaller, fileRoots: s.filesArea().fileRoots, shares: s.opts.Shares}
 }
 
 func (a appStoreArea) register(mux *routeMux, g guards) {
@@ -63,6 +71,7 @@ func (a appStoreArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("POST /api/v1/apps/sources", g.admin(a.handleSourceAdd))
 	mux.HandleFunc("DELETE /api/v1/apps/sources/{id}", g.admin(a.handleSourceRemove))
 	mux.HandleFunc("GET /api/v1/apps/sources/{source}/apps/{app}", g.admin(a.handleAppTemplate))
+	mux.HandleFunc("POST /api/v1/apps/sources/{source}/apps/{app}/install", g.heavyAppAdmin(a.handleAppInstall))
 	mux.HandleFunc("GET /api/v1/apps/blank", g.admin(a.handleBlankTemplate))
 }
 
@@ -120,11 +129,16 @@ func (a appStoreArea) handleBlankTemplate(w http.ResponseWriter, r *http.Request
 	a.writeTemplate(w, r, blankTemplate)
 }
 
-func (a appStoreArea) writeTemplate(w http.ResponseWriter, r *http.Request, compose string) {
-	appdata := ""
-	if settings := a.docker.Current(); settings.Enabled && settings.Volume != "" {
-		appdata = filepath.Join(a.storage.MountPoint(settings.Volume), "appdata")
+// appData is the folder that holds the data folders of all apps, "" while
+// Docker is off.
+func (a appStoreArea) appData(settings docker.Settings) string {
+	if !settings.Enabled || settings.Volume == "" {
+		return ""
 	}
+	return filepath.Join(a.storage.MountPoint(settings.Volume), "appdata")
+}
+
+func (a appStoreArea) writeTemplate(w http.ResponseWriter, r *http.Request, compose string) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"compose":  compose,
 		"timezone": a.settings.CurrentTimezone(),
@@ -132,7 +146,7 @@ func (a appStoreArea) writeTemplate(w http.ResponseWriter, r *http.Request, comp
 		// and to the group all accounts are in.
 		"uid":       currentUser(r).UID,
 		"gid":       shares.UsersGID,
-		"appdata":   appdata,
+		"appdata":   a.appData(a.docker.Current()),
 		"listening": system.ListeningPorts(),
 		// Devices of the template this machine does not have; with them the
 		// containers would not start.

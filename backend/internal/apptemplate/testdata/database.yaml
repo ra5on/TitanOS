@@ -1,0 +1,74 @@
+# Two services with shared and derived secrets, values of all YAML kinds.
+x-titanos:
+  name: Database app
+  main: web
+  icon: https://example.org/icon.svg
+  tips: {de: Hinweis, en: Note}
+  variables:
+    ADMIN_USER: {label: {de: Konto, en: Account}, required: true, placeholder: admin}
+    DB_PASSWORD: {label: Password, secret: generate, required: true}
+    SESSION_KEY: {secret: generate}
+    MAIL_TOKEN: {secret: true, help: {de: Optional, en: Optional}}
+    POSTGRES_PASSWORD: {from: DB_PASSWORD}
+    OWNER: {fill: uid}
+    LANGUAGE: {fill: unknown}
+  paths:
+    /data: {label: {de: Daten, en: Data}}
+  ports:
+    "80": {label: Web, webui: true}
+    53/udp: {label: DNS}
+services:
+  db:
+    image: "postgres:18"
+    restart: unless-stopped # keep
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+      DB_PASSWORD: ""
+      TZ: UTC
+    volumes: ["./postgres:/var/lib/postgresql"]
+    logging: &log
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+  web:
+    image: ghcr.io/example/web:1.10
+    restart: no
+    depends_on: {db: {condition: service_healthy}}
+    labels: {titanos.webui: "http://[host]:8080/start"}
+    environment:
+      TZ: Europe/Paris
+      PUID: 1000
+      PGID: 1000
+      OWNER: 0
+      LANGUAGE: de
+      ADMIN_USER: ""
+      DB_PASSWORD: ""
+      SESSION_KEY:
+      MAIL_TOKEN: ""
+      POSTGRES_USER: app
+      EMPTY:
+      FLAG: True
+      YES: yes
+      OCTAL: 0o17
+      ZEROS: 007
+      HEX: 0xff
+      FLOAT: 1.10
+      SMALL: 1e3
+      QUOTED: "0123"
+      TEXT: "say \"hi\": # no comment"
+      FOLDED: >-
+        two
+        lines
+      LINES: |
+        one
+        two
+    ports: ["8080:80", "5353:53/udp", 9000, "0443:443"]
+    volumes:
+      - ./data:/data
+      - ./cache/:/cache:rw
+      - web-files:/files
+      - {type: bind, source: ./long, target: /long, read_only: true}
+    command: ["sh", "-c", "echo $$HOME"]
+    logging: *log
+volumes:
+  web-files:

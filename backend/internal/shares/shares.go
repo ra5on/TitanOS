@@ -208,6 +208,11 @@ type Manager struct {
 	gen, appliedGen uint64
 	// lastApplied: when Apply last ended without error (LastApplied).
 	lastApplied time.Time
+	// applyErr is why Apply fails since applyFailing; "" once it worked.
+	applyErr     string
+	applyFailing time.Time
+	// applyTold: a message about it was sent.
+	applyTold bool
 	// rounds counts the ends of Apply without error (Settle).
 	rounds uint64
 	purge  purgeState

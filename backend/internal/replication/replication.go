@@ -165,6 +165,14 @@ func (m *Manager) Load() error {
 	return nil
 }
 
+// Loaded reports whether the jobs were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 // Jobs lists the jobs with their state.
 func (m *Manager) Jobs() []JobView {
 	m.mu.Lock()

@@ -183,6 +183,9 @@ type Options struct {
 	HomeAssistants *homeassistant.Hub
 	// ConfigBackup saves /config to a volume and restores it on a new stick.
 	ConfigBackup *configbackup.Manager
+	// StickFailing is when the boot stick showed its first error since the
+	// start (zero: none); nil in development mode, where nobody watches it.
+	StickFailing func() time.Time
 	// Diagnose reads the logs and packs bundles for bug reports.
 	Diagnose *diagnose.Manager
 	// SSH switches the SSH access; Certificate holds the certificate of
@@ -243,13 +246,16 @@ type Server struct {
 	personal  personalRuntime
 	kyceAppSt kyceAppState
 	// kyce is the built-in Kyce: stores, runs, approvals waited for.
-	kyce      kyceAgentState
-	opts      Options
-	sessions  *auth.Sessions
-	tokens    *auth.Tokens
-	limiter   *auth.Limiter
-	prefs     *preferences
-	loginLook loginLook
+	kyce kyceAgentState
+	opts Options
+	// testInstaller takes the place of Docker for installations from the
+	// catalog in tests; nil otherwise.
+	testInstaller appInstaller
+	sessions      *auth.Sessions
+	tokens        *auth.Tokens
+	limiter       *auth.Limiter
+	prefs         *preferences
+	loginLook     loginLook
 	// loginAccounts limits and checks the account list of the login page.
 	loginAccounts loginAccountsState
 	// accountPictures: the picture each account chose (account_picture.go).
@@ -257,6 +263,7 @@ type Server struct {
 	appIcon         appIcons
 	dav             davState
 	mcp             mcpState
+	problemSlots    problemSlots
 	// migration is the move from Docker versions to web apps (PLAN 66).
 	migration webappMigration
 	haStore   haStorageState

@@ -76,7 +76,7 @@ func fakeEngine(t *testing.T) (socket string, calls *[]string) {
 		w.Write([]byte(`{"Descriptor":{"digest":"` + digest + `"}}`))
 	})
 	mux.HandleFunc("GET /v1.43/containers/{id}/json", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"State":{"StartedAt":"2026-05-01T10:00:00Z","FinishedAt":"2026-05-01T09:00:00Z"}}`))
+		w.Write([]byte(`{"RestartCount":4,"State":{"StartedAt":"2026-05-01T10:00:00Z","FinishedAt":"2026-05-01T09:00:00Z"}}`))
 	})
 	mux.HandleFunc("GET /v1.43/containers/{id}/stats", func(w http.ResponseWriter, r *http.Request) {
 		// Each call: 50 ms more CPU time of 1 s system time on 2 CPUs → 10 %.
@@ -218,6 +218,9 @@ func TestStatusAndSampling(t *testing.T) {
 	}
 	if !web.Since.Equal(time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)) || !stopped.Since.Equal(time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)) {
 		t.Errorf("since: running %v, stopped %v", web.Since, stopped.Since)
+	}
+	if web.RestartCount != 4 {
+		t.Errorf("restarts = %d", web.RestartCount)
 	}
 	if stopped.Managed || stopped.CPUPercent != 0 || !slices.Equal(status.Apps, []string{"whoami"}) {
 		t.Errorf("stopped = %+v, apps = %v", stopped, status.Apps)

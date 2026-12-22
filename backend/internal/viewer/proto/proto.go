@@ -25,6 +25,9 @@ const (
 	// screen as a picture: codec (1 byte), x, y, w, h (uint16 BE each),
 	// then the JPEG or PNG data. Sent while the hello's codec is "tiles".
 	TypeTile byte = 0x04
+	// TypePCM (2.08): agent → browser, ts µs, 20 ms of sound uncompressed
+	// (48 kHz, stereo, 16 bit big endian) for a page that asked for it.
+	TypePCM byte = 0x05
 )
 
 // Tile codecs.
@@ -44,6 +47,9 @@ const CodecTiles = "tiles"
 const (
 	TransportAuto  = "auto"
 	TransportVideo = "video"
+	// TransportTiles is what the agent does for a page without a video
+	// decoder (ClientMsg.TilesOnly); it is no choice of a person.
+	TransportTiles = "tiles"
 )
 
 // TileHeaderSize is the length of the header of a 0x04 message.
@@ -115,10 +121,14 @@ type ClientMsg struct {
 	Transport string `json:"transport,omitempty"`
 	// WebP: the browser takes lossless tiles as WebP (size and quality
 	// messages, PLAN 72). Older pages leave it out and get PNG.
-	WebP bool   `json:"webp,omitempty"`
-	ID   uint32 `json:"id,omitempty"`
-	Name string `json:"name,omitempty"`
-	Size int64  `json:"size,omitempty"`
+	WebP bool `json:"webp,omitempty"`
+	// TilesOnly and PCM (size messages, 2.08): the page has no decoder for
+	// H.264 or Opus. Browsers offer them on https pages only.
+	TilesOnly bool   `json:"tilesOnly,omitempty"`
+	PCM       bool   `json:"pcm,omitempty"`
+	ID        uint32 `json:"id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Size      int64  `json:"size,omitempty"`
 }
 
 // Client message types.
@@ -378,10 +388,10 @@ func VideoHeader(key bool, tsMicros uint64) []byte {
 	return b
 }
 
-// AudioHeader builds the 9-byte header of a 0x02 message.
-func AudioHeader(tsMicros uint64) []byte {
+// AudioHeader builds the 9-byte header of a 0x02 or 0x05 message.
+func AudioHeader(typ byte, tsMicros uint64) []byte {
 	b := make([]byte, 9)
-	b[0] = TypeAudio
+	b[0] = typ
 	binary.BigEndian.PutUint64(b[1:], tsMicros)
 	return b
 }

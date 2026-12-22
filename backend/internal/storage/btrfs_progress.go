@@ -136,6 +136,11 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		return
 	}
 	defer m.actions.Unlock()
+	m.refreshBtrfsHeld(ctx)
+}
+
+// refreshBtrfsHeld is refreshBtrfs for who holds actions.
+func (m *Manager) refreshBtrfsHeld(ctx context.Context) {
 	m.passOutdatedNews()
 	mounts := m.readMounts() // once per round, not once per volume
 	var mounted []string
@@ -150,7 +155,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 	}
 	states := map[string]btrfsProgress{}
 	unsure := map[string]bool{} // which disks are in use was not read
-	shown := map[string]string{}
+	shown, replaced := map[string]string{}, map[string]string{}
 	if m.outdatedUnsaved {
 		m.outdatedUnsaved = m.saveVolumes(m.configured()) != nil
 	}
@@ -204,7 +209,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 				state.Mixed, state.profiled = fewer, true
 			}
 		}
-		states[volume.Name], shown[volume.Name] = state, show
+		states[volume.Name], shown[volume.Name], replaced[volume.Name] = state, show, replace
 	}
 	m.mu.Lock()
 	m.btrfsProgress = states
@@ -223,6 +228,9 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 	for _, volume := range volumes {
 		if state, ok := states[volume.Name]; ok && !unsure[volume.Name] && (state.profiled || state.State != "" || state.Missing > 0) {
 			if state.State == "" && state.Missing == 0 {
+				if !state.Mixed { // else a balance still makes copies on the new disk
+					volume = m.endRebuild(ctx, volume, shown[volume.Name], replaced[volume.Name])
+				}
 				volume = m.forgetRebuilt(ctx, volume, shown[volume.Name])
 			}
 			m.renewOutdated(ctx, volume, state)

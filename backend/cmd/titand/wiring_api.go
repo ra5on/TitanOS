@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/procs"
 
@@ -95,6 +96,7 @@ func (w *titand) wireAPI() error {
 		HomeAssistant:      w.home,
 		HomeAssistants:     w.homes,
 		ConfigBackup:       w.stickBackup,
+		StickFailing:       w.stickFailing(),
 		USB:                w.drives,
 		BackupTarget:       w.backupTarget,
 		Replication:        w.replicas,
@@ -157,4 +159,13 @@ func processSampler(dev bool) *procs.Sampler {
 	p := procs.New()
 	p.Disabled = dev
 	return p
+}
+
+// stickFailing tells since when the boot stick shows errors; in
+// development mode nobody watches it.
+func (w *titand) stickFailing() func() time.Time {
+	if w.opts.dev {
+		return nil
+	}
+	return w.stick.FailingSince
 }

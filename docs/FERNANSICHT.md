@@ -27,6 +27,7 @@ Ein WebSocket, `GET /api/v1/viewer/{app}/stream` (Anmeldung, Recht auf die App w
 | `0x02` Ton | Agent → Browser | Byte 1–8: Zeitstempel in µs; Rest: ein Opus-Paket (48 kHz, Stereo, 20 ms) |
 | `0x03` Datei-Teil | Browser → Agent | Hochladen: Byte 1–4 Upload-Nummer (uint32), Rest Daten (höchstens 256 KiB je Nachricht) |
 | `0x04` Kachel (seit 0.68) | Agent → Browser | Byte 1: 1 = JPEG, 2 = PNG (verlustfrei), 3 = WebP verlustfrei (seit 0.69, nur wenn der Browser `webp: true` in `size`/`quality` schickt); Byte 2–9: x, y, Breite, Höhe (je uint16, big endian); Rest: das Bild dieses Bereichs. Nur während `hello.codec` `"tiles"` ist |
+| `0x05` Ton unkomprimiert (seit 2.08) | Agent → Browser | Byte 1–8: Zeitstempel in µs; Rest: 20 ms Ton, 48 kHz, Stereo, 16 Bit big endian, links und rechts abwechselnd. Nur wenn der Browser `pcm: true` geschickt hat; Stille wird nicht gesendet |
 
 **Text-Nachrichten** – JSON mit `"t"`:
 
@@ -41,7 +42,7 @@ Agent → Browser:
 - `{"t":"bye","reason":"idle"|"logout"|"stopped"|"error","text":"…"}`.
 
 Browser → Agent:
-- `{"t":"size","width":1280,"height":800,"scale":2}` – sichtbare Fläche in CSS-Pixeln und Gerätefaktor; der Agent stellt den Bildschirm darauf ein (gerundet auf gerade Zahlen, 320–3840 × 240–2160).
+- `{"t":"size","width":1280,"height":800,"scale":2}` – sichtbare Fläche in CSS-Pixeln und Gerätefaktor; der Agent stellt den Bildschirm darauf ein (gerundet auf gerade Zahlen, 320–3840 × 240–2160). Seit 2.08 sagt die Seite hier auch, was ihr fehlt: `tilesOnly: true` (kein Video-Decoder) und `pcm: true` (kein Opus-Decoder); siehe „Ohne HTTPS“.
 - `{"t":"mouse","x":100,"y":50,"buttons":1}` – absolute Lage in Bildpunkten des Bildschirms und gedrückte Tasten (Bitmaske wie `MouseEvent.buttons`).
 - `{"t":"wheel","dx":0,"dy":-120}`.
 - `{"t":"key","code":"KeyA","key":"a","down":true,"mods":{"shift":false,"ctrl":false,"alt":false,"meta":false}}` – beide Felder gehen immer mit. Der Viewer drückt für ein Zeichen die **Taste der US-Belegung, die es trägt** (unabhängig von der Tastatur des Nutzers: deutsches „z“ ist dort die Taste `KeyY`, im Viewer `KeyZ`), als echte Taste mit Drücken und Loslassen; braucht das Zeichen dort eine andere Umschalt-Stellung („/“, „#“, „+“), wird es mit passender Umschalttaste angetippt. Mit Strg/Alt/Meta zählt bei Buchstaben ebenfalls der Buchstabe auf der Taste (Strg+Z bleibt Strg+Z). Zeichen ohne US-Taste: ä ö ü Ä Ö Ü ß € § ° µ haben vom Start an eine eigene Taste; alle übrigen (é, ñ, …) werden über eine nachträglich umbelegte Taste getippt. Alles andere geht über `code`.
@@ -68,6 +69,16 @@ Grenze: Zeichen ohne US-Taste außerhalb der elf oben (z. B. é, ñ, å) kommen 
 - **Startbild:** Bis das erste Bild da ist, zeigt das Fenster das Symbol der App groß, ihren Namen und einen laufenden Balken (Entwurf 66-01) statt des Kreisels.
 - **Dateien ins Fenster ziehen:** Abgelegte Dateien gehen über den vorhandenen Upload (`upload` + `0x03`) in die App unter „Hochgeladen“; ein Hinweis nennt den Ort (Entwurf 66-04).
 - Im ⋯-Menü unter „Qualität“: „Kacheln, bei Bewegung Video“ oder „Immer Video“, je App im Browser gemerkt; die Statuszeile nennt die laufende Übertragung.
+
+## Ohne HTTPS (seit 2.08)
+
+Browser geben WebCodecs (Video- und Ton-Decoder) nur Seiten mit HTTPS oder `localhost`. Bis 2.07 zeigte das Fenster über `http://` deshalb nur einen Hinweis. Seit 2.08 läuft die Fernansicht auch dort:
+- Die Seite meldet mit `size`, was ihr fehlt (`lacksOf` in `web/src/lib/desktop/remote.ts`). Der Agent bleibt dann im Kachel-Betrieb, auch wenn sich viel bewegt oder „Immer Video“ eingestellt ist, und schickt den Ton unkomprimiert (1,5 Mbit/s, bei Stille nichts).
+- Dasselbe gilt für Browser ohne WebCodecs oder ohne H.264 (manche Chromium-Ausgaben unter Linux). Nur der Ton kommt unkomprimiert, wenn allein der Ton-Decoder fehlt (Safari vor Version 26).
+- Im ⋯-Menü steht unter „Qualität“ statt der Wahl der Übertragung, warum Bilder statt Video kommen.
+- **Kopieren:** Ohne HTTPS fehlt auch die Zwischenablage des Browsers; „Kopieren“ und Strg+C gehen über ein unsichtbares Feld (`lib/copy-text.ts`). Einfügen geht mit Strg+V oder über das Feld „Text für die App“, nicht über den Einfügen-Knopf.
+- **Grenzen:** Bewegte Bilder (Videos, schnelles Scrollen auf großen Bildschirmen) brauchen mehr Daten und laufen weniger flüssig als mit H.264. Apps, die ihren Desktop selbst streamen (DirectView), brauchen weiter ihren HTTPS-Namen.
+- **Prüfung:** `viewer/test-integration.sh` (Phase `plain`) und `scripts/test-ui-viewer.mjs`.
 
 ## Kachel-Betrieb (PLAN 66/72, seit 0.68)
 

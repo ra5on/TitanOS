@@ -58,6 +58,7 @@ func (m *Manager) Run(ctx context.Context, state func() State) {
 			current := state()
 			if err := m.Apply(ctx, current); err != nil {
 				slog.Error("apply shares", "err", err)
+				m.applyFailed(err, time.Now())
 			}
 			m.ApplyQuotas(current.Quotas, current.Mounted)
 			m.resumePurges(current.Mounted)

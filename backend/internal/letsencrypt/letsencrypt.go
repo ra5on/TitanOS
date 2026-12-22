@@ -216,6 +216,14 @@ func (m *Manager) Load() error {
 	return nil
 }
 
+// Loaded reports whether the settings were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 func (m *Manager) install(cert *tls.Certificate) {
 	if m.Install != nil {
 		m.Install(cert)

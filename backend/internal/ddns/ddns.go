@@ -184,6 +184,14 @@ func (m *Manager) Load() error {
 	return nil
 }
 
+// Loaded reports whether the settings were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 var interfaceName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,15}$`)
 
 func normalize(s Settings) (Settings, error) {

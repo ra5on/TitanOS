@@ -2,6 +2,7 @@ package shares
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,5 +111,62 @@ func TestHangingCommandEndsTheRound(t *testing.T) {
 				t.Fatal("a hanging command holds the loop of the shares")
 			}
 		})
+	}
+}
+
+// ApplyState keeps why and since when a round fails until one works.
+func TestApplyStateTellsTheFailure(t *testing.T) {
+	m, runner := newTestManager(t)
+	m.Create(Share{Name: "fotos", Volume: "data", SMB: true, Access: map[string]string{"alex": ReadWrite}}, volumes, users)
+	state := func() State {
+		return State{Users: []auth.User{{Name: "alex", UID: 2000, SMBHash: "AA"}}, Mounted: []string{"data"}}
+	}
+	round := func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // Run still makes its first round
+		m.Run(ctx, state)
+	}
+	runner.fail = "systemctl reload-or-restart smbd.service"
+	round()
+	loaded, problem, since := m.ApplyState()
+	if !loaded || problem == "" || since.IsZero() {
+		t.Fatalf("after a failure: %v %q %v", loaded, problem, since)
+	}
+	round()
+	if _, _, again := m.ApplyState(); !again.Equal(since) {
+		t.Errorf("since moved from %v to %v", since, again)
+	}
+	runner.fail = ""
+	round()
+	if _, problem, since := m.ApplyState(); problem != "" || !since.IsZero() {
+		t.Errorf("after a round that worked: %q %v", problem, since)
+	}
+}
+
+// A failure that lasts is reported once, a short one not at all, and the
+// next one again.
+func TestLastingApplyFailureIsReportedOnce(t *testing.T) {
+	m, _ := newTestManager(t)
+	var events []string
+	m.SetOnEvent(func(severity, kind, subject string) { events = append(events, severity+" "+kind+subject) })
+	start := time.Now()
+	fail := func(after time.Duration) { m.applyFailed(errors.New("smbd"), start.Add(after)) }
+	fail(0)
+	fail(applyTell - time.Second)
+	if len(events) != 0 {
+		t.Fatalf("reported at once: %v", events)
+	}
+	fail(applyTell)
+	fail(2 * applyTell)
+	if !slices.Equal(events, []string{"error share_apply_failed"}) {
+		t.Fatalf("events: %v", events)
+	}
+	if err := m.Apply(context.Background(), State{Mounted: []string{"data"}}); err != nil {
+		t.Fatal(err)
+	}
+	fail(3 * applyTell)
+	fail(4 * applyTell)
+	if len(events) != 2 {
+		t.Fatalf("a new failure: %v", events)
 	}
 }

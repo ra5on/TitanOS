@@ -225,6 +225,17 @@ func (m *Manager) CreateApp(ctx context.Context, name, compose string, env map[s
 	return nil
 }
 
+// HasAppData reports whether an app of this name left its data folder on the
+// volume. An unreadable folder counts as one.
+func (m *Manager) HasAppData(name string) bool {
+	volume := m.current().Volume
+	if volume == "" || !appNameRE.MatchString(name) {
+		return false
+	}
+	_, err := os.Lstat(m.appData(volume, name))
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
 // startJob brings an app up in the background, pulling newer images first
 // if pull is set. Pulling can take minutes; it must not end with the request.
 //

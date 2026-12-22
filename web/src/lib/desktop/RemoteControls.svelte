@@ -62,22 +62,28 @@
 		>
 	{/each}
 	<hr />
-	{#each TRANSPORTS as tr (tr)}
-		<button
-			type="button"
-			role="menuitemradio"
-			aria-checked={(s.prefs.transport ?? 'auto') === tr}
-			onclick={() => {
-				s.setQuality(s.quality, s.prefs.fps ?? 30, tr);
-				close();
-			}}
-			><span
-				>{t(`viewer.transport.${tr}` as MessageKey)}<small class="muted hint-line"
-					>{t(`viewer.transport.${tr}Hint` as MessageKey)}</small
-				></span
-			></button
-		>
-	{/each}
+	{#if s.lacks.tilesOnly}
+		<p class="muted small pad">
+			{t(window.isSecureContext ? 'viewer.tilesOnly.browser' : 'viewer.tilesOnly.http')}
+		</p>
+	{:else}
+		{#each TRANSPORTS as tr (tr)}
+			<button
+				type="button"
+				role="menuitemradio"
+				aria-checked={(s.prefs.transport ?? 'auto') === tr}
+				onclick={() => {
+					s.setQuality(s.quality, s.prefs.fps ?? 30, tr);
+					close();
+				}}
+				><span
+					>{t(`viewer.transport.${tr}` as MessageKey)}<small class="muted hint-line"
+						>{t(`viewer.transport.${tr}Hint` as MessageKey)}</small
+					></span
+				></button
+			>
+		{/each}
+	{/if}
 {/snippet}
 
 {#snippet clipboardPanel()}
