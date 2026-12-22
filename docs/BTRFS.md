@@ -220,6 +220,13 @@ durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
   gescheiterter Ersatz auf „suspended“ und Btrfs lehnt jeden neuen ab; titand
   bricht ihn deshalb vorher mit `btrfs replace cancel` ab.
 
+**Nach Ersatz und Umbau** (`announceMembers`, seit 2.07): Der Kernel schreibt die
+Btrfs-Kennung der neuen Platte erst, nachdem udev sie angesehen hat, und meldet
+das nicht. `lsblk` zeigte sie deshalb bis zum nächsten Neustart ohne Dateisystem:
+Das Volume blieb „eingeschränkt“, und die Platte galt nicht als sein Mitglied.
+titand stößt udev jetzt für die Platten des Volumes an, sobald Ersatz oder
+Balance beendet sind (nachgestellt und geprüft in einer VM, Kernel 6.12).
+
 **Unterbrochener Ersatz** (`storage/btrfs_target.go`): Bis zum Ende trägt die neue
 Platte die ID 0. War sie nach einem Abbruch immer dabei, macht der Kernel nach dem
 Neustart richtig weiter. Fehlte sie einen Start lang, während auf das Volume

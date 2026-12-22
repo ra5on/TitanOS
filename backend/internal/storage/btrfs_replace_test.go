@@ -146,3 +146,38 @@ func TestReplaceAgainAfterRestart(t *testing.T) {
 		}
 	}
 }
+
+// The kernel writes the superblock of the new disk after udev looked at it:
+// once the replacement and the balance after it end, udev is asked to look
+// again, only at the disks of this volume and only then.
+func TestEndOfReplaceIsToldToUdev(t *testing.T) {
+	m, runner, now, _ := missingDisk(t)
+	ctx := context.Background()
+	runner.btrfsShow = "\tTotal devices 2\n\tdevid    1 size 8589934592 used 1 path /dev/sda1\n\tdevid    2 size 8589934592 used 1 path /dev/sdc1\n"
+	triggers := func() []string {
+		return slices.DeleteFunc(slices.Clone(runner.commands), func(c string) bool { return !strings.HasPrefix(c, "udevadm trigger") })
+	}
+	look := func() {
+		*now = now.Add(btrfsIdleInterval)
+		m.refreshBtrfs(ctx)
+	}
+	look()
+	if got := triggers(); len(got) != 0 {
+		t.Fatalf("nothing had run: %v", got)
+	}
+	for i, state := range []string{VolumeRebuilding, VolumeReshaping} {
+		m.setBtrfsProgress("tank", state)
+		look()
+		look()
+		if got := triggers(); len(got) != i+1 || got[i] != "udevadm trigger --action=change /dev/sda1 /dev/sdc1" {
+			t.Fatalf("after %s: %v", state, got)
+		}
+	}
+	// A list without a disk must not reach every device of the NAS.
+	runner.btrfsShow = "\tTotal devices 2\n\t*** Some devices missing\n"
+	m.setBtrfsProgress("tank", VolumeRebuilding)
+	look()
+	if got := triggers(); len(got) != 2 {
+		t.Fatal(got)
+	}
+}
