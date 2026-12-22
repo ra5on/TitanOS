@@ -566,12 +566,15 @@
 		flex: 0 1 auto;
 		outline: none;
 	}
+	/* Beside a long program name the menus move closer together instead of
+	   running under the status at the right. */
 	.top {
-		flex: none;
+		flex: 0 1 auto;
+		min-width: 0;
 		height: var(--pb);
 		display: flex;
 		align-items: center;
-		padding: 0 9px;
+		padding: 0;
 		border: 0;
 		border-radius: 7px;
 		background: none;
@@ -580,6 +583,11 @@
 		font-size: var(--mb-font, 0.875rem);
 		white-space: nowrap;
 		cursor: default;
+	}
+	.top::before,
+	.top::after {
+		content: '';
+		width: 9px;
 	}
 	.top:hover,
 	.top.on {
