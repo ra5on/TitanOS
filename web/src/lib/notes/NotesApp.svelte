@@ -1105,6 +1105,8 @@
 			key = null;
 		}
 		d.busy = false;
+		// Cancelled meanwhile: the key opens or locks nothing.
+		if (unlockDlg !== d) return;
 		if (!key) {
 			if (!d.error)
 				d.error = t(
@@ -1274,13 +1276,15 @@
 			}
 			const env = await encryptText(key, n.id, text);
 			const saved = await lockNote(n.id, env, n.rev, plainTitle(text));
+			patchList(saved);
+			// Another note was opened meanwhile: it stays as it is.
+			if (note?.id !== n.id) return;
 			note = { ...saved, text: env };
 			noteKey = key;
 			draft = text;
 			savedPlain = text;
 			saveState = 'saved';
 			resetHistory();
-			patchList(saved);
 			touchIdle();
 		} catch (err) {
 			notice = apiErrorText(err);
@@ -1306,13 +1310,14 @@
 			}
 			const saved = await unlockNote(n.id, text, n.rev);
 			clearLockedDraft(lockUser(), n.id);
+			patchList(saved);
+			if (note?.id !== n.id) return;
 			noteKey = null;
 			clearTimeout(idleTimer);
 			note = { ...saved, text };
 			draft = text;
 			savedPlain = text;
 			saveState = 'saved';
-			patchList(saved);
 		} catch (err) {
 			notice = err instanceof Error && !(err instanceof ApiError) ? err.message : apiErrorText(err);
 		} finally {
@@ -1407,10 +1412,11 @@
 	let textView = $state<{ name: string; html: string; lang: string; error: string } | null>(null);
 	async function viewText(noteID: string, att: { id: string; name: string }) {
 		textView = { name: att.name, html: '', lang: '', error: '' };
+		const key = noteKey;
 		try {
 			let body: string;
-			if (note?.locked && noteKey) {
-				const plain = await decryptBytes(noteKey, noteID, await attachmentBytes(noteID, att.id));
+			if (note?.locked && key) {
+				const plain = await decryptBytes(key, noteID, await attachmentBytes(noteID, att.id));
 				if (!plain) throw new Error('damaged');
 				body = new TextDecoder().decode(plain);
 			} else {
@@ -1422,8 +1428,11 @@
 			}
 			const ext = (att.name.split('.').pop() ?? '').toLowerCase();
 			const lang = textLang[ext] ?? guessLanguage(body);
+			// Left or locked meanwhile: its text does not come back.
+			if (note?.id !== noteID || noteKey !== key) return;
 			textView = { name: att.name, html: highlight(body, lang), lang, error: '' };
 		} catch {
+			if (note?.id !== noteID || noteKey !== key) return;
 			textView = { name: att.name, html: '', lang: '', error: t('notes.file.error') };
 		}
 	}
@@ -1974,6 +1983,7 @@
 		const c = ctx;
 		ctx = null;
 		const el = editor;
+		const id = note?.id;
 		if (!c) return;
 		const sel = c.view
 			? (window.getSelection()?.toString() ?? '')
@@ -1983,7 +1993,7 @@
 		try {
 			if ((kind === 'copy' || kind === 'cut') && sel) {
 				await navigator.clipboard.writeText(sel);
-				if (kind === 'cut' && el)
+				if (kind === 'cut' && el && note?.id === id)
 					applyEdit({
 						text: draft.slice(0, caret().start) + draft.slice(caret().end),
 						start: caret().start,
@@ -1991,6 +2001,8 @@
 					});
 			} else if (kind === 'paste' && el) {
 				const text = await navigator.clipboard.readText();
+				// The browser may ask first: another note can be open by now.
+				if (note?.id !== id) return;
 				const at = caret().start;
 				applyEdit(
 					pasteEdit(draft, at, caret().end, text) ?? {
@@ -2034,22 +2046,25 @@
 	// ---- versions ----
 	async function openVersions() {
 		moreOpen = false;
-		if (!note) return;
+		const id = note?.id;
+		if (!id) return;
 		versions = { list: null, shown: null, error: '' };
 		try {
-			const list = await listVersions(note.id);
-			if (versions) versions = { ...versions, list };
+			const list = await listVersions(id);
+			if (versions && note?.id === id) versions = { ...versions, list };
 		} catch (err) {
-			if (versions) versions = { ...versions, error: apiErrorText(err) };
+			if (versions && note?.id === id) versions = { ...versions, error: apiErrorText(err) };
 		}
 	}
 	async function showVersion(v: Version) {
-		if (!note || !versions) return;
+		const id = note?.id;
+		if (!id || !versions) return;
 		try {
-			const full = await getVersion(note.id, v.rev);
-			if (versions) versions = { ...versions, shown: full };
+			const full = await getVersion(id, v.rev);
+			// "Wiederherstellen" writes it into the open note: only its own.
+			if (versions && note?.id === id) versions = { ...versions, shown: full };
 		} catch (err) {
-			if (versions) versions = { ...versions, error: apiErrorText(err) };
+			if (versions && note?.id === id) versions = { ...versions, error: apiErrorText(err) };
 		}
 	}
 	async function restoreVersion() {
@@ -2105,32 +2120,54 @@
 		await uploadFiles(files);
 	}
 	async function uploadFiles(files: File[]) {
-		if (!note || !files.length || note.readOnly) return;
+		if (!note || !files.length || note.readOnly || sealed) return;
+		// The note, its lock and its key of this moment: every file goes there,
+		// whatever is open by the time an upload is through.
+		const { id, locked } = note;
+		const key = noteKey;
+		const name = titleOf(note);
 		if (!editing) {
 			editing = true;
 			await tick();
 		}
 		busy = true;
 		notice = '';
+		const left = [...files];
+		const sent: Attachment[] = [];
+		// A link goes only into the text it was meant for (not once it was left or locked).
+		let linked = true;
 		try {
-			for (const file of files) {
+			while (left.length) {
+				const file = left[0];
 				const a =
-					note.locked && noteKey
+					locked && key
 						? await attachEncrypted(
-								note.id,
+								id,
 								file.name,
-								await encryptBytes(noteKey, note.id, await file.arrayBuffer()),
+								await encryptBytes(key, id, await file.arrayBuffer()),
 							)
-						: await attach(note.id, file);
-				note.attachments = [...note.attachments, a];
+						: await attach(id, file);
+				left.shift();
+				sent.push(a);
+				if (note?.id !== id || noteKey !== key) linked = false;
+				if (note?.id === id) {
+					// Read again meanwhile, the note may name some of them already.
+					const known = new Set(note.attachments.map((x) => x.id));
+					note.attachments = [...note.attachments, ...sent.filter((x) => !known.has(x.id))];
+				}
+				if (!linked) continue;
 				const image =
 					/^image\/(png|jpeg|gif|webp)$/.test(a.type) ||
 					(!!a.encrypted && /\.(png|jpe?g|gif|webp)$/i.test(a.name));
 				insertAt(`${image ? '!' : ''}[${a.name.replace(/[[\]]/g, '')}](att:${a.id})\n`);
 			}
-			await flush();
+			if (linked) await flush();
+			else notice = t('notes.attach.elsewhere', { note: name });
 		} catch (err) {
-			notice = apiErrorText(err);
+			notice =
+				apiErrorText(err) +
+				' ' +
+				t('notes.attach.missing', { note: name, files: left.map((f) => f.name).join(', ') });
 		} finally {
 			busy = false;
 		}
@@ -2138,11 +2175,12 @@
 
 	async function removeAttachment() {
 		const a = askDetach;
-		if (!a || !note) return;
+		const id = note?.id;
+		if (!a || !id) return;
 		busy = true;
 		try {
-			await detach(note.id, a.id);
-			note.attachments = note.attachments.filter((x) => x.id !== a.id);
+			await detach(id, a.id);
+			if (note?.id === id) note.attachments = note.attachments.filter((x) => x.id !== a.id);
 			askDetach = null;
 		} catch (err) {
 			notice = apiErrorText(err);
@@ -3234,6 +3272,7 @@
 												>{/if}
 											{#if !n.sharedBy && !n.readOnly}<button
 													role="menuitem"
+													disabled={busy}
 													onclick={() => {
 														moreOpen = false;
 														void lockCurrent();
@@ -3330,6 +3369,7 @@
 										{#if isLocked && noteKey}<button
 												type="button"
 												role="menuitem"
+												disabled={busy}
 												onclick={() => void removeLock()}
 												data-remove-lock
 												><Icon name="unlock" size={17} />{t('notes.lock.remove')}</button
