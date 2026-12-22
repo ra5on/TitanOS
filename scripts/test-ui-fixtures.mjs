@@ -1,6 +1,6 @@
 // Shared isolated API fixtures. No requests reach a NAS.
 import { execFileSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,6 +32,15 @@ export function releaseVersion() {
   }
   return "0.0.0";
 }
+
+/** Whether the UI shows Kyce (1.98: hidden, web/src/lib/kyce/visible.ts).
+ * While it is hidden, its entries must be nowhere. */
+export const kyceVisible = /kyceVisible: boolean = true/.test(
+  readFileSync(
+    new URL("../web/src/lib/kyce/visible.ts", import.meta.url),
+    "utf8",
+  ),
+);
 
 export function fixtureFactory(browser, errors) {
   const time = "2026-10-23T16:00:00Z";

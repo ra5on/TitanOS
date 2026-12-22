@@ -1,6 +1,6 @@
 # Sprache: Sprache zu Text und Text zu Sprache
 
-Seite: Einstellungen › Apps, KI und Smart Home › **Sprache** (`/settings/speech`, bis 1.51 „Sprachdienste“), nur Besitzer und Administratoren. Seit **1.52** (PLAN §138-2, Entscheidungen des Inhabers vom 29.11.2026) kommen beide Richtungen aus **Docker-Apps des Katalogs**; die von TitanOS verwalteten Container aus 0.84 (PLAN 92) laufen nur noch bis zum Umzug. Ab Werk ist nichts gewählt.
+Seite: Einstellungen › Integrationen › **Sprache** (`/settings/speech`, bis 1.51 „Sprachdienste“), nur Besitzer und Administratoren. Seit **1.52** (PLAN §138-2, Entscheidungen des Inhabers vom 29.11.2026) kommen beide Richtungen aus **Docker-Apps des Katalogs**; die von TitanOS verwalteten Container aus 0.84 (PLAN 92) laufen nur noch bis zum Umzug. Ab Werk ist nichts gewählt.
 
 ## Was es ist
 

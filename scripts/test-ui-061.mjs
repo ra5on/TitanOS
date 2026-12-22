@@ -503,7 +503,7 @@ try {
           "Netzwerk",
           "Sicherheit und Zugriff",
           "Hardware und Energie",
-          "Apps, KI und Smart Home",
+          "Integrationen",
         ],
       );
       const at = (href) =>
@@ -562,9 +562,8 @@ try {
         ["Zeitzone", "Zeitzone", "/settings/timezone#find=Zeitzone"],
         ["Backup", "Sicherungen", "/settings/backups"],
       ]) {
-        await frame
-          .getByRole("button", { name: "In allen Einstellungen suchen" })
-          .click();
+        const again = frame.getByRole("button", { name: "In allen Einstellungen suchen" });
+        if (await again.count()) await again.click();
         await at("/settings");
         await search.fill(query);
         const hit = frame
@@ -573,6 +572,18 @@ try {
           .first();
         await hit.waitFor();
         await hit.click();
+        // 1.82: "Zugang" belongs to the program "Benutzer", "Sicherungen" is
+        // one: they open their own window, the settings stay where they are.
+        if (/^\/settings\/(access|backups)/.test(href)) {
+          await page.waitForFunction((href) => {
+            const loc = document.querySelectorAll("section.win iframe")[1]?.contentWindow?.location;
+            return loc && loc.pathname + loc.search + loc.hash === href;
+          }, href, { timeout: 8000 });
+          await at("/settings");
+          await page.locator("section.win").nth(1).getByRole("button", { name: "Schließen", exact: true }).click();
+          await page.waitForFunction(() => document.querySelectorAll("section.win").length === 1);
+          continue;
+        }
         await at(href);
         // Let the window's page finish loading before the next search.
         await frame.locator("main h1").first().waitFor({ state: "attached" });
@@ -700,7 +711,8 @@ try {
     backup.state.running = false;
     backup.state.lastError = "fixture backup error";
     await page.getByRole("button", { name: "Status aktualisieren" }).click();
-    await page.getByText(/Auftrag\/Aufträge mit Fehlern/).waitFor();
+    // 1.24: the page names the job that failed.
+    await page.getByText(/konnte nicht gesichert werden/).waitFor();
     backup.state.lastError = "";
     await page.goto(base + "/settings/stick");
     await page.waitForURL("**/settings/backups/configuration");

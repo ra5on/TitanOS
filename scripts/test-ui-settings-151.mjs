@@ -415,7 +415,7 @@ for (const [width, font, locale] of [
 await test("window: back leads to the area, a page below a page to that page", async () => {
   const { ctx, page, frame } = await openWindow(1100, { href: "/settings/speech" });
   await frame.locator(".sub-head h1").waitFor({ timeout: 15000 });
-  await frame.getByRole("link", { name: "Zurück zu „Apps, KI und Smart Home“" }).click();
+  await frame.getByRole("link", { name: "Zurück zu „Integrationen“" }).click();
   await frame.waitForURL((u) => u.pathname === "/settings" && u.search === "?area=smarthome");
   await frame.locator('[data-pill="smarthome"][aria-selected="true"]').waitFor();
   await go(page, frame, "/settings/backups/coverage");

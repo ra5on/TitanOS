@@ -141,8 +141,10 @@ try {
   await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
   await page.goto(base + "/tools/monitoring");
   const download = page.waitForEvent("download");
+  // Since 26.11.2026 both exports are in the ⋯ menu beside the period.
+  await page.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
   await page
-    .getByRole("button", { name: "CSV exportieren", exact: true })
+    .getByRole("menuitem", { name: "CSV exportieren", exact: true })
     .click();
   assert.equal(
     (await download).suggestedFilename(),

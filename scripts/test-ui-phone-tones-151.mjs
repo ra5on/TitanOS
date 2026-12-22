@@ -6,7 +6,7 @@
 //   UI_URL=http://127.0.0.1:5291 PLAYWRIGHT_MODULE=…/playwright/index.mjs node scripts/test-ui-phone-tones-151.mjs
 // PROBE=1 prints the tones of every page instead of checking them.
 import assert from "node:assert/strict";
-import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
+import { cutTextIn, fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 
 const playwright = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const base = process.env.UI_URL || "http://127.0.0.1:5291";
@@ -116,7 +116,8 @@ const PAGES = [
   "/contacts",
   "/settings/appearance",
   "/settings/backups",
-  "/settings/kyce",
+  // Hidden since 1.98 (web/src/lib/kyce/visible.ts).
+  ...(kyceVisible ? ["/settings/kyce"] : []),
   "/settings/homeassistant",
   "/settings/speech",
   "/settings/mcp",
