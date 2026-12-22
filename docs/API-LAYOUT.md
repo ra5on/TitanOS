@@ -12,7 +12,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 |---|---|---|---|
 | about | `about.go` | `aboutArea` | 0 |
 | access | `access.go` | `accountKeysArea`, `certificateArea`, `loginSettingsArea`, `sshArea` | 0 |
-| account | `account.go`, `account_data.go`, `account_picture.go` | – | 3 |
+| account | `account.go`, `account_data.go`, `account_forget.go`, `account_picture.go` | – | 4 |
 | activity | `activity.go` | `activityArea` | 1 |
 | admission | `admission.go` | – | 0 |
 | agent | `agent.go`, `agent_access.go`, `agent_actions.go`, `agent_assist.go`, `agent_cluster.go`, `agent_code.go`, `agent_docs.go`, `agent_env.go`, `agent_family54.go`, `agent_features.go`, `agent_foresight.go`, `agent_hamask.go`, `agent_initiative.go`, `agent_insight.go`, `agent_mail.go`, `agent_mcp.go`, `agent_media.go`, `agent_own.go`, `agent_pim.go`, `agent_pim_more.go`, `agent_pim_shared.go`, `agent_protect.go`, `agent_provider.go`, `agent_quick.go`, `agent_schedule.go`, `agent_settings.go`, `agent_snapshot.go`, `agent_tasks.go`, `agent_tools.go` | – | 0 |
@@ -55,7 +55,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | inprocess | `inprocess.go` | – | 0 |
 | intel | `intel_gpu.go` | `intelGucArea`, `uasQuirksArea` | 1 |
 | ipv64 | `ipv64.go`, `ipv64_area.go` | `ipv64Area` | 1 |
-| kyce | `kyce_agent.go`, `kyce_agent_projects.go`, `kyce_agent_routes.go`, `kyce_agent_schedule.go`, `kyce_agent_tools.go`, `kyce_app_approvals.go`, `kyce_app_assist.go`, `kyce_app_invite.go`, `kyce_app_rights.go`, `kyce_app_trash.go`, `kyce_hamcp.go`, `kyce_helpers.go`, `kyce_layer.go`, `kyce_phones.go` | `kyceArea` | 11 |
+| kyce | `kyce_agent.go`, `kyce_agent_links.go`, `kyce_agent_projects.go`, `kyce_agent_routes.go`, `kyce_agent_schedule.go`, `kyce_agent_tools.go`, `kyce_app_approvals.go`, `kyce_app_assist.go`, `kyce_app_invite.go`, `kyce_app_rights.go`, `kyce_app_trash.go`, `kyce_hamcp.go`, `kyce_helpers.go`, `kyce_layer.go`, `kyce_phones.go` | `kyceArea` | 12 |
 | letsencrypt | `letsencrypt.go` | `ddnsArea`, `letsEncryptArea` | 1 |
 | lifecycle | `lifecycle.go` | – | 1 |
 | login | `login_accounts.go`, `login_appearance.go`, `login_device.go` | `loginLookArea` | 2 |
@@ -94,7 +94,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | snapshot | `snapshot_folders.go` | – | 1 |
 | speech | `speech.go` | – | 1 |
 | startup | `startup.go` | `startupArea` | 0 |
-| storage | `storage.go`, `storage_crypt.go` | `storageArea`, `storageCryptArea` | 3 |
+| storage | `storage.go`, `storage_crypt.go` | `storageArea`, `storageCryptArea` | 4 |
 | sysdata | `sysdata.go` | `sysDataArea` | 1 |
 | system | `system.go` | `powerArea`, `systemArea` | 0 |
 | tailscale | `tailscale.go` | `tailscaleArea` | 0 |
@@ -108,7 +108,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | usb | `usb.go` | `usbArea` | 0 |
 | users | `users.go` | `usersArea` | 1 |
 | viewer | `viewer.go` | `viewerArea` | 1 |
-| vm | `vm_snapshots.go` | – | 4 |
+| vm | `vm_snapshots.go` | – | 5 |
 | vms | `vms.go` | `vmsArea` | 0 |
 | volume | `volume_checks.go` | `volumeUseArea` | 1 |
 | webapps | `webapps.go` | `webappsArea` | 1 |
