@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/auth"
 	"github.com/ra5on/TitanOS/backend/internal/catalog"
 	"github.com/ra5on/TitanOS/backend/internal/docker"
+	"github.com/ra5on/TitanOS/backend/internal/shares"
 	"github.com/ra5on/TitanOS/backend/internal/toolcatalog"
 )
 
@@ -325,7 +328,7 @@ func officialURL(ts *testServer) string {
 // app writes.
 func TestAppInstallSharesOfTheAccount(t *testing.T) {
 	ts, fake := installServer(t, map[string]string{"notes": notesTemplate})
-	ts.withShare()
+	dir := ts.withShare()
 	ts.users.Create("berta", testPassword, auth.RoleAdmin)
 	berta := ts.newClient()
 	ts.do(berta, "POST", "/api/v1/login", credentials{Name: "berta", Password: testPassword})
@@ -334,16 +337,52 @@ func TestAppInstallSharesOfTheAccount(t *testing.T) {
 	if res, data := ts.do(berta, "POST", installPath("notes"), body); res.StatusCode != http.StatusBadRequest || strings.Contains(string(data), "/mnt/") || fake.created != 0 {
 		t.Fatalf("share of another account: %d %s", res.StatusCode, data)
 	}
-}
 
-func TestDockerListShowsSetups(t *testing.T) {
-	ts := newTestServer(t)
-	ts.setup()
-	out, err := ts.server.toolDocker(context.Background())
-	if err != nil {
+	// Reading is not enough where the app writes, and a folder per account
+	// is not for apps.
+	change := func(edit func(*shares.Share)) {
+		t.Helper()
+		share := ts.shares.List()[0]
+		edit(&share)
+		if err := ts.store.WriteJSON("shares/shares.json", []shares.Share{share}); err != nil {
+			t.Fatal(err)
+		}
+		if err := ts.shares.Load(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(func(s *shares.Share) { s.Access = map[string]string{"berta": shares.ReadOnly} })
+	if res, data := ts.do(berta, "POST", installPath("notes"), body); res.StatusCode != http.StatusForbidden || fake.created != 0 {
+		t.Fatalf("read-only share: %d %s", res.StatusCode, data)
+	}
+	change(func(s *shares.Share) { s.Access["berta"], s.PerUser = shares.ReadWrite, true })
+	if err := os.MkdirAll(filepath.Join(dir, "berta"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := json.Marshal(out); !strings.Contains(string(data), `"appSetups":[]`) {
-		t.Fatal(string(data))
+	if res, data := ts.do(berta, "POST", installPath("notes"), body); res.StatusCode != http.StatusBadRequest || fake.created != 0 {
+		t.Fatalf("share per account: %d %s", res.StatusCode, data)
+	}
+	change(func(s *shares.Share) { s.PerUser = false })
+	if res, data := ts.do(berta, "POST", installPath("notes"), body); res.StatusCode != http.StatusAccepted || fake.created != 1 {
+		t.Fatalf("own share: %d %s", res.StatusCode, data)
+	}
+}
+
+// docker_list tells how an installation goes, without what Compose printed.
+func TestDockerListShowsSetups(t *testing.T) {
+	ts, fake := installServer(t, map[string]string{"notes": notesTemplate})
+	ts.mcpOn()
+	token := ts.mcpToken("alex", "mcp", "docker:read")
+	if text, isErr, _ := ts.mcpCall(token, "docker_list", map[string]any{}); isErr || !strings.Contains(text, `"appSetups":[]`) {
+		t.Fatal(text)
+	}
+	fake.status.Jobs = map[string]docker.Job{
+		"a": {State: "running", Output: "geheime Ausgabe"}, "b": {State: "done", Output: "geheime Ausgabe"},
+		"c": {State: "failed", Code: "timeout", Output: "geheime Ausgabe"},
+	}
+	text, isErr, _ := ts.mcpCall(token, "docker_list", map[string]any{})
+	if isErr || strings.Contains(text, "geheime") ||
+		!strings.Contains(text, `"appSetups":[{"app":"a","state":"running"},{"app":"b","state":"done"},{"app":"c","state":"failed","code":"timeout"}]`) {
+		t.Fatal(text)
 	}
 }

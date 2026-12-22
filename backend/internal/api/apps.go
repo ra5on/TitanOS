@@ -56,12 +56,13 @@ type appStoreArea struct {
 	// (apps_install.go).
 	installer func() appInstaller
 	fileRoots func(user auth.User) []files.Root
+	shares    *shares.Manager
 }
 
 // appStoreArea is the area of the server.
 func (s *Server) appStoreArea() appStoreArea {
 	return appStoreArea{catalog: s.opts.Catalog, docker: s.opts.Docker, storage: s.opts.Storage, settings: s.opts.Settings, hwcheck: s.opts.HWCheck,
-		installer: s.appInstaller, fileRoots: s.filesArea().fileRoots}
+		installer: s.appInstaller, fileRoots: s.filesArea().fileRoots, shares: s.opts.Shares}
 }
 
 func (a appStoreArea) register(mux *routeMux, g guards) {

@@ -170,6 +170,33 @@ func TestSecretsFromThePerson(t *testing.T) {
 	if codes := refuseTemplate(t, "x-titanos: {variables: {P: {secret: true}}}\nservices: {app: {image: x, environment: {P: changeme}}}\n"); !slices.Contains(codes, ReasonSecret) {
 		t.Errorf("well-known password: %v", codes)
 	}
+	if codes := refuseTemplate(t, "x-titanos: {name: X}\nservices: {app: {image: x, environment: {ADMIN_PASSWORD: changeme}}}\n"); !slices.Contains(codes, ReasonSecret) {
+		t.Errorf("unmarked well-known password: %v", codes)
+	}
+}
+
+// Compose fills in a variable without a value from titand's environment.
+// Build leaves none behind, in either form of environment.
+func TestNoVariableComesFromTitand(t *testing.T) {
+	for _, environment := range []string{"{HOME: , INVOCATION_ID: ~, EMPTY: '', MODE: a}", "[HOME, INVOCATION_ID, EMPTY=, MODE=a]"} {
+		compose := "x-titanos: {name: X}\nservices: {app: {image: x, environment: " + environment + "}}\n"
+		form, err := Read(Input{Compose: compose, Secret: GenerateSecret}, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		built, _, err := Build(compose, form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root, err := parse(built)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := object(value(get(get(get(root, "services"), "app"), "environment")))
+		if len(got) != 1 || got["MODE"] != "a" {
+			t.Errorf("%s became %v", environment, got)
+		}
+	}
 }
 
 func TestChangesStayInsideTheTemplate(t *testing.T) {

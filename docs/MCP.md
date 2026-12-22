@@ -237,7 +237,8 @@ Die Route füllt die Vorlage selbst aus und prüft bei jedem Aufruf alles neu:
   (`422 app_not_installable` mit Grund).
 - Muss die Person ein Geheimnis eingeben, geht die App nur im Browser. Das gilt
   auch für Variablen, die nur dem Namen nach ein Geheimnis sind (`…PASSWORD`,
-  `…TOKEN`, `…API_KEY`). Freiwillige Geheimnisse bleiben leer (`browserOnly`).
+  `…TOKEN`, `…API_KEY`), und für Geheimnisse, die in der Vorlage einen festen
+  Wert haben. Freiwillige Geheimnisse bleiben leer (`browserOnly`).
 - Erzeugte Geheimnisse entstehen erst in der Route und stehen nur in der `.env`
   der App; Antwort, Plan und Aktivität nennen höchstens ihren Namen.
 - Nichts weicht still aus: Ein belegter Port wird mit einem freien Vorschlag
@@ -246,7 +247,7 @@ Die Route füllt die Vorlage selbst aus und prüft bei jedem Aufruf alles neu:
   Namens (`app_data_exists`).
 - Eine Freigabe wird nur eingebunden, wenn der Aufruf sie nennt, die Vorlage an
   der Stelle eine vorsieht und das Konto sie öffnen darf (zum Schreiben, wenn
-  die App dort schreibt). Sonst nutzt die App ihren eigenen Ordner.
+  die App dort schreibt); Freigaben mit eigenem Ordner je Konto gehen nicht. Sonst nutzt die App ihren eigenen Ordner.
 
 Grenzen: Ein erzeugtes Passwort, das man zum Anmelden braucht, zeigt TitanOS
 nicht an. Es steht in der Umgebung des Containers (Docker › App › Konsole,

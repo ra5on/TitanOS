@@ -317,8 +317,7 @@ func (s *Server) toolShares(ctx context.Context) (any, error) {
 }
 
 func (s *Server) toolDocker(ctx context.Context) (any, error) {
-	env := s.toolEnv()
-	status := env.docker.Status(ctx)
+	status := s.appInstaller().Status(ctx)
 	type container struct {
 		ID              string    `json:"id"`
 		Name            string    `json:"name"`

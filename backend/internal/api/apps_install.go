@@ -93,8 +93,14 @@ func (a appStoreArea) installTemplate(ctx context.Context, user auth.User, sourc
 			t.used[strconv.Itoa(port.Host)+"/"+port.Protocol] = c.Name
 		}
 	}
+	// In a share with a folder per account the app would get a private one.
+	perUser := map[string]bool{}
+	for _, share := range a.shares.List() {
+		perUser[share.Name] = share.PerUser
+	}
+	// fileRoots leaves out shares whose volume is not mounted.
 	for _, root := range a.fileRoots(user) {
-		if root.Kind == "share" {
+		if root.Kind == "share" && !perUser[root.Name] {
 			t.shares = append(t.shares, apptemplate.Share{Name: root.Name, Path: root.Dir})
 			t.writable[root.Dir] = root.Writable
 		}

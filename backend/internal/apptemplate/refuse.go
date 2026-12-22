@@ -151,7 +151,7 @@ func (r *refusal) form(form *Form) {
 		switch {
 		case v.Origin == "generated":
 			r.secrets[v.Name] = true
-		case v.Secret && v.Value != "":
+		case v.Private() && v.Value != "" && v.Origin != "titanos":
 			r.add(ReasonSecret, "%s has a default value everybody knows; the person has to choose one", v.Name)
 		case v.Private() && v.Required && v.Origin != "titanos":
 			r.add(ReasonSecret, "%s is a secret the person has to enter", v.Name)
