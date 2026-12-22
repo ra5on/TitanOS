@@ -20,6 +20,9 @@ type fakeRunner struct {
 	commands []string
 	fail     string
 	pidDir   string
+	// locked is an image a running VM has open: qemu-img only reads it
+	// with -U.
+	locked string
 }
 
 func (r *fakeRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
@@ -27,6 +30,9 @@ func (r *fakeRunner) Run(ctx context.Context, stdin, name string, args ...string
 	r.commands = append(r.commands, line)
 	if r.fail != "" && strings.Contains(line, r.fail) {
 		return "", errors.New("failed: " + line)
+	}
+	if name == "qemu-img" && r.locked != "" && slices.Contains(args, r.locked) && !slices.Contains(args, "-U") {
+		return "", errors.New(`Failed to get shared "write" lock`)
 	}
 	switch {
 	case name == "qemu-img" && args[0] == "info":
@@ -41,7 +47,7 @@ func (r *fakeRunner) Run(ctx context.Context, stdin, name string, args ...string
 		if strings.Contains(args[len(args)-1], "datafile") {
 			backing = `, "format-specific": {"type": "qcow2", "data": {"data-file": "/etc/shadow", "data-file-raw": false}}`
 		}
-		return fmt.Sprintf(`{"virtual-size": %d, "actual-size": %d, "format": "%s"%s}`, 3*gib, info.Size(), args[3], backing), nil
+		return fmt.Sprintf(`{"virtual-size": %d, "actual-size": %d, "format": "%s"%s}`, 3*gib, info.Size(), args[slices.Index(args, "-f")+1], backing), nil
 	case name == "qemu-img" && args[0] == "convert":
 		return "", os.WriteFile(args[len(args)-1], []byte("copy"), 0o600)
 	case name == "qemu-img" && args[0] == "create":
