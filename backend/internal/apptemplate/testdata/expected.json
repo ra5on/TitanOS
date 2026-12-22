@@ -1,0 +1,2519 @@
+{
+	"database-required": {
+		"form": {
+			"images": [
+				{
+					"service": "db",
+					"image": "postgres:18"
+				},
+				{
+					"service": "web",
+					"image": "ghcr.io/example/web:1.10"
+				}
+			],
+			"publicUrl": "",
+			"name": "app",
+			"tips": {
+				"de": "Hinweis",
+				"en": "Note"
+			},
+			"main": "web",
+			"vars": [
+				{
+					"service": "db",
+					"name": "POSTGRES_USER",
+					"placeholder": "",
+					"value": "app",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "db",
+					"name": "DB_PASSWORD",
+					"label": "Password",
+					"placeholder": "",
+					"value": "generated-DB_PASSWORD",
+					"origin": "generated",
+					"secret": true,
+					"required": true,
+					"fill": ""
+				},
+				{
+					"service": "db",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				},
+				{
+					"service": "web",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				},
+				{
+					"service": "web",
+					"name": "PUID",
+					"placeholder": "",
+					"value": "1001",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "uid"
+				},
+				{
+					"service": "web",
+					"name": "PGID",
+					"placeholder": "",
+					"value": "100",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "gid"
+				},
+				{
+					"service": "web",
+					"name": "OWNER",
+					"placeholder": "",
+					"value": "1001",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "uid"
+				},
+				{
+					"service": "web",
+					"name": "LANGUAGE",
+					"placeholder": "",
+					"value": "de",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "ADMIN_USER",
+					"label": {
+						"de": "Konto",
+						"en": "Account"
+					},
+					"placeholder": "admin",
+					"value": "",
+					"origin": "required",
+					"secret": false,
+					"required": true,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "SESSION_KEY",
+					"placeholder": "",
+					"value": "generated-SESSION_KEY",
+					"origin": "generated",
+					"secret": true,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "MAIL_TOKEN",
+					"help": {
+						"de": "Optional",
+						"en": "Optional"
+					},
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": true,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "POSTGRES_USER",
+					"placeholder": "",
+					"value": "app",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "EMPTY",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FLAG",
+					"placeholder": "",
+					"value": "true",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "YES",
+					"placeholder": "",
+					"value": "yes",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "OCTAL",
+					"placeholder": "",
+					"value": "15",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "ZEROS",
+					"placeholder": "",
+					"value": "7",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "HEX",
+					"placeholder": "",
+					"value": "255",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FLOAT",
+					"placeholder": "",
+					"value": "1.1",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "SMALL",
+					"placeholder": "",
+					"value": "1000",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "QUOTED",
+					"placeholder": "",
+					"value": "0123",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "TEXT",
+					"placeholder": "",
+					"value": "say \"hi\": # no comment",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FOLDED",
+					"placeholder": "",
+					"value": "two lines",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "LINES",
+					"placeholder": "",
+					"value": "one\ntwo\n",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				}
+			],
+			"paths": [
+				{
+					"service": "db",
+					"index": 0,
+					"container": "/var/lib/postgresql",
+					"template": "./postgres",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app/postgres",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 0,
+					"container": "/data",
+					"label": {
+						"de": "Daten",
+						"en": "Data"
+					},
+					"template": "./data",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app/data",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 1,
+					"container": "/cache",
+					"template": "./cache/",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app/cache",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 3,
+					"container": "/long",
+					"template": "./long",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app/long",
+					"touched": false
+				}
+			],
+			"ports": [
+				{
+					"service": "web",
+					"index": 0,
+					"container": "80",
+					"protocol": "tcp",
+					"label": "Web",
+					"webui": true,
+					"templateHost": "8080",
+					"blockedBy": null,
+					"host": "8080"
+				},
+				{
+					"service": "web",
+					"index": 1,
+					"container": "53",
+					"protocol": "udp",
+					"label": "DNS",
+					"webui": false,
+					"templateHost": "5353",
+					"blockedBy": null,
+					"host": "5353"
+				},
+				{
+					"service": "web",
+					"index": 3,
+					"container": "443",
+					"protocol": "tcp",
+					"webui": false,
+					"templateHost": "0443",
+					"blockedBy": null,
+					"host": "443"
+				}
+			]
+		},
+		"problems": {
+			"images": [
+				false,
+				false
+			],
+			"name": "",
+			"vars": [
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"required",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				""
+			],
+			"ports": [
+				"",
+				"",
+				""
+			],
+			"blocking": true
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Database app",
+				"main": "web",
+				"icon": "https://example.org/icon.svg",
+				"tips": {
+					"de": "Hinweis",
+					"en": "Note"
+				},
+				"variables": {
+					"ADMIN_USER": {
+						"label": {
+							"de": "Konto",
+							"en": "Account"
+						},
+						"required": true,
+						"placeholder": "admin"
+					},
+					"DB_PASSWORD": {
+						"label": "Password",
+						"secret": "generate",
+						"required": true
+					},
+					"SESSION_KEY": {
+						"secret": "generate"
+					},
+					"MAIL_TOKEN": {
+						"secret": true,
+						"help": {
+							"de": "Optional",
+							"en": "Optional"
+						}
+					},
+					"POSTGRES_PASSWORD": {
+						"from": "DB_PASSWORD"
+					},
+					"OWNER": {
+						"fill": "uid"
+					},
+					"LANGUAGE": {
+						"fill": "unknown"
+					}
+				},
+				"paths": {
+					"/data": {
+						"label": {
+							"de": "Daten",
+							"en": "Data"
+						}
+					}
+				},
+				"ports": {
+					"80": {
+						"label": "Web",
+						"webui": true
+					},
+					"53/udp": {
+						"label": "DNS"
+					}
+				}
+			},
+			"services": {
+				"db": {
+					"image": "postgres:18",
+					"restart": "unless-stopped",
+					"environment": {
+						"POSTGRES_USER": "app",
+						"POSTGRES_PASSWORD": "${DB_PASSWORD}",
+						"DB_PASSWORD": "${DB_PASSWORD}",
+						"TZ": "Europe/Berlin"
+					},
+					"volumes": [
+						"./postgres:/var/lib/postgresql"
+					],
+					"logging": {
+						"driver": "json-file",
+						"options": {
+							"max-size": "10m",
+							"max-file": "3"
+						}
+					}
+				},
+				"web": {
+					"image": "ghcr.io/example/web:1.10",
+					"restart": "no",
+					"depends_on": {
+						"db": {
+							"condition": "service_healthy"
+						}
+					},
+					"labels": {
+						"titanos.icon": "https://example.org/icon.svg",
+						"titanos.webui": "http://[host]:8080/start"
+					},
+					"environment": {
+						"TZ": "Europe/Berlin",
+						"PUID": "1001",
+						"PGID": "100",
+						"OWNER": "1001",
+						"LANGUAGE": "de",
+						"DB_PASSWORD": "${DB_PASSWORD}",
+						"SESSION_KEY": "${SESSION_KEY}",
+						"POSTGRES_USER": "app",
+						"FLAG": "true",
+						"YES": "yes",
+						"OCTAL": "15",
+						"ZEROS": "7",
+						"HEX": "255",
+						"FLOAT": "1.1",
+						"SMALL": "1000",
+						"QUOTED": "0123",
+						"TEXT": "say \"hi\": # no comment",
+						"FOLDED": "two lines",
+						"LINES": "one\ntwo\n"
+					},
+					"ports": [
+						"8080:80",
+						"5353:53/udp",
+						"9000",
+						"443:443"
+					],
+					"volumes": [
+						"./data:/data",
+						"./cache/:/cache:rw",
+						"web-files:/files",
+						{
+							"type": "bind",
+							"source": "./long",
+							"target": "/long",
+							"read_only": true
+						}
+					],
+					"command": [
+						"sh",
+						"-c",
+						"echo $$HOME"
+					],
+					"logging": {
+						"driver": "json-file",
+						"options": {
+							"max-size": "10m",
+							"max-file": "3"
+						}
+					}
+				}
+			},
+			"volumes": {
+				"web-files": null
+			}
+		},
+		"env": {
+			"DB_PASSWORD": "generated-DB_PASSWORD",
+			"SESSION_KEY": "generated-SESSION_KEY"
+		}
+	},
+	"database-filled": {
+		"form": {
+			"images": [
+				{
+					"service": "db",
+					"image": "postgres:18"
+				},
+				{
+					"service": "web",
+					"image": "ghcr.io/example/web:1.10"
+				}
+			],
+			"publicUrl": "",
+			"name": "app-2",
+			"tips": {
+				"de": "Hinweis",
+				"en": "Note"
+			},
+			"main": "web",
+			"vars": [
+				{
+					"service": "db",
+					"name": "POSTGRES_USER",
+					"placeholder": "",
+					"value": "a: b # c",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "db",
+					"name": "DB_PASSWORD",
+					"label": "Password",
+					"placeholder": "",
+					"value": "generated-DB_PASSWORD",
+					"origin": "generated",
+					"secret": true,
+					"required": true,
+					"fill": ""
+				},
+				{
+					"service": "db",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				},
+				{
+					"service": "web",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				},
+				{
+					"service": "web",
+					"name": "PUID",
+					"placeholder": "",
+					"value": "1001",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "uid"
+				},
+				{
+					"service": "web",
+					"name": "PGID",
+					"placeholder": "",
+					"value": "100",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "gid"
+				},
+				{
+					"service": "web",
+					"name": "OWNER",
+					"placeholder": "",
+					"value": "1001",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "uid"
+				},
+				{
+					"service": "web",
+					"name": "LANGUAGE",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "ADMIN_USER",
+					"label": {
+						"de": "Konto",
+						"en": "Account"
+					},
+					"placeholder": "admin",
+					"value": "yes",
+					"origin": "required",
+					"secret": false,
+					"required": true,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "SESSION_KEY",
+					"placeholder": "",
+					"value": "generated-SESSION_KEY",
+					"origin": "generated",
+					"secret": true,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "MAIL_TOKEN",
+					"help": {
+						"de": "Optional",
+						"en": "Optional"
+					},
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": true,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "POSTGRES_USER",
+					"placeholder": "",
+					"value": "a: b # c",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "EMPTY",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FLAG",
+					"placeholder": "",
+					"value": "true",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "YES",
+					"placeholder": "",
+					"value": "yes",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "OCTAL",
+					"placeholder": "",
+					"value": "15",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "ZEROS",
+					"placeholder": "",
+					"value": "7",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "HEX",
+					"placeholder": "",
+					"value": "255",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FLOAT",
+					"placeholder": "",
+					"value": "1.1",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "SMALL",
+					"placeholder": "",
+					"value": "1000",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "QUOTED",
+					"placeholder": "",
+					"value": "0123",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "TEXT",
+					"placeholder": "",
+					"value": "say \"hi\": # no comment",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FOLDED",
+					"placeholder": "",
+					"value": "two lines",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "LINES",
+					"placeholder": "",
+					"value": "one\ntwo\n",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				}
+			],
+			"paths": [
+				{
+					"service": "db",
+					"index": 0,
+					"container": "/var/lib/postgresql",
+					"template": "./postgres",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app-2/postgres",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 0,
+					"container": "/data",
+					"label": {
+						"de": "Daten",
+						"en": "Data"
+					},
+					"template": "./data",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app-2/data",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 1,
+					"container": "/cache",
+					"template": "./cache/",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app-2/cache",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 3,
+					"container": "/long",
+					"template": "./long",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/app-2/long",
+					"touched": false
+				}
+			],
+			"ports": [
+				{
+					"service": "web",
+					"index": 0,
+					"container": "80",
+					"protocol": "tcp",
+					"label": "Web",
+					"webui": true,
+					"templateHost": "8080",
+					"blockedBy": "other",
+					"host": "18080"
+				},
+				{
+					"service": "web",
+					"index": 1,
+					"container": "53",
+					"protocol": "udp",
+					"label": "DNS",
+					"webui": false,
+					"templateHost": "5353",
+					"blockedBy": "",
+					"host": "15353"
+				},
+				{
+					"service": "web",
+					"index": 3,
+					"container": "443",
+					"protocol": "tcp",
+					"webui": false,
+					"templateHost": "0443",
+					"blockedBy": null,
+					"host": "443"
+				}
+			]
+		},
+		"problems": {
+			"images": [
+				false,
+				false
+			],
+			"name": "",
+			"vars": [
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				""
+			],
+			"ports": [
+				"",
+				"",
+				""
+			],
+			"blocking": false
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Database app",
+				"main": "web",
+				"icon": "https://example.org/icon.svg",
+				"tips": {
+					"de": "Hinweis",
+					"en": "Note"
+				},
+				"variables": {
+					"ADMIN_USER": {
+						"label": {
+							"de": "Konto",
+							"en": "Account"
+						},
+						"required": true,
+						"placeholder": "admin"
+					},
+					"DB_PASSWORD": {
+						"label": "Password",
+						"secret": "generate",
+						"required": true
+					},
+					"SESSION_KEY": {
+						"secret": "generate"
+					},
+					"MAIL_TOKEN": {
+						"secret": true,
+						"help": {
+							"de": "Optional",
+							"en": "Optional"
+						}
+					},
+					"POSTGRES_PASSWORD": {
+						"from": "DB_PASSWORD"
+					},
+					"OWNER": {
+						"fill": "uid"
+					},
+					"LANGUAGE": {
+						"fill": "unknown"
+					}
+				},
+				"paths": {
+					"/data": {
+						"label": {
+							"de": "Daten",
+							"en": "Data"
+						}
+					}
+				},
+				"ports": {
+					"80": {
+						"label": "Web",
+						"webui": true
+					},
+					"53/udp": {
+						"label": "DNS"
+					}
+				}
+			},
+			"services": {
+				"db": {
+					"image": "postgres:18",
+					"restart": "unless-stopped",
+					"environment": {
+						"POSTGRES_USER": "a: b # c",
+						"POSTGRES_PASSWORD": "${DB_PASSWORD}",
+						"DB_PASSWORD": "${DB_PASSWORD}",
+						"TZ": "Europe/Berlin"
+					},
+					"volumes": [
+						"./postgres:/var/lib/postgresql"
+					],
+					"logging": {
+						"driver": "json-file",
+						"options": {
+							"max-size": "10m",
+							"max-file": "3"
+						}
+					}
+				},
+				"web": {
+					"image": "ghcr.io/example/web:1.10",
+					"restart": "no",
+					"depends_on": {
+						"db": {
+							"condition": "service_healthy"
+						}
+					},
+					"labels": {
+						"titanos.icon": "https://example.org/icon.svg",
+						"titanos.webui": "http://[host]:18080/start"
+					},
+					"environment": {
+						"TZ": "Europe/Berlin",
+						"PUID": "1001",
+						"PGID": "100",
+						"OWNER": "1001",
+						"ADMIN_USER": "yes",
+						"DB_PASSWORD": "${DB_PASSWORD}",
+						"SESSION_KEY": "${SESSION_KEY}",
+						"POSTGRES_USER": "a: b # c",
+						"FLAG": "true",
+						"YES": "yes",
+						"OCTAL": "15",
+						"ZEROS": "7",
+						"HEX": "255",
+						"FLOAT": "1.1",
+						"SMALL": "1000",
+						"QUOTED": "0123",
+						"TEXT": "say \"hi\": # no comment",
+						"FOLDED": "two lines",
+						"LINES": "one\ntwo\n"
+					},
+					"ports": [
+						"18080:80",
+						"15353:53/udp",
+						"9000",
+						"443:443"
+					],
+					"volumes": [
+						"./data:/data",
+						"./cache/:/cache:rw",
+						"web-files:/files",
+						{
+							"type": "bind",
+							"source": "./long",
+							"target": "/long",
+							"read_only": true
+						}
+					],
+					"command": [
+						"sh",
+						"-c",
+						"echo $$HOME"
+					],
+					"logging": {
+						"driver": "json-file",
+						"options": {
+							"max-size": "10m",
+							"max-file": "3"
+						}
+					}
+				}
+			},
+			"volumes": {
+				"web-files": null
+			}
+		},
+		"env": {
+			"DB_PASSWORD": "generated-DB_PASSWORD",
+			"SESSION_KEY": "generated-SESSION_KEY"
+		}
+	},
+	"database-problems": {
+		"form": {
+			"images": [
+				{
+					"service": "db",
+					"image": "postgres:18"
+				},
+				{
+					"service": "web",
+					"image": "ghcr.io/example/web:1.10"
+				}
+			],
+			"publicUrl": "",
+			"name": "App!",
+			"tips": {
+				"de": "Hinweis",
+				"en": "Note"
+			},
+			"main": "web",
+			"vars": [
+				{
+					"service": "db",
+					"name": "POSTGRES_USER",
+					"placeholder": "",
+					"value": "app",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "db",
+					"name": "DB_PASSWORD",
+					"label": "Password",
+					"placeholder": "",
+					"value": "generated-DB_PASSWORD",
+					"origin": "generated",
+					"secret": true,
+					"required": true,
+					"fill": ""
+				},
+				{
+					"service": "db",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				},
+				{
+					"service": "web",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				},
+				{
+					"service": "web",
+					"name": "PUID",
+					"placeholder": "",
+					"value": "1001",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "uid"
+				},
+				{
+					"service": "web",
+					"name": "PGID",
+					"placeholder": "",
+					"value": "100",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "gid"
+				},
+				{
+					"service": "web",
+					"name": "OWNER",
+					"placeholder": "",
+					"value": "1001",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "uid"
+				},
+				{
+					"service": "web",
+					"name": "LANGUAGE",
+					"placeholder": "",
+					"value": "de",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "ADMIN_USER",
+					"label": {
+						"de": "Konto",
+						"en": "Account"
+					},
+					"placeholder": "admin",
+					"value": "  ",
+					"origin": "required",
+					"secret": false,
+					"required": true,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "SESSION_KEY",
+					"placeholder": "",
+					"value": "generated-SESSION_KEY",
+					"origin": "generated",
+					"secret": true,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "MAIL_TOKEN",
+					"help": {
+						"de": "Optional",
+						"en": "Optional"
+					},
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": true,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "POSTGRES_USER",
+					"placeholder": "",
+					"value": "app",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "EMPTY",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FLAG",
+					"placeholder": "",
+					"value": "true",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "YES",
+					"placeholder": "",
+					"value": "yes",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "OCTAL",
+					"placeholder": "",
+					"value": "15",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "ZEROS",
+					"placeholder": "",
+					"value": "7",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "HEX",
+					"placeholder": "",
+					"value": "255",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FLOAT",
+					"placeholder": "",
+					"value": "1.1",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "SMALL",
+					"placeholder": "",
+					"value": "1000",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "QUOTED",
+					"placeholder": "",
+					"value": "0123",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "TEXT",
+					"placeholder": "",
+					"value": "say \"hi\": # no comment",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "FOLDED",
+					"placeholder": "",
+					"value": "two lines",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "web",
+					"name": "LINES",
+					"placeholder": "",
+					"value": "one\ntwo\n",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				}
+			],
+			"paths": [
+				{
+					"service": "db",
+					"index": 0,
+					"container": "/var/lib/postgresql",
+					"template": "./postgres",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/App!/postgres",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 0,
+					"container": "/data",
+					"label": {
+						"de": "Daten",
+						"en": "Data"
+					},
+					"template": "./data",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/App!/data",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 1,
+					"container": "/cache",
+					"template": "./cache/",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/App!/cache",
+					"touched": false
+				},
+				{
+					"service": "web",
+					"index": 3,
+					"container": "/long",
+					"template": "./long",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/App!/long",
+					"touched": false
+				}
+			],
+			"ports": [
+				{
+					"service": "web",
+					"index": 0,
+					"container": "80",
+					"protocol": "tcp",
+					"label": "Web",
+					"webui": true,
+					"templateHost": "8080",
+					"blockedBy": null,
+					"host": "18080"
+				},
+				{
+					"service": "web",
+					"index": 1,
+					"container": "53",
+					"protocol": "udp",
+					"label": "DNS",
+					"webui": false,
+					"templateHost": "5353",
+					"blockedBy": null,
+					"host": "5353"
+				},
+				{
+					"service": "web",
+					"index": 3,
+					"container": "443",
+					"protocol": "tcp",
+					"webui": false,
+					"templateHost": "0443",
+					"blockedBy": null,
+					"host": "70000"
+				}
+			]
+		},
+		"problems": {
+			"images": [
+				false,
+				false
+			],
+			"name": "invalid",
+			"vars": [
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"required",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				"",
+				""
+			],
+			"ports": [
+				"inUse",
+				"",
+				"invalid"
+			],
+			"blocking": true
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Database app",
+				"main": "web",
+				"icon": "https://example.org/icon.svg",
+				"tips": {
+					"de": "Hinweis",
+					"en": "Note"
+				},
+				"variables": {
+					"ADMIN_USER": {
+						"label": {
+							"de": "Konto",
+							"en": "Account"
+						},
+						"required": true,
+						"placeholder": "admin"
+					},
+					"DB_PASSWORD": {
+						"label": "Password",
+						"secret": "generate",
+						"required": true
+					},
+					"SESSION_KEY": {
+						"secret": "generate"
+					},
+					"MAIL_TOKEN": {
+						"secret": true,
+						"help": {
+							"de": "Optional",
+							"en": "Optional"
+						}
+					},
+					"POSTGRES_PASSWORD": {
+						"from": "DB_PASSWORD"
+					},
+					"OWNER": {
+						"fill": "uid"
+					},
+					"LANGUAGE": {
+						"fill": "unknown"
+					}
+				},
+				"paths": {
+					"/data": {
+						"label": {
+							"de": "Daten",
+							"en": "Data"
+						}
+					}
+				},
+				"ports": {
+					"80": {
+						"label": "Web",
+						"webui": true
+					},
+					"53/udp": {
+						"label": "DNS"
+					}
+				}
+			},
+			"services": {
+				"db": {
+					"image": "postgres:18",
+					"restart": "unless-stopped",
+					"environment": {
+						"POSTGRES_USER": "app",
+						"POSTGRES_PASSWORD": "${DB_PASSWORD}",
+						"DB_PASSWORD": "${DB_PASSWORD}",
+						"TZ": "Europe/Berlin"
+					},
+					"volumes": [
+						"./postgres:/var/lib/postgresql"
+					],
+					"logging": {
+						"driver": "json-file",
+						"options": {
+							"max-size": "10m",
+							"max-file": "3"
+						}
+					}
+				},
+				"web": {
+					"image": "ghcr.io/example/web:1.10",
+					"restart": "no",
+					"depends_on": {
+						"db": {
+							"condition": "service_healthy"
+						}
+					},
+					"labels": {
+						"titanos.icon": "https://example.org/icon.svg",
+						"titanos.webui": "http://[host]:18080/start"
+					},
+					"environment": {
+						"TZ": "Europe/Berlin",
+						"PUID": "1001",
+						"PGID": "100",
+						"OWNER": "1001",
+						"LANGUAGE": "de",
+						"ADMIN_USER": "  ",
+						"DB_PASSWORD": "${DB_PASSWORD}",
+						"SESSION_KEY": "${SESSION_KEY}",
+						"POSTGRES_USER": "app",
+						"FLAG": "true",
+						"YES": "yes",
+						"OCTAL": "15",
+						"ZEROS": "7",
+						"HEX": "255",
+						"FLOAT": "1.1",
+						"SMALL": "1000",
+						"QUOTED": "0123",
+						"TEXT": "say \"hi\": # no comment",
+						"FOLDED": "two lines",
+						"LINES": "one\ntwo\n"
+					},
+					"ports": [
+						"18080:80",
+						"5353:53/udp",
+						"9000",
+						"70000:443"
+					],
+					"volumes": [
+						"./data:/data",
+						"./cache/:/cache:rw",
+						"web-files:/files",
+						{
+							"type": "bind",
+							"source": "./long",
+							"target": "/long",
+							"read_only": true
+						}
+					],
+					"command": [
+						"sh",
+						"-c",
+						"echo $$HOME"
+					],
+					"logging": {
+						"driver": "json-file",
+						"options": {
+							"max-size": "10m",
+							"max-file": "3"
+						}
+					}
+				}
+			},
+			"volumes": {
+				"web-files": null
+			}
+		},
+		"env": {
+			"DB_PASSWORD": "generated-DB_PASSWORD",
+			"SESSION_KEY": "generated-SESSION_KEY"
+		}
+	},
+	"media-folders": {
+		"form": {
+			"images": [
+				{
+					"service": "helper",
+					"image": "example/helper"
+				},
+				{
+					"service": "player",
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+				}
+			],
+			"publicUrl": "",
+			"name": "media",
+			"main": "player",
+			"vars": [
+				{
+					"service": "helper",
+					"name": "MODE",
+					"placeholder": "",
+					"value": "fast",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "PAIR",
+					"placeholder": "",
+					"value": "a=b",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "UNSET",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				}
+			],
+			"paths": [
+				{
+					"service": "player",
+					"index": 0,
+					"container": "/config",
+					"template": "./config",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/media/config",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "/media",
+					"label": "Media",
+					"template": "./media",
+					"share": null,
+					"wanted": true,
+					"host": "/mnt/Data/appdata/media/media",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 2,
+					"container": "/output",
+					"label": "Output",
+					"template": "./output",
+					"share": null,
+					"wanted": true,
+					"host": "/mnt/Data/appdata/media/output",
+					"touched": false
+				}
+			],
+			"ports": [
+				{
+					"service": "helper",
+					"index": 0,
+					"container": "1",
+					"protocol": "tcp",
+					"webui": false,
+					"templateHost": "8096",
+					"blockedBy": null,
+					"host": "8096"
+				},
+				{
+					"service": "player",
+					"index": 0,
+					"container": "8096",
+					"protocol": "tcp",
+					"webui": true,
+					"templateHost": "8097",
+					"blockedBy": null,
+					"host": "8097"
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "1900",
+					"protocol": "udp",
+					"webui": false,
+					"templateHost": "1900",
+					"blockedBy": null,
+					"host": "1900"
+				}
+			]
+		},
+		"problems": {
+			"images": [
+				false,
+				false
+			],
+			"name": "",
+			"vars": [
+				"",
+				"",
+				"",
+				""
+			],
+			"ports": [
+				"",
+				"",
+				""
+			],
+			"blocking": false
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Media",
+				"icon": "https://example.org/media.svg",
+				"paths": {
+					"/media": {
+						"label": "Media",
+						"suggest": "media"
+					},
+					"/output": {
+						"label": "Output",
+						"suggest": "share"
+					}
+				},
+				"ports": {
+					"8096": {
+						"webui": true
+					}
+				}
+			},
+			"services": {
+				"helper": {
+					"image": "example/helper",
+					"environment": {
+						"MODE": "fast",
+						"PAIR": "a=b",
+						"TZ": "Europe/Berlin"
+					},
+					"ports": [
+						"8096:1"
+					]
+				},
+				"player": {
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+					"ports": [
+						{
+							"target": 8096,
+							"published": "8097",
+							"protocol": "tcp",
+							"mode": "ingress"
+						},
+						{
+							"target": 1900,
+							"published": 1900,
+							"protocol": "udp"
+						}
+					],
+					"volumes": [
+						"./config:/config",
+						"./media:/media:ro",
+						"./output:/output"
+					],
+					"labels": {
+						"titanos.icon": "https://example.org/media.svg",
+						"titanos.webui": "8097"
+					}
+				}
+			}
+		},
+		"env": {}
+	},
+	"media-suggested": {
+		"form": {
+			"images": [
+				{
+					"service": "helper",
+					"image": "example/helper"
+				},
+				{
+					"service": "player",
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+				}
+			],
+			"publicUrl": "",
+			"name": "media",
+			"main": "player",
+			"vars": [
+				{
+					"service": "helper",
+					"name": "MODE",
+					"placeholder": "",
+					"value": "fast",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "PAIR",
+					"placeholder": "",
+					"value": "a=b",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "UNSET",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				}
+			],
+			"paths": [
+				{
+					"service": "player",
+					"index": 0,
+					"container": "/config",
+					"template": "./config",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/media/config",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "/media",
+					"label": "Media",
+					"template": "./media",
+					"share": {
+						"name": "Filme",
+						"path": "/mnt/Data/Filme"
+					},
+					"wanted": true,
+					"host": "/mnt/Data/Filme",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 2,
+					"container": "/output",
+					"label": "Output",
+					"template": "./output",
+					"share": null,
+					"wanted": true,
+					"host": "/mnt/Data/appdata/media/output",
+					"touched": false
+				}
+			],
+			"ports": [
+				{
+					"service": "helper",
+					"index": 0,
+					"container": "1",
+					"protocol": "tcp",
+					"webui": false,
+					"templateHost": "8096",
+					"blockedBy": "jellyfin",
+					"host": "8097"
+				},
+				{
+					"service": "player",
+					"index": 0,
+					"container": "8096",
+					"protocol": "tcp",
+					"webui": true,
+					"templateHost": "8097",
+					"blockedBy": "",
+					"host": "8098"
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "1900",
+					"protocol": "udp",
+					"webui": false,
+					"templateHost": "1900",
+					"blockedBy": null,
+					"host": "1900"
+				}
+			]
+		},
+		"problems": {
+			"images": [
+				false,
+				false
+			],
+			"name": "",
+			"vars": [
+				"",
+				"",
+				"",
+				""
+			],
+			"ports": [
+				"",
+				"",
+				""
+			],
+			"blocking": false
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Media",
+				"icon": "https://example.org/media.svg",
+				"paths": {
+					"/media": {
+						"label": "Media",
+						"suggest": "media"
+					},
+					"/output": {
+						"label": "Output",
+						"suggest": "share"
+					}
+				},
+				"ports": {
+					"8096": {
+						"webui": true
+					}
+				}
+			},
+			"services": {
+				"helper": {
+					"image": "example/helper",
+					"environment": {
+						"MODE": "fast",
+						"PAIR": "a=b",
+						"TZ": "Europe/Berlin"
+					},
+					"ports": [
+						"8097:1"
+					]
+				},
+				"player": {
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+					"ports": [
+						"8098:8096",
+						"1900:1900/udp"
+					],
+					"volumes": [
+						"./config:/config",
+						"/mnt/Data/Filme:/media:ro",
+						"./output:/output"
+					],
+					"labels": {
+						"titanos.icon": "https://example.org/media.svg",
+						"titanos.webui": "8098"
+					}
+				}
+			}
+		},
+		"env": {}
+	},
+	"media-one-share": {
+		"form": {
+			"images": [
+				{
+					"service": "helper",
+					"image": "example/helper"
+				},
+				{
+					"service": "player",
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+				}
+			],
+			"publicUrl": "",
+			"name": "media",
+			"main": "player",
+			"vars": [
+				{
+					"service": "helper",
+					"name": "MODE",
+					"placeholder": "",
+					"value": "fast",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "PAIR",
+					"placeholder": "",
+					"value": "a=b",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "UNSET",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				}
+			],
+			"paths": [
+				{
+					"service": "player",
+					"index": 0,
+					"container": "/config",
+					"template": "./config",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/media/config",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "/media",
+					"label": "Media",
+					"template": "./media",
+					"share": {
+						"name": "Docs",
+						"path": "/mnt/Data/Docs"
+					},
+					"wanted": true,
+					"host": "/mnt/Data/Docs",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 2,
+					"container": "/output",
+					"label": "Output",
+					"template": "./output",
+					"share": {
+						"name": "Docs",
+						"path": "/mnt/Data/Docs"
+					},
+					"wanted": true,
+					"host": "/mnt/Data/Docs",
+					"touched": false
+				}
+			],
+			"ports": [
+				{
+					"service": "helper",
+					"index": 0,
+					"container": "1",
+					"protocol": "tcp",
+					"webui": false,
+					"templateHost": "8096",
+					"blockedBy": null,
+					"host": "8096"
+				},
+				{
+					"service": "player",
+					"index": 0,
+					"container": "8096",
+					"protocol": "tcp",
+					"webui": true,
+					"templateHost": "8097",
+					"blockedBy": null,
+					"host": "8097"
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "1900",
+					"protocol": "udp",
+					"webui": false,
+					"templateHost": "1900",
+					"blockedBy": null,
+					"host": "1900"
+				}
+			]
+		},
+		"problems": {
+			"images": [
+				false,
+				false
+			],
+			"name": "",
+			"vars": [
+				"",
+				"",
+				"",
+				""
+			],
+			"ports": [
+				"",
+				"",
+				""
+			],
+			"blocking": false
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Media",
+				"icon": "https://example.org/media.svg",
+				"paths": {
+					"/media": {
+						"label": "Media",
+						"suggest": "media"
+					},
+					"/output": {
+						"label": "Output",
+						"suggest": "share"
+					}
+				},
+				"ports": {
+					"8096": {
+						"webui": true
+					}
+				}
+			},
+			"services": {
+				"helper": {
+					"image": "example/helper",
+					"environment": {
+						"MODE": "fast",
+						"PAIR": "a=b",
+						"TZ": "Europe/Berlin"
+					},
+					"ports": [
+						"8096:1"
+					]
+				},
+				"player": {
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+					"ports": [
+						{
+							"target": 8096,
+							"published": "8097",
+							"protocol": "tcp",
+							"mode": "ingress"
+						},
+						{
+							"target": 1900,
+							"published": 1900,
+							"protocol": "udp"
+						}
+					],
+					"volumes": [
+						"./config:/config",
+						"/mnt/Data/Docs:/media:ro",
+						"/mnt/Data/Docs:/output"
+					],
+					"labels": {
+						"titanos.icon": "https://example.org/media.svg",
+						"titanos.webui": "8097"
+					}
+				}
+			}
+		},
+		"env": {}
+	},
+	"media-chosen": {
+		"form": {
+			"images": [
+				{
+					"service": "helper",
+					"image": "example/helper"
+				},
+				{
+					"service": "player",
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+				}
+			],
+			"publicUrl": "",
+			"name": "media",
+			"main": "player",
+			"vars": [
+				{
+					"service": "helper",
+					"name": "MODE",
+					"placeholder": "",
+					"value": "fast",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "PAIR",
+					"placeholder": "",
+					"value": "a=b",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "UNSET",
+					"placeholder": "",
+					"value": "",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "helper",
+					"name": "TZ",
+					"placeholder": "",
+					"value": "Europe/Berlin",
+					"origin": "titanos",
+					"secret": false,
+					"required": false,
+					"fill": "timezone"
+				}
+			],
+			"paths": [
+				{
+					"service": "player",
+					"index": 0,
+					"container": "/config",
+					"template": "./config",
+					"share": null,
+					"wanted": false,
+					"host": "/mnt/Data/appdata/media/config",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "/media",
+					"label": "Media",
+					"template": "./media",
+					"share": null,
+					"wanted": true,
+					"host": "/mnt/Data/appdata/media/media",
+					"touched": false
+				},
+				{
+					"service": "player",
+					"index": 2,
+					"container": "/output",
+					"label": "Output",
+					"template": "./output",
+					"share": null,
+					"wanted": true,
+					"host": "/mnt/Data/Docs",
+					"touched": true
+				}
+			],
+			"ports": [
+				{
+					"service": "helper",
+					"index": 0,
+					"container": "1",
+					"protocol": "tcp",
+					"webui": false,
+					"templateHost": "8096",
+					"blockedBy": null,
+					"host": "8096"
+				},
+				{
+					"service": "player",
+					"index": 0,
+					"container": "8096",
+					"protocol": "tcp",
+					"webui": true,
+					"templateHost": "8097",
+					"blockedBy": null,
+					"host": "9001"
+				},
+				{
+					"service": "player",
+					"index": 1,
+					"container": "1900",
+					"protocol": "udp",
+					"webui": false,
+					"templateHost": "1900",
+					"blockedBy": null,
+					"host": "1900"
+				}
+			]
+		},
+		"problems": {
+			"images": [
+				false,
+				false
+			],
+			"name": "",
+			"vars": [
+				"",
+				"",
+				"",
+				""
+			],
+			"ports": [
+				"",
+				"",
+				""
+			],
+			"blocking": false
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Media",
+				"icon": "https://example.org/media.svg",
+				"paths": {
+					"/media": {
+						"label": "Media",
+						"suggest": "media"
+					},
+					"/output": {
+						"label": "Output",
+						"suggest": "share"
+					}
+				},
+				"ports": {
+					"8096": {
+						"webui": true
+					}
+				}
+			},
+			"services": {
+				"helper": {
+					"image": "example/helper",
+					"environment": {
+						"MODE": "fast",
+						"PAIR": "a=b",
+						"TZ": "Europe/Berlin"
+					},
+					"ports": [
+						"8096:1"
+					]
+				},
+				"player": {
+					"image": "example/player@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+					"ports": [
+						"9001:8096",
+						"1900:1900/udp"
+					],
+					"volumes": [
+						"./config:/config",
+						"./media:/media:ro",
+						"/mnt/Data/Docs:/output"
+					],
+					"labels": {
+						"titanos.icon": "https://example.org/media.svg",
+						"titanos.webui": "9001"
+					}
+				}
+			}
+		},
+		"env": {}
+	},
+	"plain": {
+		"form": {
+			"images": [
+				{
+					"service": "app",
+					"image": "example/plain:latest"
+				}
+			],
+			"publicUrl": "",
+			"name": "plain",
+			"tips": {
+				"de": "Konten",
+				"Daten und mehr": null,
+				"en": "Accounts"
+			},
+			"main": "app",
+			"vars": [
+				{
+					"service": "app",
+					"name": "PORT",
+					"placeholder": "",
+					"value": "8080",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				},
+				{
+					"service": "app",
+					"name": "DEBUG",
+					"placeholder": "",
+					"value": "false",
+					"origin": "template",
+					"secret": false,
+					"required": false,
+					"fill": ""
+				}
+			],
+			"paths": [],
+			"ports": []
+		},
+		"problems": {
+			"images": [
+				false
+			],
+			"name": "",
+			"vars": [
+				"",
+				""
+			],
+			"ports": [],
+			"blocking": false
+		},
+		"compose": {
+			"x-titanos": {
+				"name": "Plain",
+				"tips": {
+					"de": "Konten",
+					"Daten und mehr": null,
+					"en": "Accounts"
+				}
+			},
+			"services": {
+				"app": {
+					"image": "example/plain:latest",
+					"environment": {
+						"PORT": 8080,
+						"DEBUG": false
+					}
+				}
+			}
+		},
+		"env": {}
+	}
+}

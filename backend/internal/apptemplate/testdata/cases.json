@@ -1,0 +1,58 @@
+[
+	{ "name": "database-required", "template": "database.yaml", "input": { "name": "app", "shares": [], "used": {} }, "changes": {} },
+	{
+		"name": "database-filled",
+		"template": "database.yaml",
+		"input": { "name": "app-2", "shares": [], "used": { "8080/tcp": "other", "8081/tcp": "", "5353/udp": "" } },
+		"changes": {
+			"values": [
+				{ "name": "ADMIN_USER", "value": "yes" },
+				{ "name": "POSTGRES_USER", "value": "a: b # c" },
+				{ "name": "LANGUAGE", "value": "" }
+			],
+			"ports": [
+				{ "container": 80, "host": 18080 },
+				{ "container": 53, "protocol": "udp", "host": 15353 }
+			]
+		}
+	},
+	{
+		"name": "database-problems",
+		"template": "database.yaml",
+		"input": { "name": "App!", "shares": [], "used": { "18080/tcp": "other" } },
+		"changes": {
+			"values": [{ "name": "ADMIN_USER", "value": "  " }],
+			"ports": [
+				{ "container": 80, "host": 18080 },
+				{ "container": 443, "host": 70000 }
+			]
+		}
+	},
+	{ "name": "media-folders", "template": "media.yaml", "input": { "name": "media", "shares": [], "used": {} }, "changes": {} },
+	{
+		"name": "media-suggested",
+		"template": "media.yaml",
+		"input": {
+			"name": "media",
+			"shares": [
+				{ "name": "Docs", "path": "/mnt/Data/Docs" },
+				{ "name": "Filme", "path": "/mnt/Data/Filme" }
+			],
+			"used": { "8096/tcp": "jellyfin" }
+		},
+		"changes": {}
+	},
+	{
+		"name": "media-one-share",
+		"template": "media.yaml",
+		"input": { "name": "media", "shares": [{ "name": "Docs", "path": "/mnt/Data/Docs" }], "used": {} },
+		"changes": {}
+	},
+	{
+		"name": "media-chosen",
+		"template": "media.yaml",
+		"input": { "name": "media", "shares": [], "used": {} },
+		"changes": { "shares": [{ "path": "/output", "share": "Docs" }], "ports": [{ "container": 8096, "host": 9001 }] }
+	},
+	{ "name": "plain", "template": "plain.yaml", "input": { "name": "plain", "shares": [], "used": {} }, "changes": {} }
+]

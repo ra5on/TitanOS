@@ -1,0 +1,6 @@
+# Nothing to fill in: the file stays as it is.
+x-titanos: { name: Plain, tips: { de: Konten, Daten und mehr, en: Accounts } }
+services:
+  app:
+    image: example/plain:latest
+    environment: {PORT: 8080, DEBUG: false}
