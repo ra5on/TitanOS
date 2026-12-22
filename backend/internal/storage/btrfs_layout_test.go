@@ -102,6 +102,8 @@ type layoutRunner struct {
 	btrfs   []string
 	usage   string
 	balance string
+	df      string // answer to filesystem df
+	dfs     int    // how often it was asked for
 	removed chan struct{}
 }
 
@@ -113,6 +115,9 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			return r.usage, nil
 		case strings.HasPrefix(command, "balance status"):
 			return r.balance, nil
+		case strings.HasPrefix(command, "filesystem df"):
+			r.dfs++
+			return r.df, nil
 		case strings.HasPrefix(command, "filesystem show"):
 			return r.btrfsShow, nil
 		}

@@ -324,6 +324,18 @@ def smoke(archive, plugins, log, timeout, workflows=False, online_virtio=False, 
                             if time.monotonic() > deadline:
                                 raise TimeoutError(result)
                             time.sleep(2)
+                        # The replace leaves chunks without a second copy (what was
+                        # written degraded, the system chunk). titand has to
+                        # mirror them by itself before the volume is "ok".
+                        deadline = time.monotonic() + 180
+                        while True:
+                            chunks = remote('btrfs filesystem df /mnt/mirror')
+                            single = [line for line in chunks.splitlines() if line.startswith(('Data, single', 'Metadata, single', 'System, single'))]
+                            if volume()['state'] == 'ok' and not single:
+                                break
+                            if time.monotonic() > deadline:
+                                raise TimeoutError(chunks + '\n' + remote('btrfs balance status /mnt/mirror || true'))
+                            time.sleep(2)
                     if boot == 4:
                         request('/storage/volumes/mirror/check', {'action': 'start'})
                         deadline = time.monotonic() + 90

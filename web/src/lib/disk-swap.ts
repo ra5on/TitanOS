@@ -21,6 +21,20 @@ export type SwapCandidate = {
 	mode: SwapMode;
 };
 
+/**
+ * Why a volume is degraded: a disk is missing, a Btrfs disk is connected
+ * again but not used before the next mount, or every disk is there and only
+ * copies written without one are missing. The last two need no new disk.
+ */
+export function degradedCause(volume: Volume): 'degraded' | 'returned' | 'unmirrored' {
+	if (volume.unmirrored) return 'unmirrored';
+	if (volume.filesystem === 'btrfs' && volume.members.length >= volume.raidDisks) return 'returned';
+	return 'degraded';
+}
+
+const lacksDisk = (volume: Volume) =>
+	volume.state === 'degraded' && degradedCause(volume) === 'degraded';
+
 /** The members of a volume, those that need swapping first. */
 export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 	const noCopy = volume.level === 'raid0' && volume.filesystem !== 'btrfs';
@@ -45,7 +59,7 @@ export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 				a.disk.localeCompare(b.disk),
 		);
 	// mdadm does not list a disk that is gone: offer its empty place.
-	if (!noCopy && volume.state === 'degraded' && !list.some((c) => c.mode === 'rebuild'))
+	if (!noCopy && lacksDisk(volume) && !list.some((c) => c.mode === 'rebuild'))
 		list.unshift({ disk: '', state: 'missing', present: false, warn: false, mode: 'rebuild' });
 	return list;
 }
@@ -53,7 +67,7 @@ export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 /** Volumes missing a disk come first: the wizard offers them at once. */
 export function needsSwap(volume: Volume): boolean {
 	return (
-		volume.state === 'degraded' ||
+		lacksDisk(volume) ||
 		volume.state === 'failed' ||
 		volume.members.some((m) => m.state === 'faulty')
 	);

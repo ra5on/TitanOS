@@ -9,6 +9,7 @@
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
 	import { stateTone } from './labels.ts';
 	import { api } from '#lib/api.ts';
+	import { degradedCause } from '#lib/disk-swap.ts';
 	import { canShrink, takesDisk } from './btrfs.ts';
 	import CachePanel from './CachePanel.svelte';
 	import SyncSpeedPanel from './SyncSpeedPanel.svelte';
@@ -26,6 +27,8 @@
 		ondelete: () => void;
 		onremove: (disk: string) => void;
 		onprofile: () => void;
+		/** Makes the copies a Btrfs volume lacks (volume.unmirrored). */
+		onrestorecopies: () => void;
 		diskSleep?: DiskSleepStatus;
 	};
 	let {
@@ -37,6 +40,7 @@
 		ondelete,
 		onremove,
 		onprofile,
+		onrestorecopies,
 		diskSleep,
 	}: Props = $props();
 
@@ -86,7 +90,7 @@
 
 	const problem = $derived(
 		volume.state === 'degraded'
-			? t('storage.degradedNote')
+			? t(`storage.${degradedCause(volume)}Note`)
 			: volume.state === 'failed'
 				? t('storage.failedNote')
 				: volume.state === 'missing'
@@ -239,6 +243,12 @@
 					{t(volume.state === 'checking' ? 'storage.checkStop' : 'storage.checkStart')}
 				</button>
 			{/if}
+			{#if volume.state === 'degraded' && volume.unmirrored && !locked}<button
+					type="button"
+					class="btn btn-primary"
+					onclick={onrestorecopies}
+					disabled={busy}>{t('storage.unmirroredRepair')}</button
+				>{/if}
 			{#if canAdd}<button type="button" class="btn" onclick={onadd} disabled={busy}
 					>{t('storage.addDisk')}</button
 				>{/if}

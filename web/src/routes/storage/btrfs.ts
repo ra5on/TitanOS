@@ -1,4 +1,5 @@
 import type { BtrfsProfile, Volume } from '#lib/api.ts';
+import { degradedCause } from '#lib/disk-swap.ts';
 
 const COPIES: Record<BtrfsProfile, number> = { single: 1, raid1: 2, raid1c3: 3 };
 
@@ -32,7 +33,10 @@ export function profileOf(volume: Volume): BtrfsProfile {
  * as internal/storage AddDisk.
  */
 export function takesDisk(volume: Volume): boolean {
-	if (volume.filesystem === 'btrfs') return volume.state === 'ok' || volume.state === 'degraded';
+	if (volume.filesystem === 'btrfs')
+		return (
+			volume.state === 'ok' || (volume.state === 'degraded' && degradedCause(volume) !== 'returned')
+		);
 	return volume.level !== 'raid0' && volume.state !== 'failed' && volume.state !== 'missing';
 }
 

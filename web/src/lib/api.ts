@@ -404,6 +404,8 @@ export type Volume = {
 	members: { disk: string; state: MemberState }[];
 	sync: { percent: number; speedBytesPerSecond: number; remainingSeconds: number } | null;
 	mismatches: number;
+	/** Btrfs: every disk is there, but part of the data has fewer copies than the profile (state degraded). */
+	unmirrored?: boolean;
 	/** Limits for shares: ext4/XFS only, switched on take effect at the next start. */
 	shareQuotas: 'unsupported' | 'off' | 'pending' | 'active';
 	shareQuotasError?: string;

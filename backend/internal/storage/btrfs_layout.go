@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // btrfsLayout is a profile TitanOS offers for Btrfs volumes: how many disks
@@ -94,6 +95,66 @@ func parseBtrfsBalance(output string) (running bool, percent float64) {
 		percent = max(0, 100-n)
 	}
 	return true, percent
+}
+
+// btrfsCopies is how many disks hold each block of a chunk, by the names of
+// `btrfs filesystem df`. Any other profile counts as one.
+var btrfsCopies = map[string]int{"single": 1, "dup": 1, "raid1": 2, "raid10": 2, "raid1c3": 3, "raid1c4": 4}
+
+// btrfsOtherChunks compares the chunks `btrfs filesystem df` lists with a
+// layout: whether some have another profile, and whether some of those have
+// fewer copies. known is false when the output names no chunks at all.
+//
+// With too few disks for its profile, Btrfs writes to new chunks without a
+// second copy ("single"), and btrfs replace leaves them as they are; it even
+// makes some itself, up to the system chunk, without which nothing can be
+// read. Only a balance turns them into the profile of the volume.
+func btrfsOtherChunks(df string, layout btrfsLayout) (other, fewer, known bool) {
+	for line := range strings.SplitSeq(df, "\n") {
+		kind, rest, _ := strings.Cut(strings.TrimSpace(line), ", ")
+		profile, _, ok := strings.Cut(rest, ":")
+		want := layout.meta
+		switch kind {
+		case "Data":
+			want = layout.data
+		case "Metadata", "System":
+		default: // GlobalReserve is always "single" and no chunk
+			continue
+		}
+		if !ok {
+			continue
+		}
+		known = true
+		if profile = strings.ToLower(profile); profile != want {
+			other = true
+			fewer = fewer || max(btrfsCopies[profile], 1) < layout.copies
+		}
+	}
+	return other, fewer, known
+}
+
+// btrfsRestoreRetry is how long refreshBtrfs waits after a balance started
+// here before it starts another one to restore the copies. How a balance
+// ends is not told (--bg); one that ran out of space would otherwise begin
+// again and again.
+const btrfsRestoreRetry = 24 * time.Hour
+
+// restoreBtrfsCopies starts a balance for a volume that has all its disks
+// but chunks with fewer copies than its profile. Called with actions held.
+func (m *Manager) restoreBtrfsCopies(ctx context.Context, volume VolumeConfig) {
+	if m.GrowthPending() || m.Reshaping() {
+		return
+	}
+	m.mu.RLock()
+	last, tried := m.btrfsBalanced[volume.Name]
+	m.mu.RUnlock()
+	if tried && m.now().Sub(last) < btrfsRestoreRetry {
+		return
+	}
+	slog.Info("Btrfs volume holds data without all its copies, restoring them", "name", volume.Name, "profile", btrfsProfile(volume))
+	if err := m.startBalance(ctx, volume.Name, btrfsProfile(volume)); err != nil {
+		slog.Warn("copies of a Btrfs volume not restored", "name", volume.Name, "err", err)
+	}
 }
 
 // Reshaping reports whether a Btrfs volume is balanced or loses a disk. Like
@@ -217,7 +278,8 @@ func (m *Manager) addBtrfsDisk(ctx context.Context, volume VolumeConfig, diskNam
 }
 
 // ConvertBtrfs changes the profile of a Btrfs volume without new disks, for
-// example from raid1c3 to raid1 or from raid1 to single.
+// example from raid1c3 to raid1 or from raid1 to single. The current profile
+// finishes what is left of it.
 func (m *Manager) ConvertBtrfs(ctx context.Context, name, profile string) error {
 	m.actions.Lock()
 	defer m.actions.Unlock()
@@ -235,11 +297,20 @@ func (m *Manager) ConvertBtrfs(ctx context.Context, name, profile string) error 
 	if !ok {
 		return ErrInvalidLevel
 	}
-	if profile == btrfsProfile(volume) {
-		return nil
-	}
 	if !m.readMounts()[m.MountPoint(volume.Name)] || m.btrfsState(volume.Name).Missing > 0 {
 		return fmt.Errorf("%w: the volume must be complete and mounted", ErrNotPossible)
+	}
+	if profile == btrfsProfile(volume) {
+		// Nothing to change, unless chunks of another profile are left from
+		// a time with a disk missing or from a conversion that broke off.
+		df, err := m.runner.Run(ctx, "", "btrfs", "filesystem", "df", m.MountPoint(volume.Name))
+		if err != nil {
+			return err
+		}
+		if other, _, _ := btrfsOtherChunks(df, layout); !other {
+			return nil
+		}
+		return m.startBalance(ctx, volume.Name, profile)
 	}
 	if btrfsDiskCount(volume) < layout.minDisks {
 		return ErrTooFewDisks
@@ -383,8 +454,9 @@ var btrfsUsedLine = regexp.MustCompile(`(?m)^\s*Used:\s+(\d+)\s*$`)
 
 // btrfsDataUsed reads the bytes in use from `btrfs filesystem usage -b`,
 // counted once (not per copy): the first "Used:" of the overall section is
-// raw, so the data line is taken instead.
+// raw, so the data lines are taken instead, one per profile in use.
 func btrfsDataUsed(output string) uint64 {
+	used := uint64(0)
 	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "Data,") {
@@ -394,9 +466,12 @@ func btrfsDataUsed(output string) uint64 {
 			fields := strings.FieldsFunc(after, func(r rune) bool { return r == ' ' || r == '(' || r == ',' })
 			if len(fields) > 0 {
 				n, _ := strconv.ParseUint(fields[0], 10, 64)
-				return n
+				used += n
 			}
 		}
+	}
+	if used > 0 {
+		return used
 	}
 	if match := btrfsUsedLine.FindStringSubmatch(output); match != nil {
 		n, _ := strconv.ParseUint(match[1], 10, 64)
@@ -406,6 +481,12 @@ func btrfsDataUsed(output string) uint64 {
 }
 
 func (m *Manager) startBalance(ctx context.Context, name, profile string) error {
+	m.mu.Lock()
+	if m.btrfsBalanced == nil {
+		m.btrfsBalanced = map[string]time.Time{}
+	}
+	m.btrfsBalanced[name] = m.now()
+	m.mu.Unlock()
 	if _, err := m.runner.Run(ctx, "", "btrfs", balanceArgs(profile, m.MountPoint(name))...); err != nil {
 		return err
 	}

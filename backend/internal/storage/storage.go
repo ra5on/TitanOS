@@ -146,6 +146,11 @@ type Volume struct {
 	Encryption *EncryptionView `json:"encryption,omitempty"`
 	Members    []Member        `json:"members"`
 	Sync       *Sync           `json:"sync"`
+	// Unmirrored is set for a Btrfs volume that has all its disks but keeps
+	// part of its data with fewer copies than its profile asks for: written
+	// while a disk was missing. Its state is degraded until a balance has
+	// made the copies.
+	Unmirrored bool `json:"unmirrored,omitempty"`
 	// Mismatches is what the last check found: blocks whose copies differ.
 	Mismatches uint64 `json:"mismatches"`
 	// ShareQuotas is one of the Quotas* states.
@@ -190,6 +195,8 @@ type Manager struct {
 	mounts    func() map[string]bool
 	mountRoot string
 	sysBlock  string
+	// sysBtrfs is where the kernel shows mounted Btrfs file systems.
+	sysBtrfs string
 
 	// ReadOnly refuses everything that would change a disk. It is set in
 	// development mode, where titand runs on the developer's own machine.
@@ -300,6 +307,9 @@ type Manager struct {
 	// TitanOS itself did not touch it (connected SMB clients).
 	WakeProbe     func(ctx context.Context, volume string) []diskwake.Cause
 	btrfsProgress map[string]btrfsProgress
+	// btrfsBalanced is when a balance of a volume was last started here
+	// (protected by mu); see restoreBtrfsCopies.
+	btrfsBalanced map[string]time.Time
 	// btrfsProbed is when refreshBtrfs last asked btrfs (protected by
 	// actions).
 	btrfsProbed time.Time
@@ -346,7 +356,7 @@ type Manager struct {
 
 // NewManager returns a manager working on the real system.
 func NewManager(store *config.Store) *Manager {
-	return &Manager{store: store, runner: timeoutRunner{}, mountRoot: "/mnt", sysBlock: "/sys/block", smart: map[string]*Smart{}}
+	return &Manager{store: store, runner: timeoutRunner{}, mountRoot: "/mnt", sysBlock: "/sys/block", sysBtrfs: "/sys/fs/btrfs", smart: map[string]*Smart{}}
 }
 
 // Load reads the configured volumes from /config.

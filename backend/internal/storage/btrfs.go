@@ -223,6 +223,8 @@ func (m *Manager) btrfsStatus(volume *Volume, status *Status, devices []blockDev
 		// The mounted filesystem is authoritative: a mirror mounted degraded
 		// stays degraded even after the other disk is visible again.
 		volume.State = VolumeDegraded
+	case state.Mixed:
+		volume.State, volume.Unmirrored = VolumeDegraded, true
 	default:
 		volume.State = VolumeOK
 	}

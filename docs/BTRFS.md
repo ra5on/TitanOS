@@ -95,12 +95,43 @@ nach drei Minuten degradiert ein. Unter **Platte hinzufügen** eine mindestens
 ausreichend große Ersatzplatte auswählen und das Löschen bestätigen. TitanOS
 verwendet `btrfs replace`, damit die Kopien erhalten bleiben. Die bisherige,
 entfernte Platte nicht gleichzeitig wieder anschließen. Hot-Spares gibt es bei
-Btrfs nicht. Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
+Btrfs nicht.
+
+**Kopien danach:** Solange zu wenige Platten für das Profil da sind, legt Btrfs
+neue Blockgruppen ohne zweite Kopie an (`single`). `btrfs replace` lässt sie so
+und legt selbst noch welche an, darunter die System-Blockgruppe, ohne die sich
+das Dateisystem nicht mehr lesen lässt. Nach dem Ersetzen vergleicht titand
+deshalb die Profile (`btrfs filesystem df`) mit dem des Volumes und startet,
+wenn Blockgruppen mit weniger Kopien da sind, eine Balance mit
+`-dconvert=<profil>,soft -mconvert=<profil>,soft`. Das gilt auch, wenn titand
+inzwischen neu gestartet wurde oder die alte Platte nach einem Neustart einfach
+wieder da ist. Während der Balance steht das Volume auf „Umbau“. Bleiben danach
+Blockgruppen ohne alle Kopien übrig (meist fehlt freier Platz), ist es
+„Eingeschränkt“ (`degraded` mit `unmirrored`), es gibt die Meldung
+`volume_unmirrored`, und titand versucht es nach 24 Stunden erneut; „Kopien
+jetzt anlegen“ startet die Balance sofort.
+
+**Die alte Platte kommt zurück:** Ist das Volume noch ohne sie eingebunden, benutzt
+der Kernel sie nicht, auch wenn `btrfs filesystem show` sie wieder nennt; das
+Volume bleibt „Eingeschränkt“ (`writeable` unter `/sys/fs/btrfs/<uuid>/devinfo`),
+und eine Balance ist erst nach dem nächsten Einbinden möglich, also nach einem
+Neustart des NAS. Danach trägt die Platte noch ihren alten Stand. Btrfs erkennt
+veraltete Blöcke an Prüfsummen und Generation und erneuert sie beim Lesen; erst
+eine **Prüfung (Scrub)** erneuert alle. TitanOS startet sie nicht von selbst.
+Dateien ohne Prüfsummen (NOCOW, also **VM-Platten** unter `vms/`) kann Btrfs nicht
+unterscheiden: Lesezugriffe liefern dann je nach Prozess den alten oder den neuen
+Inhalt, auch nach Prüfung und Balance. Mit VMs auf dem Volume die alte Platte
+deshalb nicht wieder anschließen, sondern gelöscht als Ersatzplatte hinzufügen.
+
+Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 
 Der Test `scripts/smoke-storage.py` prüft diesen Ablauf in QEMU einschließlich
-Neustarts, Plattenausfall und Ersatz. Echte Platten, Stromausfälle und defekte
-Sektoren sind damit noch nicht geprüft.
+Neustarts, Plattenausfall, Ersatz und der Kopien danach. Ersatz, Rückkehr der
+alten Platte und die Balance sind außerdem am 22.12.2026 in einer Wegwerf-VM mit
+dem Code von titand geprüft (Kernel 6.14, btrfs-progs 6.6.3, RAID 1 aus zwei
+Platten; `TestBtrfsMirrorsAgainOnRealBtrfs`). Echte Platten, Stromausfälle und
+defekte Sektoren sind damit noch nicht geprüft.
 
 ## Erweiterte Abläufe ab 0.16.0
 

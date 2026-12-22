@@ -417,6 +417,21 @@ func TestWatcherReportsChanges(t *testing.T) {
 	}
 }
 
+// A Btrfs volume with all its disks that lacks copies: no disk to replace.
+func TestWatcherTellsMissingCopiesFromAMissingDisk(t *testing.T) {
+	m, _ := newManager(t)
+	w := NewWatcher(m)
+	lacking := volume("tank", storage.VolumeDegraded)
+	lacking.Unmirrored = true
+	for _, v := range []storage.Volume{volume("tank", storage.VolumeOK), lacking, volume("tank", storage.VolumeReshaping), volume("tank", storage.VolumeOK)} {
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+	}
+	if got, want := kinds(m), "volume_unmirrored:tank volume_ok:tank"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 func TestWatcherReportsTroubleAtTheStart(t *testing.T) {
 	m, _ := newManager(t)
 	w := NewWatcher(m)

@@ -2,6 +2,9 @@ package storage
 
 import (
 	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,8 +16,32 @@ type btrfsProgress struct {
 	State  string
 	Sync   *Sync
 	Errors uint64
-	// Missing is the number of devices the mounted filesystem misses.
+	// Missing is the number of devices the mounted filesystem misses, or
+	// knows and does not use (btrfsUnused).
 	Missing int
+	// Mixed is set when part of the volume has fewer copies than its
+	// profile; profiled when that is known and nothing has happened since.
+	Mixed, profiled bool
+}
+
+// btrfsUnused counts the disks a mounted file system knows but does not
+// write to. A disk that comes back while the volume is mounted without it is
+// listed by `btrfs filesystem show` like any other; the kernel only uses it
+// again after the next mount, and a balance cannot make copies before.
+func (m *Manager) btrfsUnused(uuid string) int {
+	if m.sysBtrfs == "" || uuid == "" {
+		return 0
+	}
+	dir := filepath.Join(m.sysBtrfs, uuid, "devinfo")
+	entries, _ := os.ReadDir(dir) // kernels without it: nothing is known
+	unused := 0
+	for _, entry := range entries {
+		device := filepath.Join(dir, entry.Name())
+		if readSysfs(filepath.Join(device, "writeable")) == "0" && readSysfs(filepath.Join(device, "replace_target")) != "1" {
+			unused++
+		}
+	}
+	return unused
 }
 
 var btrfsPercent = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)% done`)
@@ -108,15 +135,41 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		if showErr != nil {
 			state.Missing = previous.Missing // unknown: keep what was seen
 		}
+		state.Missing = max(state.Missing, m.btrfsUnused(volume.FilesystemUUID))
 		// An observation failure must not let the standby worker treat a
 		// previously busy mirror as idle.
 		if state.State == "" && (scrubErr != nil && previous.State == VolumeChecking || replaceErr != nil && previous.State == VolumeRebuilding || balanceErr != nil && previous.State == VolumeReshaping) {
 			state = previous
+		}
+		state.Mixed, state.profiled = previous.Mixed, previous.profiled
+		switch layout := btrfsLayouts[btrfsProfile(volume)]; {
+		case layout.copies < 2:
+			state.Mixed = false
+		case state.State != "" || state.Missing > 0:
+			// Both change the chunks: look at them again afterwards.
+			state.profiled = false
+		case !state.profiled || state.Mixed:
+			df, err := m.runner.Run(ctx, "", "btrfs", "filesystem", "df", m.MountPoint(volume.Name))
+			if err != nil {
+				slog.Warn("Btrfs profiles not read", "name", volume.Name, "err", err)
+			} else if _, fewer, known := btrfsOtherChunks(df, layout); known {
+				state.Mixed, state.profiled = fewer, true
+			}
 		}
 		states[volume.Name] = state
 	}
 	m.mu.Lock()
 	m.btrfsProgress = states
 	m.btrfsProbed = m.now()
+	for name, state := range states {
+		if state.Missing > 0 || state.State == VolumeRebuilding {
+			delete(m.btrfsBalanced, name) // a new disk: its copies are to be made at once
+		}
+	}
 	m.mu.Unlock()
+	for _, volume := range volumes {
+		if state, ok := states[volume.Name]; ok && state.Mixed && state.State == "" && state.Missing == 0 {
+			m.restoreBtrfsCopies(ctx, volume)
+		}
+	}
 }

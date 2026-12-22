@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	degradedCause,
 	newlyAttached,
 	needsSwap,
 	replacementDisks,
@@ -122,4 +123,32 @@ test('a disk mdadm no longer lists leaves an empty place to fill', () => {
 		[disk('sda'), disk('sdb')],
 	);
 	assert.deepEqual([list[0].disk, list[0].mode, list[0].present], ['', 'rebuild', false]);
+});
+
+test('a Btrfs volume that has all its disks needs no replacement', () => {
+	const mirror = (over) => ({
+		name: 'tank',
+		level: 'raid1',
+		filesystem: 'btrfs',
+		state: 'degraded',
+		raidDisks: 2,
+		members: [
+			{ disk: 'sda', state: 'active' },
+			{ disk: 'sdb', state: 'active' },
+		],
+		...over,
+	});
+	const disks = [disk('sda'), disk('sdb')];
+	for (const [volume, cause] of [
+		[mirror({ unmirrored: true }), 'unmirrored'],
+		[mirror({}), 'returned'],
+	]) {
+		assert.equal(degradedCause(volume), cause);
+		assert.ok(!needsSwap(volume));
+		assert.ok(!swapCandidates(volume, disks).some((c) => c.mode === 'rebuild'));
+	}
+	const alone = mirror({ members: [{ disk: 'sda', state: 'active' }] });
+	assert.equal(degradedCause(alone), 'degraded');
+	assert.ok(needsSwap(alone));
+	assert.equal(swapCandidates(alone, disks)[0].mode, 'rebuild');
 });

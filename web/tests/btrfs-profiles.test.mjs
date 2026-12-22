@@ -30,6 +30,10 @@ test('which Btrfs volumes take or give a disk', () => {
 	assert.ok(takesDisk(volume({})));
 	assert.ok(takesDisk(volume({ state: 'degraded' })));
 	assert.ok(!takesDisk(volume({ state: 'reshaping' })));
+	assert.ok(
+		!takesDisk(volume({ state: 'degraded', raidDisks: 2 })),
+		'its disk is only not used yet',
+	);
 	assert.ok(!canShrink(volume({})), 'RAID 1 of two disks keeps both');
 	assert.ok(
 		canShrink(volume({ members: [...volume({}).members, { disk: 'sdc', state: 'active' }] })),
