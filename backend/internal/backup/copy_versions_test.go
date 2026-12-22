@@ -149,6 +149,67 @@ func mustRoot(t *testing.T, dir string) *os.Root {
 	return root
 }
 
+// The deleted folder of a day may hold an entry of the same name, or a file
+// where a folder is needed: both versions stay and the run goes on.
+func TestMirrorKeepsEveryVersionDeletedOnOneDay(t *testing.T) {
+	m, source, target, _ := copyEnv(t)
+	job := Job{ID: "copy", Sources: []string{"docs"}, Destination: Destination{Type: "usb-copy", Folder: "b"}, Copy: &CopyOptions{Mirror: true, MirrorDays: 7}}
+	run := func() {
+		t.Helper()
+		if err := runCopy(t, m, job, target); err != nil {
+			t.Fatal(err)
+		}
+		if state := m.states["copy"]; len(state.Problems) != 0 {
+			t.Errorf("problems: %+v", state.Problems)
+		}
+	}
+	write := func(name, text string) {
+		t.Helper()
+		os.MkdirAll(filepath.Dir(filepath.Join(source, name)), 0o700)
+		if err := os.WriteFile(filepath.Join(source, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func(name string) {
+		t.Helper()
+		if err := os.RemoveAll(filepath.Join(source, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("stays", "s")
+	// A file, twice.
+	for _, text := range []string{"first", "second"} {
+		write("note", text)
+		run()
+		remove("note")
+		run()
+	}
+	// A folder, twice; then a folder in the place of a file deleted before.
+	for _, text := range []string{"one", "two"} {
+		write("dir/file", text)
+		run()
+		remove("dir")
+		run()
+	}
+	write("note/keep", "k")
+	write("note/inside", "deeper")
+	run()
+	remove("note/inside")
+	run()
+
+	bin := filepath.Join(target, "b/_gelöscht/2026-10-01/docs")
+	for name, want := range map[string]string{
+		"note": "first", "note-2": "second", "dir/file": "one", "dir-2/file": "two", "note-3/inside": "deeper",
+	} {
+		if data, err := os.ReadFile(filepath.Join(bin, name)); string(data) != want {
+			t.Errorf("%s: %q %v", name, data, err)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(target, "b/docs/note/keep")); string(data) != "k" {
+		t.Error("the copy itself changed")
+	}
+}
+
 func TestCopyTakesWholeVolumesAndFoldersOutsideShares(t *testing.T) {
 	m, _, target, _ := copyEnv(t)
 	vol := filepath.Join(m.mountRoot, "tank")

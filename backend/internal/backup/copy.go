@@ -918,21 +918,13 @@ func syncTarget(target *os.Root) error {
 // is removed after MirrorDays like the rest of it. The move stays inside
 // the destination and follows no link.
 func (m *Manager) moveAside(target *os.Root, job Job, to string) error {
-	rel := strings.TrimPrefix(to, job.Destination.Folder+"/")
-	bin := path.Join(job.Destination.Folder, deletedFolder, m.local(m.now()).Format("2006-01-02"), rel)
-	for i := 2; ; i++ {
-		if _, err := target.Lstat(bin); os.IsNotExist(err) {
-			break
-		} else if err != nil {
-			return err
-		}
-		bin = path.Join(job.Destination.Folder, deletedFolder, m.local(m.now()).Format("2006-01-02"), rel+"-"+itoa(i))
-	}
-	if err := copyDirectories(target, path.Dir(bin)); err != nil {
+	bin := path.Join(job.Destination.Folder, deletedFolder, m.local(m.now()).Format("2006-01-02"))
+	moved, err := moveToBin(target, to, bin, strings.TrimPrefix(to, job.Destination.Folder+"/"))
+	if err != nil {
 		return err
 	}
-	slog.Info("backup: an entry of the copy is of another kind in the source now; it was moved aside", "job", job.ID, "path", to, "to", bin)
-	return target.Rename(to, bin)
+	slog.Info("backup: an entry of the copy is of another kind in the source now; it was moved aside", "job", job.ID, "path", to, "to", moved)
+	return nil
 }
 
 // Refuse destination links even when they point somewhere within the same disk.

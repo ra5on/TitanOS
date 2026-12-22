@@ -206,11 +206,7 @@ func (m *Manager) mirror(ctx context.Context, job Job, target *os.Root, sources 
 				if _, err := root.Lstat(rel); !errors.Is(err, fs.ErrNotExist) {
 					return nil // still there, or cannot tell: keep
 				}
-				to := path.Join(bin, name, rel)
-				if err := copyDirectories(target, path.Dir(to)); err != nil {
-					return err
-				}
-				if err := target.Rename(at, to); err != nil {
+				if _, err := moveToBin(target, at, bin, path.Join(name, rel)); err != nil {
 					if fatalTarget(err) {
 						return err
 					}
@@ -245,4 +241,31 @@ func (m *Manager) mirror(ctx context.Context, job Job, target *os.Root, sources 
 		}
 	}
 	return nil
+}
+
+// moveToBin moves an entry of the copy to bin/rel, bin being a day of the
+// deleted folder, and returns where it is now. Nothing there is replaced: a
+// name that is taken gets "-2", "-3" … at its end, also that of a folder on
+// the way that is a file or link there. The name of bin itself stays: it
+// tells the day.
+func moveToBin(target *os.Root, at, bin, rel string) (string, error) {
+	to, parts := bin, strings.Split(rel, "/")
+	for i, part := range parts {
+		name := path.Join(to, part)
+		for n := 2; ; n++ {
+			info, err := target.Lstat(name)
+			if errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() && i < len(parts)-1 {
+				break
+			}
+			if err != nil {
+				return "", err
+			}
+			name = path.Join(to, part+"-"+itoa(n))
+		}
+		to = name
+	}
+	if err := copyDirectories(target, path.Dir(to)); err != nil {
+		return "", err
+	}
+	return to, target.Rename(at, to)
 }
