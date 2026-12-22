@@ -154,9 +154,13 @@ type Manager struct {
 	// notApplied: see Status.NotApplied.
 	notApplied string
 	// refused: the stored configuration does not fit this machine (a port
-	// is gone), so nothing of it was put in place at the start. It must
-	// never be: its files would switch DHCP off on the ports that are there.
-	refused    bool
+	// is gone), so it was not put in place at the start.
+	refused bool
+	// onImage: with a refused configuration none of our files are there and
+	// the image's DHCP carries the NAS. The refused files must never come:
+	// they would switch DHCP off on the ports that are there. It is false
+	// when the port went away while the configuration was in use.
+	onImage    bool
 	configured bool
 	active     Config
 	pending    *Config
@@ -204,8 +208,11 @@ func (m *Manager) Load(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.active, m.loaded, m.configured = normal(cfg), true, !missing
-	if missing || m.Disabled {
+	if m.Disabled {
 		return nil
+	}
+	if missing {
+		return m.endLeftTrial(ctx)
 	}
 	// The configuration was read; that it cannot be put in place (a port
 	// that is gone after a board or card was swapped, a reload that
@@ -213,14 +220,55 @@ func (m *Manager) Load(ctx context.Context) error {
 	// so that a change on trial is still possible, and the status says
 	// that the stored configuration is not the one in use.
 	if err := m.validate(m.active); err != nil {
-		m.notApplied, m.refused = err.Error(), true
-		return err
+		left := m.endLeftTrial(ctx)
+		m.notApplied, m.refused, m.onImage = err.Error(), true, left != nil || !m.ownFiles()
+		return errors.Join(err, left)
 	}
 	if err := m.apply(ctx, m.active); err != nil {
 		m.notApplied = err.Error()
 		return err
 	}
+	m.trialEnded()
 	return nil
+}
+
+// trialFile marks, next to the files of systemd-networkd and as short-lived
+// as they are, that these belong to a change nobody confirmed yet.
+const trialFile = ".titanos-trial"
+
+// endLeftTrial removes the files of a change that was on trial when titand
+// ended, for a start that puts no stored configuration in their place.
+func (m *Manager) endLeftTrial(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(m.dir, trialFile)); err != nil {
+		return nil // no trial was running
+	}
+	slog.Warn("network change was not confirmed before the restart, going back")
+	// An earlier start may have removed the files without networkd noticing.
+	m.reconfigurePending = true
+	if err := m.apply(ctx, defaults()); err != nil {
+		return fmt.Errorf("end the unconfirmed change: %w", err)
+	}
+	m.trialEnded()
+	return nil
+}
+
+func (m *Manager) trialStarted() error {
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(m.dir, trialFile), nil, 0o644)
+}
+
+func (m *Manager) trialEnded() {
+	if err := os.Remove(filepath.Join(m.dir, trialFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("mark of the network trial not removed", "err", err)
+	}
+}
+
+// ownFiles tells whether files of TitanOS are in place.
+func (m *Manager) ownFiles() bool {
+	found, _ := filepath.Glob(filepath.Join(m.dir, prefix+"*")) // only fails for a bad pattern
+	return len(found) > 0
 }
 
 func normal(cfg Config) Config {
@@ -683,8 +731,11 @@ func (m *Manager) changeLocked(ctx context.Context, cfg Config) error {
 	// Losing the HTTP connection is expected while its interface moves to br0.
 	// Finish the bounded operation and leave rollback to the confirmation timer.
 	ctx = context.WithoutCancel(ctx)
+	if err := m.trialStarted(); err != nil {
+		return err
+	}
 	m.before = m.active
-	if m.refused {
+	if m.onImage {
 		// The way back is what carries the NAS now, not the stored
 		// configuration: no files of ours, the image's DHCP on every port
 		// and the current name.
@@ -765,6 +816,7 @@ func (m *Manager) rollback(ctx context.Context) error {
 		return err
 	}
 	m.pending, m.reverting = nil, false
+	m.trialEnded()
 	if !m.refused {
 		m.notApplied = "" // the stored configuration is in use now
 	}
@@ -789,7 +841,8 @@ func (m *Manager) Confirm() error {
 	}
 	m.timer.Stop()
 	m.active, m.pending = *m.pending, nil
-	m.configured, m.notApplied, m.refused = true, "", false
+	m.configured, m.notApplied, m.refused, m.onImage = true, "", false, false
+	m.trialEnded()
 	slog.Info("network change confirmed")
 	return nil
 }

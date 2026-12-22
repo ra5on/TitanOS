@@ -425,7 +425,8 @@ func (m *Manager) ConfirmFrom(ctx context.Context, local net.Addr) error {
 		m.timer.Stop()
 	}
 	m.active, m.pending, m.configured = cloneTopology(*m.pending), nil, true
-	m.notApplied, m.refused = "", false
+	m.notApplied, m.refused, m.onImage = "", false, false
+	m.trialEnded()
 	return nil
 }
 
@@ -498,6 +499,7 @@ func (m *Manager) Recover(ctx context.Context, port string) error {
 		}
 	}
 	m.active, m.pending, m.loaded, m.configured = cfg, nil, true, true
+	m.trialEnded()
 	return nil
 }
 

@@ -137,7 +137,8 @@ Jede Änderung läuft weiterhin zwei Minuten auf Probe. Bestätigen muss eine
 normale Administratorsitzung über die tatsächliche neue Verwaltungsadresse;
 Host-/Forwarded-Kopfzeilen und API-Tokens ersetzen diesen Nachweis nicht.
 Ohne Bestätigung wird zurückgesetzt. Auch ein Dienstneustart lädt die zuletzt
-bestätigte Konfiguration, keine unbestätigte Browserfassung.
+bestätigte Konfiguration, keine unbestätigte Browserfassung. Gibt es keine
+passende bestätigte Konfiguration, entfernt er die Dateien der Probe.
 
 Passt die gespeicherte Konfiguration beim Start nicht zur Maschine (etwa weil
 ein Anschluss nach dem Tausch von Board oder Karte fehlt), legt titand keine

@@ -172,3 +172,99 @@ func TestRecoverRefusesAConfigurationOfAnotherMachine(t *testing.T) {
 		t.Fatalf("touched: %v %v", files(t, m), runner.commands)
 	}
 }
+
+// titand starts again while a change is on trial (an update, a crash): the
+// stored state does not bring the trial's files down by itself.
+func TestRestartDuringATrialEndsIt(t *testing.T) {
+	ctx := context.Background()
+	restart := func(m *Manager) *Manager {
+		again := NewManager(m.store)
+		again.dir, again.sys, again.runner, again.portWait = m.dir, m.sys, m.runner, 0
+		return again
+	}
+	t.Run("stored configuration refused", func(t *testing.T) {
+		m, runner, stored := refusedAtStart(t)
+		if err := m.Change(ctx, exampleTopology()); err != nil {
+			t.Fatal(err)
+		}
+		defer m.timer.Stop()
+		again := restart(m)
+		runner.fail, runner.commands = "networkctl reload", nil
+		if err := again.Load(ctx); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("Load: %v", err)
+		}
+		runner.fail, runner.commands = "", nil
+		again = restart(m) // the first try failed: the next start tries again
+		if err := again.Load(ctx); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("Load: %v", err)
+		}
+		onImageDefaults(t, again, stored)
+		if !slices.Contains(runner.commands, "networkctl reload") {
+			t.Errorf("networkd not told: %v", runner.commands)
+		}
+		// The trial is over: later starts have nothing to clear away.
+		runner.commands = nil
+		if err := restart(m).Load(ctx); !errors.Is(err, ErrInvalid) || slices.Contains(runner.commands, "networkctl reload") {
+			t.Errorf("next start: %v, %v", err, runner.commands)
+		}
+	})
+	t.Run("nothing stored", func(t *testing.T) {
+		m, _ := newTestManager(t)
+		if err := m.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Change(ctx, exampleTopology()); err != nil {
+			t.Fatal(err)
+		}
+		defer m.timer.Stop()
+		again := restart(m)
+		if err := again.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := files(t, again); len(got) != 0 {
+			t.Errorf("trial left: %v", slices.Sorted(maps.Keys(got)))
+		}
+	})
+}
+
+// A confirmed configuration in use is left alone when a port disappears
+// later (one of a bond, a USB adapter) and titand starts again: what still
+// works must not be taken down.
+func TestRestartKeepsAConfirmedConfiguration(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestManager(t)
+	if err := m.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Change(ctx, exampleTopology()); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ConfirmFrom(ctx, &net.TCPAddr{IP: net.ParseIP("192.168.1.20"), Port: 443}); err != nil {
+		t.Fatal(err)
+	}
+	before := files(t, m)
+	if err := os.RemoveAll(filepath.Join(m.sys, "class/net/enp1s0")); err != nil {
+		t.Fatal(err)
+	}
+	again := NewManager(m.store)
+	again.dir, again.sys, again.runner, again.portWait = m.dir, m.sys, m.runner, 0
+	if err := again.Load(ctx); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := files(t, again); !maps.Equal(got, before) {
+		t.Errorf("files changed: %v", slices.Sorted(maps.Keys(got)))
+	}
+	// A trial goes back to exactly that, not to the image's DHCP.
+	next := exampleTopology()
+	next.Networks[0].Parent = "enp2s0"
+	next.Networks = next.Networks[:1]
+	if err := again.Change(ctx, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Revert(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, again); got[prefix+"br0.network"] != before[prefix+"br0.network"] || got[prefix+"enp1s0.network"] != before[prefix+"enp1s0.network"] {
+		t.Errorf("after the rollback: %v", slices.Sorted(maps.Keys(got)))
+	}
+}
