@@ -2,6 +2,7 @@ package shares
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,5 +140,33 @@ func TestApplyStateTellsTheFailure(t *testing.T) {
 	round()
 	if _, problem, since := m.ApplyState(); problem != "" || !since.IsZero() {
 		t.Errorf("after a round that worked: %q %v", problem, since)
+	}
+}
+
+// A failure that lasts is reported once, a short one not at all, and the
+// next one again.
+func TestLastingApplyFailureIsReportedOnce(t *testing.T) {
+	m, _ := newTestManager(t)
+	var events []string
+	m.SetOnEvent(func(severity, kind, subject string) { events = append(events, severity+" "+kind+subject) })
+	start := time.Now()
+	fail := func(after time.Duration) { m.applyFailed(errors.New("smbd"), start.Add(after)) }
+	fail(0)
+	fail(applyTell - time.Second)
+	if len(events) != 0 {
+		t.Fatalf("reported at once: %v", events)
+	}
+	fail(applyTell)
+	fail(2 * applyTell)
+	if !slices.Equal(events, []string{"error share_apply_failed"}) {
+		t.Fatalf("events: %v", events)
+	}
+	if err := m.Apply(context.Background(), State{Mounted: []string{"data"}}); err != nil {
+		t.Fatal(err)
+	}
+	fail(3 * applyTell)
+	fail(4 * applyTell)
+	if len(events) != 2 {
+		t.Fatalf("a new failure: %v", events)
 	}
 }

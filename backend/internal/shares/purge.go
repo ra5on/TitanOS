@@ -1020,7 +1020,7 @@ func (m *Manager) markApplied(gen uint64) {
 		m.appliedGen = gen
 	}
 	m.lastApplied = time.Now()
-	m.applyErr, m.applyFailing = "", time.Time{}
+	m.applyErr, m.applyFailing, m.applyTold = "", time.Time{}, false
 	m.rounds++
 	m.mu.Unlock()
 }
@@ -1074,13 +1074,29 @@ func (m *Manager) ApplyState() (loaded bool, problem string, since time.Time) {
 	return m.loaded, m.applyErr, m.applyFailing
 }
 
-func (m *Manager) applyFailed(err error) {
+// applyTell is how long rounds must have failed before a message is sent: a
+// failure during a boot or an update settles by itself.
+const applyTell = 5 * time.Minute
+
+// applyFailed keeps the failure and reports one that lasts, once until a
+// round works again.
+func (m *Manager) applyFailed(err error, now time.Time) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.applyErr == "" {
-		m.applyFailing = time.Now()
+		m.applyFailing = now
 	}
 	m.applyErr = err.Error()
+	tell := m.onEvent
+	if m.applyTold || now.Sub(m.applyFailing) < applyTell {
+		tell = nil
+	}
+	if tell != nil {
+		m.applyTold = true
+	}
+	m.mu.Unlock()
+	if tell != nil {
+		tell("error", "share_apply_failed", "")
+	}
 }
 
 // OnPurgeResumed sets who is told how a resumed deletion ended.

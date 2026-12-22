@@ -6019,6 +6019,8 @@
 	"error.docker_compose_timeout": "Docker Compose was stopped at its time limit. Try again; if it keeps hanging, check Docker and the network connection.",
 	"error.docker_remove_needs_engine": "Docker must run to remove the app: its containers are still in Docker and would come back unmanaged later. Switch Docker on (or unlock its volume) and remove the app then.",
 	"docker.jobCode.timeout": "Stopped: Docker Compose did not finish within its time limit (pull 30 minutes, start 10 minutes).",
+	"notify.kind.share_apply_failed.title": "Shares cannot be applied",
+	"notify.kind.share_apply_failed.text": "For some minutes TitanOS has not been able to hand the share settings to Samba and NFS. Changes to shares, accounts and passwords have no effect there until then. TitanOS keeps trying; details are under Tools › Logs.",
 	"notify.kind.share_account_skipped.title": "Account {subject} without access to shares",
 	"notify.kind.share_account_skipped.text": "No Linux user could be made on the NAS for the account, its user ID may be taken already. All other accounts and shares are applied; TitanOS tries again every ten minutes.",
 	"error.lxc_busy": "Something is already happening with this container.",

@@ -211,6 +211,8 @@ type Manager struct {
 	// applyErr is why Apply fails since applyFailing; "" once it worked.
 	applyErr     string
 	applyFailing time.Time
+	// applyTold: a message about it was sent.
+	applyTold bool
 	// rounds counts the ends of Apply without error (Settle).
 	rounds uint64
 	purge  purgeState
