@@ -94,6 +94,7 @@ var toolAreas = map[string]string{
 	"plugins_list": toolcatalog.AreaPlugins, "plugin_install": toolcatalog.AreaPlugins, "plugin_switch": toolcatalog.AreaPlugins, "plugin_update": toolcatalog.AreaPlugins, "plugin_remove": toolcatalog.AreaPlugins,
 	"network_diagnostics": toolcatalog.AreaNetwork, "firewall_status": toolcatalog.AreaNetwork, "firewall_rule_add": toolcatalog.AreaNetwork, "firewall_rule_remove": toolcatalog.AreaNetwork, "firewall_unblock": toolcatalog.AreaNetwork,
 	"backup_snapshots": toolcatalog.AreaBackups, "backup_files": toolcatalog.AreaBackups, "backup_check": toolcatalog.AreaBackups, "backup_restore_files": toolcatalog.AreaBackups, "backup_schedule": toolcatalog.AreaBackups,
+	"app_catalog": toolcatalog.AreaDocker, "app_catalog_details": toolcatalog.AreaDocker, "app_install": toolcatalog.AreaDocker,
 	"docker_auto_updates": toolcatalog.AreaDocker, "docker_auto_update": toolcatalog.AreaDocker,
 	"ha_diagnostics": toolcatalog.AreaHome, "ha_capabilities": toolcatalog.AreaHome, "ha_undo": toolcatalog.AreaHome, "ha_history": toolcatalog.AreaHome, "ha_entities": toolcatalog.AreaHome, "ha_state": toolcatalog.AreaHome, "ha_call": toolcatalog.AreaHome,
 }
@@ -112,6 +113,7 @@ func (s *Server) catalogTools(user auth.User) []toolcatalog.Tool {
 	tools = append(tools, s.fileTools(user)...)
 	if user.Role.CanAdminister() {
 		tools = append(tools, s.areaTools()...)
+		tools = append(tools, s.appCatalogTools(user)...)
 		tools = append(tools, s.haArea().haTools(user)...)
 	}
 	tools = append(tools, s.catalogActions(user)...)
@@ -151,7 +153,7 @@ func (s *Server) statusTools(user auth.User) []toolcatalog.Tool {
 			reading("disk_tests", "Running and finished disk tests (read test, overwrite test, SMART self-test) with progress and result.", nil, false,
 				noArgs(func(ctx context.Context) (any, error) { return map[string]any{"tests": env.storage.Tests()}, nil })),
 			reading("shares_list", "The SMB/NFS shares with their volume and whether they are available.", nil, false, noArgs(s.toolShares)),
-			reading("docker_list", "Docker containers with state, image, app, CPU, memory, ports and whether an image update is available.", nil, true, noArgs(s.toolDocker)),
+			reading("docker_list", "Docker containers with state, image, app, CPU, memory, ports and whether an image update is available. appSetups says how installing, updating or changing an app goes: running, done or failed (code timeout: stopped at its time limit; the reason is on the Docker page).", nil, true, noArgs(s.toolDocker)),
 			reading("container_logs", "The newest log lines of one container. Addresses, account names and secrets are replaced by placeholders.",
 				schema(map[string]any{"container": str("Name of the container, as docker_list shows it."), "lines": linesArg}, "container"), true, s.toolContainerLogs),
 			reading("vm_list", "Virtual machines with state, vCPUs, memory, load and the addresses of running ones.", nil, false, noArgs(s.toolVMs)),

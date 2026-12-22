@@ -324,6 +324,7 @@ func (s *Server) toolDocker(ctx context.Context) (any, error) {
 		Name            string    `json:"name"`
 		Image           string    `json:"image"`
 		State           string    `json:"state"`
+		StatusText      string    `json:"statusText,omitempty"`
 		Since           time.Time `json:"since"`
 		App             string    `json:"app,omitempty"`
 		CPUPercent      float64   `json:"cpuPercent"`
@@ -335,17 +336,25 @@ func (s *Server) toolDocker(ctx context.Context) (any, error) {
 	}
 	list := []container{}
 	for _, c := range status.Containers {
-		list = append(list, container{ID: c.ID, Name: c.Name, Image: c.Image, State: c.State, Since: c.Since, App: c.App,
+		list = append(list, container{ID: c.ID, Name: c.Name, Image: c.Image, State: c.State, StatusText: c.StatusText, Since: c.Since, App: c.App,
 			CPUPercent: math.Round(c.CPUPercent*10) / 10, MemoryBytes: c.MemoryBytes, Ports: c.Ports, UpdateAvailable: c.UpdateAvailable, UpdateState: c.UpdateState, UpdateError: c.UpdateError})
 	}
-	failed := []string{}
+	// The output of a setup stays on the Docker page: it may quote values.
+	type setup struct {
+		App   string `json:"app"`
+		State string `json:"state"`
+		Code  string `json:"code,omitempty"`
+	}
+	failed, setups := []string{}, []setup{}
 	for name, job := range status.Jobs {
+		setups = append(setups, setup{name, job.State, job.Code})
 		if job.State == "failed" {
 			failed = append(failed, name)
 		}
 	}
 	slices.Sort(failed)
-	res := map[string]any{"observedAt": time.Now(), "updateConclusion": "Only current/available entries were checked successfully; failed/not_checked/pinned are not evidence of no updates.", "engineRunning": status.Running, "enabled": status.Settings.Enabled, "containers": list, "failedAppSetups": failed}
+	slices.SortFunc(setups, func(a, b setup) int { return strings.Compare(a.App, b.App) })
+	res := map[string]any{"observedAt": time.Now(), "updateConclusion": "Only current/available entries were checked successfully; failed/not_checked/pinned are not evidence of no updates.", "engineRunning": status.Running, "enabled": status.Settings.Enabled, "containers": list, "failedAppSetups": failed, "appSetups": setups}
 	if !status.UpdatesChecked.IsZero() {
 		res["updatesChecked"] = status.UpdatesChecked
 	}

@@ -219,6 +219,10 @@ var personalExcluded = map[string]string{
 	"plugin_update":        "plugins run with full system rights",
 	"plugin_remove":        "plugins run with full system rights",
 	"plugin_switch":        "plugins run with full system rights",
+	// The catalog of apps is for MCP clients (docs/MCP.md).
+	"app_install":         "runs new software on the NAS",
+	"app_catalog":         "only of use with app_install",
+	"app_catalog_details": "only of use with app_install",
 }
 
 // personalToolDE are the German descriptions the model gets, each with an
