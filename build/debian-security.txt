@@ -1,5 +1,5 @@
-Debian updates for the image of TitanOS 2.3.0 (latest release 2.3.0).
+Debian updates for the image of TitanOS 2.5.0 (latest release 2.5.0).
 A full release (not an app release) brings them.
-Checked on 2026-12-17.
+Checked on 2026-12-22.
 
-linux-image-amd64: 6.12.121-1 -> 6.12.122-1
+sudo: 1.9.16p2-3+deb13u5 -> 1.9.16p2-3+deb13u8
