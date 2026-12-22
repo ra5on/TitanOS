@@ -312,11 +312,11 @@ func TestRetryBacksOff(t *testing.T) {
 // nextWait lets Run look once more and returns how long it waits then.
 func (w *world) nextWait(t *testing.T) time.Duration {
 	t.Helper()
+	before := w.m.Status().NextCheck // before Run can look
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { w.m.Run(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
-	before := w.m.Status().NextCheck
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		if st := w.m.Status(); st.NextCheck != nil && (before == nil || !st.NextCheck.Equal(*before)) {
 			return st.NextCheck.Sub(*st.LastCheck).Round(time.Minute)
