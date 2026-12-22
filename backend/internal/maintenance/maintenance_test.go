@@ -172,3 +172,30 @@ func TestEveryHoursGridDoesNotMove(t *testing.T) {
 		}
 	}
 }
+
+func TestOverdueAfterTwoMissedDates(t *testing.T) {
+	m := fixture(t)
+	if m.Loaded() {
+		t.Fatal("loaded before Load")
+	}
+	if err := m.Load(); err != nil || !m.Loaded() {
+		t.Fatalf("Load without a file: %v", err)
+	}
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	job := settings().Jobs[0] // daily at 03:00
+	view := func(ago time.Duration) View {
+		ok := now.Add(-ago)
+		return View{Job: job, State: State{LastOK: &ok}}
+	}
+	if m.Overdue(view(8*time.Hour), now) || m.Overdue(view(30*time.Hour), now) {
+		t.Error("overdue after at most one missed date")
+	}
+	late := view(60 * time.Hour)
+	if !m.Overdue(late, now) {
+		t.Error("two missed dates are not overdue")
+	}
+	late.State.Running = true
+	if m.Overdue(late, now) || m.Overdue(View{Job: job}, now) {
+		t.Error("overdue while running or without a run that worked")
+	}
+}

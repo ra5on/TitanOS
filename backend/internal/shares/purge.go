@@ -1020,6 +1020,7 @@ func (m *Manager) markApplied(gen uint64) {
 		m.appliedGen = gen
 	}
 	m.lastApplied = time.Now()
+	m.applyErr, m.applyFailing = "", time.Time{}
 	m.rounds++
 	m.mu.Unlock()
 }
@@ -1063,6 +1064,23 @@ func (m *Manager) LastApplied() time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.lastApplied
+}
+
+// ApplyState says whether the shares were read from /config, and why and
+// since when they cannot be brought to the system ("" while they can).
+func (m *Manager) ApplyState() (loaded bool, problem string, since time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded, m.applyErr, m.applyFailing
+}
+
+func (m *Manager) applyFailed(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.applyErr == "" {
+		m.applyFailing = time.Now()
+	}
+	m.applyErr = err.Error()
 }
 
 // OnPurgeResumed sets who is told how a resumed deletion ended.

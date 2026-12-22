@@ -38,6 +38,8 @@ type Watcher struct {
 
 	mu   sync.Mutex
 	last time.Time
+	// first is the first error since the start.
+	first time.Time
 	// names are the device names of the stick as last resolved.
 	names []string
 }
@@ -93,6 +95,9 @@ func (w *Watcher) Failed(err error) {
 func (w *Watcher) report(what string) {
 	w.mu.Lock()
 	now := w.now()
+	if w.first.IsZero() {
+		w.first = now
+	}
 	if !w.last.IsZero() && now.Sub(w.last) < quiet {
 		w.mu.Unlock()
 		return
@@ -103,6 +108,14 @@ func (w *Watcher) report(what string) {
 	if w.Report != nil {
 		w.Report(what)
 	}
+}
+
+// FailingSince is when the first error since the start was seen; zero if
+// there was none.
+func (w *Watcher) FailingSince() time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.first
 }
 
 // Follow reads the kernel messages until ctx ends.

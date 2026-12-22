@@ -416,6 +416,14 @@ func (m *Manager) Load() error {
 	return m.loadDiskSleep()
 }
 
+// Loaded reports whether the volumes were read from /config; until then an
+// empty list says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.loaded
+}
+
 // configured returns a deep copy of the volumes: callers change their copy
 // and save it (updateVolume). Cache and Encryption are pointers; shared,
 // a change would reach RAM even when saving it to /config failed.

@@ -232,6 +232,14 @@ func (m *Manager) Load(ctx context.Context) error {
 	return nil
 }
 
+// Loaded reports whether the settings were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 // trialFile marks, next to the files of systemd-networkd and as short-lived
 // as they are, that these belong to a change nobody confirmed yet.
 const trialFile = ".titanos-trial"

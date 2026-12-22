@@ -85,7 +85,10 @@ type Container struct {
 	// ("Up 2 hours (unhealthy)", "Exited (1) 3 minutes ago"); 1.83, from
 	// the same list, no further call.
 	StatusText string `json:"statusText,omitempty"`
-	Ports      []Port `json:"ports"`
+	// RestartCount is how often the restart policy started it again since
+	// it was last started by hand or with the engine.
+	RestartCount int    `json:"restartCount,omitempty"`
+	Ports        []Port `json:"ports"`
 	// HostNetwork containers use the NAS's network directly and publish no
 	// ports; the firewall cannot tell which of the NAS's ports are theirs.
 	HostNetwork bool `json:"hostNetwork,omitempty"`
@@ -146,6 +149,7 @@ type sample struct {
 	history     []float64
 	memory      uint64
 	since       time.Time
+	restarts    int
 }
 
 // Manager keeps the engine in line with the settings and answers the UI.
@@ -265,6 +269,14 @@ func (m *Manager) Load() error {
 	m.settings = settings
 	m.loaded = true
 	return nil
+}
+
+// Loaded reports whether the settings were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
 }
 
 // SetSettings turns Docker on or off and picks its volume.
@@ -606,6 +618,7 @@ func (m *Manager) sample(ctx context.Context) {
 			s = &sample{}
 			m.samples[c.ID] = s
 		}
+		s.restarts = inspect.RestartCount
 		if statsErr != nil {
 			// No answer this round: CPU and memory stay as they were
 			// instead of dropping to 0.
@@ -716,6 +729,7 @@ func (m *Manager) Status(ctx context.Context) Status {
 		sort.Slice(container.Ports, func(i, j int) bool { return container.Ports[i].Host < container.Ports[j].Host })
 		if s := m.samples[c.ID]; s != nil {
 			container.Since = s.since
+			container.RestartCount = s.restarts
 			container.MemoryBytes = s.memory
 			container.CPUHistory = slices.Clone(s.history)
 			if n := len(s.history); n > 0 {

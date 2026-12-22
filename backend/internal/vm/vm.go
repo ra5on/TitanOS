@@ -386,6 +386,14 @@ func (m *Manager) Load() error {
 	return nil
 }
 
+// Loaded reports whether the VMs were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 // noteAutostarted writes down which VMs were autostarted. The lock is held.
 func (m *Manager) noteAutostarted() {
 	names := make([]string, 0, len(m.autostarted))

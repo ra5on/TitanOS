@@ -257,6 +257,18 @@ func (m *Manager) Info() Info {
 	return info
 }
 
+// Custom describes the administrator's own certificate; ok is false if
+// TitanOS uses its own, which it renews by itself. Unlike Info it never
+// issues a certificate and so never writes to the stick.
+func (m *Manager) Custom() (info Info, ok bool) {
+	if m.kind.Load() != KindCustom {
+		return Info{}, false
+	}
+	info = Describe(m.current.Load())
+	info.Kind = KindCustom
+	return info, true
+}
+
 // Describe tells the names, issuer and validity of a certificate.
 func Describe(cert *tls.Certificate) Info {
 	info := Info{Names: []string{}}

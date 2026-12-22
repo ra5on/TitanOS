@@ -81,7 +81,13 @@ func (e *env) create(t *testing.T) string {
 
 func TestCreateOnlyWhenSomethingChanged(t *testing.T) {
 	e := newEnv(t)
+	if loaded, checked, problem := e.m.LastResult(); !loaded || !checked.IsZero() || problem != "" {
+		t.Errorf("before the first look: %v %v %q", loaded, checked, problem)
+	}
 	first := e.create(t)
+	if _, checked, problem := e.m.LastResult(); !checked.Equal(e.clock) || problem != "" {
+		t.Errorf("after it: %v %q", checked, problem)
+	}
 	// "fast" sorts first and is the target while none is chosen.
 	if _, err := os.Stat(filepath.Join(e.root, "mnt/fast", folder, first)); err != nil {
 		t.Fatalf("backup not on the first volume: %v", err)

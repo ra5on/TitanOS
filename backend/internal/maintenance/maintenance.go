@@ -119,6 +119,7 @@ type Manager struct {
 	admission    sync.RWMutex
 	settings     Settings
 	state        persisted
+	loaded       bool // the settings were read
 	loadedVolume string
 	problem      string
 	cancel       context.CancelFunc
@@ -130,6 +131,9 @@ func New(store *config.Store) *Manager {
 func (m *Manager) Load() error {
 	var s Settings
 	if err := m.store.ReadJSON(settingsFile, &s); errors.Is(err, fs.ErrNotExist) {
+		m.mu.Lock()
+		m.loaded = true
+		m.mu.Unlock()
 		return nil
 	} else if err != nil {
 		return err
@@ -146,9 +150,37 @@ func (m *Manager) Load() error {
 		return err
 	}
 	m.mu.Lock()
-	m.settings = s
+	m.settings, m.loaded = s, true
 	m.mu.Unlock()
 	return nil
+}
+
+// Loaded reports whether the settings were read from /config; until then
+// an empty plan says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
+// Overdue reports whether a job that worked before has missed its last two
+// scheduled moments.
+func (m *Manager) Overdue(v View, now time.Time) bool {
+	if !v.Job.Enabled || v.State.Running || v.State.LastOK == nil {
+		return false
+	}
+	m.mu.Lock()
+	loc, err := time.LoadLocation(m.settings.Timezone)
+	m.mu.Unlock()
+	if err != nil {
+		loc = time.UTC
+	}
+	last, _ := slots(v.Job, now, loc)
+	if last == nil {
+		return false
+	}
+	before, _ := slots(v.Job, last.Add(-time.Second), loc)
+	return before != nil && v.State.LastOK.Before(*before)
 }
 func clock(value string) (int, bool) {
 	t, err := time.Parse("15:04", value)
@@ -295,7 +327,7 @@ func (m *Manager) Set(s Settings) error {
 			delete(m.state.States, id)
 		}
 	}
-	m.settings = s
+	m.settings, m.loaded = s, true
 	return nil
 }
 func slots(j Job, now time.Time, loc *time.Location) (previous, next *time.Time) {

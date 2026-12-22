@@ -230,6 +230,10 @@ type apiInspect struct {
 		}
 	}
 
+	// RestartCount counts the restarts by the restart policy since the
+	// container was last started by hand or with the engine.
+	RestartCount int
+
 	State struct {
 		Running    bool      `json:"Running"`
 		StartedAt  time.Time `json:"StartedAt"`

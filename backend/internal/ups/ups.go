@@ -158,6 +158,14 @@ func (m *Manager) Load() error {
 	return nil
 }
 
+// Loaded reports whether the settings were read from /config; until then an
+// empty answer says nothing.
+func (m *Manager) Loaded() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded
+}
+
 var (
 	ttyForm   = regexp.MustCompile(`^/dev/tty[A-Za-z0-9]{1,16}$`)
 	dummyForm = regexp.MustCompile(`^[a-z0-9_-]{1,40}\.dev$`)

@@ -443,6 +443,15 @@ func (m *Manager) state(mounted []string, account string, wake bool) State {
 	return state
 }
 
+// LastResult is how the last look for a changed configuration ended, from
+// RAM: loaded is false until the settings were read, checked is zero
+// before the first look. Unlike State it reads no volume.
+func (m *Manager) LastResult() (loaded bool, checked time.Time, problem string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loaded, m.lastCheck, m.lastError
+}
+
 // List returns the backups on the mounted volumes, the newest first. It
 // reads every volume, also one whose disks sleep.
 func (m *Manager) List(mounted []string) []Backup {
