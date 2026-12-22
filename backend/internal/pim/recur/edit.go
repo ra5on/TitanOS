@@ -36,6 +36,9 @@ type EditOptions struct {
 	NewUID string
 	// ProdID is written when the file has none.
 	ProdID string
+	// KeepEnd: the person saw the rule with its last day, so that day stays
+	// where DTSTART moves; without it the end goes along.
+	KeepEnd bool
 }
 
 // EditResult is the outcome of Update or Delete.
@@ -518,9 +521,12 @@ func (e *editor) moveUntil(u, old, moved tz.Value, shift func(tz.Value) tz.Value
 	from, to := old.InZone(local), moved.InZone(local)
 	date := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
 	at := untilIn(u, from, false, local)
-	day := date(at).Add(date(to).Sub(date(from)))
+	day := date(at)
+	if !e.opt.KeepEnd {
+		day = day.Add(date(to).Sub(date(from)))
+	}
 	next := shift(u)
-	if (at.Hour() == 23 && at.Minute() == 59) || date(untilIn(next, to, false, local)).After(day) {
+	if e.opt.KeepEnd || (at.Hour() == 23 && at.Minute() == 59) || date(untilIn(next, to, false, local)).After(day) {
 		like := tz.Value{Kind: tz.KindUTC}
 		if moved.Kind == tz.KindFloating {
 			like.Kind = tz.KindFloating

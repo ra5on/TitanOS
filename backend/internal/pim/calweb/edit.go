@@ -337,7 +337,8 @@ func Edit(data []byte, occurrence string, scope recur.Scope, in Input, opt EditO
 		}
 		return nil
 	}
-	res, err = recur.Update(data, "", occurrence, scope, change, recur.EditOptions{Local: local, Now: opt.Now, NewUID: opt.NewUID, ProdID: ProdID})
+	res, err = recur.Update(data, "", occurrence, scope, change, recur.EditOptions{Local: local, Now: opt.Now, NewUID: opt.NewUID, ProdID: ProdID,
+		KeepEnd: in.Repeat.Value != nil})
 	if err != nil {
 		if errors.Is(err, recur.ErrNoOccurrence) {
 			return recur.EditResult{}, false, ErrNoOccurrence
