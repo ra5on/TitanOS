@@ -122,6 +122,9 @@ type Message struct {
 	// of hundreds of mails); Text is the beginning of its body as it
 	// came, without decoding, HTML or attachments.
 	RawText bool `json:"rawText,omitempty"`
+	// TextFromHTML is the readable text of the HTML, only when Text is
+	// empty: an answer quotes it, a forward passes it on.
+	TextFromHTML string `json:"textFromHtml,omitempty"`
 }
 
 func addresses(list []imap.Address) []Address {
@@ -568,6 +571,9 @@ func (m *Manager) Read(ctx context.Context, user, id, folder string, uid uint32,
 	msg, err := m.read(ctx, user, id, folder, uid, images, true)
 	if errors.Is(err, ErrTooLarge) {
 		return m.readRaw(ctx, user, id, folder, uid, true)
+	}
+	if err == nil && msg.HTML != "" && strings.TrimSpace(msg.Text) == "" {
+		msg.TextFromHTML = readableText(msg.HTML)
 	}
 	return msg, err
 }

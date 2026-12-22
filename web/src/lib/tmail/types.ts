@@ -112,6 +112,8 @@ export type Message = {
 	references: string;
 	flags: Flags;
 	text: string;
+	/** 2.06: the readable text of the HTML, only when `text` is empty. */
+	textFromHtml?: string;
 	html: string;
 	externalImages: boolean;
 	attachments: Attachment[];

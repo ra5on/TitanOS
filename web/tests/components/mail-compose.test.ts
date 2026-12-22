@@ -31,11 +31,14 @@ type Call = { method: string; url: URL; body: unknown };
 let calls: Call[] = [];
 let sendAnswer: () => Response = () => reply(204);
 let drafts = 0;
+/** What GET /message answers differently from the usual mail. */
+let message: Record<string, unknown> = {};
 const names = new Map<string, string>();
 
 beforeEach(() => {
 	calls = [];
 	drafts = 0;
+	message = {};
 	page.url = new URL('http://nas.test/mail/compose');
 	sendAnswer = () => reply(204);
 	mail.accounts = [account];
@@ -104,6 +107,7 @@ beforeEach(() => {
 						externalImages: false,
 						attachments: [],
 						truncated: false,
+						...message,
 					}),
 				);
 			if (u.pathname.endsWith('/send')) return Promise.resolve(sendAnswer());
@@ -249,4 +253,15 @@ test('a reply names the mail it answers (answers), with references and quote', a
 		answers: { folder: 'INBOX', uid: 7 },
 	});
 	expect(meta.text).toContain('> Kommst du?');
+});
+
+test.each([
+	['reply', /^\n\nAm .+ schrieb Anna:\n> Kommst du\?\n> \n> Gruß\n$/],
+	['forward', /Weitergeleitete Nachricht[^]+\n\nKommst du\?\n\nGruß\n$/],
+])('%s of a mail that is only HTML takes its text along', async (mode, want) => {
+	message = { text: '', html: '<p>Kommst du?</p><p>Gruß</p>', textFromHtml: 'Kommst du?\n\nGruß' };
+	page.url = new URL(`http://nas.test/mail/compose?a=a1&mode=${mode}&f=INBOX&uid=7`);
+	render(Compose);
+	const text = (await screen.findByLabelText('Text der E-Mail')) as HTMLTextAreaElement;
+	expect(text.value).toMatch(want);
 });

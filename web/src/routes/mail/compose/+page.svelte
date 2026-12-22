@@ -26,6 +26,7 @@
 	import {
 		addrOf,
 		addressText,
+		bodyText,
 		forwardSubject,
 		fullDate,
 		quote,
@@ -189,7 +190,7 @@
 				date: fullDate(msg.date, i18n.locale),
 				name: senderName(msg.from),
 			});
-			text = `\n\n${head}\n${quote(msg.text)}\n`;
+			text = `\n\n${head}\n${quote(bodyText(msg))}\n`;
 		} else if (mode === 'forward') {
 			subject = forwardSubject(msg.subject);
 			carried = {
@@ -206,7 +207,7 @@
 				`${t('mail.head.to')} ${msg.to.map(addressText).join(', ')}`,
 			];
 			if (msg.cc.length) lines.push(`${t('mail.head.cc')} ${msg.cc.map(addressText).join(', ')}`);
-			text = `\n\n${lines.join('\n')}\n\n${msg.text}\n`;
+			text = `\n\n${lines.join('\n')}\n\n${bodyText(msg)}\n`;
 		} else if (mode === 'draft') {
 			to = msg.to.map(addressText);
 			cc = msg.cc.map(addressText);
