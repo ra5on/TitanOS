@@ -281,9 +281,10 @@ Der Stand steht vor jedem Schritt in `volumes.json` (`rebuild.state`):
 |---|---|
 | `asked` | nichts geschehen; beim nächsten Start beginnt es von vorn |
 | `erasing` | Leeren hatte vielleicht begonnen: neu prüfen und leeren. Geht das nicht sicher, bleibt das Volume aus (`volume_rebuild_stuck`), bis jemand den Auftrag zurücknimmt oder die Platte abzieht |
-| `erased` | Platte ist leer: Ist sie eindeutig dieselbe und noch leer, beginnt der Aufbau ohne Wartezeit von selbst. War er schon im Gang, gilt „Unterbrochener Ersatz“ |
+| `erased` | Platte ist leer: Ist sie eindeutig dieselbe und noch leer, beginnt der Aufbau ohne Wartezeit von selbst. War er schon im Gang, gilt „Unterbrochener Ersatz“; das Volume kommt dann erst nach der Wartezeit von 3 Minuten, weil der Kernel es bis dahin nur eingeschränkt einbinden würde |
 
-Ab `erasing` bindet titand das Volume nie mit der alten Kopie ein. Ist der Aufbau
+Ab `erasing` bindet titand das Volume nie mit der alten Kopie ein, auch nicht, wenn beim
+nächsten Start gerade die andere Platte fehlt. Ist der Aufbau
 fehlerfrei fertig, enden Auftrag und Vermerk (`volume_returned_rebuilt`); mit Lese-
 oder Schreibfehlern bleibt der Vermerk (`volume_rebuild_errors`). Schäden in VMs aus
 der Zeit davor bleiben. Bis zum Ende fehlt eine Kopie: Bei zwei Platten darf die
