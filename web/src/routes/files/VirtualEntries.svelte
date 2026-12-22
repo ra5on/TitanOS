@@ -111,6 +111,9 @@
 		}
 	});
 	onMount(() => {
+		// Before the first frame: a phone would show the columns of 600 px.
+		if (viewport.clientWidth) width = viewport.clientWidth;
+		if (viewport.clientHeight) height = viewport.clientHeight;
 		// Changing the number of grid columns changes its height. Apply the
 		// measurement on the next frame, outside WebKit's ResizeObserver delivery.
 		let frame = 0;

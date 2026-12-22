@@ -154,7 +154,9 @@ try {
     await runs.locator("summary").first().click();
     await runs.getByText("12 Dateien kopiert", { exact: false }).waitFor();
     await runs.evaluate((d) =>
-      Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished)),
+      Promise.allSettled(
+        d.getAnimations({ subtree: true }).map((a) => a.finished),
+      ),
     );
     await page.screenshot({ path: `${out}/protokoll-graphit-1440.png` });
     await runs.getByRole("button", { name: "Schließen" }).click();
@@ -210,7 +212,9 @@ try {
     await confirm.waitFor();
     assert.equal(await confirm.locator("input").count(), 0, "nothing to type");
     await confirm.evaluate((d) =>
-      Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished)),
+      Promise.allSettled(
+        d.getAnimations({ subtree: true }).map((a) => a.finished),
+      ),
     );
     await page.screenshot({ path: `${out}/loeschen-graphit-1440.png` });
     await confirm.getByRole("button", { name: "Skript löschen" }).click();
