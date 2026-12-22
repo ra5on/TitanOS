@@ -148,7 +148,8 @@ func (m *Manager) restartForTrial() {
 }
 
 // AppRollback goes back to the app before, or to the titand of the system
-// image, and restarts titand. Going back to an app is on trial too.
+// image, and restarts titand. Going back to an app is on trial too. It
+// switches automatic installation off, as Rollback does.
 func (m *Manager) AppRollback() error {
 	if m.Disabled || m.Apps == nil {
 		return ErrDisabled
@@ -179,6 +180,16 @@ func (m *Manager) AppRollback() error {
 		slog.Info("going back to the titand of the system image", "base", m.Base, "running", m.version)
 	} else {
 		slog.Info("going back to the app before", "app", target, "running", m.version)
+	}
+	version := target
+	if version == "" {
+		version = m.Base
+	}
+	m.mu.Lock()
+	older := m.olderLocked(version)
+	m.mu.Unlock()
+	if older {
+		m.stopAutoInstall() // before the restart: the version before reads it
 	}
 	m.settleApp()
 	m.setProgress(func(p *Progress) { *p = Progress{Phase: "restart", Percent: 100} })

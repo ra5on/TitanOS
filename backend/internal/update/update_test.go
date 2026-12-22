@@ -385,8 +385,13 @@ func TestGoingBackAndCancelling(t *testing.T) {
 	t.Cleanup(func() { encryptionSince = since })
 	current.Mounted = func() []string { return []string{"tank", "vault"} }
 	current.Encrypted = func() []string { return []string{"vault"} }
+	autoInstall(t, current)
 	if err := current.Rollback(); err != nil {
 		t.Fatal(err)
+	}
+	// The next night would undo it: the settings are those of 1.0.0, too.
+	if current.Status().Settings.AutoInstall || e.manager(t, "1.0.0", "a", "boot-2").Status().Settings.AutoInstall {
+		t.Error("automatic installation still on after going back")
 	}
 	if got := entries(e); got != "titanos-a+3.conf[titanos-1] titanos-b.conf[titanos-2]" {
 		t.Errorf("after going back: %s", got)
@@ -402,6 +407,46 @@ func TestGoingBackAndCancelling(t *testing.T) {
 	old.Confirm()
 	if got := e.event(t); got != "update_rolled_back:1.0.0" {
 		t.Errorf("event: %q", got)
+	}
+}
+
+func autoInstall(t *testing.T, m *Manager) {
+	t.Helper()
+	settings := m.Status().Settings
+	settings.AutoInstall = true
+	if err := m.SetSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The other slot may hold the newer version, after going back once: changing
+// to it again is no reason to stop.
+func TestChangingToTheNewerSlotKeepsAutomaticInstallation(t *testing.T) {
+	e := newEnv(t)
+	fallbackInB(t, e)
+	os.WriteFile(filepath.Join(e.boot, "titanos/b/version"), []byte("1.1.0\n"), 0o644)
+	e.publish(t, "1.1.0", ChannelStable, nil)
+	if err := e.m.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	autoInstall(t, e.m)
+	if err := e.m.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if status := e.m.Status(); status.Pending == nil || status.Pending.Version != "1.1.0" || !status.Settings.AutoInstall {
+		t.Fatalf("pending %+v, auto %v", status.Pending, status.Settings.AutoInstall)
+	}
+}
+
+// Going back that fails changes nothing.
+func TestRefusedRollbackKeepsAutomaticInstallation(t *testing.T) {
+	e := newEnv(t)
+	autoInstall(t, e.m)
+	if err := e.m.Rollback(); !errors.Is(err, ErrNothing) {
+		t.Fatal(err)
+	}
+	if !e.m.Status().Settings.AutoInstall {
+		t.Error("switched off without a change")
 	}
 }
 

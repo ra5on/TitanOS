@@ -162,8 +162,12 @@ func TestAppUpdateReplacesOnlyTitand(t *testing.T) {
 
 	// Back to the titand of the system image, without a restart of the NAS.
 	e.m = restarted
+	autoInstall(t, e.m)
 	if err := e.m.AppRollback(); err != nil {
 		t.Fatal(err)
+	}
+	if e.m.Status().Settings.AutoInstall {
+		t.Error("automatic installation would bring 1.0.1 back the next night")
 	}
 	e.waitRestarts(t, 2)
 	if state, _ := e.stick("a").ReadState(); state.Current != "" || state.Previous != "1.0.1" {

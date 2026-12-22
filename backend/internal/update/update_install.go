@@ -367,6 +367,7 @@ func (m *Manager) switchTo(target, content string, pending Pending) error {
 
 // Rollback makes the other slot the one that starts next. Like an update
 // it is on trial: if that system does not come up, this one starts again.
+// Going back to an older version switches automatic installation off.
 func (m *Manager) Rollback() error {
 	if m.Disabled {
 		return ErrDisabled
@@ -390,7 +391,17 @@ func (m *Manager) Rollback() error {
 	if running, ok := entries[m.slot]; ok && running.left != nil {
 		return ErrUnconfirmed
 	}
-	return m.switchTo(target, withParams(e.content, m.params()), Pending{Kind: "rollback", Version: m.slotVersion(target)})
+	version := m.slotVersion(target)
+	m.mu.Lock()
+	older := m.olderLocked(version)
+	m.mu.Unlock()
+	if err := m.switchTo(target, withParams(e.content, m.params()), Pending{Kind: "rollback", Version: version}); err != nil {
+		return err
+	}
+	if older {
+		m.stopAutoInstall()
+	}
+	return nil
 }
 
 // Cancel takes back a pending switch: the running system stays the one
