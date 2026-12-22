@@ -351,6 +351,12 @@ type Manager struct {
 	// btrfsReplacing are the volumes whose rebuild was started here and will
 	// say itself how it ends (protected by actions).
 	btrfsReplacing map[string]bool
+	// targetTried is when the new disk of a volume was last found out of date
+	// but not cleared (ErrStaleTarget; protected by actions).
+	targetTried map[string]time.Time
+	// probePoint and readMagic are replaced in tests (btrfs_target.go).
+	probePoint string
+	readMagic  func(device string) (bool, error)
 	// btrfsScrubs are the checks that renew outdated copies (protected by
 	// actions), outdatedNews what onOutdated is still to be told (volume,
 	// what; protected by actions).

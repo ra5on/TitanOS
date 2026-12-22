@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -116,6 +117,9 @@ type layoutRunner struct {
 	generations map[string]int
 	sameID      map[string]int // partitions with another devid
 	showErr     error
+	fsid        string // in the superblocks, "fs" when empty
+	probe       string // answer to replace status while mounted read-only
+	probeFails  bool   // mounting the others without the new disk
 	removed     chan struct{}
 }
 
@@ -126,6 +130,9 @@ func (r *layoutRunner) note(command string) {
 }
 
 func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
+	if name == "mount" && r.probeFails && strings.Contains(strings.Join(args, " "), "nologreplay") {
+		return "", errors.New("mount failed")
+	}
 	if name == "btrfs" {
 		command := strings.Join(args, " ")
 		switch {
@@ -134,6 +141,9 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 		case strings.HasPrefix(command, "balance status"):
 			return r.balance, nil
 		case strings.HasPrefix(command, "replace status"):
+			if r.probe != "" && !strings.HasSuffix(command, "/tank") {
+				return r.probe, nil
+			}
 			return r.replace, nil
 		case strings.HasPrefix(command, "scrub status"):
 			r.note(command)
@@ -142,10 +152,10 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			for i, d := range r.devices {
 				for _, part := range d.Children {
 					if n, ok := r.generations[part.KName]; ok && part.KName == args[2] {
-						if id := r.sameID[part.KName]; id > 0 {
-							i = id - 1
+						if id := r.sameID[part.KName]; id != 0 {
+							i = max(id, 0) - 1 // -1: the target of a replacement
 						}
-						return fmt.Sprintf("superblock: bytenr=65536, device=%s\ngeneration\t\t%d\nchunk_root_generation\t%d\ndev_item.devid\t\t%d\n", part.KName, n, n+100, i+1), nil
+						return fmt.Sprintf("superblock: bytenr=65536, device=%s\nfsid\t\t\t%s\ngeneration\t\t%d\nchunk_root_generation\t%d\ndev_item.devid\t\t%d\n", part.KName, cmp.Or(r.fsid, "fs"), n, n+100, i+1), nil
 					}
 				}
 			}

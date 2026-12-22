@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -42,19 +41,16 @@ func (m *Manager) noteOutdated(ctx context.Context, volume VolumeConfig) {
 	}
 	generations, parts := map[string]uint64{}, map[string]blockDevice{}
 	newest := uint64(0)
-	for _, part := range btrfsParts(devices, volume.FilesystemUUID) {
-		super, err := m.runner.Run(ctx, "", "btrfs", "inspect-internal", "dump-super", part.KName)
-		generation, id := btrfsGeneration.FindStringSubmatch(super), btrfsDevID.FindStringSubmatch(super)
-		if err != nil || generation == nil || id == nil {
-			slog.Warn("generation of a Btrfs member not read", "name", volume.Name, "device", part.KName, "err", err)
-			continue
+	supers, _ := m.btrfsSupers(ctx, volume, devices)
+	for _, s := range supers {
+		if s.id == btrfsTargetID {
+			continue // never a returned disk (clearStaleTarget)
 		}
 		// A replaced disk that was not wiped has the ID of its successor.
-		n, _ := strconv.ParseUint(generation[1], 10, 64)
-		if n >= generations[id[1]] {
-			generations[id[1]], parts[id[1]] = n, part
+		if s.generation >= generations[s.id] {
+			generations[s.id], parts[s.id] = s.generation, s.part
 		}
-		newest = max(newest, n)
+		newest = max(newest, s.generation)
 	}
 	var outdated []string
 	for id, n := range generations {
@@ -132,6 +128,7 @@ const (
 	OutdatedRenewed = "renewed" // the check has renewed them
 	OutdatedErrors  = "errors"  // the check is done, but not all could be corrected
 	OutdatedRebuilt = "rebuilt" // the disk was rebuilt: nothing old is left
+	OutdatedTarget  = "target"  // not mounted: ErrStaleTarget
 )
 
 // OnOutdated sets who is told about outdated copies. The first mount can be

@@ -414,6 +414,13 @@ func (m *Manager) mountWith(ctx context.Context, volume VolumeConfig, degraded b
 	if err != nil {
 		return err
 	}
+	target, err := m.clearStaleTarget(ctx, volume)
+	if err != nil {
+		return err
+	}
+	if target != nil {
+		source, degraded = target.source, true
+	}
 	quotas := m.quotaMountOptions(ctx, volume, source)
 	m.noteOutdated(ctx, volume)
 	options := "noatime" + quotas
@@ -432,6 +439,9 @@ func (m *Manager) mountWith(ctx context.Context, volume VolumeConfig, degraded b
 	}
 	if err != nil {
 		return err
+	}
+	if target != nil {
+		m.restartReplace(ctx, target)
 	}
 	return m.initializeFolders(volume)
 }

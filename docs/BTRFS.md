@@ -220,6 +220,21 @@ durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
   gescheiterter Ersatz auf „suspended“ und Btrfs lehnt jeden neuen ab; titand
   bricht ihn deshalb vorher mit `btrfs replace cancel` ab.
 
+**Unterbrochener Ersatz** (`storage/btrfs_target.go`): Bis zum Ende trägt die neue
+Platte die ID 0. War sie nach einem Abbruch immer dabei, macht der Kernel nach dem
+Neustart richtig weiter. Fehlte sie einen Start lang, während auf das Volume
+geschrieben wurde, macht er trotzdem an der alten Stelle weiter: Das vorher
+Kopierte bleibt veraltet, bei VM-Platten für immer und ohne Fehlermeldung (am
+22.12.2026 in einer Wegwerf-VM mit Kernel 6.14 belegt). titand vergleicht deshalb
+vor dem Einbinden die Generationen, leert ein veraltetes Ziel und beginnt den
+Aufbau von vorn. Geleert wird nur, wenn der Superblock die UUID des Volumes, die
+ID 0 und eine ältere Generation nennt und die übrigen Platten allein, nur lesend
+und ohne Änderung, einbindbar sind, genau ein Gerät vermissen und einen nicht
+beendeten Ersatz melden. Ist etwas davon unklar, wird nichts gelöscht, das Volume
+bleibt aus und die Meldung `volume_target_unclear` rät, die neue Platte
+herauszunehmen. Bricht der Start genau nach dem Leeren ab, bleibt das Volume
+eingeschränkt, bis die neue Platte noch einmal hinzugefügt wird.
+
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 

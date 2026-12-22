@@ -5693,6 +5693,8 @@
 	"notify.kind.volume_replace_no_space.text": "Das Volume {subject} konnte nicht auf der neuen Platte wieder aufgebaut werden. Auf den übrigen Platten fehlt freier Platz, der noch nicht zugeteilt ist. Btrfs vergibt Platz in großen Blöcken; sind alle vergeben, hilft auch freier Platz darin nicht. Es ging nichts verloren, dem Volume fehlt aber weiter eine Platte. Sichere wichtige Daten, lösche dann große Dateien und Schnappschüsse, die du nicht mehr brauchst, warte ein paar Minuten und füge die neue Platte noch einmal hinzu. Klappt es auch dann nicht, lege das Volume neu an und spiele die Sicherung zurück.",
 	"notify.kind.volume_replace_failed.title": "Volume {subject}: Wiederaufbau gescheitert",
 	"notify.kind.volume_replace_failed.text": "Das Volume {subject} konnte nicht auf der neuen Platte wieder aufgebaut werden; ihm fehlt weiter eine Platte. Der Grund steht unter Werkzeuge › Protokolle. Prüfe Kabel und Zustand der Platten und füge die neue Platte noch einmal hinzu.",
+	"notify.kind.volume_target_unclear.title": "Volume {subject}: nicht eingebunden, neue Platte veraltet",
+	"notify.kind.volume_target_unclear.text": "Der Wiederaufbau des Volumes {subject} auf der neuen Platte war unterbrochen, und das Volume wurde inzwischen ohne sie benutzt. Die Kopie auf ihr ist deshalb veraltet, und TitanOS konnte sie nicht sicher löschen. Damit keine alten Daten benutzt werden, bleibt das Volume aus. Fahre das NAS herunter und nimm die neue Platte heraus; danach läuft das Volume mit den übrigen Platten. Der Grund steht unter Werkzeuge › Protokolle.",
 	"level.single": "Einzeln",
 	"level.singleDesc": "Eine oder mehrere Platten zusammen, ohne zweite Kopie. Ab 1 Platte.",
 	"level.raid1c3": "RAID 1 (3 Kopien)",

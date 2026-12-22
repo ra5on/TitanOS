@@ -5693,6 +5693,8 @@
 	"notify.kind.volume_replace_no_space.text": "The volume {subject} could not be rebuilt on the new disk. The remaining disks have no free space left that is not allocated yet. Btrfs hands out space in large chunks; once all are taken, free space inside them does not help. Nothing was lost, but the volume still misses a disk. Back up important data, then delete large files and snapshots you no longer need, wait a few minutes and add the new disk again. If that does not help either, create the volume anew and restore the backup.",
 	"notify.kind.volume_replace_failed.title": "Volume {subject}: rebuild failed",
 	"notify.kind.volume_replace_failed.text": "The volume {subject} could not be rebuilt on the new disk; it still misses a disk. The reason is under Tools › Logs. Check the cables and the condition of the disks and add the new disk again.",
+	"notify.kind.volume_target_unclear.title": "Volume {subject}: not mounted, new disk out of date",
+	"notify.kind.volume_target_unclear.text": "The rebuild of the volume {subject} on the new disk was interrupted, and the volume was used without it meanwhile. The copy on it is therefore out of date, and TitanOS could not delete it safely. So that no old data is used, the volume stays off. Shut the NAS down and take the new disk out; the volume then runs with the remaining disks. The reason is under Tools › Logs.",
 	"level.single": "Single",
 	"level.singleDesc": "One disk or several added up, without a second copy. 1 disk or more.",
 	"level.raid1c3": "RAID 1 (3 copies)",

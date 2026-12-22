@@ -81,6 +81,7 @@ Grundsätze:
   Wiederaufnahme nach Originaldateivergleich, aktuelle Rechte und Volume-/
   Dateiidentität prüfen; keine RAM-/Overlay-Ausweichablage.
 - Platte hinzufügen, Erweitern und Btrfs-Ersatz verwenden dieselbe Prüfung auf fremde Arrays, LVM/crypt/dm-Halter und eingebundene Dateisysteme wie das Anlegen; vorbereitet (gelöscht) wird nur, was zur gewählten Platte selbst gehört, nie etwas oberhalb eines Arrays. `AddDisk` nimmt optional die Plattenidentität der Auswahl und prüft sie unmittelbar vor dem Löschen erneut; Btrfs-Mitglieder werden ersetzt, nicht entfernt. Plattenändernde Vorgänge laufen unabhängig von der HTTP-Verbindung weiter.
+- **Veraltetes Ziel eines Btrfs-Ersatzes** (seit 2.06, `storage/btrfs_target.go`): Das einzige, was titand ohne Rückfrage leert, ist die unfertige Kopie auf der Platte, die eine Person für den Ersatz schon zum Löschen freigegeben hat, und nur mit allen Belegen aus `docs/BTRFS.md`. Im Zweifel nichts leeren und nicht einbinden. Ein Ziel (ID 0) ist nie eine zurückgekehrte Platte.
 - Neue Volumes: fremde ungemountete md-Arrays vor dem Löschen nur freigeben,
   wenn alle vorhandenen Mitglieder ausgewählt sind. Alle Platten vorher prüfen,
   Bootstick/konfigurierte Volumes/VM-Platten/unbekannte Holder ausschließen,
