@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 var releaseVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.]+)?$`)
@@ -48,6 +50,11 @@ func (m *Manager) key() string { return releaseKey(m.Release, m.Variant) }
 // (kernelPackage comes from the target's signed manifest; older manifests
 // lack it, then only the common set fits). A plugin it does not have comes
 // from the target release as before.
+//
+// The set lies in place afterwards, except where another one of the same
+// release and kernel is there already (left by an earlier attempt, or by a
+// version one went back from): the other slot may still start with that one.
+// ReplacePrepared puts the new one in its place.
 func (m *Manager) PrepareUpdate(ctx context.Context, version, variant, kernel, kernelPackage, base string, assets map[string]string, mounted []string,
 	fetch func(context.Context, string, int64) ([]byte, error),
 	download func(context.Context, string, string, string, int64) error) error {
@@ -112,11 +119,23 @@ func (m *Manager) PrepareUpdate(ctx context.Context, version, variant, kernel, k
 			}
 		}
 	}
+	// What an attempt left that broke off or was never finished.
+	m.prepared = nil
+	if left, err := filepath.Glob(filepath.Join(parent, ".prepare-*")); err == nil {
+		for _, dir := range left {
+			os.RemoveAll(dir)
+		}
+	}
 	stage, err := os.MkdirTemp(parent, ".prepare-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	keep := false
+	defer func() {
+		if !keep {
+			os.RemoveAll(stage)
+		}
+	}()
 	for name, old := range installed {
 		oldPath := filepath.Join(m.dir(settings.Volume), name+manifestSuffix)
 		manifest := old
@@ -187,20 +206,17 @@ func (m *Manager) PrepareUpdate(ctx context.Context, version, variant, kernel, k
 	dest := m.releaseDir(settings.Volume, key)
 	// This is the inactive OS version only. Keep the current and fallback sets.
 	if _, err := os.Stat(dest); err == nil {
-		entries, err := os.ReadDir(stage)
+		same, err := sameSet(stage, dest)
 		if err != nil {
 			return err
 		}
-		for _, entry := range entries {
-			a, size, err := hashFile(filepath.Join(stage, entry.Name()), maxImageBytes)
-			b, otherSize, otherErr := hashFile(filepath.Join(dest, entry.Name()), maxImageBytes)
-			if err != nil || otherErr != nil || a != b || size != otherSize {
-				return fmt.Errorf("%w: an existing plugin set for %s differs", ErrExists, version)
+		if !same {
+			// Said now, before the updater empties the other slot.
+			if m.setInUse(dest) {
+				return fmt.Errorf("%w: a different plugin set for %s is in use", ErrExists, version)
 			}
-		}
-		existing, err := os.ReadDir(dest)
-		if err != nil || len(existing) != len(entries) {
-			return ErrExists
+			m.prepared, keep = &preparedSet{key: key, stage: stage, dest: dest, settings: settings}, true
+			return nil
 		}
 		return m.store.WriteJSON(releaseSettingsPath(key), settings)
 	} else if !os.IsNotExist(err) {
@@ -213,6 +229,110 @@ func (m *Manager) PrepareUpdate(ctx context.Context, version, variant, kernel, k
 		return err
 	}
 	return m.store.WriteJSON(releaseSettingsPath(key), settings)
+}
+
+// preparedSet is a plugin set that waits for ReplacePrepared.
+type preparedSet struct {
+	key, stage, dest string
+	settings         Settings
+}
+
+// sameSet tells whether two plugin sets hold the same files.
+func sameSet(a, b string) (bool, error) {
+	entries, err := os.ReadDir(a)
+	if err != nil {
+		return false, err
+	}
+	existing, err := os.ReadDir(b)
+	if err != nil {
+		return false, err
+	}
+	if len(existing) != len(entries) {
+		return false, nil
+	}
+	for _, entry := range entries {
+		sum, size, err := hashFile(filepath.Join(a, entry.Name()), maxImageBytes)
+		if err != nil {
+			return false, err
+		}
+		// A file that is missing or unreadable there is a difference.
+		other, otherSize, err := hashFile(filepath.Join(b, entry.Name()), maxImageBytes)
+		if err != nil || sum != other || size != otherSize {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// setInUse tells whether the running system uses a plugin set: its own one,
+// or one an active extension comes from. Caller holds actions.
+func (m *Manager) setInUse(dir string) bool {
+	if dir == m.dir(m.current().Volume) {
+		return true
+	}
+	links, _ := os.ReadDir(m.extDir)
+	for _, link := range links {
+		target, err := filepath.EvalSymlinks(filepath.Join(m.extDir, link.Name()))
+		if err == nil && strings.HasPrefix(target, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// ReplacePrepared puts the set that PrepareUpdate held back in the place of
+// the other one of its release. The updater calls it once the slot that could
+// start with the old one is empty. The two change places in one step; after
+// an error the old one is still there. Without a held-back set it does
+// nothing.
+func (m *Manager) ReplacePrepared(version, variant string) error {
+	m.actions.Lock()
+	defer m.actions.Unlock()
+	set := m.prepared
+	if set == nil || set.key != releaseKey(version, variant) {
+		return nil
+	}
+	if m.setInUse(set.dest) {
+		return fmt.Errorf("%w: a different plugin set for %s is in use", ErrExists, version)
+	}
+	if err := swapDirectories(set.stage, set.dest); err != nil {
+		return err
+	}
+	m.prepared = nil
+	slog.Info("plugin set of an earlier attempt replaced", "release", set.key)
+	os.RemoveAll(set.stage) // now the old one; what stays goes with the next preparation
+	if err := syncDirectory(filepath.Dir(set.dest)); err != nil {
+		return err
+	}
+	return m.store.WriteJSON(releaseSettingsPath(set.key), set.settings)
+}
+
+// DropPrepared removes the set PrepareUpdate held back: the update failed.
+func (m *Manager) DropPrepared() {
+	m.actions.Lock()
+	defer m.actions.Unlock()
+	if m.prepared != nil {
+		os.RemoveAll(m.prepared.stage)
+		m.prepared = nil
+	}
+}
+
+// swapDirectories exchanges two directories on one filesystem.
+func swapDirectories(fresh, old string) error {
+	err := unix.Renameat2(unix.AT_FDCWD, fresh, unix.AT_FDCWD, old, unix.RENAME_EXCHANGE)
+	if !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOSYS) {
+		return err
+	}
+	// A filesystem that cannot exchange: two steps, the first taken back
+	// when the second fails.
+	aside := fresh + ".old"
+	if err := os.Rename(old, aside); err != nil {
+		return err
+	}
+	if err := os.Rename(fresh, old); err != nil {
+		return errors.Join(err, os.Rename(aside, old))
+	}
+	return os.Rename(aside, fresh)
 }
 
 func syncDirectory(path string) error {

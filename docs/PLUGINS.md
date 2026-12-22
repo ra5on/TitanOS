@@ -400,7 +400,10 @@ unter `/config/plugins/releases/<version>.json`. Ein Rollback lädt seine eigene
 Dateien und Einstellungen. Änderungen an Plugins sind während eines laufenden
 oder zum Neustart vorgemerkten Systemupdates gesperrt. Alte Plugin-Sätze bleiben
 für den Rückfall liegen, bis sie unter **Alte Plugin-Versionen** ausdrücklich
-entfernt werden (siehe unten). Beim Probestart müssen aktivierte Plugins
+entfernt werden (siehe unten). Liegt für die neue Version schon ein anderer
+Satz (von einem abgebrochenen Versuch oder nach einem Rückweg), ersetzt ihn das
+Update, sobald der Slot leer ist, der noch damit starten könnte; scheitert der
+Austausch, bleibt der alte Satz. Beim Probestart müssen aktivierte Plugins
 erfolgreich geladen sein, bevor TitanOS den Start bestätigt. Ein bestehendes
 Plugin wird nicht allein durch das Herunterladen eines neuen TitanOS-ZIPs
 aktualisiert.

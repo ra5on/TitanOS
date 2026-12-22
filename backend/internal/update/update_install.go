@@ -130,6 +130,9 @@ func (m *Manager) installOffer(ctx context.Context, o offer, chosen bool) error 
 	go func() {
 		defer m.work.Unlock()
 		err := m.install(context.WithoutCancel(ctx), *manifest, variant, target, staged)
+		if err != nil && m.DropPlugins != nil {
+			m.DropPlugins()
+		}
 		m.forget()
 		m.setProgress(func(p *Progress) {
 			if err != nil {
@@ -253,8 +256,7 @@ func (m *Manager) install(ctx context.Context, manifest Manifest, variant, targe
 	} else {
 		// No room for three systems: the fallback goes before the download.
 		slog.Warn("the stick has no room for the new system next to the fallback; the fallback slot is emptied first", "slot", target)
-		m.clearSlot(target)
-		if err := m.stickFor(target).Clear(); err != nil {
+		if err := m.emptySlot(target, release, variant); err != nil {
 			return err
 		}
 	}
@@ -279,8 +281,7 @@ func (m *Manager) install(ctx context.Context, manifest Manifest, variant, targe
 	}
 	if staged {
 		// Everything is there and checked: only now replace the fallback.
-		m.clearSlot(target)
-		if err := m.stickFor(target).Clear(); err != nil {
+		if err := m.emptySlot(target, release, variant); err != nil {
 			return err
 		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -304,6 +305,26 @@ func (m *Manager) install(ctx context.Context, manifest Manifest, variant, targe
 		manifest.Version, keyPreferred, target, target, strings.ReplaceAll(manifest.Cmdline, "@SLOT@", target))
 	content = withParams(content, m.params())
 	return m.switchTo(target, content, Pending{Kind: "update", Version: manifest.Version})
+}
+
+// emptySlot removes the system and the apps of a slot. From then on nothing
+// starts with the plugins that lay there for it, so held-back ones of the new
+// release may take their place.
+func (m *Manager) emptySlot(slot, release, variant string) error {
+	m.clearSlot(slot)
+	if err := m.stickFor(slot).Clear(); err != nil {
+		return err
+	}
+	if m.ReplacePlugins == nil {
+		return nil
+	}
+	if _, left := m.readEntries()[slot]; left || m.slotComplete(slot) {
+		return fmt.Errorf("the slot %s could not be emptied", slot)
+	}
+	if err := m.ReplacePlugins(release, variant); err != nil {
+		return fmt.Errorf("prepare plugins: %w", err)
+	}
+	return nil
 }
 
 // switchTo makes a slot the one that starts next, on trial, with the

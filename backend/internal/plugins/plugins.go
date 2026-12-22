@@ -239,6 +239,9 @@ type Manager struct {
 	// Trusted keys, read again only when their directory changes.
 	keys     []minisign.PublicKey
 	keysFrom time.Time
+	// prepared is a plugin set of the update being installed that waits for
+	// the place of another one (ReplacePrepared); guarded by actions.
+	prepared *preparedSet
 	// applied is what was last handed to systemd, to notice changes.
 	applied string
 	// recovered are the plugin folders whose interrupted update, if any,

@@ -603,6 +603,44 @@ func TestPluginPreparationFailurePreservesFallbackSlot(t *testing.T) {
 	}
 }
 
+// Plugins that had to be held back take their place when the slot that could
+// start with the old ones is empty, and before the new one can start.
+func TestHeldBackPluginsWaitForTheEmptySlot(t *testing.T) {
+	for _, room := range []bool{true, false} {
+		e := newEnv(t)
+		fallbackInB(t, e)
+		if !room {
+			for _, name := range slotFiles {
+				os.WriteFile(filepath.Join(e.boot, "titanos/b", name), make([]byte, 2<<20), 0o644)
+			}
+			e.m.freeSpace = func() (int64, error) { return 8 << 20, nil }
+		}
+		var calls []string
+		dropped := 0
+		e.m.DropPlugins = func() { dropped++ }
+		e.m.ReplacePlugins = func(version, variant string) error {
+			calls = append(calls, version+"/"+variant+" "+entries(e))
+			return nil
+		}
+		// Broken off with room for three systems: the fallback still starts,
+		// with its plugins.
+		e.publish(t, "1.1.0", ChannelStable, nil)
+		if room {
+			e.release.assets["titanos-1.1.0-initrd.img"][100] ^= 0xff
+			e.install(t)
+			if len(calls) != 0 || dropped != 1 {
+				t.Fatalf("replaced beside a fallback that can start: %v, dropped %d", calls, dropped)
+			}
+			dropped = 0
+			e.publish(t, "1.1.0", ChannelStable, nil)
+		}
+		e.install(t)
+		if dropped != 0 || e.m.Status().Progress.Phase != "done" || !slices.Equal(calls, []string{"1.1.0/stable titanos-a.conf[titanos-a]"}) {
+			t.Fatalf("room %v: %v, %+v", room, calls, e.m.Status().Progress)
+		}
+	}
+}
+
 func TestLegacyBetaMigratesToOneStableChannel(t *testing.T) {
 	e := newEnv(t)
 	original := Settings{Channel: ChannelBeta, AutoInstall: true, InstallTime: "04:15", Source: e.m.source()}

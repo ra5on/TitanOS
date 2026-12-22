@@ -150,6 +150,7 @@ func (w *titand) wireUpdates() error {
 	w.updates.PreparePlugins = func(ctx context.Context, version, variant, kernel, kernelPackage, baseVersion string, assets map[string]string, fetch func(context.Context, string, int64) ([]byte, error), download func(context.Context, string, string, string, int64) error) error {
 		return w.extensions.PrepareUpdate(ctx, version, variant, kernel, kernelPackage, baseVersion, assets, w.volumes.Mounted(), fetch, download)
 	}
+	w.updates.ReplacePlugins, w.updates.DropPlugins = w.extensions.ReplacePrepared, w.extensions.DropPrepared
 	w.updates.Reboot = w.unattended("reboot", "update", w.power.Reboot)
 	if !w.opts.dev && w.slot != "" && w.base != "" {
 		w.updates.Base, w.updates.Apps = w.base, app.New("/efi", w.slot)
