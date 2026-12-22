@@ -151,6 +151,10 @@ type Manager struct {
 	startMu  sync.Mutex
 	devDir   string
 	base     context.Context
+	// ending are the views being removed: names of container, network and
+	// policy folder are fixed per view, so the next one starts only after
+	// the channel closed. A view is never in sessions and ending at once.
+	ending map[sessionKey]chan struct{}
 }
 
 // New makes a manager with the defaults of a NAS.
@@ -158,7 +162,7 @@ func New(store *config.Store) *Manager {
 	return &Manager{
 		store: store, MountRoot: "/mnt", Prefix: docker.ViewerPrefix, PolicyRoot: "/run/titanos/viewer",
 		Linger: 2 * time.Minute, MemAvailable: memAvailable, MemTotal: memTotal, CPUs: runtime.NumCPU(), settings: Defaults(),
-		sessions: map[sessionKey]*session{}, base: context.Background(),
+		sessions: map[sessionKey]*session{}, ending: map[sessionKey]chan struct{}{}, base: context.Background(),
 	}
 }
 
@@ -387,7 +391,8 @@ func BridgeName(user, app string) string {
 const BridgePrefix = "tvw"
 
 // Open starts or reuses the view of user on app and returns a lease on
-// it. A second window of the same account takes the view over.
+// it. A second window of the same account takes the view over; while an
+// earlier view of the two still ends, it waits for that.
 func (m *Manager) Open(ctx context.Context, user, app string) (*Lease, error) {
 	if !appNameRE.MatchString(app) || !userNameRE.MatchString(user) {
 		return nil, ErrName
@@ -398,6 +403,15 @@ func (m *Manager) Open(ctx context.Context, user, app string) (*Lease, error) {
 	key := sessionKey{user, app}
 	for {
 		m.mu.Lock()
+		if ended := m.ending[key]; ended != nil {
+			m.mu.Unlock()
+			select {
+			case <-ended:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			continue
+		}
 		s := m.sessions[key]
 		if s == nil {
 			s = &session{key: key, ready: make(chan struct{})}
@@ -914,7 +928,7 @@ func (l *Lease) Check(ctx context.Context) error {
 	l.m.mu.Lock()
 	current := l.m.sessions[l.s.key] == l.s
 	if current {
-		delete(l.m.sessions, l.s.key)
+		l.m.end(l.s)
 		if l.s.linger != nil {
 			l.s.linger.Stop()
 		}
@@ -947,7 +961,7 @@ func (m *Manager) release(s *session, linger bool) {
 		m.mu.Unlock()
 		return
 	}
-	delete(m.sessions, s.key)
+	m.end(s)
 	m.mu.Unlock()
 	m.stop(s)
 }
@@ -958,14 +972,28 @@ func (m *Manager) stopIfIdle(s *session) {
 		m.mu.Unlock()
 		return
 	}
-	delete(m.sessions, s.key)
+	m.end(s)
 	m.mu.Unlock()
 	m.stop(s)
 }
 
+// end takes a view out of the open ones; the caller holds mu and calls
+// stop next.
+func (m *Manager) end(s *session) {
+	delete(m.sessions, s.key)
+	m.ending[s.key] = make(chan struct{})
+}
+
 // stop removes the container (the profile stays), the view's network
-// (after taking the app off it) and its policy folder.
+// (after taking the app off it) and its policy folder, and then lets the
+// next view of the same account and app start.
 func (m *Manager) stop(s *session) {
+	defer func() {
+		m.mu.Lock()
+		close(m.ending[s.key])
+		delete(m.ending, s.key)
+		m.mu.Unlock()
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := m.Engine.ViewerRemove(ctx, s.container); err != nil {
@@ -987,10 +1015,16 @@ func (m *Manager) Stop(user, app string) {
 }
 
 // StopWhere ends every view for which match is true (e.g. a right that was
-// taken away), including views that wait for their window to come back.
+// taken away), including views that wait for their window to come back. It
+// returns when all of them are gone, also those already ending.
 func (m *Manager) StopWhere(match func(user, app string) bool) {
 	m.mu.Lock()
-	var stopping []*session
+	var wait []chan struct{}
+	for key, ended := range m.ending {
+		if match(key.user, key.app) {
+			wait = append(wait, ended)
+		}
+	}
 	for key, s := range m.sessions {
 		select {
 		case <-s.ready:
@@ -1005,13 +1039,15 @@ func (m *Manager) StopWhere(match func(user, app string) bool) {
 				close(s.replace)
 				s.replace = nil
 			}
-			delete(m.sessions, key)
-			stopping = append(stopping, s)
+			m.end(s)
+			wait = append(wait, m.ending[key])
+			// Side by side: a slow container does not hold up the others.
+			go m.stop(s)
 		}
 	}
 	m.mu.Unlock()
-	for _, s := range stopping {
-		m.stop(s)
+	for _, ended := range wait {
+		<-ended
 	}
 }
 
