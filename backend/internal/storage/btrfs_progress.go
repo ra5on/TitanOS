@@ -22,6 +22,9 @@ type btrfsProgress struct {
 	// Mixed is set when part of the volume has fewer copies than its
 	// profile; profiled when that is known and nothing has happened since.
 	Mixed, profiled bool
+	// scrubbed is when the last scrub began ("Scrub started"), if that one
+	// has reached its end; empty when it was stopped, still runs or never ran.
+	scrubbed string
 }
 
 // btrfsUnused counts the disks a mounted file system knows but does not
@@ -46,12 +49,17 @@ func (m *Manager) btrfsUnused(uuid string) int {
 
 var btrfsPercent = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)% done`)
 var btrfsRunning = regexp.MustCompile(`(?mi)^status:\s*running`)
+var btrfsFinished = regexp.MustCompile(`(?mi)^status:\s*finished`)
+var btrfsScrubStart = regexp.MustCompile(`(?mi)^scrub started:\s*(\S.*?)\s*$`)
 var btrfsErrors = regexp.MustCompile(`uncorrectable_errors:\s*(\d+)`)
 
 func parseBtrfsProgress(scrub, replace string) btrfsProgress {
 	var result btrfsProgress
 	if match := btrfsErrors.FindStringSubmatch(scrub); match != nil {
 		result.Errors, _ = strconv.ParseUint(match[1], 10, 64)
+	}
+	if match := btrfsScrubStart.FindStringSubmatch(scrub); match != nil && btrfsFinished.MatchString(scrub) {
+		result.scrubbed = match[1]
 	}
 	if btrfsRunning.MatchString(scrub) || strings.Contains(scrub, "running for") {
 		result.State = VolumeChecking
@@ -170,6 +178,11 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 	for _, volume := range volumes {
 		if state, ok := states[volume.Name]; ok && state.Mixed && state.State == "" && state.Missing == 0 {
 			m.restoreBtrfsCopies(ctx, volume)
+		}
+	}
+	for _, volume := range volumes {
+		if state, ok := states[volume.Name]; ok && (state.profiled || state.State != "" || state.Missing > 0) {
+			m.renewOutdated(ctx, volume, state)
 		}
 	}
 }

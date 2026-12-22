@@ -225,9 +225,12 @@ func (m *Manager) btrfsStatus(volume *Volume, status *Status, devices []blockDev
 		volume.State = VolumeDegraded
 	case state.Mixed:
 		volume.State, volume.Unmirrored = VolumeDegraded, true
+	case len(cfg.Outdated) > 0:
+		volume.State = VolumeDegraded
 	default:
 		volume.State = VolumeOK
 	}
+	volume.Outdated = len(cfg.Outdated) > 0 && len(volume.Members) >= btrfsDiskCount(cfg) && state.Missing == 0
 	if state.State != "" {
 		volume.State, volume.Sync = state.State, state.Sync
 	}
@@ -420,6 +423,10 @@ func (m *Manager) replaceMissingBtrfs(ctx context.Context, volume VolumeConfig, 
 	_, err = m.runner.Run(ctx, "", "btrfs", "replace", "start", missing, part, point)
 	if err == nil {
 		m.setBtrfsProgress(volume.Name, VolumeRebuilding)
+		// The new disk takes the ID of the one that is gone, with new copies.
+		if i := slices.Index(volume.Outdated, missing); i >= 0 {
+			m.setOutdated(volume.Name, slices.Delete(slices.Clone(volume.Outdated), i, i+1))
+		}
 	} else {
 		m.undoNewMember(ctx, volume, rawPart)
 	}

@@ -52,6 +52,8 @@ func commandTimeout(name string, args []string) time.Duration {
 			if len(args) > 1 && (args[1] == "show" || args[1] == "df" || args[1] == "usage" || args[1] == "scan") {
 				return 2 * time.Minute
 			}
+		case "inspect-internal":
+			return 2 * time.Minute
 		case "balance", "replace", "scrub":
 			if len(args) > 1 && args[1] == "status" {
 				return 2 * time.Minute

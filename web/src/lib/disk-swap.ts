@@ -23,10 +23,12 @@ export type SwapCandidate = {
 
 /**
  * Why a volume is degraded: a disk is missing, a Btrfs disk is connected
- * again but not used before the next mount, or every disk is there and only
- * copies written without one are missing. The last two need no new disk.
+ * again but not used before the next mount, one holds old copies that a check
+ * renews, or only copies written without a disk are missing. All but the
+ * first need no new disk.
  */
-export function degradedCause(volume: Volume): 'degraded' | 'returned' | 'unmirrored' {
+export function degradedCause(volume: Volume): 'degraded' | 'returned' | 'outdated' | 'unmirrored' {
+	if (volume.outdated) return 'outdated';
 	if (volume.unmirrored) return 'unmirrored';
 	if (volume.filesystem === 'btrfs' && volume.members.length >= volume.raidDisks) return 'returned';
 	return 'degraded';

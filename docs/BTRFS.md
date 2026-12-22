@@ -117,7 +117,23 @@ Volume bleibt „Eingeschränkt“ (`writeable` unter `/sys/fs/btrfs/<uuid>/devi
 und eine Balance ist erst nach dem nächsten Einbinden möglich, also nach einem
 Neustart des NAS. Danach trägt die Platte noch ihren alten Stand. Btrfs erkennt
 veraltete Blöcke an Prüfsummen und Generation und erneuert sie beim Lesen; erst
-eine **Prüfung (Scrub)** erneuert alle. TitanOS startet sie nicht von selbst.
+eine **Prüfung (Scrub)** erneuert alle. TitanOS startet sie einmal von selbst,
+nach der Balance oder gleich, wenn keine nötig ist (bei drei Platten mit RAID 1
+fehlen keine Kopien, veraltet sind sie trotzdem). Bis sie ganz durchgelaufen ist,
+steht das Volume auf „Prüfung“ oder „Eingeschränkt“ (`outdated`), nie auf „OK“;
+es gibt die Meldungen `volume_outdated` und danach `volume_renewed`. Wird sie
+abgebrochen, beginnt sie nach 24 Stunden oder einem Neustart von vorn.
+
+Ob eine Platte etwas verpasst hat, liest titand vor dem Einbinden an der
+Generation im Superblock jeder Platte ab (`btrfs inspect-internal dump-super`):
+Jeder Commit schreibt sie auf alle benutzten Platten. Ein normaler Neustart und
+eine Platte, die nur fehlte, solange das Volume nicht eingebunden war, lösen
+deshalb keine Prüfung aus. Der Vermerk steht in `/config`, damit ihn ein Neustart
+mitten in der Prüfung nicht verliert; er entfällt auch, wenn die Platte durch eine
+neue ersetzt wird. Platten, die schon unter einer Version vor 2.06 zurückkamen
+und seither eingebunden waren, erkennt titand nicht mehr: dort die Prüfung einmal
+von Hand starten.
+
 Dateien ohne Prüfsummen (NOCOW, also **VM-Platten** unter `vms/`) kann Btrfs nicht
 unterscheiden: Lesezugriffe liefern dann je nach Prozess den alten oder den neuen
 Inhalt, auch nach Prüfung und Balance. Mit VMs auf dem Volume die alte Platte
@@ -128,7 +144,7 @@ Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 
 Der Test `scripts/smoke-storage.py` prüft diesen Ablauf in QEMU einschließlich
 Neustarts, Plattenausfall, Ersatz und der Kopien danach. Ersatz, Rückkehr der
-alten Platte und die Balance sind außerdem am 22.12.2026 in einer Wegwerf-VM mit
+alten Platte, die Balance und die Prüfung danach sind außerdem am 22.12.2026 in einer Wegwerf-VM mit
 dem Code von titand geprüft (Kernel 6.14, btrfs-progs 6.6.3, RAID 1 aus zwei
 Platten; `TestBtrfsMirrorsAgainOnRealBtrfs`). Echte Platten, Stromausfälle und
 defekte Sektoren sind damit noch nicht geprüft.

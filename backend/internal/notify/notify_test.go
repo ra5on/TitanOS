@@ -432,6 +432,32 @@ func TestWatcherTellsMissingCopiesFromAMissingDisk(t *testing.T) {
 	}
 }
 
+// While old copies are renewed the storage manager reports; the watcher
+// neither calls for a disk nor says afterwards that all is well.
+func TestWatcherLeavesOutdatedCopiesToTheStorage(t *testing.T) {
+	m, _ := newManager(t)
+	w := NewWatcher(m)
+	old := func(state string) storage.Volume {
+		v := volume("tank", state)
+		v.Outdated = true
+		return v
+	}
+	for _, v := range []storage.Volume{volume("tank", storage.VolumeDegraded), old(storage.VolumeDegraded), old(storage.VolumeChecking), volume("tank", storage.VolumeOK)} {
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+	}
+	if got, want := kinds(m), "volume_degraded:tank"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	for _, lang := range []string{"de", "en"} {
+		for _, kind := range []string{"volume_outdated", "volume_renewed"} {
+			if text := texts[lang][kind]; !strings.Contains(text[1], "VM") {
+				t.Errorf("%s %s does not name VM disks: %q", lang, kind, text)
+			}
+		}
+	}
+}
+
 func TestWatcherReportsTroubleAtTheStart(t *testing.T) {
 	m, _ := newManager(t)
 	w := NewWatcher(m)

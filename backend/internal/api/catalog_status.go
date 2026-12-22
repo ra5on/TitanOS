@@ -253,6 +253,9 @@ func (s *Server) toolStorage(ctx context.Context) (any, error) {
 		Members    any    `json:"members"`
 		Sync       any    `json:"sync,omitempty"`
 		Mismatches uint64 `json:"mismatches,omitempty"`
+		// All disks are there: no new one is needed (storage.Volume).
+		Unmirrored bool `json:"unmirrored,omitempty"`
+		Outdated   bool `json:"outdated,omitempty"`
 	}
 	type disk struct {
 		Name        string `json:"name"`
@@ -268,7 +271,8 @@ func (s *Server) toolStorage(ctx context.Context) (any, error) {
 	volumes := []volume{}
 	for _, v := range status.Volumes {
 		item := volume{Name: v.Name, Level: v.Level, Filesystem: v.Filesystem, State: v.State, Mounted: v.Mounted,
-			SizeBytes: v.SizeBytes, UsedBytes: v.UsedBytes, RaidDisks: v.RaidDisks, Members: v.Members, Mismatches: v.Mismatches}
+			SizeBytes: v.SizeBytes, UsedBytes: v.UsedBytes, RaidDisks: v.RaidDisks, Members: v.Members, Mismatches: v.Mismatches,
+			Unmirrored: v.Unmirrored, Outdated: v.Outdated}
 		if v.Sync != nil {
 			item.Sync = v.Sync
 		}

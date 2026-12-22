@@ -85,6 +85,9 @@ const unmirrored = "unmirrored"
 // The second value is false for states that say nothing about its health:
 // during a check or the first sync the last report stands.
 func trouble(volume storage.Volume) (string, bool) {
+	if volume.Outdated {
+		return "", false // told by the storage manager (OnOutdated)
+	}
 	switch state := volume.State; state {
 	case storage.VolumeDegraded:
 		if volume.Unmirrored {
@@ -104,6 +107,11 @@ func (w *Watcher) Observe(status storage.Status) {
 	for _, volume := range status.Volumes {
 		name := volume.Name
 		now, clear := trouble(volume)
+		if volume.Outdated {
+			// How this ends is told too; "in order again" would hide that VM
+			// disks stay outdated.
+			w.reported[name] = ""
+		}
 		if (now == storage.VolumeFailed || now == storage.VolumeMissing) && w.now().Before(w.settled) {
 			clear = false // still starting: neither reported nor counted
 		}

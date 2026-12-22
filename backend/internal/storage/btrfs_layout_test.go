@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -104,7 +105,10 @@ type layoutRunner struct {
 	balance string
 	df      string // answer to filesystem df
 	dfs     int    // how often it was asked for
-	removed chan struct{}
+	scrub   string // answer to scrub status
+	// generations by partition, for the superblocks; devid is the order.
+	generations map[string]int
+	removed     chan struct{}
 }
 
 func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
@@ -115,6 +119,18 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			return r.usage, nil
 		case strings.HasPrefix(command, "balance status"):
 			return r.balance, nil
+		case strings.HasPrefix(command, "scrub status"):
+			r.btrfs = append(r.btrfs, command)
+			return r.scrub, nil
+		case strings.HasPrefix(command, "inspect-internal dump-super"):
+			for i, d := range r.devices {
+				for _, part := range d.Children {
+					if n, ok := r.generations[part.KName]; ok && part.KName == args[2] {
+						return fmt.Sprintf("superblock: bytenr=65536, device=%s\ngeneration\t\t%d\nchunk_root_generation\t%d\ndev_item.devid\t\t%d\n", part.KName, n, n+100, i+1), nil
+					}
+				}
+			}
+			return "", errors.New("no superblock")
 		case strings.HasPrefix(command, "filesystem df"):
 			r.dfs++
 			return r.df, nil
@@ -193,12 +209,16 @@ func TestAddDiskToCompleteBtrfsVolume(t *testing.T) {
 func TestAddDiskReplacesMissingBtrfsMember(t *testing.T) {
 	ctx := context.Background()
 	m, runner := layoutManager(t, btrfsMember("sda"), tdisk("sdc", "C"))
+	m.volumes[0].Outdated = []string{"1", "2"}
 	runner.btrfsShow = "\tTotal devices 2\n\tdevid    1 size 8589934592 used 1 path /dev/sda1\n\t*** Some devices missing\n"
 	if err := m.AddDisk(ctx, "tank", "sdc", true, idOf(m, "sdc")); err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(runner.btrfs, "\n"); !strings.Contains(got, "replace start 2 /dev/sdc1") || strings.Contains(got, "device add") {
 		t.Fatal(got)
+	}
+	if cfg, _ := m.find("tank"); len(cfg.Outdated) != 1 || cfg.Outdated[0] != "1" {
+		t.Fatalf("a new disk has no old copies, the other one still does: %v", cfg.Outdated)
 	}
 }
 

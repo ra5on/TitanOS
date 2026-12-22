@@ -142,6 +142,9 @@ test('a Btrfs volume that has all its disks needs no replacement', () => {
 	for (const [volume, cause] of [
 		[mirror({ unmirrored: true }), 'unmirrored'],
 		[mirror({}), 'returned'],
+		[mirror({ outdated: true }), 'outdated'],
+		[mirror({ outdated: true, unmirrored: true }), 'outdated'],
+		[mirror({ outdated: true, state: 'checking' }), 'outdated'],
 	]) {
 		assert.equal(degradedCause(volume), cause);
 		assert.ok(!needsSwap(volume));

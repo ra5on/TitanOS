@@ -415,6 +415,7 @@ func (m *Manager) mountWith(ctx context.Context, volume VolumeConfig, degraded b
 		return err
 	}
 	quotas := m.quotaMountOptions(ctx, volume, source)
+	m.noteOutdated(ctx, volume)
 	options := "noatime" + quotas
 	if volume.Filesystem == "btrfs" {
 		options += ",subvolid=5"

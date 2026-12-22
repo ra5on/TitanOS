@@ -406,6 +406,8 @@ export type Volume = {
 	mismatches: number;
 	/** Btrfs: every disk is there, but part of the data has fewer copies than the profile (state degraded). */
 	unmirrored?: boolean;
+	/** Btrfs: every disk is there, one holds old copies until a check has renewed them; also set while it runs. */
+	outdated?: boolean;
 	/** Limits for shares: ext4/XFS only, switched on take effect at the next start. */
 	shareQuotas: 'unsupported' | 'off' | 'pending' | 'active';
 	shareQuotasError?: string;

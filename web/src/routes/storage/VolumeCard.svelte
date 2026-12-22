@@ -89,7 +89,7 @@
 	});
 
 	const problem = $derived(
-		volume.state === 'degraded'
+		volume.state === 'degraded' || volume.outdated
 			? t(`storage.${degradedCause(volume)}Note`)
 			: volume.state === 'failed'
 				? t('storage.failedNote')
@@ -101,7 +101,9 @@
 	const locked = $derived(isLocked(volume));
 	const canCheck = $derived(
 		volume.level !== 'raid0' &&
-			(volume.state === 'ok' || volume.state === 'checking') &&
+			(volume.state === 'ok' ||
+				volume.state === 'checking' ||
+				(volume.state === 'degraded' && !!volume.outdated)) &&
 			!lockedBlocks(volume),
 	);
 	const canAdd = $derived(takesDisk(volume) && !lockedBlocks(volume));

@@ -166,7 +166,7 @@
 <div class="overview">
 	{#if loadError}<p class="notice-error" role="alert">{loadError}</p>{/if}
 	{#if !storage.status}<p class="muted" role="status">{t('common.loading')}</p>{/if}
-	{#each volumes.filter((v) => v.state === 'degraded') as volume (volume.name)}
+	{#each volumes.filter((v) => v.state === 'degraded' || v.outdated) as volume (volume.name)}
 		{@const cause = degradedCause(volume)}
 		<section class="notice-warn notice" aria-labelledby="degraded-{volume.name}">
 			<strong id="degraded-{volume.name}"

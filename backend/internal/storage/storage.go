@@ -127,6 +127,9 @@ type VolumeConfig struct {
 	// gentle or fast; empty is normal, the kernel's values. Since 0.41.0;
 	// older versions ignore it.
 	SyncSpeed string `json:"syncSpeed,omitempty"`
+	// Outdated lists the Btrfs members (device IDs) that came back with old
+	// copies and wait for a complete scrub (btrfs_outdated.go).
+	Outdated []string `json:"outdated,omitempty"`
 }
 
 // Volume is a configured volume with its live state.
@@ -151,6 +154,11 @@ type Volume struct {
 	// while a disk was missing. Its state is degraded until a balance has
 	// made the copies.
 	Unmirrored bool `json:"unmirrored,omitempty"`
+	// Outdated is set for a Btrfs volume that has all its disks, one of
+	// them with old copies from before it was away, until a check has
+	// renewed them; also while that check or a balance runs. The state is
+	// never ok meanwhile.
+	Outdated bool `json:"outdated,omitempty"`
 	// Mismatches is what the last check found: blocks whose copies differ.
 	Mismatches uint64 `json:"mismatches"`
 	// ShareQuotas is one of the Quotas* states.
@@ -329,6 +337,11 @@ type Manager struct {
 	btrfsRemoving map[string]string
 	// OnReshaped is told when taking a disk out of a Btrfs volume ended.
 	OnReshaped func(volume string, err error)
+	// btrfsScrubs are the checks that renew outdated copies (protected by
+	// actions). OnOutdated is told when a disk is back with old copies and
+	// when the check has renewed them.
+	btrfsScrubs map[string]btrfsScrub
+	OnOutdated  func(volume string, renewed bool)
 	// OnCacheMissing is told when a volume's cache SSD is not there at
 	// mount; OnCacheRemoved when a write cache was written back and removed.
 	OnCacheMissing, OnCacheRemoved func(volume string)
@@ -398,6 +411,7 @@ func (v VolumeConfig) clone() VolumeConfig {
 	if v.Encryption != nil {
 		v.Encryption = &EncryptionConfig{UUIDs: slices.Clone(v.Encryption.UUIDs)}
 	}
+	v.Outdated = slices.Clone(v.Outdated)
 	return v
 }
 

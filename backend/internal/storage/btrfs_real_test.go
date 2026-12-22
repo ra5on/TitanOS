@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/config"
+	"github.com/ra5on/TitanOS/backend/internal/run"
 )
 
 // A real mirror that loses a disk, is written to, and gets a new disk or the
@@ -22,6 +24,25 @@ import (
 func TestBtrfsMirrorsAgainOnRealBtrfs(t *testing.T) {
 	t.Run("new disk", func(t *testing.T) { realMirror(t, true) })
 	t.Run("same disk", func(t *testing.T) { realMirror(t, false) })
+}
+
+// loopRunner runs everything for real but shows the loop devices as disks,
+// each with one partition; lsblk does not count them as such.
+type loopRunner struct {
+	run.Runner
+	uuid *string
+}
+
+func (r loopRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
+	if name != "lsblk" {
+		return r.Runner.Run(ctx, stdin, name, args...)
+	}
+	var devices []blockDevice
+	for _, loop := range []string{"/dev/loop0", "/dev/loop1"} {
+		devices = append(devices, tdisk(filepath.Base(loop), loop, blockDevice{Name: loop, KName: loop, Type: "part", FSType: "btrfs", UUID: *r.uuid}))
+	}
+	out, err := json.Marshal(map[string]any{"blockdevices": devices})
+	return string(out), err
 }
 
 func realMirror(t *testing.T, replace bool) {
@@ -41,6 +62,8 @@ func realMirror(t *testing.T, replace bool) {
 	}
 	m := NewManager(config.Open(t.TempDir()))
 	m.mountRoot = t.TempDir()
+	var uuid string
+	m.runner = loopRunner{m.runner, &uuid}
 	point := m.MountPoint("tank")
 	os.MkdirAll(point, 0o755)
 	// A loop device on each disk stands for its cable.
@@ -112,10 +135,9 @@ func realMirror(t *testing.T, replace bool) {
 				t.Fatalf("%s: %s differs: %v", how, name, err)
 			}
 		}
-		if out := sh("btrfs", "scrub", "start", "-B", point); !strings.Contains(out, "no errors found") {
-			t.Logf("%s, scrub: %s", how, out)
-		}
 	}
+	scrubbed := func() string { t.Helper(); return m.btrfsState("tank").scrubbed }
+	volume := func() VolumeConfig { v, _ := m.find("tank"); return v }
 
 	t.Cleanup(func() {
 		exec.Command("umount", point).Run()
@@ -127,7 +149,7 @@ func realMirror(t *testing.T, replace bool) {
 	plug(0)
 	plug(1)
 	sh("mkfs.btrfs", "-q", "-f", "-d", "raid1", "-m", "raid1", loops[0], loops[1])
-	uuid := strings.TrimSpace(strings.Split(strings.SplitN(sh("btrfs", "filesystem", "show", loops[0]), "uuid: ", 2)[1], "\n")[0])
+	uuid = strings.TrimSpace(strings.Split(strings.SplitN(sh("btrfs", "filesystem", "show", loops[0]), "uuid: ", 2)[1], "\n")[0])
 	m.volumes = []VolumeConfig{{Name: "tank", Level: "raid1", Profile: "raid1", Devices: 2, Filesystem: "btrfs", FilesystemUUID: uuid}}
 	sh("mount", loops[0], point)
 	write("before", false)
@@ -145,6 +167,9 @@ func realMirror(t *testing.T, replace bool) {
 		plug(2)
 		sh("btrfs", "replace", "start", "-B", "-f", "2", loops[2], point)
 		restored("after replace")
+		if scrubbed() != "" || len(volume().Outdated) != 0 {
+			t.Fatal("checked although no disk had old copies")
+		}
 		return
 	}
 	// The disk is back while the volume is mounted without it: listed, but
@@ -159,6 +184,45 @@ func realMirror(t *testing.T, replace bool) {
 	}
 	// After the next mount it is used again.
 	sh("umount", point)
-	sh("mount", loops[0], point)
+	var told []bool
+	m.OnOutdated = func(_ string, renewed bool) { told = append(told, renewed) }
+	remount := func() {
+		t.Helper()
+		m.noteOutdated(ctx, volume())
+		sh("mount", loops[0], point)
+		m.btrfsProbed = time.Time{}
+	}
+	remount()
+	if got := volume().Outdated; len(got) != 1 || got[0] != "2" {
+		t.Fatalf("disk with old copies not noticed: %v", got)
+	}
 	restored("after the old disk came back")
+	// The balance has ended; the check follows by itself. It may be over
+	// before it is seen running, so wait for what it leaves.
+	for range 240 {
+		if len(volume().Outdated) == 0 {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+		m.btrfsProbed = time.Time{}
+		m.refreshBtrfs(ctx)
+	}
+	if len(volume().Outdated) != 0 || len(told) != 2 || told[0] || !told[1] || m.btrfsState("tank").Errors != 0 {
+		t.Fatalf("after the check: %v %v %+v", volume().Outdated, told, m.btrfsState("tank"))
+	}
+	t.Logf("first check: %s", sh("btrfs", "scrub", "status", point))
+	// Nothing old is left: every copy is right, a second check finds nothing.
+	if out := sh("btrfs", "scrub", "start", "-B", point); !strings.Contains(out, "no errors found") {
+		t.Fatalf("second check: %s", out)
+	}
+	// A normal restart, and a disk that is away while nothing is mounted.
+	sh("umount", point)
+	unplug(1)
+	plug(1)
+	sh("btrfs", "device", "scan", loops[1])
+	remount()
+	look()
+	if len(volume().Outdated) != 0 || len(told) != 2 {
+		t.Fatalf("checked without need: %v %v", volume().Outdated, told)
+	}
 }
