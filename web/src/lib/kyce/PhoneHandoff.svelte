@@ -80,15 +80,22 @@
 	<form onsubmit={pair}>
 		<label
 			>{t('phone.kyce.name')}
-			<input bind:value={name} maxlength="60" placeholder={t('phone.kyce.example')} /></label
+			<input
+				class="field"
+				bind:value={name}
+				maxlength="60"
+				placeholder={t('phone.kyce.example')}
+			/></label
 		>
 		{#if name.trim()}<ReconfirmFields bind:password bind:code={otp} />{/if}
-		<button disabled={busy || !name.trim() || !reconfirmComplete(password, otp)}
+		<button class="btn" disabled={busy || !name.trim() || !reconfirmComplete(password, otp)}
 			>{t('phone.kyce.pair')}</button
 		>
 	</form>
 	{#if code}<p>{t('phone.kyce.instructions')}</p>
-		<input aria-label={t('phone.kyce.link')} readonly value={code} /><button
+		<input class="field" aria-label={t('phone.kyce.link')} readonly value={code} /><button
+			type="button"
+			class="btn"
 			onclick={() => {
 				code = '';
 			}}>{t('phone.kyce.hide')}</button
@@ -96,6 +103,7 @@
 	<label
 		>{t('phone.kyce.device')}
 		<select
+			class="field"
 			bind:value={target}
 			disabled={busy}
 			onchange={() => {
@@ -108,13 +116,17 @@
 				>{/each}</select
 		></label
 	>
-	<button disabled={busy} onclick={() => action(async () => {})}>{t('phone.kyce.refresh')}</button>
+	<button type="button" class="btn" disabled={busy} onclick={() => action(async () => {})}
+		>{t('phone.kyce.refresh')}</button
+	>
 	{#if phone}<p>
 			{phone.paired
 				? t('phone.kyce.seen') + new Date(phone.seen * 1000).toLocaleString()
 				: t('phone.kyce.pending')}
 		</p>
 		<button
+			type="button"
+			class="btn"
 			disabled={busy}
 			onclick={() =>
 				action(async () => {
@@ -131,10 +143,16 @@
 						number = value;
 					}}
 				/>{/key}
-			<label>{t('phone.kyce.number')} <input bind:value={number} placeholder="+49…" /></label><label
-				>{t('phone.kyce.text')} <textarea bind:value={body} maxlength="4096"></textarea></label
+			<label
+				>{t('phone.kyce.number')}
+				<input class="field" bind:value={number} placeholder="+49…" /></label
+			><label
+				>{t('phone.kyce.text')}
+				<textarea class="field" bind:value={body} maxlength="4096"></textarea></label
 			>
 			<button
+				type="button"
+				class="btn"
 				disabled={busy || !body.trim() || !number}
 				onclick={() =>
 					action(async () => {
@@ -155,6 +173,8 @@
 					<p>{d.text}</p>
 					<small>{d.opened ? t('phone.kyce.opened') : t('phone.kyce.queued')}</small>
 					{#if !d.opened}<button
+							type="button"
+							class="btn"
 							onclick={() => {
 								id = d.id;
 								rev = d.revision;
@@ -163,6 +183,8 @@
 							}}>{t('phone.kyce.edit')}</button
 						>{/if}
 					<button
+						type="button"
+						class="btn"
 						disabled={busy}
 						onclick={() =>
 							action(async () => {

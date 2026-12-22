@@ -592,6 +592,12 @@
 		flex-wrap: wrap;
 		gap: var(--space-2) var(--space-4);
 	}
+	/* Two lines of switches: their touch areas (touch.css) stay apart. */
+	@media (pointer: coarse) {
+		.cam-rights {
+			row-gap: 14px;
+		}
+	}
 	.cam-rights label {
 		display: inline-flex;
 		align-items: center;

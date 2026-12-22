@@ -538,6 +538,12 @@ if (part(5)) {
       return [Math.round(r.width - 2 * parseFloat(cs.borderLeftWidth)), Math.round(r.height - 2 * parseFloat(cs.borderTopWidth)), Math.round(r.width), Math.round(r.height)];
     });
     assert.deepEqual(sw, [51, 31, 65, 45], "touch: switch drawn 51 × 31, touched on 65 × 45");
+    // Off and on alike: the clear border never takes the colour of the track.
+    const clip = await page.evaluate(() =>
+      [...document.querySelectorAll("input.switch")].map((el) => `${el.checked} ${getComputedStyle(el).backgroundClip}`),
+    );
+    assert.ok(clip.some((c) => c.startsWith("true")), `a switch that is on (${clip})`);
+    assert.ok(clip.every((c) => c.endsWith("padding-box")), `touch: the track alone is coloured (${clip})`);
     await shot(page, "5-darstellung-touch");
     await ctx.close();
   }
