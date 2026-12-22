@@ -131,6 +131,8 @@ ALLOWED = (
     "scripts/autopilot.py",
     "scripts/debian-security.py",
     "scripts/plugin-set.py",
+    # Compares the published plugin sets with their catalog in plugin-sign.yml.
+    "scripts/plugin-catalog.py",
     ".github/workflows/autopilot.yml",
 )
 

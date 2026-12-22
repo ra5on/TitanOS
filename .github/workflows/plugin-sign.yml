@@ -24,6 +24,11 @@ name: Plugin sets
 #   versions (scripts/plugin-guard.py, checked here and again next to the key).
 # NVIDIA driver updates always keep the approval.
 #
+# A set is published before the catalog names it. Every signing run first adds
+# published sets the catalog does not name (scripts/plugin-catalog.py), and
+# the scheduled run starts one for them alone: with AUTOPILOT_PLUGINS=on
+# without an approval, since such a set was signed and published already.
+#
 # With or without an approval, a set is signed only if every file of it
 # carries the attestation of the plugin repository's release workflow on its
 # main branch: nothing else ties a draft to a build.
@@ -73,9 +78,36 @@ jobs:
             echo "tags=[]" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          tags=$(gh api "repos/$PLUGINS/releases?per_page=100" --jq "$DRAFTS")
+          gh api "repos/$PLUGINS/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          tags=$(jq -c "$DRAFTS" "$RUNNER_TEMP/releases.json")
           echo "Drafts: $tags"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: main
+          sparse-checkout: scripts
+          persist-credentials: false
+      - name: Published sets the catalog does not name
+        id: catalog
+        env:
+          GH_TOKEN: ${{ secrets.PLUGINS_DISPATCH_TOKEN }}
+        run: |
+          [ -n "$GH_TOKEN" ] || exit 0
+          # A look that fails must not hold back the drafts; the next run
+          # looks again. Twenty minutes: a signing run may still be between
+          # the two steps.
+          if gh api "repos/$PLUGINS/releases/tags/catalog" > "$RUNNER_TEMP/catalog-release.json" &&
+            asset=$(jq -r '[.assets[] | select(.name == "catalog.json" or .name == "catalog-next.json")] | sort_by(.name) | last.id // empty' "$RUNNER_TEMP/catalog-release.json") &&
+            [ -n "$asset" ] &&
+            gh api -H 'Accept: application/octet-stream' "repos/$PLUGINS/releases/assets/$asset" > "$RUNNER_TEMP/catalog.json" &&
+            state=$(python3 main/scripts/plugin-catalog.py status "$RUNNER_TEMP/releases.json" "$RUNNER_TEMP/catalog-release.json" "$RUNNER_TEMP/catalog.json" --settled 20); then
+            echo "$state"
+            if [ "$state" != "$(printf 'missing=\nbroken=false')" ]; then
+              echo "heal=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::warning::the catalog could not be compared with the published sets"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.drafts.outputs.tags != '[]' && vars.AUTOPILOT_PLUGINS == 'on'
         with:
@@ -110,9 +142,11 @@ jobs:
             echo "auto=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Sign them from the newest release tag
-        if: steps.drafts.outputs.tags != '[]'
+        if: steps.drafts.outputs.tags != '[]' || steps.catalog.outputs.heal == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ steps.drafts.outputs.tags }}
+          AUTOPILOT_PLUGINS: ${{ vars.AUTOPILOT_PLUGINS }}
           AUTO: ${{ steps.auto.outputs.auto == 'true' }}
           PENDING: ${{ steps.auto.outputs.tag }}
         run: |
@@ -128,6 +162,27 @@ jobs:
           if [ -z "$execution_tag" ]; then
             echo "No release tag contains scripts/sign-plugin-set.py yet." >&2
             exit 1
+          fi
+          if [ "$TAGS" = '[]' ]; then
+            # Nothing to sign, only entries for the catalog. An older tag
+            # does not know how; its run would find nothing to do.
+            if ! gh api "repos/$GITHUB_REPOSITORY/contents/scripts/plugin-catalog.py?ref=$execution_tag" >/dev/null 2>&1; then
+              echo "::warning::the catalog is incomplete, but $execution_tag cannot complete it yet"
+              exit 0
+            fi
+            for state in queued in_progress waiting; do
+              if [ "$(gh run list --workflow plugin-sign.yml --event workflow_dispatch --status "$state" --json databaseId --jq "[.[] | select(.databaseId != $GITHUB_RUN_ID)] | length")" != 0 ]; then
+                echo "A signing run is $state already; it completes the catalog, too."
+                exit 0
+              fi
+            done
+            if [ "$AUTOPILOT_PLUGINS" = on ]; then
+              gh workflow run plugin-sign.yml --repo "$GITHUB_REPOSITORY" --ref "$execution_tag" -f auto=true
+            else
+              gh workflow run plugin-sign.yml --repo "$GITHUB_REPOSITORY" --ref "$execution_tag"
+            fi
+            echo "Run started from $execution_tag to complete the catalog."
+            exit 0
           fi
           if [ "$AUTO" = true ] && [ -z "$PENDING" ]; then
             # A common set of newer upstream versions: from the newest tag,
@@ -169,7 +224,8 @@ jobs:
     timeout-minutes: 60
     # Both environments hold the signing key; release asks for an approval.
     # security-release only for auto=true, which the dispatch job above sets
-    # only with AUTOPILOT_PLUGINS=on and an autopilot tag waiting.
+    # only with AUTOPILOT_PLUGINS=on, for an autopilot tag that waits, newer
+    # upstream versions, or a catalog without a set already published.
     environment: ${{ inputs.auto && vars.AUTOPILOT_PLUGINS == 'on' && 'security-release' || 'release' }}
     env:
       GH_TOKEN: ${{ secrets.PLUGINS_DISPATCH_TOKEN }}
@@ -224,21 +280,47 @@ jobs:
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
+          # GitHub answers 5xx for minutes at times. Every step given to
+          # retry can be repeated.
+          retry() {
+            local pause
+            for pause in 10 30 90; do
+              "$@" && return 0
+              echo "::warning::$1 failed, next attempt in $pause seconds" >&2
+              sleep "$pause"
+            done
+            "$@"
+          }
+          # put_asset <release id> <file> puts a file of that name into a
+          # release, in the place of one a stopped run left there.
+          put_asset() {
+            local name old
+            name=$(basename "$2")
+            old=$(gh api "repos/$PLUGINS/releases/$1/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .id") || return 1
+            for asset in $old; do
+              gh api -X DELETE "repos/$PLUGINS/releases/assets/$asset" >/dev/null || return 1
+            done
+            gh api -X POST -H 'Content-Type: application/octet-stream' --input "$2" \
+              "https://uploads.github.com/repos/$PLUGINS/releases/$1/assets?name=$name" >/dev/null
+          }
+          publish_set() {
+            gh api -X PATCH "repos/$PLUGINS/releases/$1" -F draft=false -f make_latest=false >/dev/null
+          }
           # load_catalog puts the current catalog into catalog-current and
           # sets current to that folder, or to "-" when there is none yet.
           # Only a catalog that does not exist yet starts at serial 0: the
           # release "catalog" is missing (HTTP 404), or it has no file at all
           # (created by an earlier run whose upload then failed; nothing was
           # ever published there). Every other error – the release cannot be
-          # read, it holds files but not both catalog.json and its signature,
-          # the download fails – returns 1: a catalog starting at 0 again
-          # would be refused by every NAS ("went backwards") and drop the
-          # other kernel sets (B-8, owner 16 Nov 2026: abort instead).
+          # read, it holds files but no catalog with a trusted signature, the
+          # download fails – returns 1: a catalog starting at 0 again would
+          # be refused by every NAS ("went backwards") and drop the other
+          # kernel sets (B-8, owner 16 Nov 2026: abort instead).
           load_catalog() {
             current=
-            rm -rf catalog-current catalog-new
-            local info assets
-            if ! info=$(gh api "repos/$PLUGINS/releases/tags/catalog" 2>catalog.err); then
+            rm -rf catalog-files catalog-current catalog-new
+            local assets
+            if ! gh api "repos/$PLUGINS/releases/tags/catalog" > catalog-release.json 2>catalog.err; then
               if grep -q '(HTTP 404)' catalog.err; then
                 current=-
                 return 0
@@ -246,22 +328,65 @@ jobs:
               echo "::error::the release catalog could not be read: $(tail -n 1 catalog.err)"
               return 1
             fi
-            assets=$(jq -r '[.assets[].name] | length' <<<"$info") || return 1
+            assets=$(jq -r '[.assets[].name] | length' catalog-release.json) || return 1
             if [ "$assets" = 0 ]; then
               current=-
               return 0
             fi
-            if ! gh release download catalog --repo "$PLUGINS" -p 'catalog.json*' -D catalog-current 2>catalog.err; then
+            if ! gh release download catalog --repo "$PLUGINS" -p 'catalog*.json*' -D catalog-files 2>catalog.err; then
               echo "::error::the current catalog could not be loaded: $(tail -n 1 catalog.err)"
               return 1
             fi
-            if [ ! -s catalog-current/catalog.json ] || [ ! -s catalog-current/catalog.json.minisig ]; then
-              echo "::error::the release catalog holds files, but not catalog.json with its signature"
+            if ! python3 scripts/plugin-catalog.py current catalog-files catalog-current 2>catalog.err; then
+              echo "::error::the release catalog holds files, but no signed catalog: $(tail -n 1 catalog.err)"
               return 1
             fi
             current=catalog-current
           }
-          releases=$(gh api "repos/$PLUGINS/releases?per_page=100")
+          # publish_catalog <dir> replaces the catalog. Two files cannot be
+          # replaced in one step, so the pair goes up as catalog-next.json
+          # first: whenever this stops, one signed pair is complete, and
+          # load_catalog goes on from it.
+          publish_catalog() {
+            local id file
+            if ! gh release view catalog --repo "$PLUGINS" >/dev/null 2>&1; then
+              retry gh release create catalog --repo "$PLUGINS" --title "Plugin catalog" --latest=false \
+                --notes "Signed pointer to the current plugin sets (catalog.json). TitanOS reads it; see docs/PLUGIN-REPO.md in ra5on/TitanOS." || return 1
+            fi
+            id=$(retry gh api "repos/$PLUGINS/releases/tags/catalog" --jq .id) || return 1
+            cp "$1/catalog.json" "$1/catalog-next.json" || return 1
+            cp "$1/catalog.json.minisig" "$1/catalog-next.json.minisig" || return 1
+            for file in catalog-next.json catalog-next.json.minisig catalog.json catalog.json.minisig; do
+              retry put_asset "$id" "$1/$file" || return 1
+            done
+          }
+          # heal_catalog adds published sets the catalog does not name: the
+          # run that published them failed before the catalog was replaced.
+          # All in one new catalog, before anything else changes it.
+          heal_catalog() {
+            local state tags tag dir n=0
+            load_catalog || return 1
+            [ "$current" != - ] || return 0
+            state=$(python3 scripts/plugin-catalog.py status releases.json catalog-release.json "$current/catalog.json") || return 1
+            tags=$(sed -n 's/^missing=//p' <<<"$state")
+            for tag in $tags; do
+              n=$((n + 1))
+              dir=$(mktemp -d)
+              retry gh release download "$tag" --repo "$PLUGINS" -p index.json -p index.json.minisig -D "$dir" --clobber || return 1
+              python3 scripts/plugin-catalog.py index "$dir" "$tag" || return 1
+              python3 scripts/sign-plugin-set.py pointer "$dir" "$current" "catalog-heal-$n" "$key" || return 1
+              current=catalog-heal-$n
+              echo "$tag was published without its entry in the catalog; added."
+            done
+            if [ "$n" != 0 ] || grep -qx 'broken=true' <<<"$state"; then
+              publish_catalog "$current" || return 1
+              echo "Catalog completed."
+            fi
+          }
+          gh api "repos/$PLUGINS/releases?per_page=100" > releases.json
+          healed=true
+          heal_catalog || healed=false
+          releases=$(cat releases.json)
           # Kernel sets before the common set before driver updates.
           for tag in $(jq -r "$DRAFTS | sort_by(if startswith(\"kernel-\") then 0 elif startswith(\"common-\") then 1 else 2 end) | .[]" <<<"$releases"); do
             if [ "$AUTO" = true ] && [[ $tag == pending-nvidia-* ]]; then
@@ -287,19 +412,15 @@ jobs:
               [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,120}$ ]] || { echo "odd asset name $name" >&2; exit 1; }
               gh api -H 'Accept: application/octet-stream' "repos/$PLUGINS/releases/assets/$asset" > "$dir/$name"
             done < <(gh api "repos/$PLUGINS/releases/$id/assets?per_page=100" --jq '.[] | [.id, .name] | @tsv')
-            upload() {
-              gh api -X POST -H 'Content-Type: application/octet-stream' --input "$2" \
-                "https://uploads.github.com/repos/$PLUGINS/releases/$1/assets?name=$(basename "$2")" >/dev/null
-            }
             if [[ $tag == pending-nvidia-* ]]; then
               set_tag=${tag#pending-nvidia-*-}
               set_tag=kernel-${set_tag#kernel-}
               [ "$(jq -r .tag "$dir/target.json")" = "$set_tag" ] || { echo "$tag does not belong to $set_tag" >&2; exit 1; }
               # Signs the update and nvidia-updates.json, then checks them.
               python3 scripts/sign-plugin-set.py nvidia "$dir" "$key"
-              gh release upload "$set_tag" --repo "$PLUGINS" "$dir"/nvidia-update-*
-              gh release upload "$set_tag" --repo "$PLUGINS" "$dir/nvidia-updates.json" "$dir/nvidia-updates.json.minisig" --clobber
-              gh api -X DELETE "repos/$PLUGINS/releases/$id"
+              retry gh release upload "$set_tag" --repo "$PLUGINS" "$dir"/nvidia-update-* --clobber
+              retry gh release upload "$set_tag" --repo "$PLUGINS" "$dir/nvidia-updates.json" "$dir/nvidia-updates.json.minisig" --clobber
+              retry gh api -X DELETE "repos/$PLUGINS/releases/$id"
               echo "Driver update of $set_tag published."
               continue
             fi
@@ -319,9 +440,15 @@ jobs:
               unproven=true
               continue
             fi
-            # The current catalog before anything of the set goes out: a later
-            # run only looks at drafts, so a set published without its entry
-            # in the catalog would never get one.
+            # Everything that can fail here first: the current catalog, the
+            # signatures, the new catalog. Then the set goes out, right
+            # after it the catalog. Should that fail nevertheless, the next
+            # run finds the set (heal_catalog); until then no other set may
+            # change the catalog.
+            if [ "$healed" != true ]; then
+              echo "::error::$tag: not published, the catalog lacks an earlier set or could not be loaded"
+              exit 1
+            fi
             if ! load_catalog; then
               echo "::error::$tag: not published, the current catalog could not be loaded"
               exit 1
@@ -329,16 +456,19 @@ jobs:
             # Signs manifests and index, then checks the set against the keys
             # of the image: only a signature the image accepts goes out.
             python3 scripts/sign-plugin-set.py set "$dir" "$key"
-            for signature in "$dir"/*.minisig; do upload "$id" "$signature"; done
-            gh api -X PATCH "repos/$PLUGINS/releases/$id" -F draft=false -f make_latest=false >/dev/null
             python3 scripts/sign-plugin-set.py pointer "$dir" "$current" catalog-new "$key"
-            if ! gh release view catalog --repo "$PLUGINS" >/dev/null 2>&1; then
-              gh release create catalog --repo "$PLUGINS" --title "Plugin catalog" --latest=false \
-                --notes "Signed pointer to the current plugin sets (catalog.json). TitanOS reads it; see docs/PLUGIN-REPO.md in ra5on/TitanOS."
+            for signature in "$dir"/*.minisig; do retry put_asset "$id" "$signature"; done
+            retry publish_set "$id"
+            if ! publish_catalog catalog-new; then
+              echo "::error::$tag is published, but the catalog does not name it yet; the next run of this workflow adds it"
+              exit 1
             fi
-            gh release upload catalog --repo "$PLUGINS" catalog-new/catalog.json catalog-new/catalog.json.minisig --clobber
             echo "$tag published, catalog updated."
           done
+          if [ "$healed" != true ]; then
+            echo "::error::the catalog could not be completed: see above"
+            exit 1
+          fi
           if [ "${unproven:-false}" = true ]; then
             echo "At least one set was not signed: see the errors above." >&2
             exit 1

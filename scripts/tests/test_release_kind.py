@@ -41,7 +41,7 @@ class ReleaseKindTest(unittest.TestCase):
 
     def test_plugin_signing_is_not_part_of_the_image(self):
         result = self.decide("0.8.2", ["web/src/app.css", ".github/workflows/plugin-sign.yml",
-                                       ".github/workflows/plugin-sign-request.yml"])
+                                       ".github/workflows/plugin-sign-request.yml", "scripts/plugin-catalog.py"])
         self.assertEqual(result[:2], ("app", "0.8.0"))
 
     def test_the_contributor_agreement_is_not_part_of_the_image(self):

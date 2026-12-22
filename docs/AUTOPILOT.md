@@ -137,7 +137,7 @@ Die Trennung der beiden Repositorys steht in [PLUGIN-REPO.md](PLUGIN-REPO.md).
 | Repository-Variable | Wirkung |
 |---|---|
 | `AUTOPILOT=on` | Der Autopilot schneidet und veröffentlicht. Ohne die Variable (ab Werk) öffnet der Lauf wie früher die wöchentliche Prüfung nur einen PR mit dem Label `debian-security`, der den nächsten Tag des Inhabers zu einem vollen Release macht. Das ist zugleich die Notbremse. |
-| `AUTOPILOT_PLUGINS=on` | Ohne Freigabe signiert (`plugin-sign.yml`, Environment `security-release`): die Kernel- und gemeinsamen Sätze eines wartenden Autopilot-Releases, und ein gemeinsamer Satz des nächtlichen Laufs für neue Plugin-Versionen, der sich nur in neueren Versionen von Tailscale oder NetBird unterscheidet. NVIDIA-Treiber-Updates behalten immer die Freigabe. Ohne die Variable wartet ein Release mit neuem Kernel auf deine Freigabe der Plugin-Signatur. |
+| `AUTOPILOT_PLUGINS=on` | Ohne Freigabe signiert (`plugin-sign.yml`, Environment `security-release`): die Kernel- und gemeinsamen Sätze eines wartenden Autopilot-Releases, und ein gemeinsamer Satz des nächtlichen Laufs für neue Plugin-Versionen, der sich nur in neueren Versionen von Tailscale oder NetBird unterscheidet. Ergänzt auch einen fehlenden Eintrag im Plugin-Katalog für einen schon veröffentlichten Satz ([PLUGIN-REPO.md](PLUGIN-REPO.md)). NVIDIA-Treiber-Updates behalten immer die Freigabe. Ohne die Variable wartet ein Release mit neuem Kernel auf deine Freigabe der Plugin-Signatur. |
 
 Ein veröffentlichtes Release lässt sich wie jedes andere zurückziehen
 (Release auf GitHub löschen oder als Entwurf setzen). NAS, die es schon

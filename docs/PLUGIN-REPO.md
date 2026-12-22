@@ -131,6 +131,23 @@ Signiert und veröffentlicht wird in TitanOS (`.github/workflows/plugin-sign.yml
   des Abbilds passt, signiert Manifeste und Index, veröffentlicht den Satz und
   erhöht `serial` im Zeiger. Treiberupdates hängt er an ihren Kernel-Satz und
   ersetzt dort nur `nvidia-updates.json`; der Entwurf wird danach gelöscht.
+- Reihenfolge und Wiederholung (seit 22.12.2026): Aktueller Zeiger, Signaturen
+  und der neue Zeiger entstehen, bevor etwas hinausgeht. Dann wird der Satz
+  veröffentlicht und direkt danach der Zeiger ersetzt; jeder Schritt wird bei
+  Fehlern von GitHub bis zu dreimal wiederholt. Der Zeiger geht zuerst als
+  `catalog-next.json(.minisig)` hinauf, dann als `catalog.json(.minisig)`: Bricht
+  der Lauf dazwischen ab, bleibt immer ein vollständiges signiertes Paar, von
+  dem der nächste ausgeht.
+- **Fehlender Eintrag:** Jeder Signierlauf ergänzt zuerst veröffentlichte Sätze,
+  die der Zeiger nicht nennt, und repariert einen halb ersetzten Zeiger
+  (`scripts/plugin-catalog.py`). Solange das nicht gelingt, geht kein weiterer
+  Satz hinaus. Ergänzt wird nur der neueste Satz einer Reihe (`common`, je
+  Kernelpaket), der **nach** dem letzten Zeiger veröffentlicht wurde und eine
+  gültige Signatur trägt; ersetzte oder absichtlich weggelassene Sätze kommen
+  nie zurück. Der Zeitplan startet dafür auch ohne Entwurf einen Lauf, frühestens
+  20 Minuten nach der Veröffentlichung und nur von einem Tag, der
+  `scripts/plugin-catalog.py` enthält. Mit `AUTOPILOT_PLUGINS=on` braucht er
+  keine Freigabe: Der Satz ist schon freigegeben, signiert und veröffentlicht.
 - Signiert wird mit `scripts/sign-plugin-set.py` aus diesem Repository (gleiche
   Dateien, Kommentare und Formate wie früher `sets.py sign`/`pointer` und
   `nvidia-update-release.py sign` dort, geprüft gegen die Schlüssel des
