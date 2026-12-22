@@ -22,12 +22,10 @@ export type Program = {
 	multi: boolean;
 	external: boolean;
 	/** Number on the badge (updates), a dot (running/stopped) or a warning. */
-	/** 1.80: `busy` – the app is coming up (starting or being updated): a clock with its title. */
 	badge: {
 		count?: number;
 		dot?: 'on' | 'off';
 		warn?: boolean;
-		busy?: boolean;
 		title?: string;
 	} | null;
 };
@@ -77,10 +75,10 @@ export function programs(): Program[] {
 			external: true,
 			badge: d.updates
 				? { count: d.updates, title: t('desktop.badge.updates', { count: d.updates }) }
-				: (busyBadge(d.state, d.label) ?? {
+				: {
 						dot: d.running ? 'on' : 'off',
 						title: d.running ? t('desktop.widget.running') : t('desktop.widget.stopped'),
-					}),
+					},
 		});
 	// PLAN 66: web apps installed on the NAS run in the browser in a window of their own.
 	for (const a of readyApps())
@@ -98,23 +96,6 @@ export function programs(): Program[] {
 			badge: null,
 		});
 	return out;
-}
-
-/** 1.80: an app coming up says so in words, not by a grey dot. */
-function busyBadge(state: string | undefined, app: string): Program['badge'] {
-	switch (state) {
-		case 'starting':
-			return { busy: true, title: t('desktop.badge.starting') };
-		case 'updating':
-			return { busy: true, title: t('desktop.badge.updating') };
-		case 'installing':
-			return { busy: true, title: t('desktop.badge.installing') };
-		case 'failed':
-			return { dot: 'off', title: t('desktop.direct.halted.failed', { app }) };
-		case 'locked':
-			return { dot: 'off', title: t('desktop.direct.halted.locked', { app }) };
-	}
-	return null;
 }
 
 /**

@@ -17,10 +17,9 @@
 	import { baseName } from '../webapps/protocol.ts';
 	import type RemoteViewType from './RemoteView.svelte';
 	import { clearFrameCommands } from './menubar/state.svelte.ts';
-	import { hurrySources, sources } from './sources.svelte.ts';
-	import AppWaiting from './AppWaiting.svelte';
+	import { sources } from './sources.svelte.ts';
 	import DirectView from './DirectView.svelte';
-	import { chooseDirect, comingUp, stuck, directChosen, hasOwnStream } from './direct.ts';
+	import { chooseDirect, directChosen, hasOwnStream } from './direct.ts';
 	import { registerWindowMenu } from './window-commands.ts';
 	import { WindowDrag } from './window-drag.svelte.ts';
 	import { hookDeskKeys } from './window-keys.ts';
@@ -330,19 +329,6 @@
 	const dockerApp = $derived(win.app.startsWith('docker:') ? win.app.slice('docker:'.length) : '');
 	const listed = $derived(dockerApp ? sources.mine?.find((m) => m.app === dockerApp) : undefined);
 	const ownStream = $derived(!!dockerApp && hasOwnStream(listed?.stream));
-	// Starting or being updated, the window says so instead of showing the
-	// old view, and loads it again once the app runs.
-	const busy = $derived(comingUp(listed));
-	// Failed, locked or stopped: the window says so.
-	const halted = $derived(stuck(listed));
-	$effect(() => {
-		if (busy) return hurrySources();
-	});
-	// While it waits no view is shown; once the app runs a fresh one mounts,
-	// and tries the direct way first again.
-	$effect(() => {
-		if (busy) untrack(() => (directFailed = false));
-	});
 	let directOn = $state(directChosen(untrack(() => win.app.replace(/^docker:/, ''))));
 	let directFailed = $state(false);
 	const direct = $derived(ownStream && directOn && !directFailed);
@@ -521,33 +507,6 @@
 				{:else if webapps.loaded}
 					<p class="load-failed">{t('webapps.unknownApp')}</p>
 				{/if}
-			{:else if external && busy}
-				<AppWaiting
-					title={t(`desktop.direct.busy.${busy}` as MessageKey, { app: win.title })}
-					text={t('desktop.direct.busyText', { app: win.title })}
-				>
-					{#snippet splash()}<DesktopIcon
-							{glyph}
-							{gradient}
-							{image}
-							size={72}
-							name={win.title}
-						/>{/snippet}
-				</AppWaiting>
-			{:else if external && halted}
-				<AppWaiting
-					busy={false}
-					title={t(`desktop.direct.halted.${halted}` as MessageKey, { app: win.title })}
-					text={t('desktop.direct.busyText', { app: win.title })}
-				>
-					{#snippet splash()}<DesktopIcon
-							{glyph}
-							{gradient}
-							{image}
-							size={72}
-							name={win.title}
-						/>{/snippet}
-				</AppWaiting>
 			{:else if external}
 				<!-- The remote view's player loads with the first Docker app (PLAN 65-6). -->
 				{#if direct}

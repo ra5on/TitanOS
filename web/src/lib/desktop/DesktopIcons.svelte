@@ -163,9 +163,6 @@
 									>{p.badge.count}</span
 								>
 							{:else if p.badge?.warn}<span class="badge warn" aria-label={p.badge.title}>!</span>
-							{:else if p.badge?.busy}<span class="badge busy" role="img" aria-label={p.badge.title}
-									><Icon name="clock" size={13} /></span
-								>
 							{:else if p.badge?.dot}<span
 									class="badge dot {p.badge.dot}"
 									aria-label={p.badge.title}
@@ -342,11 +339,6 @@
 	.badge.warn {
 		background: #f0a91a;
 		color: #2b2100;
-	}
-	.badge.busy {
-		padding: 0;
-		background: #f5f6f8;
-		color: #14181d;
 	}
 	.badge.dot {
 		top: auto;

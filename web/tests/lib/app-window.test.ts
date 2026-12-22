@@ -1,26 +1,11 @@
-// 1.80: the window of an app with its own stream waits while the app starts or
-// is updated, the enter page's "not answering yet" keeps it waiting instead of
-// the remote view, and the list is asked more often meanwhile. What Nod (up to
-// 2.05, an app of its own per account) left on the desktop stays harmless.
+// 1.80: the enter page's "not answering yet" keeps the window of an app with
+// its own stream waiting instead of the remote view. What Nod (up to 2.05, an
+// app of its own per account) left on the desktop stays harmless.
 import { afterEach, expect, test } from 'vitest';
-import { comingUp, directAnswer, hasOwnStream, stuck } from '#lib/desktop/direct.ts';
+import { directAnswer, hasOwnStream } from '#lib/desktop/direct.ts';
 import { phoneLayout, sanitizePhone } from '#lib/desktop/phone-home.ts';
 import { arrangeIcons, dockPinned, sanitizeDesktop } from '#lib/desktop/prefs.ts';
-import { sourcesDue } from '#lib/desktop/sources.svelte.ts';
 import { loadDesktop, wm } from '#lib/desktop/wm.svelte.ts';
-
-const APP = 'bambu-lab';
-
-test('starting, updating and installing are coming up; running and others not', () => {
-	expect(comingUp({ app: APP, state: 'starting' })).toBe('starting');
-	expect(comingUp({ app: APP, state: 'updating' })).toBe('updating');
-	expect(comingUp({ app: APP, state: 'installing' })).toBe('installing');
-	expect(comingUp({ app: APP, running: true })).toBe('');
-	expect(comingUp({ app: APP, state: 'failed' })).toBe('');
-	expect(comingUp(undefined)).toBe('');
-	expect(stuck({ app: APP, state: 'failed' })).toBe('failed');
-	expect(stuck({ app: APP, state: 'starting' })).toBe('');
-});
 
 test('the enter page says reached or not answering yet', () => {
 	expect(directAnswer({ type: 'titanos-direct', ok: true })).toBe('ok');
@@ -29,13 +14,6 @@ test('the enter page says reached or not answering yet', () => {
 	expect(directAnswer({ type: 'titanos-direct', ok: false, reason: 'no_answer' })).toBe('waiting');
 	expect(directAnswer({ type: 'other', ok: true })).toBe(null);
 	expect(directAnswer('titanos-direct')).toBe(null);
-});
-
-test('the list is asked every 20 s, every 4 s while a window waits', () => {
-	expect(sourcesDue(10_000, 0, false)).toBe(false);
-	expect(sourcesDue(20_000, 0, false)).toBe(true);
-	expect(sourcesDue(4_000, 0, true)).toBe(true);
-	expect(sourcesDue(2_000, 0, true)).toBe(false);
 });
 
 const NOD = 'docker:nod-ab12cd34ef';

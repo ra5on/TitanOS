@@ -1,21 +1,17 @@
 <script lang="ts">
-	// 1.80: what a window shows while its app is not there to show: starting,
-	// being updated, not answering yet. In words with a symbol, never only a
-	// colour; a way to try again where that helps.
+	// 1.80: what a window shows while its app does not answer yet. In words
+	// with a symbol, never only a colour; a way to try again where that helps.
 	import type { Snippet } from 'svelte';
 	import { t } from '../i18n/index.svelte.ts';
 
 	let {
 		title,
 		text = '',
-		busy = true,
 		onretry,
 		splash,
 	}: {
 		title: string;
 		text?: string;
-		/** A running bar: the app is on its way (not for a final state like "failed"). */
-		busy?: boolean;
 		onretry?: () => void;
 		splash?: Snippet;
 	} = $props();
@@ -24,7 +20,7 @@
 <div class="waiting" role="status" aria-live="polite" data-app-waiting>
 	{@render splash?.()}
 	<h3>{title}</h3>
-	{#if busy}<span class="bar" aria-hidden="true"><span></span></span>{/if}
+	<span class="bar" aria-hidden="true"><span></span></span>
 	{#if text}<p>{text}</p>{/if}
 	{#if onretry}<button type="button" class="btn" onclick={onretry}>{t('common.retry')}</button>{/if}
 </div>

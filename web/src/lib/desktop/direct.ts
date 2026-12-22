@@ -57,18 +57,3 @@ export function directAnswer(data: unknown): 'ok' | 'waiting' | null {
 
 /** How often a direct window asks again while the app does not answer. */
 export const DIRECT_RETRY_MS = 5000;
-
-/** What GET /apps/mine says of one app (sources.svelte.ts MineApp). */
-type Listed = { app: string; stream?: string; state?: string; running?: boolean };
-
-/** 1.80: what a listed app that is not running is doing ("" when it runs or is just off). */
-export function comingUp(entry: Listed | undefined): '' | 'starting' | 'updating' | 'installing' {
-	const state = entry?.state;
-	return state === 'starting' || state === 'updating' || state === 'installing' ? state : '';
-}
-
-/** 1.80: a listed app that does not run and will not by itself soon. */
-export function stuck(entry: Listed | undefined): '' | 'failed' | 'locked' | 'stopped' {
-	const state = entry?.state;
-	return state === 'failed' || state === 'locked' || state === 'stopped' ? state : '';
-}
