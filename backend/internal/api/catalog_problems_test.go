@@ -204,6 +204,7 @@ func TestProblemsEveryKindAppears(t *testing.T) {
 		{"update_unconfirmed", "2.06", nil, updates(func(s *update.Status) { s.Unconfirmed = true })},
 		{"update_check_failed", "", ago(time.Hour), updates(func(s *update.Status) { s.CheckError = "timeout" })},
 		{"update_available", "2.07", nil, updates(func(s *update.Status) { s.Available = &update.Manifest{Version: "2.7.0"} })},
+		{"update_no_kernel", "2.07", nil, updates(func(s *update.Status) { s.KernelMissing = "2.7.0" })},
 		{"shares_not_loaded", "", nil, share(func(s *shareState) { s.loaded = false })},
 		{"shares_not_applied", "", ago(time.Hour), share(func(s *shareState) { s.problem, s.since = "smbd failed", *ago(time.Hour) })},
 		{"share_volume_unavailable", "media", nil, share(func(s *shareState) { s.mounted = nil })},
@@ -260,6 +261,7 @@ func TestProblemsHealthy(t *testing.T) {
 		judgeStick(f, system.Info{Image: &system.Image{}, Stick: system.Stick{Present: true}}, time.Time{})
 		judgeStickBackup(f, true, true, *ago(time.Hour), "")
 		judgeBackups(f, backupView(nil), func(backup.View) bool { return false })
+		judgeBackups(f, backupView(func(v *backup.View) { v.State.LastError = "cancelled" }), func(backup.View) bool { return false })
 		judgeReplication(f, []replication.JobView{{Job: replication.Job{Enabled: true, EveryHours: 24}, State: replication.State{LastOK: ago(time.Hour)}}}, problemNow)
 		judgeDocker(f, engine(
 			docker.Container{Name: "a", State: "running", StatusText: "Up 2 hours (healthy)", RestartCount: 9, Since: *ago(2 * time.Hour)},

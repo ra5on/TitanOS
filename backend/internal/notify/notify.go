@@ -375,11 +375,15 @@ func (m *Manager) SetSettings(settings Settings, clear ...string) error {
 // MessagesFor returns the messages the bell of an account shows, the
 // newest first: all but those meant for other accounts (Message.To).
 func (m *Manager) MessagesFor(user string) []Message {
+	return m.shownTo(m.Messages(), user)
+}
+
+func (m *Manager) shownTo(messages []Message, user string) []Message {
 	var created time.Time
 	if m.AccountCreated != nil {
 		created = m.AccountCreated(user)
 	}
-	return slices.DeleteFunc(m.Messages(), func(message Message) bool {
+	return slices.DeleteFunc(messages, func(message Message) bool {
 		if !message.shownTo(user) {
 			return true
 		}
@@ -400,11 +404,25 @@ func (m *Manager) Messages() []Message {
 	if dir != "" {
 		m.loadBellLocked(dir)
 	}
+	return m.newestFirstLocked()
+}
+
+func (m *Manager) newestFirstLocked() []Message {
 	list := make([]Message, len(m.messages))
 	for i, message := range m.messages {
 		list[len(list)-1-i] = message
 	}
 	return list
+}
+
+// CachedMessagesFor is MessagesFor without reading the volume, which could
+// wake its disks; complete is false while the messages of before the last
+// start are not there.
+func (m *Manager) CachedMessagesFor(user string) (messages []Message, complete bool) {
+	m.mu.Lock()
+	messages, complete = m.newestFirstLocked(), m.bellLoaded
+	m.mu.Unlock()
+	return m.shownTo(messages, user), complete
 }
 
 // Latest returns a revision that changes when messages are added or dismissed.

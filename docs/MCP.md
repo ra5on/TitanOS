@@ -149,6 +149,8 @@ Cluster, Tailscale/NetBird und Kontingente der Freigaben.
 - `since` steht nur da, wo titand den Zeitpunkt kennt; bei fehlgeschlagenen
   Aufträgen ist es der letzte Lauf. Fehler des Sticks, der Freigaben und die
   Ergebnisse der Replikation kennt titand erst seit seinem Start.
+  Benachrichtigungen von vor dem Start fehlen, bis das Volume mit den
+  persönlichen Daten da ist; auch das steht dann unter `notChecked`.
 - Fehlertexte sind gekürzt. Von Adressen bleibt nur der Rechnername, Kennwörter
   und Schlüssel werden entfernt, Seriennummern und die Ausgabe von
   App-Installationen fehlen ganz.

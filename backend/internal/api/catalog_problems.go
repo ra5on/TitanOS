@@ -135,6 +135,7 @@ var problemKinds = map[string]problemKind{
 	"update_restart_pending": {notify.Info, "update_status", "docs/APP-UPDATES.md", "", "An update or a way back is prepared and takes effect with the next restart."},
 	"update_unconfirmed":     {notify.Info, "update_status", "docs/APP-UPDATES.md", "", "The running system is on trial and not yet confirmed as good."},
 	"update_check_failed":    {notify.Warning, "update_status", "docs/APP-UPDATES.md", "", "TitanOS could not look for updates."},
+	"update_no_kernel":       {notify.Info, "update_status", "docs/APP-UPDATES.md", "", "A newer TitanOS exists, but not with the chosen kernel variant; it is not offered until that choice changes."},
 	"update_available":       {notify.Info, "update_status", "docs/APP-UPDATES.md", "", "A newer TitanOS is available."},
 
 	"shares_not_loaded":        {notify.Error, "logs_search", "", "", "The shares could not be read from the boot stick; none is offered."},
@@ -541,7 +542,11 @@ func (s *Server) problemChecks(user auth.User, allowed func(scope string) bool) 
 				f.unknown("notifications", "", missing(env.notify != nil))
 				return
 			}
-			judgeMessages(f, env.notify.MessagesFor(user.Name), allowed, time.Now())
+			messages, complete := env.notify.CachedMessagesFor(user.Name)
+			if !complete {
+				f.unknown("notifications", "", "the notifications of before the last start are not loaded")
+			}
+			judgeMessages(f, messages, allowed, time.Now())
 		}},
 	}
 }
@@ -772,7 +777,8 @@ func judgeBackups(f *problemFindings, views []backup.View, overdue func(backup.V
 				since = state.FailingSince
 			}
 			f.problem("backups", "backup_overdue", name, since, state.LastError)
-		case state.LastError != "":
+		// "cancelled": a person stopped it (backup.errCancelled).
+		case state.LastError != "" && state.LastError != "cancelled":
 			f.problem("backups", "backup_failed", name, state.FailingSince, state.LastError)
 		case state.LastOK == nil:
 			f.unknown("backups", name, "the job has not finished a backup yet")
@@ -901,6 +907,9 @@ func judgeUpdate(f *problemFindings, status update.Status) {
 		f.problem("update", "update_check_failed", "", status.LastCheck, status.CheckError)
 	case status.LastCheck == nil:
 		f.unknown("update", "", "TitanOS has not looked for updates since the start")
+	}
+	if status.KernelMissing != "" {
+		f.problem("update", "update_no_kernel", version.Display(status.KernelMissing), nil, "")
 	}
 	if status.Available != nil && !status.KernelSwitch {
 		f.problem("update", "update_available", version.Display(status.Available.Version), nil, "")
