@@ -139,6 +139,14 @@ Host-/Forwarded-Kopfzeilen und API-Tokens ersetzen diesen Nachweis nicht.
 Ohne Bestätigung wird zurückgesetzt. Auch ein Dienstneustart lädt die zuletzt
 bestätigte Konfiguration, keine unbestätigte Browserfassung.
 
+Passt die gespeicherte Konfiguration beim Start nicht zur Maschine (etwa weil
+ein Anschluss nach dem Tausch von Board oder Karte fehlt), legt titand keine
+Netzwerkdateien an und das NAS läuft mit DHCP auf allen Anschlüssen; die Seite
+zeigt das an. Eine Probe kehrt dann in genau diesen Zustand zurück, nie zur
+unpassenden Konfiguration. Diese bleibt gespeichert, bis eine neue bestätigt
+ist; ein neuer Name des NAS wird darin gespeichert und gesetzt, ohne sie
+anzuwenden.
+
 An der angeschlossenen NAS-Konsole öffnet **Strg+Alt+F2** die lokale
 Netzwerkwiederherstellung. NAS-Besitzer/Administrator melden sich mit ihrem
 NAS-Passwort und gegebenenfalls 2FA-/Recovery-Code an. Danach lässt sich die

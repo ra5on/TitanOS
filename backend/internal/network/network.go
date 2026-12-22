@@ -101,7 +101,7 @@ type Status struct {
 	BridgeReady bool   `json:"bridgeReady"`
 	// NotApplied says why the stored configuration could not be put in
 	// place at the start (the NAS then runs on what the image sets up);
-	// empty when it is in use.
+	// empty when it is in use and while a change is on trial.
 	NotApplied string `json:"notApplied,omitempty"`
 	// Pending is a change on trial; PendingSeconds is how long it has left.
 	Pending        *Config     `json:"pending"`
@@ -151,6 +151,10 @@ type Manager struct {
 	loaded bool
 	// notApplied: see Status.NotApplied.
 	notApplied string
+	// refused: the stored configuration does not fit this machine (a port
+	// is gone), so nothing of it was put in place at the start. It must
+	// never be: its files would switch DHCP off on the ports that are there.
+	refused    bool
 	configured bool
 	active     Config
 	pending    *Config
@@ -207,7 +211,7 @@ func (m *Manager) Load(ctx context.Context) error {
 	// so that a change on trial is still possible, and the status says
 	// that the stored configuration is not the one in use.
 	if err := m.validate(m.active); err != nil {
-		m.notApplied = err.Error()
+		m.notApplied, m.refused = err.Error(), true
 		return err
 	}
 	if err := m.apply(ctx, m.active); err != nil {
@@ -495,16 +499,22 @@ func (m *Manager) applyLinks(ctx context.Context, cfg Config) error {
 		}
 		m.reconfigurePending = false
 	}
-	if current, _ := os.Hostname(); cfg.Hostname != "" && cfg.Hostname != current {
-		if _, err := m.runner.Run(ctx, "", "hostnamectl", "hostname", cfg.Hostname); err != nil {
-			slog.Warn("hostname not set", "err", err)
-		}
-		// What announces the NAS in the network does so by its name.
-		_, _ = m.runner.Run(ctx, "", "systemctl", "try-restart", "avahi-daemon.service", "smbd.service", "nmbd.service", "wsdd2.service") // announcing the new name is a convenience; the services take it at their next start
-	}
+	m.applyHostname(ctx, cfg.Hostname)
 	sort.Strings(names)
 	slog.Info("network configuration in place", "device", device(cfg), "dhcp", cfg.DHCP, "address", cfg.Address, "files", names, "changed", changed)
 	return nil
+}
+
+// applyHostname gives the running system its name.
+func (m *Manager) applyHostname(ctx context.Context, hostname string) {
+	if current, _ := os.Hostname(); hostname == "" || hostname == current {
+		return
+	}
+	if _, err := m.runner.Run(ctx, "", "hostnamectl", "hostname", hostname); err != nil {
+		slog.Warn("hostname not set", "err", err)
+	}
+	// What announces the NAS in the network does so by its name.
+	_, _ = m.runner.Run(ctx, "", "systemctl", "try-restart", "avahi-daemon.service", "smbd.service", "nmbd.service", "wsdd2.service") // announcing the new name is a convenience; the services take it at their next start
 }
 
 // reconfigure makes networkd take up changed files. The caller holds the lock.
@@ -671,13 +681,19 @@ func (m *Manager) changeLocked(ctx context.Context, cfg Config) error {
 	// Losing the HTTP connection is expected while its interface moves to br0.
 	// Finish the bounded operation and leave rollback to the confirmation timer.
 	ctx = context.WithoutCancel(ctx)
+	m.before = m.active
+	if m.refused {
+		// The way back is what carries the NAS now, not the stored
+		// configuration: no files of ours, the image's DHCP on every port
+		// and the current name.
+		m.before = defaults()
+	}
 	if err := m.apply(ctx, cfg); err != nil {
 		// Half a change is worse than none.
-		m.before, m.pending = m.active, &cfg
+		m.pending = &cfg
 		return errors.Join(err, m.rollback(ctx))
 	}
-	m.notApplied = ""
-	m.before, m.pending, m.deadline = m.active, &cfg, time.Now().Add(m.trial)
+	m.pending, m.deadline = &cfg, time.Now().Add(m.trial)
 	m.timer = time.AfterFunc(m.trial, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -710,7 +726,13 @@ func (m *Manager) SetHostname(ctx context.Context, hostname string) error {
 	}
 	cfg := m.active
 	cfg.Hostname = hostname
-	if err := m.apply(ctx, cfg); err != nil {
+	if m.notApplied != "" {
+		// The stored configuration is not in use: bringing it up here would
+		// cut the connection without a trial.
+		bounded, cancel := context.WithTimeout(ctx, applyTimeout)
+		m.applyHostname(bounded, hostname)
+		cancel()
+	} else if err := m.apply(ctx, cfg); err != nil {
 		return err
 	}
 	if err := m.saveConfig(cfg); err != nil {
@@ -741,6 +763,9 @@ func (m *Manager) rollback(ctx context.Context) error {
 		return err
 	}
 	m.pending, m.reverting = nil, false
+	if !m.refused {
+		m.notApplied = "" // the stored configuration is in use now
+	}
 	return nil
 }
 
@@ -762,7 +787,7 @@ func (m *Manager) Confirm() error {
 	}
 	m.timer.Stop()
 	m.active, m.pending = *m.pending, nil
-	m.configured = true
+	m.configured, m.notApplied, m.refused = true, "", false
 	slog.Info("network change confirmed")
 	return nil
 }
@@ -808,8 +833,9 @@ func (m *Manager) Status(ctx context.Context) Status {
 		pending := *m.pending
 		status.Pending = &pending
 		status.PendingSeconds = max(1, int(time.Until(m.deadline).Seconds()))
+	} else {
+		status.NotApplied = m.notApplied
 	}
-	status.NotApplied = m.notApplied
 	status.VLANsInUse = m.vlansInUseLocked()
 	status.VLANs = m.options.VLANs || status.VLANsInUse
 	m.mu.Unlock()

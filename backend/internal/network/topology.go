@@ -425,6 +425,7 @@ func (m *Manager) ConfirmFrom(ctx context.Context, local net.Addr) error {
 		m.timer.Stop()
 	}
 	m.active, m.pending, m.configured = cloneTopology(*m.pending), nil, true
+	m.notApplied, m.refused = "", false
 	return nil
 }
 
