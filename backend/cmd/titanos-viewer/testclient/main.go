@@ -44,6 +44,7 @@ type stream struct {
 	mu   sync.Mutex
 	// counters
 	aus, keys, audio int
+	pcm              int // uncompressed sound (2.07), 20 ms each
 	auBytes          int64
 	keyNALOK         bool
 	keyNALs          []int
@@ -126,6 +127,10 @@ func (s *stream) read() {
 		case proto.TypeAudio:
 			if len(data) > 9 {
 				s.audio++
+			}
+		case proto.TypePCM:
+			if len(data) == 9+960*4 {
+				s.pcm++
 			}
 		case proto.TypeTile:
 			if len(data) > proto.TileHeaderSize {
@@ -288,7 +293,7 @@ func main() {
 	addr := flag.String("addr", "", "viewer host:port")
 	key := flag.String("key", "", "session key")
 	wantAudio := flag.Bool("audio", false, "expect audio packets")
-	phase := flag.String("phase", "all", "all | stream (video, size, scale) | big (3840x2160 for 10 s) | hold (wait for bye) | tiles | motion (PLAN 72) | scroll (2.02: measure while the page scrolls)")
+	phase := flag.String("phase", "all", "all | stream (video, size, scale) | big (3840x2160 for 10 s) | hold (wait for bye) | tiles | motion (PLAN 72) | plain (2.07: a page without decoders) | scroll (2.02: measure while the page scrolls)")
 	scrollSize := flag.String("size", "3440x1440", "phase scroll: screen size in CSS pixels (scale 1)")
 	scrollFor := flag.Duration("for", 8*time.Second, "phase scroll: how long the wheel turns")
 	wantGPU := flag.String("wantgpu", "cpu", "expected hello.gpu")
@@ -337,6 +342,9 @@ func main() {
 		exit()
 	case "motion":
 		motionPhase(s, hello)
+		exit()
+	case "plain":
+		plainPhase(s)
 		exit()
 	case "scroll":
 		scrollPhase(s, *scrollSize, *scrollFor)
@@ -711,6 +719,33 @@ func motionPhase(s *stream, hello map[string]any) {
 		pass("motion-tiles", "back to tiles after %v", time.Since(t1).Round(100*time.Millisecond))
 	} else {
 		fail("motion-tiles", "no switch back to tiles within 15 s")
+	}
+}
+
+// plainPhase is a page that was opened without https: it has no decoders
+// and says so with its size. While the whole screen moves it must get tiles
+// and uncompressed sound, never H.264 or Opus.
+func plainPhase(s *stream) {
+	s.send(map[string]any{"t": "size", "width": 1280, "height": 800, "scale": 1, "webp": true, "tilesOnly": true, "pcm": true})
+	time.Sleep(4 * time.Second)
+	count := func() (aus, opus, pcm, tiles int) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.aus, s.audio, s.pcm, s.jpegTiles + s.pngTiles
+	}
+	aus0, opus0, pcm0, tiles0 := count()
+	time.Sleep(8 * time.Second)
+	aus, opus, pcm, tiles := count()
+	if aus != aus0 || tiles-tiles0 < 50 {
+		fail("plain-picture", "%d H.264 frames, %d tiles in 8 s", aus-aus0, tiles-tiles0)
+	} else {
+		pass("plain-picture", "%d tiles in 8 s while the screen moves, no H.264", tiles-tiles0)
+	}
+	// 400 packets of 20 ms.
+	if n := pcm - pcm0; opus != opus0 || n < 380 || n > 420 {
+		fail("plain-sound", "%d uncompressed and %d Opus packets in 8 s", n, opus-opus0)
+	} else {
+		pass("plain-sound", "%d uncompressed packets in 8 s, no Opus", n)
 	}
 }
 

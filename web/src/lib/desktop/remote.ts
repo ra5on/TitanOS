@@ -8,6 +8,8 @@ export const MSG_AUDIO = 0x02;
 export const MSG_UPLOAD = 0x03;
 /** PLAN 72: a changed area of the screen as a picture (tile mode). */
 export const MSG_TILE = 0x04;
+/** 2.07: sound uncompressed, for a page without an Opus decoder. */
+export const MSG_PCM = 0x05;
 /** Hello codec of the tile mode. */
 export const CODEC_TILES = 'tiles';
 /** Largest piece of an upload in one message. */
@@ -78,6 +80,23 @@ export function parseAudio(buf: ArrayBuffer): AudioPacket | null {
 	const view = new DataView(buf);
 	if (view.getUint8(0) !== MSG_AUDIO) return null;
 	return { timestamp: u64(view, 1), data: new Uint8Array(buf, 9) };
+}
+
+/** 0x05 | u64 ts | 16-bit samples (big endian), left and right in turn. */
+export function parsePCM(
+	buf: ArrayBuffer,
+): { left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer> } | null {
+	const frames = (buf.byteLength - 9) >> 2;
+	if (frames < 1) return null;
+	const view = new DataView(buf);
+	if (view.getUint8(0) !== MSG_PCM) return null;
+	const left = new Float32Array(frames);
+	const right = new Float32Array(frames);
+	for (let i = 0; i < frames; i++) {
+		left[i] = view.getInt16(9 + i * 4) / 32768;
+		right[i] = view.getInt16(11 + i * 4) / 32768;
+	}
+	return { left, right };
 }
 
 /** Builds a video message (tests and tools). */
@@ -421,8 +440,11 @@ export function mapPoint(
 	return { x: Math.min(w - 1, Math.max(0, x)), y: Math.min(h - 1, Math.max(0, y)) };
 }
 
+/** What a browser cannot decode by itself: the NAS then sends it plainly. */
+export type Lacks = { tilesOnly?: true; pcm?: true };
+
 /** The size message for a visible area in CSS pixels. */
-export function sizeMessage(width: number, height: number, scale: number) {
+export function sizeMessage(width: number, height: number, scale: number, lacks: Lacks = {}) {
 	return {
 		t: 'size' as const,
 		width: Math.max(1, Math.floor(width)),
@@ -430,6 +452,7 @@ export function sizeMessage(width: number, height: number, scale: number) {
 		scale: Math.round(Math.max(1, Math.min(4, scale || 1)) * 100) / 100,
 		// PLAN 72: this page reads lossless tiles as WebP (smaller than PNG).
 		webp: true,
+		...lacks,
 	};
 }
 
@@ -617,11 +640,13 @@ export function sanitizeStatus(v: unknown): ViewerStatus {
 	};
 }
 
-/** Why the browser cannot show a remote view, or null when it can. */
-export function missingSupport(g: {
-	isSecureContext?: boolean;
-	VideoDecoder?: unknown;
-}): 'insecure' | 'webcodecs' | null {
-	if (typeof g.VideoDecoder === 'function') return null;
-	return g.isSecureContext === false ? 'insecure' : 'webcodecs';
+/**
+ * 2.07: browsers offer their decoders (WebCodecs) on https pages only, and
+ * some lack the one for sound (Safari before 26).
+ */
+export function lacksOf(g: { VideoDecoder?: unknown; AudioDecoder?: unknown }): Lacks {
+	return {
+		...(typeof g.VideoDecoder === 'function' ? {} : { tilesOnly: true as const }),
+		...(typeof g.AudioDecoder === 'function' ? {} : { pcm: true as const }),
+	};
 }

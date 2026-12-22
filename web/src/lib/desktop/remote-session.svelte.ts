@@ -2,6 +2,7 @@
 // back to the app: mouse, wheel and touch, keys, text, the clipboard and
 // uploads (protocol: docs/FERNANSICHT.md, remote.ts). Picture and sound are
 // in remote-media.svelte.ts.
+import { copyText } from '../copy-text.ts';
 import { onMount } from 'svelte';
 import { api } from '../api.ts';
 import { apiPath, apiSocket } from '../cluster-node.ts';
@@ -24,12 +25,11 @@ import {
 	type KeyMessage,
 	mapPoint,
 	MSG_AUDIO,
+	MSG_PCM,
 	MSG_TILE,
 	MSG_VIDEO,
-	missingSupport,
 	parseMessage,
 	sanitizeStatus,
-	sizeMessage,
 	UPLOAD_HIGH_WATER,
 	uploadChunk,
 	viewerError,
@@ -82,6 +82,7 @@ export class RemoteSession extends RemoteMedia {
 			if (kind === MSG_VIDEO) this.onVideo(buf);
 			else if (kind === MSG_TILE) this.onTile(buf);
 			else if (kind === MSG_AUDIO) this.onAudio(buf);
+			else if (kind === MSG_PCM) this.onPCM(buf);
 		};
 		socket.onclose = (event) => {
 			if (this.ws !== socket) return;
@@ -222,14 +223,6 @@ export class RemoteSession extends RemoteMedia {
 				);
 				break;
 		}
-	};
-
-	// ---- Size ----
-
-	sendSize = () => {
-		clearTimeout(this.sizeTimer);
-		if (this.box.w > 0 && this.box.h > 0)
-			this.send(sizeMessage(this.box.w, this.box.h, window.devicePixelRatio || 1));
 	};
 
 	// ---- Mouse, wheel and touch ----
@@ -437,12 +430,7 @@ export class RemoteSession extends RemoteMedia {
 	};
 
 	copyRemote = async () => {
-		try {
-			await navigator.clipboard.writeText(this.remoteClip);
-			this.copied = true;
-		} catch {
-			this.copied = false;
-		}
+		this.copied = await copyText(this.remoteClip);
 	};
 
 	sendClip = (event: SubmitEvent) => {
@@ -509,10 +497,7 @@ export class RemoteSession extends RemoteMedia {
 			return;
 		}
 		if (Date.now() > this.copyUntil || !text) return;
-		navigator.clipboard
-			?.writeText(text)
-			.then(() => (this.copied = true))
-			.catch(() => {});
+		void copyText(text).then((ok) => ok && (this.copied = true));
 	};
 
 	/** Ctrl + V on the NAS: the agent presses only keys it is sent, Ctrl too. */
@@ -680,11 +665,6 @@ export class RemoteSession extends RemoteMedia {
 		// ---- Life cycle ----
 
 		onMount(() => {
-			const why = missingSupport(globalThis as never);
-			if (why) {
-				this.phase = why === 'insecure' ? 'insecure' : 'unsupported';
-				return;
-			}
 			this.connect();
 			return () => {
 				this.gone = true;

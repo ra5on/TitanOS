@@ -16,6 +16,7 @@
 	import KyceModels from '#lib/kyce-app/KyceModels.svelte';
 	import { emptyModels, type Models } from '#lib/kyce-app/kyce-app.ts';
 	import { session } from '#lib/session.svelte.ts';
+	import { copyText } from '#lib/copy-text.ts';
 
 	const role = $derived(session.data?.user?.role ?? '');
 	const admin = $derived(['owner', 'admin'].includes(role));
@@ -100,19 +101,7 @@
 		}
 	}
 	async function copy(what: string, text: string) {
-		try {
-			await navigator.clipboard.writeText(text);
-		} catch {
-			// Plain http in the home network: an invisible field does it.
-			const area = document.createElement('textarea');
-			area.value = text;
-			area.style.position = 'fixed';
-			area.style.opacity = '0';
-			document.body.appendChild(area);
-			area.select();
-			document.execCommand('copy');
-			area.remove();
-		}
+		await copyText(text);
 		copied = what;
 		setTimeout(() => copied === what && (copied = ''), 1800);
 	}

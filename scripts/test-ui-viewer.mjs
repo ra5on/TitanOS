@@ -176,6 +176,18 @@ function audioMsg(a) {
   return out;
 }
 
+// 20 ms of a tone, 48 kHz stereo, 16 bit big endian (2.07).
+function pcmMsg() {
+  const out = Buffer.alloc(9 + 960 * 4);
+  out[0] = 5;
+  for (let i = 0; i < 960; i++) {
+    const v = Math.round(Math.sin(i / 8) * 8000);
+    out.writeInt16BE(v, 9 + i * 4);
+    out.writeInt16BE(v, 11 + i * 4);
+  }
+  return out;
+}
+
 // A solid PNG (w×h, one colour) for the tile mode (PLAN 72).
 function png(w, h, [r, g, b]) {
   const crc = (buf) => {
@@ -285,6 +297,9 @@ function viewer(page, behave) {
       const msg = JSON.parse(m);
       state.sent.push(msg);
       if (msg.t === "size" && !greeted && mode === "tiles") {
+        // 2.07: without a video decoder the page says so, and its sound
+        // comes as samples.
+        const plain = msg.tilesOnly && msg.pcm;
         // PLAN 72: the tile mode – hello "tiles", then pictures of areas.
         greeted = true;
         ws.send(
@@ -294,7 +309,7 @@ function viewer(page, behave) {
             width: W,
             height: H,
             gpu: "cpu",
-            audio: false,
+            audio: !!plain,
           }),
         );
         ws.send(JSON.stringify({ t: "mode", mode: "tiles" }));
@@ -303,6 +318,11 @@ function viewer(page, behave) {
         ws.send(tileMsg(64, 64, 64, 64, [30, 30, 210]));
         ws.send(tileMsg(64, 64, 64, 64, [30, 200, 60]));
         ws.send(JSON.stringify({ t: "stats", fps: 4, kbps: 12, latencyMs: 3 }));
+        if (plain) {
+          ws.send(JSON.stringify({ t: "clipboard", text: "Text aus der App" }));
+          timer = setInterval(() => ws.send(pcmMsg()), 20);
+          timers.add(timer);
+        }
         return;
       }
       if (msg.t === "size" && !greeted) {
@@ -1003,6 +1023,45 @@ const until = async (fn, what, ms = 5000) => {
       ),
     "upload of the dropped file",
   );
+  await ctx.close();
+}
+
+// 2.07: TitanOS over plain http – the browser offers neither WebCodecs nor its
+// clipboard. The view says so, shows the tiles, plays the samples and copies.
+{
+  const { ctx, page, v } = await open(1600, 1000, () => "tiles", () => {
+    delete globalThis.VideoDecoder;
+    delete globalThis.AudioDecoder;
+    Object.defineProperty(globalThis, "isSecureContext", { value: false });
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+    globalThis.heard = 0;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer.getChannelData(1).some((x) => x > 0.2)) globalThis.heard++;
+      return start.apply(this, args);
+    };
+    document.addEventListener("copy", () => {
+      globalThis.copiedText = document.activeElement.value;
+    });
+  });
+  await page.locator(".ico", { hasText: "immich" }).first().click();
+  const win = page.locator("section.win", { hasText: "immich" });
+  const canvas = win.locator(".remote canvas");
+  await painted(canvas);
+  const size = v.sent.find((m) => m.t === "size");
+  assert.ok(size.tilesOnly && size.pcm, "says what it lacks");
+  await canvas.click({ position: { x: 30, y: 30 } });
+  await page.waitForFunction(() => globalThis.heard > 10, null, { timeout: 5000 });
+  await more(win);
+  const menu = win.locator(".win-menu");
+  await menu.getByRole("menuitem", { name: "Qualität" }).click();
+  await menu.getByText("Ohne https:// schickt das NAS Bilder").waitFor();
+  assert.equal(await menu.getByText("Immer Video").count(), 0, "no choice of video");
+  await shot(page, "13-ohne-https");
+  await menu.getByRole("menuitem", { name: "Zwischenablage" }).click();
+  await menu.getByRole("button", { name: "Kopieren" }).click();
+  await menu.getByRole("button", { name: "Kopiert" }).waitFor();
+  assert.equal(await page.evaluate(() => globalThis.copiedText), "Text aus der App", "copied");
   await ctx.close();
 }
 

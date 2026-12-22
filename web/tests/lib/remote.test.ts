@@ -17,7 +17,10 @@ import {
 	keyMessage,
 	loadView,
 	mapPoint,
-	missingSupport,
+	lacksOf,
+	MSG_AUDIO,
+	MSG_PCM,
+	parsePCM,
 	parseAudio,
 	parseMessage,
 	parseTile,
@@ -342,10 +345,30 @@ test('settings and status from the NAS are read tolerantly', () => {
 	expect(sanitizeImage({ state: 'downloading', bytes: 1, size: 4 }).progress).toBe(0.25);
 });
 
-test('support: WebCodecs needs a secure page', () => {
-	expect(missingSupport({ VideoDecoder: function () {} })).toBeNull();
-	expect(missingSupport({ isSecureContext: false })).toBe('insecure');
-	expect(missingSupport({ isSecureContext: true })).toBe('webcodecs');
+test('a page without decoders asks for tiles and samples', () => {
+	const decoder = function () {};
+	expect(lacksOf({ VideoDecoder: decoder, AudioDecoder: decoder })).toEqual({});
+	expect(lacksOf({ VideoDecoder: decoder })).toEqual({ pcm: true });
+	expect(sizeMessage(800, 600, 1, lacksOf({}))).toEqual({
+		t: 'size',
+		width: 800,
+		height: 600,
+		scale: 1,
+		webp: true,
+		tilesOnly: true,
+		pcm: true,
+	});
+});
+
+test('uncompressed sound: 16 bit big endian, left and right in turn', () => {
+	const buf = new Uint8Array(9 + 8);
+	buf.set([MSG_PCM, 0, 0, 0, 0, 0, 0, 0, 1, 0x40, 0, 0xc0, 0, 0x7f, 0xff, 0x80, 0]);
+	const sound = parsePCM(buf.buffer)!;
+	expect([...sound.left].map((v) => Math.round(v * 100))).toEqual([50, 100]);
+	expect([...sound.right].map((v) => Math.round(v * 100))).toEqual([-50, -100]);
+	expect(parsePCM(buf.buffer.slice(0, 11))).toBeNull();
+	buf[0] = MSG_AUDIO;
+	expect(parsePCM(buf.buffer)).toBeNull();
 });
 
 // PLAN 72: tiles (0x04) and the mode message.

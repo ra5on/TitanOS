@@ -45,17 +45,21 @@ func rtpPayload(b []byte) ([]byte, error) {
 	return b[off:end], nil
 }
 
-// audioPipelineArgs: PulseAudio null sink monitor → Opus (48 kHz,
-// stereo, 20 ms) → RTP → UDP on localhost.
-func audioPipelineArgs(port int) []string {
+// audioPipelineArgs: PulseAudio null sink monitor → Opus or, for pcm,
+// 16-bit samples (48 kHz, stereo, 20 ms) → RTP → UDP on localhost.
+func audioPipelineArgs(port int, pcm bool) []string {
 	line := "pulsesrc device=titan.monitor buffer-time=40000 latency-time=10000 do-timestamp=true" +
-		" ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2" +
-		" ! opusenc bitrate=96000 frame-size=20 audio-type=generic" +
-		fmt.Sprintf(" ! rtpopuspay ! udpsink host=127.0.0.1 port=%d sync=false async=false", port)
+		" ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=2"
+	if pcm {
+		line += ",format=S16BE ! rtpL16pay mtu=4096 min-ptime=20000000 max-ptime=20000000"
+	} else {
+		line += " ! opusenc bitrate=96000 frame-size=20 audio-type=generic ! rtpopuspay"
+	}
+	line += fmt.Sprintf(" ! udpsink host=127.0.0.1 port=%d sync=false async=false", port)
 	return append([]string{"/usr/bin/gst-launch-1.0", "-q"}, strings.Fields(line)...)
 }
 
-// audioStream runs the audio pipeline and delivers Opus packets.
+// audioStream runs the audio pipeline and delivers Opus packets or samples.
 type audioStream struct {
 	p    *proc
 	conn *net.UDPConn
@@ -63,14 +67,14 @@ type audioStream struct {
 	done chan struct{}
 }
 
-func startAudio(onPacket func([]byte)) (*audioStream, error) {
+func startAudio(pcm bool, onPacket func([]byte)) (*audioStream, error) {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return nil, err
 	}
 	_ = conn.SetReadBuffer(1 << 20)
 	port := conn.LocalAddr().(*net.UDPAddr).Port
-	p, err := startProc("gst-audio", audioPipelineArgs(port), baseEnv(), nil, true)
+	p, err := startProc("gst-audio", audioPipelineArgs(port, pcm), baseEnv(), nil, true)
 	if err != nil {
 		_ = conn.Close() // nothing was sent yet
 		return nil, err
@@ -88,13 +92,24 @@ func startAudio(onPacket func([]byte)) (*audioStream, error) {
 				continue
 			}
 			payload, err := rtpPayload(buf[:n])
-			if err != nil || len(payload) == 0 {
+			if err != nil || len(payload) == 0 || pcm && silent(payload) {
 				continue
 			}
 			onPacket(append([]byte(nil), payload...))
 		}
 	}()
 	return a, nil
+}
+
+// silent: nothing plays. Uncompressed silence would cost as much as sound
+// (1.5 Mbit/s); the page takes a gap as a pause.
+func silent(pcm []byte) bool {
+	for _, b := range pcm {
+		if b != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *audioStream) stop() {

@@ -101,7 +101,7 @@ func TestHeaders(t *testing.T) {
 	if VideoHeader(false, 0)[1] != 0 {
 		t.Fatal("key flag")
 	}
-	a := AudioHeader(42)
+	a := AudioHeader(TypeAudio, 42)
 	if len(a) != 9 || a[0] != TypeAudio || binary.BigEndian.Uint64(a[1:]) != 42 {
 		t.Fatal(a)
 	}

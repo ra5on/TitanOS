@@ -3,7 +3,8 @@ package main
 // The picture stream of a client (PLAN 72): tiles while the screen is
 // mostly calm, H.264 while much of it moves (transport "auto"), or H.264
 // only (transport "video"). While H.264 runs, a slow raw capture keeps
-// measuring how much changes, so the stream can go back to tiles.
+// measuring how much changes, so the stream can go back to tiles. A page
+// without a video decoder (2.07: opened without https) gets tiles only.
 
 import (
 	"log"
@@ -24,6 +25,9 @@ type tileStream struct {
 }
 
 func (c *client) transport() string {
+	if c.tilesOnly.Load() {
+		return proto.TransportTiles
+	}
 	c.a.mu.Lock()
 	defer c.a.mu.Unlock()
 	return c.a.transport

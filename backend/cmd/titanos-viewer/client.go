@@ -61,6 +61,9 @@ type client struct {
 	tiles *tileStream // tile mode or its measuring capture, guarded by vmu
 	// webp: the browser reads lossless tiles as WebP (size/quality messages).
 	webp atomic.Bool
+	// tilesOnly, pcm: the page has no decoder for H.264 or Opus (size
+	// messages); it gets tiles even while much moves, and plain samples.
+	tilesOnly, pcm atomic.Bool
 
 	frames   atomic.Int64
 	bytes    atomic.Int64
@@ -288,7 +291,7 @@ func (c *client) control() {
 	// restart starts the stream anew in its current mode (PLAN 72: tiles,
 	// or H.264 with the measuring capture while much moves).
 	restart := func() {
-		video := c.inVideo()
+		video := c.inVideo() && c.transport() == proto.TransportAuto
 		c.stopStream()
 		if video {
 			c.startVideo(factor)
@@ -336,6 +339,12 @@ func (c *client) control() {
 			case proto.MsgSize:
 				if m.WebP {
 					c.webp.Store(true)
+				}
+				if m.TilesOnly {
+					c.tilesOnly.Store(true) // the restart below follows it
+				}
+				if m.PCM && !c.pcm.Swap(true) {
+					c.startSound()
 				}
 				pendingSize = m
 				sizeTimer = time.After(150 * time.Millisecond)
@@ -419,17 +428,28 @@ func (c *client) applySize(m *proto.ClientMsg) {
 }
 
 func (c *client) startMedia() {
-	if c.a.cfg.Audio {
-		au, err := startAudio(func(pkt []byte) {
-			msg := append(proto.AudioHeader(c.ts()), pkt...)
-			c.trySend(outMsg{typ: websocket.MessageBinary, data: msg, enq: time.Now()})
-		})
-		if err != nil {
-			log.Printf("audio: %v", err)
-		}
-		c.audio = au
-	}
+	c.startSound()
 	c.startStream(1)
+}
+
+// startSound (re)starts the sound in the form the page can play.
+func (c *client) startSound() {
+	if !c.a.cfg.Audio {
+		return
+	}
+	c.audio.stop()
+	pcm, typ := c.pcm.Load(), proto.TypeAudio
+	if pcm {
+		typ = proto.TypePCM
+	}
+	au, err := startAudio(pcm, func(pkt []byte) {
+		msg := append(proto.AudioHeader(typ, c.ts()), pkt...)
+		c.trySend(outMsg{typ: websocket.MessageBinary, data: msg, enq: time.Now()})
+	})
+	if err != nil {
+		log.Printf("audio: %v", err)
+	}
+	c.audio = au
 }
 
 func (c *client) stopMedia() {
