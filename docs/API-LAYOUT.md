@@ -23,7 +23,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | appnotify | `appnotify.go` | `appNotifyArea` | 1 |
 | appphotos | `appphotos.go` | `appPhotosArea` | 1 |
 | apppim | `apppim.go` | `appPIMArea` | 1 |
-| apps | `apps.go` | `appStoreArea` | 0 |
+| apps | `apps.go`, `apps_install.go` | `appStoreArea` | 1 |
 | appvpn | `appvpn.go` | `appVPNArea` | 1 |
 | appwatch | `appwatch.go`, `appwatch_rights.go` | – | 1 |
 | area | `area_hooks.go` | – | 0 |
@@ -33,7 +33,7 @@ Das erste Wort (bis zum ersten `_`) ist die Gruppe. Regeln dazu stehen in
 | backuptarget | `backuptarget.go` | `backupTargetArea` | 0 |
 | bell | `bell_read.go` | – | 0 |
 | calendar | `calendar.go`, `calendar_events.go`, `calendar_ics.go`, `calendar_reminders.go`, `calendar_tasks.go` | – | 4 |
-| catalog | `catalog.go`, `catalog_actions.go`, `catalog_areas.go`, `catalog_files.go`, `catalog_organize.go`, `catalog_problems.go`, `catalog_status.go` | – | 5 |
+| catalog | `catalog.go`, `catalog_actions.go`, `catalog_apps.go`, `catalog_areas.go`, `catalog_files.go`, `catalog_organize.go`, `catalog_problems.go`, `catalog_status.go` | – | 5 |
 | cluster | `cluster.go` | `clusterArea` | 1 |
 | configbackup | `configbackup.go` | `configBackupArea` | 0 |
 | contacts | `contacts.go`, `contacts_groups.go`, `contacts_merge.go`, `contacts_photo.go`, `contacts_suggest.go`, `contacts_vcf.go` | – | 2 |

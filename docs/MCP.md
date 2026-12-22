@@ -107,7 +107,7 @@ Welche Werkzeuge ein Token bekommt, entscheiden seine Bereiche und die
 | `system:write` | `volume_create`, `volume_action`, `disk_test`, `share_create`, `share_delete`, `backup_action`, `backup_check`, `backup_restore_files`, `backup_schedule`, `stick_backup`, `firewall_rule_add`, `firewall_rule_remove`, `firewall_unblock`, `account_action`, `plugin_install`, `plugin_switch`, `plugin_update`, `plugin_remove`, `update_action`, `power_action`, `ha_call`, `ha_undo` | nur Besitzer/Administratoren |
 | `files:read` | `files_list`, `file_read`, `document_read`, `files_search`, `file_jobs`, `shares_list`, `my_shares`, `files_read_text` | alle, nur eigene Wurzeln |
 | `files:write` | `file_write`, `document_edit`, `files_move`, `file_copy` und die `files_*`-Routen | alle, nur eigene Wurzeln |
-| `docker:read` / `docker:write` | `docker_list`, `container_logs`, `docker_auto_updates` / `app_action`, `apps_update_all`, `docker_check_updates`, `docker_auto_update` und die `docker_*`-Routen | nur Besitzer/Administratoren |
+| `docker:read` / `docker:write` | `docker_list`, `container_logs`, `docker_auto_updates`, `app_catalog`, `app_catalog_details` / `app_action`, `app_install`, `apps_update_all`, `docker_check_updates`, `docker_auto_update` und die `docker_*`-Routen | nur Besitzer/Administratoren |
 | `vms:read` / `vms:write` | `vm_list` / `vm_action` und die `vm_*`-Routen | nur Besitzer/Administratoren |
 | `pim:read` | `calendar_list`, `calendar_search`, `calendar_free`, `contacts_search`, `contacts_duplicates`, `tasks_list`, `mail_folders`, `mail_list`, `mail_search`, `mail_read`, `mail_digest`, `mail_summarize`, `notes_search`, `notes_read` | alle, nur eigene Daten |
 | `pim:write` | `calendar_create`, `calendar_update`, `calendar_delete`, `calendar_invite`, `contacts_create`, `contacts_update`, `contacts_delete`, `tasks_create`, `tasks_update`, `tasks_complete`, `tasks_delete`, `mail_draft`, `mail_move`, `mail_send`, `mail_delete`, `notes_create`, `notes_update` | alle, nur eigene Daten |
@@ -203,6 +203,57 @@ nicht löschen.
 Die PIM-Werkzeuge haben auf der MCP-Seite die Schalter *Aus* und *An* (kein
 „auch gefährliche“): Was darüber hinaus erlaubt ist, entscheiden die
 Kyce-Rechte.
+
+### Apps aus dem Katalog installieren (seit 2.07)
+
+Ablauf für einen Client:
+
+1. **`app_catalog`** sucht nach Name, Kategorie und Beschreibung und nennt schon
+   installierte Apps (erkannt am Namen: App-ID oder App-ID mit Nummer).
+2. **`app_catalog_details`** zeigt, was die Installation bedeutet: Images,
+   Variablen (ausgefüllt, offen, Pflicht), Ordner, Ports samt Belegung und
+   freiem Ersatz, Freigaben des Kontos, Namen der erzeugten Geheimnisse,
+   Hinweise des Autors, `installable` mit `reasons` und den `templateHash`.
+3. **`app_install`** mit `app`, `templateHash` und auf Wunsch `name`, `values`,
+   `ports`, `shares`. Immer Stufe „Gefahr“: Das Werkzeug muss auf `all` stehen,
+   und der Client braucht `confirm: true`.
+4. **`docker_list`** zeigt unter `appSetups` den Stand (`running`, `done`,
+   `failed`, bei Zeitüberschreitung `code: timeout`) und unter `containers`
+   Zustand und Healthcheck. Die Ausgabe von Compose liefert es nicht, sie kann
+   Werte enthalten; sie steht auf der Docker-Seite.
+
+Das Werkzeug ruft `POST /api/v1/apps/sources/{source}/apps/{app}/install` auf.
+Die Route füllt die Vorlage selbst aus und prüft bei jedem Aufruf alles neu:
+
+- Nur die eingebaute Quelle „TitanOS-Apps“, nur Besitzer/Administratoren mit
+  `docker:write`. Compose-Text, Hostpfade und Geheimnisse sind keine Argumente.
+- `templateHash` ist der SHA-256 der Vorlage. Hat sie sich seit dem Ansehen
+  geändert, kommt `409 app_template_changed`.
+- Vorlagen werden gegen eine **Positivliste** geprüft
+  (`apptemplate/refuse.go`), einmal wie geladen und einmal fertig ausgefüllt.
+  Abgelehnt werden unter anderem privilegierte Container, Host-Netz,
+  Docker-Socket, Pfade des NAS, Capabilities, Geräte und GPUs, Apps je Konto,
+  fehlende Geräte oder CPU-Befehle und jedes unbekannte Compose-Feld
+  (`422 app_not_installable` mit Grund).
+- Muss die Person ein Geheimnis eingeben, geht die App nur im Browser. Das gilt
+  auch für Variablen, die nur dem Namen nach ein Geheimnis sind (`…PASSWORD`,
+  `…TOKEN`, `…API_KEY`). Freiwillige Geheimnisse bleiben leer (`browserOnly`).
+- Erzeugte Geheimnisse entstehen erst in der Route und stehen nur in der `.env`
+  der App; Antwort, Plan und Aktivität nennen höchstens ihren Namen.
+- Nichts weicht still aus: Ein belegter Port wird mit einem freien Vorschlag
+  abgelehnt (`409 app_port_in_use`), ebenso ein vergebener Name (`app_exists`,
+  auch der eines fremden Compose-Projekts) und ein alter Datenordner gleichen
+  Namens (`app_data_exists`).
+- Eine Freigabe wird nur eingebunden, wenn der Aufruf sie nennt, die Vorlage an
+  der Stelle eine vorsieht und das Konto sie öffnen darf (zum Schreiben, wenn
+  die App dort schreibt). Sonst nutzt die App ihren eigenen Ordner.
+
+Grenzen: Ein erzeugtes Passwort, das man zum Anmelden braucht, zeigt TitanOS
+nicht an. Es steht in der Umgebung des Containers (Docker › App › Konsole,
+Befehl `env`); wer es vorher wählen will, installiert im Browser. Einen
+HTTPS-Namen richtet `app_install` nicht ein. Zum Einbinden einer Freigabe
+braucht der Token `docker:write`, aber keinen Dateibereich. Kyce hat die drei
+Werkzeuge nicht.
 
 ### Bereich und Tätigkeit (`_meta`)
 
@@ -399,4 +450,6 @@ ein echtes NAS, Windows-/macOS-Builds von `titanosctl` und das Verhalten von
 Clients bei `confirm`. Das Rate-Limit beginnt nach einem titand-Neustart neu.
 Für 1.93 nicht geprüft: Kyce für Android gegen ein echtes NAS; die
 Mail-Werkzeuge und Notizen über MCP nicht eigens (nur über die gemeinsame
-Werkzeugschicht in den Kyce- und Mail-Tests).
+Werkzeugschicht in den Kyce- und Mail-Tests). Für 2.07 geprüft mit Go-Tests
+(`apps_install_test.go`, Paket `apptemplate`), Docker dabei durch einen Ersatz
+vertreten; nicht geprüft: eine echte Installation über MCP auf einem NAS.
