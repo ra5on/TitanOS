@@ -297,6 +297,12 @@ oder Schreibfehlern bleibt der Vermerk (`volume_rebuild_errors`). Schäden in VM
 der Zeit davor bleiben. Bis zum Ende fehlt eine Kopie: Bei zwei Platten darf die
 andere nicht ausfallen, deshalb vorher ein Backup.
 
+Geprüft am 22.12.2026 in einer VM mit dem Abbild von 2.05 und titand 2.08 (Kernel
+6.12, zwei Platten): Platte im Betrieb abgezogen, weitergeschrieben (auch in eine
+Datei ohne Prüfsummen), Rückkehr, Auftrag, Neustart, Neuaufbau. Danach startete das
+NAS nur mit der neu aufgebauten Platte, alle Prüfsummen stimmten. Nicht geprüft:
+echte Platten und ein Stromausfall während des Neuaufbaus.
+
 Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 
