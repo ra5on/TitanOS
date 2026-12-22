@@ -32,6 +32,7 @@ var vmErrors = []struct {
 	{vm.ErrSnapshotRecovery, http.StatusConflict, "vm_snapshot_recovery"},
 	{vm.ErrSnapshotRuntime, http.StatusConflict, "vm_snapshot_runtime"},
 	{vm.ErrSnapshotExists, http.StatusConflict, "vm_snapshot_exists"},
+	{vm.ErrOldDisks, http.StatusConflict, "vm_old_disks"},
 	{vm.ErrDisabled, http.StatusConflict, "read_only"},
 	{vm.ErrNoKVM, http.StatusConflict, "no_kvm"},
 	{vm.ErrInvalidName, http.StatusBadRequest, "invalid_vm_name"},
@@ -184,7 +185,7 @@ func (a vmsArea) handleVMCreate(w http.ResponseWriter, r *http.Request) {
 	slog.Info("VM created", "vm", req.Name, "by", currentUser(r).Name, "ip", remoteIP(r))
 	started := false
 	if req.Start {
-		if err := a.vms.Start(r.Context(), req.Name, mounted); err != nil {
+		if err := a.vms.Start(oldDisksAnswer{}.context(r), req.Name, mounted); err != nil {
 			// The VM exists; only its first start failed. The answer says
 			// both: an error answer would read as "not created", and
 			// creating it again would fail with "exists".
@@ -257,11 +258,31 @@ func (a vmsArea) handleVMDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// oldDisksAnswer is what a person answered to the warning that the disks of
+// a VM may be out of date (vm.ErrOldDisks). It only counts in the web UI:
+// tokens, assistants and Home Assistant cannot have read the warning.
+type oldDisksAnswer struct {
+	AcceptOldDisks bool `json:"acceptOldDisks"`
+}
+
+func (a oldDisksAnswer) context(r *http.Request) context.Context {
+	if !webSession(r) {
+		return r.Context()
+	}
+	return vm.ByPerson(r.Context(), a.AcceptOldDisks)
+}
+
 func (a vmsArea) handleVMAction(w http.ResponseWriter, r *http.Request) {
 	name, action := r.PathValue("name"), r.PathValue("action")
+	var req struct {
+		oldDisksAnswer
+	}
+	if action == "start" && r.ContentLength != 0 && !readJSON(w, r, &req) {
+		return
+	}
 	var err error
 	if action == "start" {
-		err = a.vms.Start(r.Context(), name, a.storage.Mounted())
+		err = a.vms.Start(req.context(r), name, a.storage.Mounted())
 	} else {
 		err = a.vms.Action(r.Context(), name, action)
 	}

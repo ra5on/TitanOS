@@ -361,6 +361,11 @@ func (m *Manager) Prepare(ctx context.Context, job backup.Job, volume string, ra
 			return fail(err)
 		}
 		leases[a.Name] = l
+		if a.Method == "stop" {
+			if err := l.CheckRestart(ctx); err != nil {
+				return fail(fmt.Errorf("%s: %w", a.Name, err))
+			}
+		}
 		op.Members = append(op.Members, Member{Kind: a.Kind, Name: a.Name, Identity: l.Identity(), Running: l.Running, Method: a.Method, Phase: "planned"})
 		paths = append(paths, l.Paths()...)
 	}
@@ -649,7 +654,11 @@ func (m *Manager) Recover(ctx context.Context, confirm string, restart bool) err
 					continue
 				}
 				if !m.VMs.RunningNames()[member.Name] {
-					failures = errors.Join(failures, m.VMs.Start(ctx, member.Name, m.Mounted()))
+					// One held back stays off and is told about; it must not
+					// keep the recovery open.
+					if err := m.VMs.Start(ctx, member.Name, m.Mounted()); !errors.Is(err, vm.ErrOldDisks) {
+						failures = errors.Join(failures, err)
+					}
 				}
 			}
 		}

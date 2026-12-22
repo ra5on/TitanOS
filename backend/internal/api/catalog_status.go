@@ -403,12 +403,14 @@ func (s *Server) toolVMs(ctx context.Context) (any, error) {
 		MemoryBytes uint64    `json:"memoryBytes"`
 		Since       time.Time `json:"since"`
 		Autostart   bool      `json:"autostart"`
-		Addresses   []string  `json:"addresses,omitempty"`
+		// Not started by itself: its disks may be out of date (vm.ErrOldDisks).
+		OldDisks  bool     `json:"oldDisks,omitempty"`
+		Addresses []string `json:"addresses,omitempty"`
 	}
 	list := []machine{}
 	for _, vm := range env.vms.List(env.storage.Mounted()) {
 		item := machine{Name: vm.Name, DisplayName: vm.DisplayName, Description: vm.Description, State: vm.State, Available: vm.Available,
-			VCPUs: vm.VCPUs, MemoryMiB: vm.MemoryMiB, CPUPercent: math.Round(vm.CPUPercent*10) / 10, MemoryBytes: vm.MemoryBytes, Since: vm.Since, Autostart: vm.Autostart}
+			VCPUs: vm.VCPUs, MemoryMiB: vm.MemoryMiB, CPUPercent: math.Round(vm.CPUPercent*10) / 10, MemoryBytes: vm.MemoryBytes, Since: vm.Since, Autostart: vm.Autostart, OldDisks: vm.OldDisks}
 		if vm.State == "running" {
 			lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
 			if addresses, err := env.vms.Addresses(lookup, vm.Name); err == nil {

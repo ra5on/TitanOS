@@ -32,12 +32,13 @@ func (a vmsArea) handleVMSnapshotRestore(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		Confirm string `json:"confirm"`
 		Memory  bool   `json:"memory"`
+		oldDisksAnswer
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
 	name := r.PathValue("name")
-	if err := a.vms.RestoreSnapshot(r.Context(), name, r.PathValue("snapshot"), req.Confirm, req.Memory, a.storage.Mounted()); err != nil {
+	if err := a.vms.RestoreSnapshot(req.context(r), name, r.PathValue("snapshot"), req.Confirm, req.Memory, a.storage.Mounted()); err != nil {
 		writeVMError(w, err)
 		return
 	}
@@ -74,11 +75,12 @@ func (a vmsArea) handleVMSnapshotRecover(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		Confirm       string `json:"confirm"`
 		DiscardMemory bool   `json:"discardMemory"`
+		oldDisksAnswer
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if err := a.vms.RecoverSnapshot(r.Context(), r.PathValue("name"), req.Confirm, req.DiscardMemory, a.storage.Mounted()); err != nil {
+	if err := a.vms.RecoverSnapshot(req.context(r), r.PathValue("name"), req.Confirm, req.DiscardMemory, a.storage.Mounted()); err != nil {
 		writeVMError(w, err)
 		return
 	}

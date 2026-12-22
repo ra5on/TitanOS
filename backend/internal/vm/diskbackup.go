@@ -1027,6 +1027,12 @@ func (m *Manager) finishDiskBackupOf(ctx context.Context, vm VM) (err error) {
 		slog.Warn("record of an interrupted VM backup unusable and no overlay left: set aside; if the VM is paused, resume it on the VM page", "vm", vm.Name, "err", err)
 		return m.setDiskBackupAside(vm)
 	}
+	if rec.Way == DiskWaySnapshot && m.pid(vm.Name) == 0 {
+		// It would write into the image: like a start, not by itself.
+		if err := m.checkOldDisks(ctx, vm); err != nil {
+			return err
+		}
+	}
 	if err := m.undoDiskBackup(ctx, vm.Volume, rec, false); err != nil {
 		return err
 	}
@@ -1088,6 +1094,7 @@ func (m *Manager) RepairDiskBackup(ctx context.Context, name string) (err error)
 		return ErrSnapshotBusy
 	}
 	// A record that can be used after all: the normal undo.
+	ctx = ByPerson(ctx, true) // asked for by a person; the VM stays off
 	if err := m.finishDiskBackupOf(ctx, vm); err == nil {
 		return nil
 	} else if !errors.Is(err, ErrDiskBackupRecord) {
@@ -1156,7 +1163,7 @@ func (m *Manager) diskOperation(ctx context.Context, name string) (*sync.Mutex, 
 	if vm, err := m.get(name); err == nil && m.Mounted != nil && containsString(m.Mounted(), vm.Volume) {
 		if err := m.finishDiskBackupOf(ctx, vm); err != nil {
 			lock.Unlock()
-			if errors.Is(err, ErrDiskBackupRecord) {
+			if errors.Is(err, ErrDiskBackupRecord) || errors.Is(err, ErrOldDisks) {
 				return nil, err
 			}
 			return nil, fmt.Errorf("%w: %v", ErrSnapshotRecovery, err)
@@ -1217,7 +1224,7 @@ func (m *Manager) RecoverDiskBackups(ctx context.Context, force bool) error {
 					case err != nil:
 						failed = true
 						errs = append(errs, fmt.Errorf("%s: %w", vm.Name, err))
-						if !errors.Is(err, errUndecided) {
+						if !errors.Is(err, errUndecided) && !errors.Is(err, ErrOldDisks) {
 							slog.Error("VM not brought back to normal after an interrupted backup", "vm", vm.Name, "err", err)
 						}
 					}

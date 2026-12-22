@@ -88,11 +88,19 @@
 			if (panel === 'create') await api.post(url + '/snapshots', { name, memory, allowPause });
 			if (panel === 'plan') await api.put(url + '/snapshot-schedule', schedule);
 			if (panel === 'restore' && target)
-				await api.post(url + `/snapshots/${target.id}/restore`, { confirm, memory });
+				await api.post(url + `/snapshots/${target.id}/restore`, {
+					confirm,
+					memory,
+					acceptOldDisks: startsOld,
+				});
 			if (panel === 'delete' && target)
 				await api.delete(url + `/snapshots/${target.id}`, { confirm });
 			if (panel === 'recover')
-				await api.post(url + '/snapshot-recovery', { confirm, discardMemory });
+				await api.post(url + '/snapshot-recovery', {
+					confirm,
+					discardMemory,
+					acceptOldDisks: startsOld,
+				});
 			panel = '';
 			await load(url);
 		} catch (err) {
@@ -108,6 +116,12 @@
 	const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 	// Destructive panels run only from a click on their button, never from Enter.
 	const needsConfirm = $derived(panel === 'restore' || panel === 'delete' || panel === 'recover');
+	// With the memory the VM runs on: the warning below belongs to that.
+	const startsOld = $derived(
+		!!vm.oldDisks &&
+			((panel === 'restore' && !!target?.memory && memory) ||
+				(panel === 'recover' && !discardMemory)),
+	);
 	const submitDisabled = $derived(
 		busy ||
 			(panel === 'create' && (blocked || (vm.state === 'running' && !memory))) ||
@@ -315,6 +329,7 @@
 					)}</label
 				>
 			{/if}
+			{#if startsOld}<p class="notice-warn">{t('vms.oldDisksWarning')}</p>{/if}
 			{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
 			<div class="dialog-actions">
 				<button type="button" class="btn" onclick={() => (panel = '')} disabled={busy}

@@ -70,6 +70,15 @@ test('vms: notices, the most serious first', () => {
 	expect(vmNotices({ current: undefined } as never)).toEqual([]);
 });
 
+test('vms: a VM whose disks may be old says why it does not start by itself', () => {
+	const quiet = { status: null, vms: [], failures: {}, pending: {}, lowSpace: [], feedback: '' };
+	expect(vmNotices({ ...quiet, current: vm() })).toEqual([]);
+	const [notice, ...rest] = vmNotices({ ...quiet, current: vm({ oldDisks: true }) });
+	expect(rest).toEqual([]);
+	expect(notice.level).toBe('warn');
+	expect(notice.text).toMatch(/nicht von selbst/);
+});
+
 test('vms: the NAS message only for vm_failed, keys in English', () => {
 	expect(problem(new ApiError(500, 'vm_failed', 'qemu said no')).detail).toBe('qemu said no');
 	expect(problem(new ApiError(500, 'internal', 'secret')).detail).toBe('');

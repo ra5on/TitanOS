@@ -84,6 +84,7 @@ export function vmNotices(input: {
 			list.push({ level: 'error', text: t('vms.copyInterrupted') });
 		else list.push({ level: 'error', text: t('vms.jobFailed'), detail: current.job.text });
 	}
+	if (current.oldDisks) list.push({ level: 'warn', text: t('vms.oldDisksNote') });
 	if (status && !status.kvm) list.push({ level: 'warn', text: t('vms.noKvm') });
 	if (!current.available) list.push({ level: 'warn', text: t('vms.unavailable') });
 	if (current.job?.state === 'running')

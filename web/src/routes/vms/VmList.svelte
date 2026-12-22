@@ -81,6 +81,9 @@
 						{#if vm.backupHeld}<span class="held" title={t('vms.backupHeldHint')}
 								><Icon name="lock" size={12} />{t('vms.backupHeld')}</span
 							><span class="sr-only">{t('vms.backupHeldHint')}</span>{/if}
+						{#if vm.oldDisks}<span class="held" title={t('vms.oldDisksNote')}
+								><Icon name="warning" size={12} />{t('vms.oldDisks')}</span
+							><span class="sr-only">{t('vms.oldDisksNote')}</span>{/if}
 						{#if vm.autostart}<span class="autostart" title={t('vms.autostart')}
 								><Icon name="power" size={12} /><span class="sr-only">{t('vms.autostart')}</span
 								></span

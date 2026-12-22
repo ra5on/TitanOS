@@ -805,6 +805,8 @@ export type VM = {
 	ioError?: boolean;
 	/** Held after an interrupted backup until its disks are repaired (PLAN 80-2). */
 	backupHeld?: boolean;
+	/** Its disks may be out of date: TitanOS does not start it by itself, a person only after a warning. */
+	oldDisks?: boolean;
 	/** RAM of the NAS the VM occupies right now. */
 	memoryBytes: number;
 	since: string;

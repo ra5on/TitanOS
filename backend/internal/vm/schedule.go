@@ -474,6 +474,9 @@ func (m *Manager) tryPower(ctx context.Context, v VM, mounted []string, now time
 			wait("busy")
 		case errors.Is(err, ErrUnknownVolume):
 			wait("volume")
+		case errors.Is(err, ErrOldDisks): // told by the loop
+			done()
+			m.powerNote(v, action, false)
 		case errors.Is(err, errStopTimeout):
 			done()
 			slog.Warn("scheduled VM shutdown: the guest did not power off in time", "vm", v.Name)

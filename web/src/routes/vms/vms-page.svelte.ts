@@ -62,7 +62,7 @@ export class VmsPage {
 	mode = $state<ScaleMode>('remote');
 	sidebar = $state(true);
 	dialog = $state<
-		| { kind: 'remove' | 'poweroff'; vm: string }
+		| { kind: 'remove' | 'poweroff' | 'startold'; vm: string }
 		| { kind: 'paste' }
 		| { kind: 'xml'; text: string }
 		| null
@@ -140,7 +140,10 @@ export class VmsPage {
 			clearTimeout(this.feedbackTimer);
 			this.feedbackTimer = setTimeout(() => (this.feedback = ''), 5000);
 		} catch (err) {
-			this.failures[vm.name] = { problem: problem(err), action };
+			const failed = problem(err);
+			// Asked for with the warning first; the dialog starts it then.
+			if (action === 'start' && failed.code === 'vm_old_disks') this.open('startold', vm);
+			else this.failures[vm.name] = { problem: failed, action };
 		} finally {
 			await this.load();
 			delete this.pending[vm.name];
@@ -222,6 +225,8 @@ export class VmsPage {
 				await goto('/vms', { replaceState: true });
 			} else if (this.dialog.kind === 'poweroff') {
 				await api.post(`/vms/${encodeURIComponent(vm.name)}/poweroff`);
+			} else if (this.dialog.kind === 'startold') {
+				await api.post(`/vms/${encodeURIComponent(vm.name)}/start`, { acceptOldDisks: true });
 			} else if (this.dialog.kind === 'paste') {
 				this.screen?.paste(draft.text);
 			}

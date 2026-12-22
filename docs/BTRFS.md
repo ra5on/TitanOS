@@ -167,7 +167,32 @@ Platte. Der Vermerk steht nur in `/config`: Nach dem Einspielen einer älteren
 Konfigurationssicherung oder dem Übernehmen des Volumes auf einem anderen NAS ist
 er weg.
 
-Das gilt nur eingeschränkt (am 22.12.2026 in einer Wegwerf-VM mit NOCOW-Dateien
+**VMs starten solange nicht von selbst** (`vm/olddisks.go`, seit 2.06): Liegt eine
+Platte, die Firmware-Einstellungen oder ein direkt benutztes Abbild einer VM auf
+so einem Volume, lehnt `vm.Start` mit `vm_old_disks` ab, solange nicht eine Person
+die Warnung auf der VM-Seite bestätigt hat (`acceptOldDisks`, zählt nur aus einer
+Sitzung im Browser, nicht von Tokens, Assistent oder Home Assistant). Weil die
+Ablehnung der Normalfall ist, gilt sie für jeden selbsttätigen Weg: Autostart und
+Startreihenfolge nach dem Hochfahren, Zeitplan, Entsperren eines Volumes,
+abgebrochenes Herunterfahren, Wiederanlauf nach einer App-Sicherung. Der Vermerk
+entsteht vor dem Einbinden, also bevor ein Autostart das Volume sieht. Außerdem:
+
+- Eine Meldung (`vm_old_disks`) nennt alle VMs, die deshalb aus blieben. Nach dem
+  Abschließen startet nichts nachträglich, der Autostart gilt ab dem nächsten Start.
+- Geplante Snapshots pausieren: Sie enthielten womöglich alte Daten und würden gute
+  ältere verdrängen. Snapshots mit RAM wiederherstellen fragt wie ein Start nach.
+- Was eine abgebrochene Sicherung in einem Overlay hinterließ, wird erst mit dem
+  bestätigten Start in das Abbild übernommen.
+- Eine App-Sicherung, die eine laufende VM anhalten und wieder starten müsste,
+  beginnt nicht und nennt den Grund; die VM läuft weiter.
+
+Nicht gesperrt sind **LXC und Docker**: TitanOS legt ihre Daten mit Prüfsummen an
+(`chattr +C` gibt es nur für VM-Ordner), Btrfs erkennt alte Blöcke dort selbst und
+nimmt die richtige Kopie. Ausnahme ist Software in einem Container, die sich selbst
+Dateien ohne Prüfsummen anlegt (etwa QEMU-Abbilder in Docker oder das Journal von
+systemd in LXC); das erkennt TitanOS nicht. iSCSI bietet TitanOS nicht an.
+
+Das Abziehen und Ersetzen hilft nur eingeschränkt (am 22.12.2026 in einer Wegwerf-VM mit NOCOW-Dateien
 durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
 
 - Liefen seit der Rückkehr keine VMs, ist danach jede Kopie richtig. Neue

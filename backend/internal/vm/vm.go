@@ -181,6 +181,9 @@ type Status struct {
 	// from the look at its volume after a boot, a refused start or a
 	// repair, without reading the volume for the list.
 	BackupHeld bool `json:"backupHeld,omitempty"`
+	// OldDisks says the VM's disks may be out of date and TitanOS does not
+	// start it by itself (ErrOldDisks).
+	OldDisks bool `json:"oldDisks,omitempty"`
 	// Schedule says when the power schedule starts and stops the VM next.
 	Schedule *PowerView `json:"schedule,omitempty"`
 }
@@ -216,6 +219,8 @@ type Manager struct {
 	// PowerOffSoon says the NAS shuts down by its own schedule shortly or
 	// waits to; a scheduled start is then left out.
 	PowerOffSoon func() bool
+	// OldDisks says that VM disks on a volume may be out of date (olddisks.go).
+	OldDisks func(volume string) bool
 	// Mounted returns the volumes mounted right now. The copies of the
 	// settings in the folders of the VMs are only written to those.
 	Mounted func() []string
@@ -288,6 +293,8 @@ type Manager struct {
 	// starting are the VMs libvirt is bringing up right now. They do not
 	// count as stopped although their process is not there yet.
 	starting map[string]bool
+	// notStarted are the VMs held by ErrOldDisks nobody was told of yet.
+	notStarted []string
 	// addresses are the last answers about the addresses of running VMs.
 	addresses map[string]cachedAddresses
 	// autostartFile keeps autostarted in RAM across restarts of titand
@@ -476,7 +483,7 @@ func (m *Manager) List(mounted []string) []Status {
 	defer m.mu.Unlock()
 	list := make([]Status, 0, len(m.vms))
 	for name, vm := range m.vms {
-		status := Status{VM: vm, State: "stopped", Available: m.available(vm, mounted), Schedule: m.powerView(vm, loc, now), BackupHeld: m.diskHeld[vm.UUID]}
+		status := Status{VM: vm, State: "stopped", Available: m.available(vm, mounted), Schedule: m.powerView(vm, loc, now), BackupHeld: m.diskHeld[vm.UUID], OldDisks: m.mayBeOld(vm)}
 		if job := m.jobs[name]; job != nil {
 			copied := *job
 			status.Job = &copied

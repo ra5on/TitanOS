@@ -53,7 +53,11 @@ func (w *titand) wireUpdates() error {
 			return w.machines.Action(ctx, name, "shutdown")
 		},
 		StartVM: func(ctx context.Context, name string) error {
-			return w.machines.Start(ctx, name, w.volumes.Mounted())
+			err := w.machines.Start(ctx, name, w.volumes.Mounted())
+			if errors.Is(err, vm.ErrOldDisks) {
+				return nil // stays off, the VM manager tells of it
+			}
+			return err
 		},
 		// Pulls the plug of a VM that did not shut down in time, as switching
 		// the VM service off and locking a volume do.
