@@ -130,6 +130,10 @@ type VolumeConfig struct {
 	// Outdated lists the Btrfs members (device IDs) that came back with old
 	// copies and wait for a complete scrub (btrfs_outdated.go).
 	Outdated []string `json:"outdated,omitempty"`
+	// Returned lists the disks that came back with old copies and were not
+	// rebuilt since; unlike Outdated it stays after the scrub
+	// (btrfs_returned.go).
+	Returned []ReturnedDisk `json:"returned,omitempty"`
 }
 
 // Volume is a configured volume with its live state.
@@ -159,6 +163,10 @@ type Volume struct {
 	// renewed them; also while that check or a balance runs. The state is
 	// never ok meanwhile.
 	Outdated bool `json:"outdated,omitempty"`
+	// Returned lists the disks whose copies of files without checksums (VM
+	// disks) can be old; one without Checked keeps VMs from starting by
+	// themselves.
+	Returned []ReturnedDisk `json:"returned,omitempty"`
 	// Mismatches is what the last check found: blocks whose copies differ.
 	Mismatches uint64 `json:"mismatches"`
 	// ShareQuotas is one of the Quotas* states.
@@ -342,7 +350,9 @@ type Manager struct {
 	// what; protected by actions).
 	btrfsScrubs  map[string]btrfsScrub
 	outdatedNews [][2]string
-	onOutdated   func(volume, what string) // protected by mu
+	// outdatedUnsaved: what is known of old copies is not on the stick yet.
+	outdatedUnsaved bool
+	onOutdated      func(volume, what string) // protected by mu
 	// OnCacheMissing is told when a volume's cache SSD is not there at
 	// mount; OnCacheRemoved when a write cache was written back and removed.
 	OnCacheMissing, OnCacheRemoved func(volume string)
@@ -413,6 +423,7 @@ func (v VolumeConfig) clone() VolumeConfig {
 		v.Encryption = &EncryptionConfig{UUIDs: slices.Clone(v.Encryption.UUIDs)}
 	}
 	v.Outdated = slices.Clone(v.Outdated)
+	v.Returned = slices.Clone(v.Returned)
 	return v
 }
 

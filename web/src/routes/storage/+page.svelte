@@ -14,7 +14,7 @@
 	import PageHead from '#lib/components/PageHead.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
-	import { degradedCause } from '#lib/disk-swap.ts';
+	import { degradedCause, oldVms } from '#lib/disk-swap.ts';
 	import { formatDiskBytes, formatPercent } from '#lib/format.ts';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 	import { registerMenuCommands } from '#lib/menu-commands.svelte.ts';
@@ -180,6 +180,16 @@
 				{#if admin && cause === 'degraded'}<a class="btn" href="/storage/replace"
 						>{t('desktop.side.replace')}</a
 					>{/if}
+			</div>
+		</section>
+	{/each}
+	{#each volumes.filter((v) => oldVms(v) && v.state !== 'degraded' && !v.outdated) as volume (volume.name)}
+		<section class="notice-warn notice" aria-labelledby="old-{volume.name}">
+			<strong id="old-{volume.name}">{t('storage.old.title', { volume: volume.name })}</strong>
+			<div class="row-actions">
+				<a class="btn" href="/storage/volumes#volume-{encodeURIComponent(volume.name)}"
+					>{t('storage.showVolume')}</a
+				>
 			</div>
 		</section>
 	{/each}

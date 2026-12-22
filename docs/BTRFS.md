@@ -141,9 +141,31 @@ unterscheiden: Lesezugriffe liefern dann je nach Prozess den alten oder den neue
 Inhalt, auch nach Prüfung und Balance. Mit VMs auf dem Volume die alte Platte
 deshalb nicht wieder anschließen, sondern gelöscht als Ersatzplatte hinzufügen.
 Ist sie schon wieder in Benutzung: VMs ausschalten, NAS herunterfahren, genau diese
-Platte abziehen (Name und Seriennummer stehen im Protokoll), starten und eine
+Platte abziehen (Modell und Seriennummer stehen am Volume unter Speicher), starten und eine
 leere Platte hinzufügen. Zieht man die andere ab, bleibt nur der alte Stand der
 VM-Platten. „Platte tauschen“ ist dafür nicht der Weg.
+
+**Vermerk zu den VMs** (`returned` in `volumes.json`, `storage/btrfs_returned.go`):
+Welche Platte zurückkam (Geräte-ID, Modell, Seriennummer, Zeit, PARTUUID), bleibt
+auch nach der Prüfung gespeichert und steht am Volume. Er endet,
+
+- wenn die Platte neu aufgebaut ist: Das Volume ist vollständig, nichts läuft
+  mehr, und unter ihrer Geräte-ID steht eine andere Partition. Ein nur begonnenes
+  oder gescheitertes Ersetzen zählt nicht. War inzwischen noch eine andere Platte
+  zurückgekehrt oder ersetzt worden, können alte Kopien weitergegeben sein; dann
+  endet er nur von Hand. Meldung `volume_returned_rebuilt`.
+- wenn ein Administrator „VMs geprüft oder wiederhergestellt“ bestätigt (nur in
+  der Weboberfläche, `POST …/volumes/{name}/returned` mit den gezeigten Platten;
+  kam inzwischen eine weitere zurück, wird abgelehnt). Die Platte bleibt danach
+  als früher zurückgekehrt gespeichert, denn alte Kopien können noch darauf
+  liegen: Kommt später eine andere zurück, sagt das eine eigene Meldung
+  (`volume_outdated_again`), und beide stehen am Volume.
+
+Solange er offen ist, lassen sich keine Platte herausnehmen und kein anderes
+Profil wählen (`outdated_copies`): Beides kopiert Daten von einer beliebigen
+Platte. Der Vermerk steht nur in `/config`: Nach dem Einspielen einer älteren
+Konfigurationssicherung oder dem Übernehmen des Volumes auf einem anderen NAS ist
+er weg.
 
 Das gilt nur eingeschränkt (am 22.12.2026 in einer Wegwerf-VM mit NOCOW-Dateien
 durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):

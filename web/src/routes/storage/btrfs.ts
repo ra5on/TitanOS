@@ -1,5 +1,5 @@
 import type { BtrfsProfile, Volume } from '#lib/api.ts';
-import { degradedCause } from '#lib/disk-swap.ts';
+import { degradedCause, oldVms } from '#lib/disk-swap.ts';
 
 const COPIES: Record<BtrfsProfile, number> = { single: 1, raid1: 2, raid1c3: 3 };
 
@@ -45,6 +45,7 @@ export function canShrink(volume: Volume): boolean {
 	return (
 		volume.filesystem === 'btrfs' &&
 		volume.state === 'ok' &&
+		!oldVms(volume) &&
 		volume.members.length > BTRFS_MIN[profileOf(volume)]
 	);
 }

@@ -9,10 +9,11 @@
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
 	import { stateTone } from './labels.ts';
 	import { api } from '#lib/api.ts';
-	import { degradedCause } from '#lib/disk-swap.ts';
+	import { degradedCause, oldVms } from '#lib/disk-swap.ts';
 	import { canShrink, takesDisk } from './btrfs.ts';
 	import CachePanel from './CachePanel.svelte';
 	import SyncSpeedPanel from './SyncSpeedPanel.svelte';
+	import ReturnedDisks from './ReturnedDisks.svelte';
 	import VolumeSleep from './VolumeSleep.svelte';
 	import EncryptionPanel from './EncryptionPanel.svelte';
 	import { isLocked, lockedBlocks } from './crypt.ts';
@@ -149,6 +150,7 @@
 		</div>
 	{/if}
 	{#if problem}<p class="notice-error" role="alert">{problem}</p>{/if}
+	{#if volume.returned?.length}<ReturnedDisks {volume} {canAdminister} />{/if}
 
 	<div class="block">
 		<span class="label">{t('storage.members')}</span>
@@ -258,7 +260,7 @@
 					class="btn"
 					href="/storage/replace?volume={encodeURIComponent(volume.name)}">{t('swap.button')}</a
 				>{/if}
-			{#if volume.filesystem === 'btrfs' && volume.state === 'ok' && !locked}<button
+			{#if volume.filesystem === 'btrfs' && volume.state === 'ok' && !locked && !oldVms(volume)}<button
 					type="button"
 					class="btn"
 					onclick={onprofile}

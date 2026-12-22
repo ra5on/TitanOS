@@ -38,6 +38,8 @@ var storageErrors = []struct {
 	{storage.ErrCacheConfigured, http.StatusConflict, "volume_cache_configured"},
 	{storage.ErrCacheRestart, http.StatusConflict, "volume_cache_restart"},
 	{storage.ErrNotPossible, http.StatusConflict, "not_possible"},
+	{storage.ErrOutdatedCopies, http.StatusConflict, "outdated_copies"},
+	{storage.ErrReturnedChanged, http.StatusConflict, "returned_changed"},
 	{storage.ErrReadOnly, http.StatusConflict, "read_only"},
 	{storage.ErrNoDisk, http.StatusNotFound, "disk_not_found"},
 	{storage.ErrVolumeLocked, http.StatusConflict, "volume_locked"},
@@ -127,6 +129,7 @@ func (a storageArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("PUT /api/v1/storage/volumes/{name}/cache", g.heavyAdmin(a.handleVolumeCache))
 	mux.HandleFunc("DELETE /api/v1/storage/volumes/{name}/cache", g.heavyAdmin(a.handleVolumeCacheRemove))
 	mux.HandleFunc("POST /api/v1/storage/volumes/{name}/check", g.heavyAdmin(a.handleCheckVolume))
+	mux.HandleFunc("POST /api/v1/storage/volumes/{name}/returned", g.admin(a.handleConfirmReturned))
 	mux.HandleFunc("GET /api/v1/storage/volumes/{name}/snapshots", g.admin(a.handleSnapshots))
 	mux.HandleFunc("POST /api/v1/storage/volumes/{name}/snapshots", g.heavyAdmin(a.handleSnapshotAction))
 	mux.HandleFunc("GET /api/v1/storage/tests", g.admin(a.handleDiskTests))
@@ -411,6 +414,27 @@ func (a storageArea) handleCheckVolume(w http.ResponseWriter, r *http.Request) {
 		writeStorageError(w, r, "check volume", err)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleConfirmReturned ends the note about returned disks: a person says
+// that the VMs were checked or restored. disks are those they were shown.
+func (a storageArea) handleConfirmReturned(w http.ResponseWriter, r *http.Request) {
+	if !a.webSession(w, r) {
+		return
+	}
+	var req struct {
+		Disks []storage.ReturnedDisk `json:"disks"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	name := r.PathValue("name")
+	if err := a.storage.ConfirmReturned(name, req.Disks); err != nil {
+		writeStorageError(w, r, "confirm returned disks", err)
+		return
+	}
+	slog.Info("VMs of a volume with a returned disk confirmed as checked", "volume", name, "by", currentUser(r).Name, "ip", remoteIP(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 

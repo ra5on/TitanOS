@@ -152,6 +152,13 @@ test('a Btrfs volume that has all its disks needs no replacement', () => {
 		if (volume.outdated)
 			assert.ok(swapCandidates(volume, disks).every((c) => c.mode === 'impossible'));
 	}
+	// Checked, but VM disks may still be old: nothing leaves until someone looked.
+	const old = { id: '2', model: 'M', serial: 'S', found: '2026-12-22T12:00:00Z' };
+	const later = (returned) => mirror({ state: 'ok', returned });
+	assert.ok(swapCandidates(later([old]), disks).every((c) => c.mode === 'impossible'));
+	const checked = { ...old, checked: '2026-12-23T12:00:00Z' };
+	assert.ok(swapCandidates(later([checked]), disks).every((c) => c.mode === 'addRemove'));
+	assert.ok(swapCandidates(later([checked, old]), disks).every((c) => c.mode === 'impossible'));
 	const alone = mirror({ members: [{ disk: 'sda', state: 'active' }] });
 	assert.equal(degradedCause(alone), 'degraded');
 	assert.ok(needsSwap(alone));

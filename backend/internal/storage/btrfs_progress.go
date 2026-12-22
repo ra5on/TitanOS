@@ -124,6 +124,10 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 	}
 	states := map[string]btrfsProgress{}
 	unsure := map[string]bool{} // which disks are in use was not read
+	shown := map[string]string{}
+	if m.outdatedUnsaved {
+		m.outdatedUnsaved = m.saveVolumes(m.configured()) != nil
+	}
 	for _, volume := range volumes {
 		if !slices.Contains(mounted, volume.Name) {
 			continue
@@ -167,7 +171,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 				state.Mixed, state.profiled = fewer, true
 			}
 		}
-		states[volume.Name] = state
+		states[volume.Name], shown[volume.Name] = state, show
 	}
 	m.mu.Lock()
 	m.btrfsProgress = states
@@ -185,6 +189,9 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 	}
 	for _, volume := range volumes {
 		if state, ok := states[volume.Name]; ok && !unsure[volume.Name] && (state.profiled || state.State != "" || state.Missing > 0) {
+			if state.State == "" && state.Missing == 0 {
+				volume = m.forgetRebuilt(ctx, volume, shown[volume.Name])
+			}
 			m.renewOutdated(ctx, volume, state)
 		}
 	}

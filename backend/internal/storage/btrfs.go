@@ -233,6 +233,7 @@ func (m *Manager) btrfsStatus(volume *Volume, status *Status, devices []blockDev
 		volume.State = VolumeOK
 	}
 	volume.Outdated = len(cfg.Outdated) > 0 && len(volume.Members) >= btrfsDiskCount(cfg) && state.Missing == 0
+	volume.Returned = returnedView(cfg)
 	if state.State != "" {
 		volume.State, volume.Sync = state.State, state.Sync
 	}

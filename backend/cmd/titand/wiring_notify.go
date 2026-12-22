@@ -235,6 +235,10 @@ func (w *titand) wireNotifications() error {
 		switch what {
 		case storage.OutdatedFound:
 			w.notifier.Notify(notify.Warning, "volume_outdated", volume)
+		case storage.OutdatedAnother:
+			w.notifier.Notify(notify.Error, "volume_outdated_again", volume)
+		case storage.OutdatedRebuilt:
+			w.notifier.Notify(notify.Info, "volume_returned_rebuilt", volume)
 		case storage.OutdatedRenewed:
 			w.notifier.Notify(notify.Info, "volume_renewed", volume)
 		case storage.OutdatedErrors:

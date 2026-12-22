@@ -34,6 +34,9 @@ export function degradedCause(volume: Volume): 'degraded' | 'returned' | 'outdat
 	return 'degraded';
 }
 
+/** VM disks on the volume may be old: a disk came back and nobody has checked them. */
+export const oldVms = (volume: Volume) => !!volume.returned?.some((d) => !d.checked);
+
 const lacksDisk = (volume: Volume) =>
 	volume.state === 'degraded' && degradedCause(volume) === 'degraded';
 
@@ -49,7 +52,7 @@ export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 			if (noCopy) mode = 'impossible';
 			else if (failed) mode = 'rebuild';
 			// Taking a disk out copies the data; of VM disks maybe the old copy.
-			else if (volume.outdated) mode = 'impossible';
+			else if (volume.outdated || oldVms(volume)) mode = 'impossible';
 			else if (volume.filesystem === 'btrfs')
 				mode = volume.members.length > 1 ? 'addRemove' : 'impossible';
 			else if (volume.state !== 'ok' || member.state !== 'active') mode = 'impossible';

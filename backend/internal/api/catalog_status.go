@@ -256,6 +256,8 @@ func (s *Server) toolStorage(ctx context.Context) (any, error) {
 		// All disks are there: no new one is needed (storage.Volume).
 		Unmirrored bool `json:"unmirrored,omitempty"`
 		Outdated   bool `json:"outdated,omitempty"`
+		// Disks that came back with old copies: VM disks may be old.
+		Returned any `json:"returned,omitempty"`
 	}
 	type disk struct {
 		Name        string `json:"name"`
@@ -273,6 +275,9 @@ func (s *Server) toolStorage(ctx context.Context) (any, error) {
 		item := volume{Name: v.Name, Level: v.Level, Filesystem: v.Filesystem, State: v.State, Mounted: v.Mounted,
 			SizeBytes: v.SizeBytes, UsedBytes: v.UsedBytes, RaidDisks: v.RaidDisks, Members: v.Members, Mismatches: v.Mismatches,
 			Unmirrored: v.Unmirrored, Outdated: v.Outdated}
+		if len(v.Returned) > 0 {
+			item.Returned = v.Returned
+		}
 		if v.Sync != nil {
 			item.Sync = v.Sync
 		}

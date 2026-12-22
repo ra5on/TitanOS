@@ -272,7 +272,7 @@ func TestNoDiskLeavesWithOutdatedCopies(t *testing.T) {
 	m, runner := layoutManager(t, btrfsMember("sda"), btrfsMember("sdb"), btrfsMember("sdc"))
 	m.volumes[0].Devices, m.volumes[0].Outdated = 3, []string{"2"}
 	runner.usage = "Data,RAID1: Size:2000000000, Used:1000000000 (50.00%)\n"
-	if err := m.RemoveBtrfsDisk(context.Background(), "tank", "sda"); !errors.Is(err, ErrNotPossible) {
+	if err := m.RemoveBtrfsDisk(context.Background(), "tank", "sda"); !errors.Is(err, ErrOutdatedCopies) {
 		t.Fatal(err)
 	}
 }
