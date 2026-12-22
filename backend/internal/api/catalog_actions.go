@@ -207,12 +207,17 @@ func (s *Server) planVM(ctx context.Context, args json.RawMessage) (*toolcatalog
 	if err := toolcatalog.DecodeArgs(args, &req); err != nil {
 		return nil, err
 	}
-	found := false
+	found, oldDisks := false, false
 	for _, vm := range env.vms.List(nil) {
-		found = found || vm.Name == req.VM
+		if vm.Name == req.VM {
+			found, oldDisks = true, vm.OldDisks
+		}
 	}
 	if !found {
 		return nil, toolcatalog.Errorf("no VM %q; vm_list shows the names", req.VM)
+	}
+	if req.Action == "start" && oldDisks {
+		return nil, toolcatalog.Errorf("the disks of %q may be out of date because a disk of the volume came back with old data; a person has to check or restore the VM, or start it on the VM page after the warning there", req.VM)
 	}
 	params := map[string]string{"name": req.VM}
 	route := "/vms/" + esc(req.VM)

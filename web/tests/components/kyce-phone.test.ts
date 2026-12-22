@@ -42,3 +42,21 @@ test('Ein Browserentwurf wartet ausschließlich auf das ausgewählte Handy', asy
 		rpc.mockRestore();
 	}
 });
+
+test('Koppeln verlangt das Passwort', async () => {
+	i18n.locale = 'de';
+	await loadLocale('de');
+	const rpc = vi.spyOn(api, 'post').mockResolvedValue({ devices: [] });
+	try {
+		render(PhoneHandoff, {});
+		const pair = screen.getByRole('button', { name: 'Kopplung starten' });
+		await fireEvent.input(screen.getByPlaceholderText('Mein Handy'), {
+			target: { value: 'Testhandy' },
+		});
+		expect(pair).toHaveProperty('disabled', true);
+		await fireEvent.input(screen.getByLabelText('Passwort'), { target: { value: 'geheim' } });
+		await waitFor(() => expect(pair).toHaveProperty('disabled', false));
+	} finally {
+		rpc.mockRestore();
+	}
+});

@@ -477,3 +477,65 @@ func TestAppNamesJoinTheCertificate(t *testing.T) {
 		t.Fatalf("without apps: %v", names)
 	}
 }
+
+// A name of the web UI under the wildcard for the apps: Let's Encrypt
+// refuses both in one order, and the wildcard holds the name anyway.
+func TestNameUnderTheWildcardOfTheApps(t *testing.T) {
+	h := newHarness(t, true)
+	if err := h.m.Set(h.settings(), nil); err != nil {
+		t.Fatal(err)
+	}
+	h.m.attempt(context.Background())
+	st := h.m.Status()
+	want := []string{"*.home.example.org"}
+	if st.LastError != "" || st.Certificate == nil || !slices.Equal(st.Certificate.Names, want) || !slices.Equal(st.Names, want) {
+		t.Fatalf("status %+v", st)
+	}
+	var cert *tls.Certificate
+	for len(h.installed) > 0 {
+		cert = <-h.installed
+	}
+	if cert == nil || cert.Leaf.VerifyHostname("nas.home.example.org") != nil {
+		t.Fatal("the name of the web UI is not covered")
+	}
+	// The message names what the administrator entered.
+	if got := h.events.all(); !slices.Contains(got, "letsencrypt_renewed nas.home.example.org") {
+		t.Fatal(got)
+	}
+	// The web UI is still known under its name.
+	if got := h.m.WebNames(); !slices.Equal(got, []string{"nas.home.example.org"}) {
+		t.Fatalf("names of the web UI: %v", got)
+	}
+	h.m.mu.Lock()
+	due, _ := h.m.plan(time.Now(), false)
+	h.m.mu.Unlock()
+	if due {
+		t.Fatal("a fresh certificate must not be fetched again")
+	}
+}
+
+func TestRedundantNamesAreLeftOut(t *testing.T) {
+	m := New(config.Open(t.TempDir()))
+	m.AppDomain = func() string { return "home.example.org" }
+	for _, tc := range []struct{ domains, want []string }{
+		{[]string{"nas.home.example.org"}, []string{"*.home.example.org"}},
+		// The wildcard does not hold the domain itself, nor deeper names.
+		{[]string{"home.example.org", "a.nas.home.example.org"}, []string{"home.example.org", "a.nas.home.example.org", "*.home.example.org"}},
+		{[]string{"www.example.org", "*.example.org", "example.org"}, []string{"*.example.org", "example.org", "*.home.example.org"}},
+		{[]string{"nas.example.net", "*.home.example.org"}, []string{"nas.example.net", "*.home.example.org"}},
+	} {
+		s := Settings{Domains: tc.domains, Apps: true, Challenge: ChallengeDNS, Provider: dnsprovider.Config{Type: dnsprovider.Cloudflare}}
+		if names, _ := m.names(s); !slices.Equal(names, tc.want) {
+			t.Errorf("%v: %v, want %v", tc.domains, names, tc.want)
+		}
+		// A certificate that lists every name (another CA allowed it) is kept.
+		listed := append(slices.Clone(tc.domains), tc.want...)
+		slices.Sort(listed)
+		if !coversExactly(&x509.Certificate{DNSNames: slices.Compact(listed)}, tc.want) {
+			t.Errorf("%v: fetched again", tc.domains)
+		}
+	}
+	if coversExactly(&x509.Certificate{DNSNames: []string{"home.example.org"}}, []string{"home.example.org", "*.home.example.org"}) {
+		t.Error("a certificate without the wildcard counts as complete")
+	}
+}

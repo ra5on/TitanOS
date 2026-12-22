@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -216,9 +217,21 @@ func (e *calEnv) measuredImport(cal string, data []byte) (importResult, time.Dur
 	return out, took, int64(peak) - int64(base.HeapAlloc)
 }
 
-// 5000 events in one file: under 10 s, RAM bounded (measured and printed;
-// t.TempDir is tmpfs on the VM, so fsync costs nothing there).
+// inRAM puts the files of a test into RAM where that is possible: its time
+// limit is about the import, not about the fsync of the disk below (50 s
+// instead of 1 s on a slow CI runner).
+func inRAM(t *testing.T) {
+	t.Helper()
+	const shm = "/dev/shm"
+	if dir, err := os.MkdirTemp(shm, "titanos-test-"); err == nil {
+		_ = os.Remove(dir)
+		t.Setenv("TMPDIR", shm)
+	}
+}
+
+// 5000 events in one file: under 10 s, RAM bounded (measured and printed).
 func TestCalendarImport5000(t *testing.T) {
+	inRAM(t)
 	e := newCalEnv(t)
 	data := bigICS(5000, 0)
 	e.do("POST", "/api/v1/calendar/calendars", map[string]any{"name": "Gross"}, http.StatusCreated, nil)

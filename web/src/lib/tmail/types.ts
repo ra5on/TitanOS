@@ -112,6 +112,8 @@ export type Message = {
 	references: string;
 	flags: Flags;
 	text: string;
+	/** 2.07: the readable text of the HTML, only when `text` is empty. */
+	textFromHtml?: string;
 	html: string;
 	externalImages: boolean;
 	attachments: Attachment[];
@@ -165,6 +167,12 @@ export type Rule = {
 /** `pushContent`: push messages name sender and subject (from the start on). */
 export type MailSettings = { signatures: Signature[]; rules: Rule[]; pushContent?: boolean };
 
+/** A saved draft: its uid counts only in the mailbox it lies in. */
+export type DraftRef = { account: string; uid: number };
+
+/** A mail answered or forwarded; `account` (2.07) when it lies in another mailbox than the one written from. */
+export type SourceRef = { account?: string; folder: string; uid: number };
+
 /** The `meta` part of POST /send and POST /draft. */
 export type SendMeta = {
 	to: string[];
@@ -175,17 +183,20 @@ export type SendMeta = {
 	inReplyTo: string;
 	references: string;
 	signature: string;
+	/** The draft this one replaces, 0 for none in the mailbox written from. */
 	draftUid: number;
+	/** 2.07: that draft when it lies in another mailbox (the sender was changed). */
+	oldDraft?: DraftRef;
 	/**
 	 * Parts of an existing mail taken along (forwarding, a draft opened
 	 * again). Without `uid` (and folder): the draft this save replaces
-	 * (`draftUid`), so uploaded files need not come again.
+	 * (`draftUid` or `oldDraft`), so uploaded files need not come again.
 	 */
-	attachFrom?: { folder?: string; uid?: number; parts: string[] };
+	attachFrom?: { account?: string; folder?: string; uid?: number; parts: string[] };
 	/** The mail answered: it is marked "answered" once this one is sent. */
-	answers?: { folder: string; uid: number };
+	answers?: SourceRef;
 	/** 1.12: the mail forwarded: it is marked $Forwarded once this one is sent. */
-	forwards?: { folder: string; uid: number };
+	forwards?: SourceRef;
 };
 
 /** A file of the NAS for nasFiles (roots of GET /files/roots). */

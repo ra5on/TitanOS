@@ -220,8 +220,10 @@ main.in-window,
 	background: #fff;
 	box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
 }
+/* The colour alone: "background" would undo the clip of touch.css and draw
+   a switch that is on over its whole touch area. */
 :root:root input.switch:checked {
-	background: #34c759;
+	background-color: #34c759;
 }
 :root:root input.switch:checked::after {
 	transform: translateX(20px);
@@ -348,7 +350,20 @@ dialog {
 	--ios-fill-hover: color-mix(in srgb, var(--text) 15%, transparent);
 	--srow-bg: var(--ios-row);
 }
-:root[data-nordlicht][data-surface='glass'] :is(header.phone-bar, main .win-toolbar) {
+/* The bar's glass lies on a layer of its own: a backdrop-filter on the bar
+   itself would make it the frame of its fixed children, and the sheet of
+   the ⋯ menu would hang out of the screen at the top. */
+:root[data-nordlicht][data-surface='glass'] header.phone-bar {
+	background: none;
+}
+:root[data-nordlicht][data-surface='glass'] header.phone-bar::before {
+	content: '';
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+}
+:root[data-nordlicht][data-surface='glass'] header.phone-bar::before,
+:root[data-nordlicht][data-surface='glass'] main .win-toolbar {
 	background: var(--phone-glass);
 	-webkit-backdrop-filter: var(--nord-blur);
 	backdrop-filter: var(--nord-blur);

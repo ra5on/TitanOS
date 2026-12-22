@@ -620,6 +620,15 @@
 		margin: 0;
 		overflow-wrap: anywhere;
 	}
+	/* On the phone the foot with "Schließen" stays at the bottom and the
+	   actions scroll with the text: both staying lay on top of each other. */
+	.detail .playback-foot ~ .dialog-actions {
+		position: static;
+		padding-top: 0;
+	}
+	.detail .playback-foot ~ .dialog-actions::before {
+		display: none;
+	}
 	.detail .dialog-actions .btn {
 		display: inline-flex;
 		align-items: center;

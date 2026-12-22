@@ -21,7 +21,7 @@ Einstellung: **Einstellungen › Cluster** (Besitzer und Administratoren). Code:
 
    Ein Passwort oder Konto steht nicht darin. Nur der Admin-Knoten und Knoten mit seiner Freigabe zeigen sie und nehmen neue Knoten auf; sie enthält nur deren Adressen.
 3. Auf dem neuen NAS die Information einfügen und **Prüfen**. Die Vorschau zeigt:
-   - welche Konten des neuen NAS durch die gleichnamigen des Clusters **ersetzt** werden,
+   - welche Konten des neuen NAS durch die gleichnamigen des Clusters **ersetzt** werden (Dateien, Kalender, Kontakte, Notizen und Mailkonten bleiben und gehören danach dem Cluster-Konto),
    - welche nur auf ihm bleiben (sie gehen nicht in den Cluster),
    - welche aus dem Cluster dazukommen.
 4. **Beitreten**, mit einem einfachen Bestätigungsdialog.
@@ -118,7 +118,8 @@ Wer einen Knoten verwaltet, kann alle verwalten. Wer einen Knoten übernimmt, al
 - **Übernahme:** Übernommene Änderungen wirken wie lokale:
   - Bei neuem Passwort, Zwei-Faktor-Wechsel, entferntem Passkey oder Sperre enden die Sitzungen.
   - Samba und sshd ziehen nach.
-  - Ein gelöschtes Konto verliert auch hier Einstellungen und Freigaberechte.
+  - Ein gelöschtes Konto verliert auch hier alles, was ein Löschen an diesem NAS entfernt (`api/account_forget.go`). Dasselbe gilt für ein Konto, das im Cluster gelöscht und unter gleichem Namen neu angelegt wurde: Das neue erbt nichts.
+- **Gleichnamiges Konto beim Beitritt** (seit 2.07): Das Cluster-Konto ersetzt die Anmeldung (Passwort, Zwei-Faktor, Rolle; Sitzungen, Tokens und Gerätepasswörter enden), behält aber die Daten dieses NAS: Kalender, Kontakte, Erinnerungen, Notizen, Mailkonten und Einstellungen wie schon vorher die Dateien. Vorher löschte der Beitritt sie ohne Hinweis. Gehört der Name im Cluster einer anderen Person, das Konto hier vor dem Beitritt löschen (seine Daten vorher sichern).
 - **Einmal-Codes:** Benutzte TOTP-Schritte und Wiederherstellungscodes gehen mit. Dass ein Code nur einmal gilt, ist clusterweit „best effort“: In den Sekunden bis zur Verteilung könnte derselbe Code auf zwei Knoten angenommen werden.
 - **Konflikte:** Zwei Knoten, die gleichzeitig dasselbe Konto ändern, entscheidet die Version (letzter Schreiber).
 - **Gleichzeitige Beitritte:** Zwei gleichzeitige Beitritte an zwei verschiedenen Knoten können sich überschreiben. Dann einen der beiden Knoten neu beitreten lassen.

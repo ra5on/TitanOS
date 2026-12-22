@@ -168,6 +168,21 @@ func (s *Store) PhoneRequest(c PhoneCommand, deviceKey string, local bool) (Phon
 	return reply, err
 }
 
+// RevokePhones unpairs every phone of the account; their drafts go along.
+func (s *Store) RevokePhones() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.with(false, func(root *os.Root) error {
+		if root == nil {
+			return nil
+		}
+		if _, err := root.Lstat("phones.json"); errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return volumedata.WriteJSON(root, "phones.json", phoneFile{})
+	})
+}
+
 func applyPhoneDraft(p *phoneEntry, c PhoneCommand) error {
 	k := -1
 	for j := range p.Drafts {

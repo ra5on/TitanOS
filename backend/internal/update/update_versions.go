@@ -159,17 +159,7 @@ func (m *Manager) InstallVersion(ctx context.Context, wanted string) error {
 	}
 	m.mu.Lock()
 	m.available, m.availableRaw, m.availableSig = &release.manifest, release.raw, release.signature
-	// Older than what runs, or than the newest release the last check found.
-	older := false
-	if running, ok := parseVersion(m.version); ok && v.compare(running) < 0 {
-		older = true
-	}
-	if m.found != nil {
-		if newest, ok := parseVersion(m.found.Version); ok && v.compare(newest) < 0 {
-			older = true
-		}
-	}
-	settings := m.settings
+	older := m.olderLocked(wanted)
 	m.mu.Unlock()
 	// The chosen release goes to the installation as it is: a check that
 	// runs meanwhile (schedule, an administrator's login) replaces what
@@ -180,11 +170,43 @@ func (m *Manager) InstallVersion(ctx context.Context, wanted string) error {
 		m.mu.Unlock()
 		return err
 	}
-	if older && settings.AutoInstall {
-		settings.AutoInstall = false
-		if err := m.SetSettings(settings); err != nil {
-			slog.Warn("automatic installation not switched off", "err", err)
-		}
+	if older {
+		m.stopAutoInstall()
 	}
 	return nil
+}
+
+// olderLocked tells whether a version is older than what runs, or than the
+// newest release the last check found. One that cannot be read counts as
+// older: it is not the newest release. Caller holds mu.
+func (m *Manager) olderLocked(version string) bool {
+	v, ok := parseVersion(version)
+	if !ok {
+		return true
+	}
+	if running, ok := parseVersion(m.version); ok && v.compare(running) < 0 {
+		return true
+	}
+	if m.found != nil {
+		if newest, ok := parseVersion(m.found.Version); ok && v.compare(newest) < 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// stopAutoInstall switches automatic installation off after the owner chose
+// an older version: the next night would otherwise undo that. The settings
+// are shared with the version that starts next.
+func (m *Manager) stopAutoInstall() {
+	m.mu.Lock()
+	settings := m.settings
+	m.mu.Unlock()
+	if !settings.AutoInstall {
+		return
+	}
+	settings.AutoInstall = false
+	if err := m.SetSettings(settings); err != nil {
+		slog.Warn("automatic installation not switched off", "err", err)
+	}
 }

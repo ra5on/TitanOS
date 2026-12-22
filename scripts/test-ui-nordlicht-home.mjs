@@ -46,7 +46,7 @@ try {
   await home.locator('[data-home-key="app:mail"]').waitFor();
   assert.equal(await home.locator("[data-home-key]").count(), 3);
   assert.equal(await dock.locator("[data-dock-key]").count(), 6);
-  if (process.env.UI_OUTPUT) await page.screenshot({ path: process.env.UI_OUTPUT });
+  if (process.env.UI_OUTPUT) await page.screenshot({ path: process.env.UI_OUTPUT + "/startseite.png" });
   const fixed = await dock.locator(".home-button").boundingBox();
   await dock.locator(".scrolling").evaluate((el) => {
     el.scrollLeft = el.scrollWidth;

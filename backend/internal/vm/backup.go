@@ -77,6 +77,15 @@ func (l *BackupLease) Paths() []string {
 	}
 	return out
 }
+
+// CheckRestart refuses a backup that would have to start the VM again
+// although its disks may be out of date (ErrOldDisks).
+func (l *BackupLease) CheckRestart(ctx context.Context) error {
+	if !l.Running {
+		return nil
+	}
+	return l.manager.checkOldDisks(ctx, l.machine)
+}
 func (l *BackupLease) Stop(ctx context.Context) error {
 	if !l.Running {
 		return nil

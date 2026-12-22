@@ -285,3 +285,37 @@ func TestMCPPIMKyceOff(t *testing.T) {
 		t.Fatalf("search after on: %s", text)
 	}
 }
+
+// A mail whose acceptance is unknown: the tools say not to send it again,
+// so that a client does not repeat the call.
+func TestMCPMailSendUnconfirmed(t *testing.T) {
+	ts, srv, _ := newMailServer(t)
+	pim, _, _ := pimTestStore(t)
+	ts.server.opts.PIM = pim
+	if _, err := pim.CreateCollection(store.Calendar, "alex", "termine", store.Meta{Name: "Termine"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pim.Put(store.Calendar, "alex", "termine", "termin.ics", pimEvent("Zahnarzt"), store.PutOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ts.mcpOn()
+	ts.grantMail("alex")
+	id := ts.addMailbox(ts.client, srv)
+	if res, b := ts.request("PUT", "/api/v1/kyce-app/accounts/alex", map[string]any{"areas": map[string]string{"mail": "write", "calendar": "write"}}); res.StatusCode != 200 {
+		t.Fatalf("ceiling: %d %s", res.StatusCode, b)
+	}
+	token := ts.mcpToken("alex", "mcp", "pim:read", "pim:write")
+	srv.LoseDataReply.Store(true)
+	for name, args := range map[string]map[string]any{
+		"mail_send":       {"to": []string{"bob@example.net"}, "subject": "Angebot", "text": "x", "confirm": true},
+		"calendar_invite": {"account": id, "to": "bob@example.net", "collection": "termine", "object": "termin.ics", "confirm": true},
+	} {
+		text, isErr, _ := ts.mcpCall(token, name, args)
+		if !isErr || !strings.Contains(text, "mail_send_unconfirmed") || !strings.Contains(text, "Do not send it again") {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+	if len(srv.Sent()) != 2 {
+		t.Fatalf("sent: %d", len(srv.Sent()))
+	}
+}

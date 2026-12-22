@@ -145,7 +145,9 @@ async function run(theme, width) {
           const ctx = document.createElement("canvas").getContext("2d");
           ctx.canvas.width = ctx.canvas.height = 1;
           const chain = [];
-          for (let p = el; p; p = p.parentElement) chain.unshift(p);
+          // Since 1.42 the page is glass: the surface is the desktop window's.
+          for (let p = el; p; p = p.parentElement ?? p.ownerDocument.defaultView.frameElement)
+            chain.unshift(p);
           for (const p of chain) {
             ctx.fillStyle = getComputedStyle(p).backgroundColor;
             ctx.fillRect(0, 0, 1, 1);

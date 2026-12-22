@@ -34,6 +34,7 @@
 				oncheck={(start) => sp.check(detail, start)}
 				onadd={() => (sp.dialog = { kind: 'add', volume: detail.name })}
 				onprofile={() => (sp.dialog = { kind: 'profile', volume: detail.name })}
+				onrestorecopies={() => sp.restoreCopies(detail)}
 				diskSleep={sp.diskSleep}
 				ondelete={() => (sp.dialog = { kind: 'delete', volume: detail.name })}
 				onremove={(disk) => (

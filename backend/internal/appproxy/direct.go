@@ -8,7 +8,7 @@ package appproxy
 // enter page tells the window by postMessage that it arrived; no message
 // in time and the window falls back to the remote view. Since 1.80 the
 // page first asks the app itself: only an app that answers is "reached";
-// one that does not answer yet (Nod while it starts) is reported as such,
+// one that does not answer yet (while it starts) is reported as such,
 // so the window can say so and try again instead of showing a proxy error.
 
 import (
@@ -35,15 +35,7 @@ func (m *Manager) DirectHost(app, uiHost string) (string, bool) {
 	uiHost = hostOnly(uiHost)
 	for _, suffix := range m.Suffixes() {
 		if uiHost == suffix || strings.HasSuffix(uiHost, "."+suffix) {
-			host := route.Name + "." + suffix
-			// 2.00: an account's name (Nod) answers only under the one
-			// address it was started with (NOD_PUBLIC_URL, URL): Nod
-			// refuses any other Host and Origin. Under another suffix the
-			// window takes the remote view.
-			if _, mine := m.personalFor(app); mine && host != hostOnly(strings.TrimPrefix(m.URL(app), "https://")) {
-				return "", false
-			}
-			return host, true
+			return route.Name + "." + suffix, true
 		}
 	}
 	return "", false
@@ -97,8 +89,7 @@ const directProbe = 2 * time.Second
 // answers tells whether an app answers HTTP now, asked by the name it is
 // opened under (host). A connection alone does not count: Docker's port
 // forwarding takes it before the app inside listens. Any answer but a
-// gateway error counts (Nod's 401 without its token too); the app's token
-// is never sent.
+// gateway error counts (a 401 of an app with its own login too).
 func (m *Manager) answers(ctx context.Context, app, host string) bool {
 	route, ok := m.Route(app)
 	if !ok {

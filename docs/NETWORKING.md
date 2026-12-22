@@ -137,7 +137,19 @@ Jede Änderung läuft weiterhin zwei Minuten auf Probe. Bestätigen muss eine
 normale Administratorsitzung über die tatsächliche neue Verwaltungsadresse;
 Host-/Forwarded-Kopfzeilen und API-Tokens ersetzen diesen Nachweis nicht.
 Ohne Bestätigung wird zurückgesetzt. Auch ein Dienstneustart lädt die zuletzt
-bestätigte Konfiguration, keine unbestätigte Browserfassung.
+bestätigte Konfiguration, keine unbestätigte Browserfassung. Gibt es keine
+passende bestätigte Konfiguration, entfernt er die Dateien der Probe.
+
+Passt die gespeicherte Konfiguration beim Start nicht zur Maschine (etwa weil
+ein Anschluss nach dem Tausch von Board oder Karte fehlt), legt titand keine
+Netzwerkdateien an und das NAS läuft mit DHCP auf allen Anschlüssen; die Seite
+zeigt das an. Eine Probe kehrt dann in genau diesen Zustand zurück, nie zur
+unpassenden Konfiguration. Diese bleibt gespeichert, bis eine neue bestätigt
+ist; ein neuer Name des NAS wird darin gespeichert und gesetzt, ohne sie
+anzuwenden.
+In diesem Zustand dürfen auch Netze, an denen VMs oder Container
+hängen, auf einen vorhandenen Anschluss umziehen; die Netze selbst müssen
+bestehen bleiben.
 
 An der angeschlossenen NAS-Konsole öffnet **Strg+Alt+F2** die lokale
 Netzwerkwiederherstellung. NAS-Besitzer/Administrator melden sich mit ihrem

@@ -66,7 +66,12 @@ type Image struct {
 	UsedBy string `json:"usedBy"`
 }
 
-func (m *Manager) imageInfo(ctx context.Context, path string) (Image, error) {
+// infoShared lets qemu-img info read an image that a running VM has open, which
+// QEMU's lock refuses otherwise. Only for looking: whoever copies or writes
+// the image afterwards wants the refusal.
+const infoShared = "-U"
+
+func (m *Manager) imageInfo(ctx context.Context, path string, options ...string) (Image, error) {
 	// The format comes from the name, never from the content: an image
 	// whose content claims to be something else could point QEMU at other
 	// files of the NAS.
@@ -74,7 +79,7 @@ func (m *Manager) imageInfo(ctx context.Context, path string) (Image, error) {
 	if !known {
 		return Image{}, ErrBadImage
 	}
-	out, err := m.runner.Run(ctx, "", "qemu-img", "info", "--output=json", "-f", format, path)
+	out, err := m.runner.Run(ctx, "", "qemu-img", append(append([]string{"info"}, options...), "--output=json", "-f", format, path)...)
 	if err != nil {
 		return Image{}, fmt.Errorf("%w: %v", ErrBadImage, err)
 	}
@@ -220,7 +225,8 @@ func (m *Manager) checkExisting(ctx context.Context, disk *Disk, mounted []strin
 	if err != nil || !info.Mode().IsRegular() {
 		return ErrBadImage
 	}
-	image, err := m.imageInfo(ctx, real)
+	// The VM may be running: its settings are checked here as well.
+	image, err := m.imageInfo(ctx, real, infoShared)
 	if err != nil {
 		return err
 	}
@@ -325,7 +331,7 @@ func (m *Manager) Images(ctx context.Context, mounted []string) []Image {
 			if _, known := imageFormats[strings.ToLower(filepath.Ext(entry.Name()))]; !known || !entry.Type().IsRegular() {
 				return nil
 			}
-			if image, err := m.imageInfo(ctx, path); err == nil {
+			if image, err := m.imageInfo(ctx, path, infoShared); err == nil {
 				image.UsedBy = m.usedBy(path, "")
 				images = append(images, image)
 			}

@@ -19,7 +19,7 @@
 // UI_SHOTS=<folder> also saves screenshots (deviceScaleFactor 1).
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
-import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
+import { cutTextIn, fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 
 const playwright = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const base = process.env.UI_URL || "http://127.0.0.1:5277";
@@ -50,7 +50,8 @@ const areas = list
     group: /group: '([^']+)'/.exec(block)?.[1] ?? "",
     admin: /admin: true/.test(block),
   }))
-  .filter((area) => area.id);
+  // Hidden since 1.98 (web/src/lib/kyce/visible.ts).
+  .filter((area) => area.id && (area.id !== "kyce" || kyceVisible));
 assert.ok(areas.length >= 25, `settings areas read from the source: ${areas.length}`);
 // Pages that only forward to another page (old links).
 const forwards = new Set(["ipv64", "programs", "stick"]);
@@ -415,7 +416,7 @@ for (const [width, font, locale] of [
 await test("window: back leads to the area, a page below a page to that page", async () => {
   const { ctx, page, frame } = await openWindow(1100, { href: "/settings/speech" });
   await frame.locator(".sub-head h1").waitFor({ timeout: 15000 });
-  await frame.getByRole("link", { name: "Zurück zu „Apps, KI und Smart Home“" }).click();
+  await frame.getByRole("link", { name: "Zurück zu „Integrationen“" }).click();
   await frame.waitForURL((u) => u.pathname === "/settings" && u.search === "?area=smarthome");
   await frame.locator('[data-pill="smarthome"][aria-selected="true"]').waitFor();
   await go(page, frame, "/settings/backups/coverage");

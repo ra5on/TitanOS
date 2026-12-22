@@ -119,9 +119,6 @@ type Manager struct {
 	Leased  func() map[string]bool
 	// Route is the app's HTTPS name target (host port and scheme), if any.
 	Route func(app string) (port int, scheme string, ok bool)
-	// Personal is an account's own app without a WebUI label (1.72, Nod):
-	// its container, the port inside and the name its browser must use.
-	Personal func(app string) (Personal, bool)
 	// MemAvailable is MemAvailable of /proc/meminfo in bytes.
 	MemAvailable func() (uint64, error)
 	// MemTotal is MemTotal of /proc/meminfo: the overall cap of views.
@@ -154,6 +151,10 @@ type Manager struct {
 	startMu  sync.Mutex
 	devDir   string
 	base     context.Context
+	// ending are the views being removed: names of container, network and
+	// policy folder are fixed per view, so the next one starts only after
+	// the channel closed. A view is never in sessions and ending at once.
+	ending map[sessionKey]chan struct{}
 }
 
 // New makes a manager with the defaults of a NAS.
@@ -161,7 +162,7 @@ func New(store *config.Store) *Manager {
 	return &Manager{
 		store: store, MountRoot: "/mnt", Prefix: docker.ViewerPrefix, PolicyRoot: "/run/titanos/viewer",
 		Linger: 2 * time.Minute, MemAvailable: memAvailable, MemTotal: memTotal, CPUs: runtime.NumCPU(), settings: Defaults(),
-		sessions: map[sessionKey]*session{}, base: context.Background(),
+		sessions: map[sessionKey]*session{}, ending: map[sessionKey]chan struct{}{}, base: context.Background(),
 	}
 }
 
@@ -390,7 +391,8 @@ func BridgeName(user, app string) string {
 const BridgePrefix = "tvw"
 
 // Open starts or reuses the view of user on app and returns a lease on
-// it. A second window of the same account takes the view over.
+// it. A second window of the same account takes the view over; while an
+// earlier view of the two still ends, it waits for that.
 func (m *Manager) Open(ctx context.Context, user, app string) (*Lease, error) {
 	if !appNameRE.MatchString(app) || !userNameRE.MatchString(user) {
 		return nil, ErrName
@@ -401,6 +403,15 @@ func (m *Manager) Open(ctx context.Context, user, app string) (*Lease, error) {
 	key := sessionKey{user, app}
 	for {
 		m.mu.Lock()
+		if ended := m.ending[key]; ended != nil {
+			m.mu.Unlock()
+			select {
+			case <-ended:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			continue
+		}
 		s := m.sessions[key]
 		if s == nil {
 			s = &session{key: key, ready: make(chan struct{})}
@@ -477,46 +488,22 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	if err := m.admit(ctx, s); err != nil {
 		return err
 	}
-	var personal *Personal
-	if m.Personal != nil {
-		if p, ok := m.Personal(s.key.app); ok {
-			personal = &p
-		}
+	endpoints, err := m.Engine.AppEndpoints(ctx, s.key.app)
+	if err != nil {
+		return err
 	}
 	routePort, scheme := 0, "http"
-	var target target
-	if personal != nil {
-		// Only its own account, and only the image of this release: an
-		// older agent knows no VIEWER_UPSTREAM.
-		if personal.Owner != s.key.user {
-			return ErrNoWebUI
-		}
-		if !personal.Running {
-			return ErrNotRunning
-		}
-		if personal.Container == "" || personal.Port < 1 || personal.Port > 65535 || !proto.ValidHost(personal.Host) || personal.Bearer == "" {
-			return ErrNoWebUI
-		}
-		if !m.currentImage(image) {
-			return ErrImageNotReady
-		}
-		target.id, target.port = personal.Container, personal.Port
-	} else {
-		endpoints, err := m.Engine.AppEndpoints(ctx, s.key.app)
-		if err != nil {
-			return err
-		}
-		if m.Route != nil {
-			if port, sch, ok := m.Route(s.key.app); ok {
-				routePort = port
-				if sch != "" {
-					scheme = sch
-				}
+	if m.Route != nil {
+		if port, sch, ok := m.Route(s.key.app); ok {
+			routePort = port
+			if sch != "" {
+				scheme = sch
 			}
 		}
-		if target, err = pickTarget(endpoints, routePort); err != nil {
-			return err
-		}
+	}
+	target, err := pickTarget(endpoints, routePort)
+	if err != nil {
+		return err
 	}
 	profile, err := m.profileDir(s.key.user, s.key.app)
 	if err != nil {
@@ -564,7 +551,7 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	if scheme != "https" && target.https {
 		scheme = "https"
 	}
-	if scheme != "https" && personal == nil {
+	if scheme != "https" {
 		if pin = appKeyPin(ctx, hostPort(appAddress, target.port)); pin != "" {
 			scheme = "https"
 		}
@@ -572,9 +559,6 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 	// The app's stable name on the view's network, not its address there
 	// (docker.ViewerAppAlias): the origin, and with it the login, stays.
 	appURL := fmt.Sprintf("%s://%s%s", scheme, hostPort(docker.ViewerAppAlias, target.port), target.path)
-	if personal != nil {
-		appURL = "https://" + personal.Host + "/"
-	}
 	policy, err := m.writePolicy(name, appURL)
 	if err != nil {
 		return err
@@ -609,11 +593,7 @@ func (m *Manager) start(ctx context.Context, s *session) (err error) {
 		}
 	}
 	spec.Env = viewerEnv(appURL, hex.EncodeToString(secret), kind, gpu, settings)
-	if personal != nil {
-		spec.Env = append(spec.Env,
-			"VIEWER_UPSTREAM=http://"+hostPort(appAddress, personal.Port),
-			"VIEWER_UPSTREAM_BEARER="+personal.Bearer)
-	} else if scheme == "https" {
+	if scheme == "https" {
 		// PLAN 74: the app's own certificate, so its browser shows no warning page.
 		if pin == "" {
 			pin = appKeyPin(ctx, hostPort(appAddress, target.port))
@@ -814,22 +794,6 @@ type target struct {
 	https bool
 }
 
-// Personal is an app of one account the view reaches by name (1.72, the
-// owner: "wie Bambu Lab ein eigenes Fenster" for Nod). Nod answers only
-// under its public name (Host and Origin) and only with its bearer token,
-// which the app proxy adds for the owner's pass. The view has no way to
-// the proxy, so its browser opens https://<Host> and the agent maps that
-// name to a proxy of its own in the container (VIEWER_UPSTREAM), which
-// adds the token and talks to the container on the view's network.
-type Personal struct {
-	Owner     string
-	Container string // name or ID of the container that answers
-	Port      int    // port inside the container (plain HTTP)
-	Host      string // public name, with ":port" when not 443
-	Bearer    string
-	Running   bool
-}
-
 // pickTarget finds the container that publishes the app's web port (the
 // port of its HTTPS name if it has one, else of its WebUI label) and the
 // container port behind it: the viewer reaches the container over the
@@ -964,7 +928,7 @@ func (l *Lease) Check(ctx context.Context) error {
 	l.m.mu.Lock()
 	current := l.m.sessions[l.s.key] == l.s
 	if current {
-		delete(l.m.sessions, l.s.key)
+		l.m.end(l.s)
 		if l.s.linger != nil {
 			l.s.linger.Stop()
 		}
@@ -997,7 +961,7 @@ func (m *Manager) release(s *session, linger bool) {
 		m.mu.Unlock()
 		return
 	}
-	delete(m.sessions, s.key)
+	m.end(s)
 	m.mu.Unlock()
 	m.stop(s)
 }
@@ -1008,14 +972,28 @@ func (m *Manager) stopIfIdle(s *session) {
 		m.mu.Unlock()
 		return
 	}
-	delete(m.sessions, s.key)
+	m.end(s)
 	m.mu.Unlock()
 	m.stop(s)
 }
 
+// end takes a view out of the open ones; the caller holds mu and calls
+// stop next.
+func (m *Manager) end(s *session) {
+	delete(m.sessions, s.key)
+	m.ending[s.key] = make(chan struct{})
+}
+
 // stop removes the container (the profile stays), the view's network
-// (after taking the app off it) and its policy folder.
+// (after taking the app off it) and its policy folder, and then lets the
+// next view of the same account and app start.
 func (m *Manager) stop(s *session) {
+	defer func() {
+		m.mu.Lock()
+		close(m.ending[s.key])
+		delete(m.ending, s.key)
+		m.mu.Unlock()
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := m.Engine.ViewerRemove(ctx, s.container); err != nil {
@@ -1037,10 +1015,16 @@ func (m *Manager) Stop(user, app string) {
 }
 
 // StopWhere ends every view for which match is true (e.g. a right that was
-// taken away), including views that wait for their window to come back.
+// taken away), including views that wait for their window to come back. It
+// returns when all of them are gone, also those already ending.
 func (m *Manager) StopWhere(match func(user, app string) bool) {
 	m.mu.Lock()
-	var stopping []*session
+	var wait []chan struct{}
+	for key, ended := range m.ending {
+		if match(key.user, key.app) {
+			wait = append(wait, ended)
+		}
+	}
 	for key, s := range m.sessions {
 		select {
 		case <-s.ready:
@@ -1055,13 +1039,15 @@ func (m *Manager) StopWhere(match func(user, app string) bool) {
 				close(s.replace)
 				s.replace = nil
 			}
-			delete(m.sessions, key)
-			stopping = append(stopping, s)
+			m.end(s)
+			wait = append(wait, m.ending[key])
+			// Side by side: a slow container does not hold up the others.
+			go m.stop(s)
 		}
 	}
 	m.mu.Unlock()
-	for _, s := range stopping {
-		m.stop(s)
+	for _, ended := range wait {
+		<-ended
 	}
 }
 

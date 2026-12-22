@@ -450,10 +450,7 @@ try {
     ])
       await page.getByRole("menuitem", { name: item }).first().waitFor();
     await page.screenshot({ path: out + "/8-docker-menue.png" });
-    await page.keyboard.press("Escape");
-    await page
-      .getByRole("button", { name: "Weitere Arten zu installieren" })
-      .click();
+    // Since 26.11.2026 the other ways to install stand in the same menu.
     assert.equal(
       await page
         .getByRole("menuitem", { name: /Eigener Container/ })

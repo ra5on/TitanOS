@@ -417,6 +417,51 @@ func TestWatcherReportsChanges(t *testing.T) {
 	}
 }
 
+// A Btrfs volume with all its disks that lacks copies: no disk to replace.
+func TestWatcherTellsMissingCopiesFromAMissingDisk(t *testing.T) {
+	m, _ := newManager(t)
+	w := NewWatcher(m)
+	lacking := volume("tank", storage.VolumeDegraded)
+	lacking.Unmirrored = true
+	for _, v := range []storage.Volume{volume("tank", storage.VolumeOK), lacking, volume("tank", storage.VolumeReshaping), volume("tank", storage.VolumeOK)} {
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+	}
+	if got, want := kinds(m), "volume_unmirrored:tank volume_ok:tank"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// While old copies are renewed the storage manager reports; the watcher
+// neither calls for a disk nor says afterwards that all is well.
+func TestWatcherLeavesOutdatedCopiesToTheStorage(t *testing.T) {
+	m, _ := newManager(t)
+	w := NewWatcher(m)
+	old := func(state string) storage.Volume {
+		v := volume("tank", state)
+		v.Outdated = true
+		return v
+	}
+	for _, v := range []storage.Volume{volume("tank", storage.VolumeDegraded), old(storage.VolumeDegraded), old(storage.VolumeChecking), volume("tank", storage.VolumeOK)} {
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+		w.Observe(storage.Status{Volumes: []storage.Volume{v}})
+	}
+	if got, want := kinds(m), "volume_degraded:tank"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	for _, lang := range []string{"de", "en"} {
+		for _, kind := range []string{"volume_outdated", "volume_renewed", "volume_renew_errors"} {
+			if text := texts[lang][kind]; !strings.Contains(text[1], "VM") {
+				t.Errorf("%s %s does not name VM disks: %q", lang, kind, text)
+			}
+		}
+		// A VM that ran on old data stays damaged whatever disk is replaced.
+		if text := texts[lang]["volume_outdated"][1]; !strings.Contains(strings.ToLower(text), "backup wiederherstellen") && !strings.Contains(text, "from a backup") {
+			t.Errorf("%s: no way out for VMs that ran since: %q", lang, text)
+		}
+	}
+}
+
 func TestWatcherReportsTroubleAtTheStart(t *testing.T) {
 	m, _ := newManager(t)
 	w := NewWatcher(m)

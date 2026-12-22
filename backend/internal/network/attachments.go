@@ -7,6 +7,29 @@ import (
 	"strings"
 )
 
+// KeepAttachments makes sure that the networks workloads are configured for
+// exist after a change. It is all that counts when the previous
+// configuration is not in use because a port of it is gone: the networks
+// have to move to another one.
+func KeepAttachments(after Config, refs map[string]bool, legacyBridge bool) error {
+	for id, bridgeRequired := range refs {
+		if !slices.ContainsFunc(after.Networks, func(n LogicalNetwork) bool { return n.ID == id && (n.Bridge || !bridgeRequired) }) {
+			return fmt.Errorf("%w: network %s is still used by a container or VM", ErrInvalid, id)
+		}
+	}
+	if !legacyBridge {
+		return nil
+	}
+	if len(after.Networks) == 0 {
+		if !after.Bridge {
+			return fmt.Errorf("%w: legacy VM bridge is in use", ErrInvalid)
+		}
+	} else if !slices.ContainsFunc(after.Networks, func(n LogicalNetwork) bool { return networkDevice(n) == Bridge && n.Bridge }) {
+		return fmt.Errorf("%w: management bridge br0 is still used by a VM", ErrInvalid)
+	}
+	return nil
+}
+
 // ProtectAttachments also counts stopped, configured workloads.
 func ProtectAttachments(before, after Config, refs map[string]bool, legacyBridge bool) error {
 	find := func(cfg Config, id string) (LogicalNetwork, bool) {

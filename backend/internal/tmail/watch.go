@@ -514,6 +514,8 @@ func Code(err error) string {
 		err  error
 		code string
 	}{
+		// First: it comes joined with the error that broke the connection.
+		{ErrSMTPUnconfirmed, "mail_send_unconfirmed"},
 		{ErrDisabled, "mail_disabled"}, {ErrAuthFailed, "mail_auth_failed"}, {ErrTLS, "mail_tls"},
 		{ErrHostForbidden, "mail_host_forbidden"}, {ErrTimeout, "mail_timeout"}, {ErrTooLarge, "mail_too_large"},
 		{ErrNotFound, "mail_not_found"}, {ErrFolderExists, "mail_folder_exists"}, {ErrSendFailed, "mail_send_failed"},

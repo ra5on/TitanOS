@@ -18,8 +18,20 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/diskwake"
 )
 
-// Start boots a VM.
+// Start boots a VM. One whose disks may be out of date is refused unless a
+// person has confirmed that (ByPerson); everything TitanOS starts by itself
+// is held back that way.
 func (m *Manager) Start(ctx context.Context, name string, mounted []string) error {
+	err := m.start(ctx, name, mounted)
+	if _, person := ctx.Value(personKey{}).(bool); errors.Is(err, ErrOldDisks) && !person {
+		if vm, e := m.get(name); e == nil {
+			m.noteNotStarted(vm)
+		}
+	}
+	return err
+}
+
+func (m *Manager) start(ctx context.Context, name string, mounted []string) error {
 	// A page that is closed while libvirt creates the VM must not cut off
 	// virsh: libvirt may create the VM all the same, and titand would then
 	// count it as not started (devices back to containers, no CPU
@@ -49,6 +61,11 @@ func (m *Manager) Start(ctx context.Context, name string, mounted []string) erro
 	vm, err := m.get(name)
 	if err != nil {
 		return err
+	}
+	if m.pid(name) == 0 {
+		if err := m.checkOldDisks(ctx, vm); err != nil {
+			return err
+		}
 	}
 	// Starting it reads its disks: says what woke theirs if they slept.
 	diskwake.Note(vm.Volume, diskwake.VMStart, name)

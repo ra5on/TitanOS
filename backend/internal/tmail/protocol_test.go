@@ -2,6 +2,7 @@ package tmail
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -584,6 +585,33 @@ func TestReadSinglePartMails(t *testing.T) {
 	old, err := e.m.Read(t.Context(), "alex", id, "INBOX", 3, false)
 	if err != nil || !strings.Contains(old.Text, "Ganz alter Text") {
 		t.Fatalf("without MIME: %+v %v", old, err)
+	}
+}
+
+// Answering or forwarding a mail that is HTML only needs its text: Read
+// gives it in a field of its own, and only when "text" is empty.
+func TestReadGivesTextOfHTMLOnlyMails(t *testing.T) {
+	e := newEnv(t)
+	id := e.addMailbox()
+	e.deliver("INBOX", "From: bob@example.net\nSubject: Nur HTML\nMIME-Version: 1.0\nContent-Type: text/html; charset=utf-8\n\n<p>Hallo <i>du</i>,</p><p>bis morgen</p><blockquote type=\"cite\"><p>Kommst du?</p></blockquote>\n")
+	e.deliver("INBOX", "From: bob@example.net\nSubject: Leerer Text\nMIME-Version: 1.0\nContent-Type: multipart/alternative; boundary=b\n\n--b\nContent-Type: text/plain\n\n \n--b\nContent-Type: text/html\n\n<div>Der Inhalt</div>\n--b--\n")
+	e.deliver("INBOX", "From: bob@example.net\nSubject: Beides\nMIME-Version: 1.0\nContent-Type: multipart/alternative; boundary=b\n\n--b\nContent-Type: text/plain\n\nText\n--b\nContent-Type: text/html\n\n<div>HTML</div>\n--b--\n")
+	for uid, want := range map[uint32]any{1: "Hallo du,\n\nbis morgen\n\n> Kommst du?", 2: "Der Inhalt", 3: nil} {
+		msg, err := e.m.Read(t.Context(), "alex", id, "INBOX", uid, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := json.Marshal(msg)
+		var out map[string]any
+		if err := json.Unmarshal(data, &out); err != nil {
+			t.Fatal(err)
+		}
+		if out["textFromHtml"] != want {
+			t.Errorf("mail %d: %q, want %q", uid, out["textFromHtml"], want)
+		}
+		if uid == 1 && msg.Text != "" {
+			t.Errorf("text changed: %q", msg.Text)
+		}
 	}
 }
 

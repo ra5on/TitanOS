@@ -127,6 +127,13 @@ type VolumeConfig struct {
 	// gentle or fast; empty is normal, the kernel's values. Since 0.41.0;
 	// older versions ignore it.
 	SyncSpeed string `json:"syncSpeed,omitempty"`
+	// Outdated lists the Btrfs members (device IDs) that came back with old
+	// copies and wait for a complete scrub (btrfs_outdated.go).
+	Outdated []string `json:"outdated,omitempty"`
+	// Returned lists the disks that came back with old copies and were not
+	// rebuilt since; unlike Outdated it stays after the scrub
+	// (btrfs_returned.go).
+	Returned []ReturnedDisk `json:"returned,omitempty"`
 }
 
 // Volume is a configured volume with its live state.
@@ -146,6 +153,20 @@ type Volume struct {
 	Encryption *EncryptionView `json:"encryption,omitempty"`
 	Members    []Member        `json:"members"`
 	Sync       *Sync           `json:"sync"`
+	// Unmirrored is set for a Btrfs volume that has all its disks but keeps
+	// part of its data with fewer copies than its profile asks for: written
+	// while a disk was missing. Its state is degraded until a balance has
+	// made the copies.
+	Unmirrored bool `json:"unmirrored,omitempty"`
+	// Outdated is set for a Btrfs volume that has all its disks, one of
+	// them with old copies from before it was away, until a check has
+	// renewed them; also while that check or a balance runs. The state is
+	// never ok meanwhile.
+	Outdated bool `json:"outdated,omitempty"`
+	// Returned lists the disks whose copies of files without checksums (VM
+	// disks) can be old; one without Checked keeps VMs from starting by
+	// themselves.
+	Returned []ReturnedDisk `json:"returned,omitempty"`
 	// Mismatches is what the last check found: blocks whose copies differ.
 	Mismatches uint64 `json:"mismatches"`
 	// ShareQuotas is one of the Quotas* states.
@@ -190,6 +211,8 @@ type Manager struct {
 	mounts    func() map[string]bool
 	mountRoot string
 	sysBlock  string
+	// sysBtrfs is where the kernel shows mounted Btrfs file systems.
+	sysBtrfs string
 
 	// ReadOnly refuses everything that would change a disk. It is set in
 	// development mode, where titand runs on the developer's own machine.
@@ -300,6 +323,9 @@ type Manager struct {
 	// TitanOS itself did not touch it (connected SMB clients).
 	WakeProbe     func(ctx context.Context, volume string) []diskwake.Cause
 	btrfsProgress map[string]btrfsProgress
+	// btrfsBalanced is when a balance of a volume was last started here
+	// (protected by mu); see restoreBtrfsCopies.
+	btrfsBalanced map[string]time.Time
 	// btrfsProbed is when refreshBtrfs last asked btrfs (protected by
 	// actions).
 	btrfsProbed time.Time
@@ -319,6 +345,26 @@ type Manager struct {
 	btrfsRemoving map[string]string
 	// OnReshaped is told when taking a disk out of a Btrfs volume ended.
 	OnReshaped func(volume string, err error)
+	// OnReplaceFailed is told when rebuilding a missing Btrfs disk on a new
+	// one failed after it had started; err is ErrReplaceNoSpace if that is why.
+	OnReplaceFailed func(volume string, err error)
+	// btrfsReplacing are the volumes whose rebuild was started here and will
+	// say itself how it ends (protected by actions).
+	btrfsReplacing map[string]bool
+	// targetTried is when the new disk of a volume was last found out of date
+	// but not cleared (ErrStaleTarget; protected by actions).
+	targetTried map[string]time.Time
+	// probePoint and readMagic are replaced in tests (btrfs_target.go).
+	probePoint string
+	readMagic  func(device string) (bool, error)
+	// btrfsScrubs are the checks that renew outdated copies (protected by
+	// actions), outdatedNews what onOutdated is still to be told (volume,
+	// what; protected by actions).
+	btrfsScrubs  map[string]btrfsScrub
+	outdatedNews [][2]string
+	// outdatedUnsaved: what is known of old copies is not on the stick yet.
+	outdatedUnsaved bool
+	onOutdated      func(volume, what string) // protected by mu
 	// OnCacheMissing is told when a volume's cache SSD is not there at
 	// mount; OnCacheRemoved when a write cache was written back and removed.
 	OnCacheMissing, OnCacheRemoved func(volume string)
@@ -346,7 +392,7 @@ type Manager struct {
 
 // NewManager returns a manager working on the real system.
 func NewManager(store *config.Store) *Manager {
-	return &Manager{store: store, runner: timeoutRunner{}, mountRoot: "/mnt", sysBlock: "/sys/block", smart: map[string]*Smart{}}
+	return &Manager{store: store, runner: timeoutRunner{}, mountRoot: "/mnt", sysBlock: "/sys/block", sysBtrfs: "/sys/fs/btrfs", smart: map[string]*Smart{}}
 }
 
 // Load reads the configured volumes from /config.
@@ -388,6 +434,8 @@ func (v VolumeConfig) clone() VolumeConfig {
 	if v.Encryption != nil {
 		v.Encryption = &EncryptionConfig{UUIDs: slices.Clone(v.Encryption.UUIDs)}
 	}
+	v.Outdated = slices.Clone(v.Outdated)
+	v.Returned = slices.Clone(v.Returned)
 	return v
 }
 

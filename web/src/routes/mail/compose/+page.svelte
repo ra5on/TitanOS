@@ -19,13 +19,14 @@
 	import Confirm from '#lib/nvr/Confirm.svelte';
 	import AddressField from '#lib/tmail/AddressField.svelte';
 	import { mailApi, nasFileOf, sendForm } from '#lib/tmail/api.ts';
-	import { createAutosave } from '#lib/tmail/autosave.ts';
+	import { createAutosave, DRAFT_EVERY_MS } from '#lib/tmail/autosave.ts';
 	import { closeCompose } from '#lib/tmail/open.ts';
 	import { takeReply } from '#lib/kyce-app/helpers.ts';
 	import { folderOf, loadFolders, mail } from '#lib/tmail/store.svelte.ts';
 	import {
 		addrOf,
 		addressText,
+		bodyText,
 		forwardSubject,
 		fullDate,
 		quote,
@@ -34,7 +35,14 @@
 		senderName,
 		validAddress,
 	} from '#lib/tmail/text.ts';
-	import type { Attachment, Message, SendMeta, Signature } from '#lib/tmail/types.ts';
+	import type {
+		Attachment,
+		DraftRef,
+		Message,
+		SendMeta,
+		Signature,
+		SourceRef,
+	} from '#lib/tmail/types.ts';
 
 	/** Contract: at most 100 recipients and 25 MB of attachments. */
 	const MAX_RECIPIENTS = 100;
@@ -49,7 +57,10 @@
 		return b.startsWith('/mail') && !b.startsWith('//') ? b : '/mail';
 	})();
 
-	let accountId = $state(params.get('a') || mail.accounts?.[0]?.id || '');
+	// The mailbox of the mail answered or forwarded; "Von" may change to another.
+	const sourceAccount = params.get('a') || mail.accounts?.[0]?.id || '';
+
+	let accountId = $state(sourceAccount);
 	let to = $state<string[]>(params.get('to') ? [params.get('to')!] : []);
 	let cc = $state<string[]>([]);
 	let bcc = $state<string[]>([]);
@@ -60,19 +71,15 @@
 	let signatures = $state<Signature[]>([]);
 	let files = $state<File[]>([]);
 	let nasFiles = $state<string[]>([]);
-	// Attachments of an existing mail taken along: of the forwarded mail
-	// (folder, uid), or of the draft `draftUid` names (draft: true) – a draft
-	// opened again, and after every save everything attached, so that files
-	// go up only once (attachFrom without uid, docs/TMAIL.md).
-	let carried = $state<{
-		folder?: string;
-		uid?: number;
-		parts: Attachment[];
-		draft: boolean;
-	} | null>(null);
+	// Attachments of an existing mail taken along: of the forwarded mail, or
+	// of the saved draft (draft: true) – a draft opened again, and after every
+	// save everything attached, so that files go up only once (attachFrom
+	// without uid, docs/TMAIL.md).
+	let carried = $state<{ parts: Attachment[]; draft: boolean } | null>(null);
 	let inReplyTo = '';
 	let references = '';
-	let draftUid = $state(0);
+	// The saved draft, with the mailbox it lies in: "Von" may change since.
+	let draft = $state<DraftRef | null>(null);
 
 	let loading = $state(!!mode && !!sourceUid);
 	let fromKyceNote = $state(false);
@@ -103,6 +110,13 @@
 		autosave.touch();
 	}
 
+	/** The mail answered or forwarded; its mailbox is named when it is not the one written from. */
+	const source = (): SourceRef => ({
+		...(sourceAccount !== accountId && { account: sourceAccount }),
+		folder: sourceFolder,
+		uid: sourceUid,
+	});
+
 	function meta(): SendMeta {
 		const m: SendMeta = {
 			to: to.map((v) => v.trim()),
@@ -113,33 +127,36 @@
 			inReplyTo,
 			references,
 			signature,
-			draftUid,
+			draftUid: draft?.account === accountId ? draft.uid : 0,
 		};
+		if (draft && draft.account !== accountId) m.oldDraft = { ...draft };
 		if (carried?.parts.length)
-			m.attachFrom = carried.draft
-				? { parts: carried.parts.map((a) => a.part) }
-				: { folder: carried.folder, uid: carried.uid, parts: carried.parts.map((a) => a.part) };
+			m.attachFrom = {
+				...(!carried.draft && source()),
+				parts: carried.parts.map((a) => a.part),
+			};
 		// A reply marks the mail it answers once sent.
-		if (sourceUid && (mode === 'reply' || mode === 'replyAll'))
-			m.answers = { folder: sourceFolder, uid: sourceUid };
+		if (sourceUid && (mode === 'reply' || mode === 'replyAll')) m.answers = source();
 		// 1.12: a forward marks the mail it forwards ($Forwarded).
-		if (sourceUid && mode === 'forward') m.forwards = { folder: sourceFolder, uid: sourceUid };
+		if (sourceUid && mode === 'forward') m.forwards = source();
 		return m;
 	}
 
 	async function saveDraft() {
-		if (!accountId || done) return;
+		if (done) return;
+		if (!accountId) {
+			draftError = t('mail.compose.draftFailed', { reason: t('mail.compose.noAccount') });
+			throw new Error('no mailbox');
+		}
 		const at = edits;
+		const box = accountId;
 		draftError = '';
 		const sentFiles = [...files];
 		const sentNas = [...nasFiles];
 		try {
-			const res = await mailApi.draft(
-				accountId,
-				sendForm(meta(), sentFiles, sentNas.map(nasFileOf)),
-			);
+			const res = await mailApi.draft(box, sendForm(meta(), sentFiles, sentNas.map(nasFileOf)));
 			if (res && typeof res.uid === 'number' && res.uid > 0) {
-				draftUid = res.uid;
+				draft = { account: box, uid: res.uid };
 				// Everything attached is in the new draft now: the next save takes
 				// it from there; only files added meanwhile still go up.
 				if (Array.isArray(res.attachments)) {
@@ -159,21 +176,38 @@
 			throw err;
 		}
 	}
-	const autosave = createAutosave(saveDraft);
+	const autosave = createAutosave(saveDraft, DRAFT_EVERY_MS, () => sending);
 	onDestroy(() => autosave.stop());
 
 	guardWindowClose(() => (sending ? 'busy' : unsaved && !done ? 'edits' : ''));
 
-	// Leaving the page on the phone (arrow, swipe) keeps what was written as a draft.
+	// Leaving the page on the phone (arrow, swipe) keeps what was written as a
+	// draft. When that fails the page stays and asks.
+	let leaveTo = '';
+	let leaving = $state(false);
+	let askLeave = $state(false);
 	beforeNavigate((nav) => {
-		if (done || !unsaved || nav.willUnload || !nav.to) return;
+		if (done || (!unsaved && !sending) || nav.willUnload || !nav.to) return;
 		nav.cancel();
-		const target = nav.to.url.pathname + nav.to.url.search;
-		void autosave.flush().finally(() => {
-			done = true;
-			void goto(target);
-		});
+		// The answer to a send closes the page or says why it failed.
+		if (sending) return;
+		leaveTo = nav.to.url.pathname + nav.to.url.search;
+		if (!leaving) void leave();
 	});
+	async function leave() {
+		leaving = true;
+		await autosave.flush().catch(() => {}); // draftError says why
+		leaving = false;
+		if (done || sending) return;
+		if (unsaved) askLeave = true;
+		else leaveNow();
+	}
+	function leaveNow() {
+		done = true;
+		askLeave = false;
+		autosave.stop();
+		void goto(leaveTo);
+	}
 
 	function startFrom(msg: Message) {
 		const me = account?.email ?? '';
@@ -189,15 +223,10 @@
 				date: fullDate(msg.date, i18n.locale),
 				name: senderName(msg.from),
 			});
-			text = `\n\n${head}\n${quote(msg.text)}\n`;
+			text = `\n\n${head}\n${quote(bodyText(msg))}\n`;
 		} else if (mode === 'forward') {
 			subject = forwardSubject(msg.subject);
-			carried = {
-				folder: sourceFolder,
-				uid: sourceUid,
-				parts: msg.attachments.filter((a) => !a.inline),
-				draft: false,
-			};
+			carried = { parts: msg.attachments.filter((a) => !a.inline), draft: false };
 			const lines = [
 				t('mail.compose.forwardHead'),
 				`${t('mail.head.from')} ${addressText(msg.from)}`,
@@ -206,7 +235,7 @@
 				`${t('mail.head.to')} ${msg.to.map(addressText).join(', ')}`,
 			];
 			if (msg.cc.length) lines.push(`${t('mail.head.cc')} ${msg.cc.map(addressText).join(', ')}`);
-			text = `\n\n${lines.join('\n')}\n\n${msg.text}\n`;
+			text = `\n\n${lines.join('\n')}\n\n${bodyText(msg)}\n`;
 		} else if (mode === 'draft') {
 			to = msg.to.map(addressText);
 			cc = msg.cc.map(addressText);
@@ -214,7 +243,7 @@
 			showCopies = cc.length > 0 || bcc.length > 0;
 			subject = msg.subject;
 			text = msg.text;
-			draftUid = msg.uid;
+			draft = { account: sourceAccount, uid: msg.uid };
 			inReplyTo = msg.inReplyTo;
 			references = msg.references ?? '';
 			carried = { parts: msg.attachments.filter((a) => !a.inline), draft: true };
@@ -229,11 +258,15 @@
 		);
 		if (!loading) return;
 		try {
-			startFrom(await mailApi.message(accountId, sourceFolder, sourceUid));
+			startFrom(await mailApi.message(sourceAccount, sourceFolder, sourceUid));
 			// 1.95: a reply Kyce suggested in its field ("Als Antwort öffnen"),
 			// once and only for this mail; the person checks and sends it.
 			if (mode === 'reply' || mode === 'replyAll') {
-				const fromKyce = takeReply({ account: accountId, folder: sourceFolder, uid: sourceUid });
+				const fromKyce = takeReply({
+					account: sourceAccount,
+					folder: sourceFolder,
+					uid: sourceUid,
+				});
 				if (fromKyce) {
 					text = fromKyce + text;
 					fromKyceNote = true;
@@ -309,6 +342,8 @@
 		if (sendError) return;
 		sending = true;
 		try {
+			// A save under way makes the draft (and its attachments) this one is sent from.
+			await autosave.settled();
 			await mailApi.send(accountId, sendForm(meta(), files, nasFiles.map(nasFileOf)));
 			done = true;
 			autosave.stop();
@@ -327,22 +362,27 @@
 
 	async function discard() {
 		discarding = true;
+		autosave.stop();
+		// A save under way makes a draft too: that one goes as well.
+		await autosave.settled();
 		try {
-			const drafts = folderOf(accountId, 'drafts');
-			if (draftUid && drafts)
-				await mailApi.remove(accountId, { folder: drafts.path, uids: [draftUid] });
+			if (draft) {
+				// The list may be older than the folder (made for the first draft).
+				if (!folderOf(draft.account, 'drafts')) await loadFolders(draft.account);
+				const drafts = folderOf(draft.account, 'drafts');
+				if (drafts) await mailApi.remove(draft.account, { folder: drafts.path, uids: [draft.uid] });
+			}
 		} catch {
 			// The draft stays in "Entwürfe"; nothing else is lost.
 		}
 		done = true;
-		autosave.stop();
 		savedEdits = edits;
 		confirmDiscard = false;
 		discarding = false;
 		closeCompose(back);
 	}
 	function askDiscard() {
-		if (!unsaved && !draftUid) {
+		if (!unsaved && !draft) {
 			done = true;
 			closeCompose(back);
 			return;
@@ -360,13 +400,13 @@
 
 <PageHead {title} path={[{ label: t('desktop.app.mail'), href: back }]}>
 	{#snippet actions()}
-		<button type="button" class="btn" disabled={sending} onclick={askDiscard}
+		<button type="button" class="btn" disabled={sending || leaving} onclick={askDiscard}
 			><Icon name="trash" size={16} />{t('mail.compose.discard')}</button
 		>
 		<button
 			type="button"
 			class="btn btn-primary"
-			disabled={done || sending || loading || !!loadError || !account}
+			disabled={done || sending || leaving || loading || !!loadError || !account}
 			onclick={send}><Icon name="send" size={16} />{t('mail.compose.send')}</button
 		>
 	{/snippet}
@@ -520,7 +560,9 @@
 
 		{#if sendError}<p class="notice-error send-error" role="alert">{sendError}</p>{/if}
 		<p class="muted draft" role="status">
-			{#if draftError}<span class="draft-error">{draftError}</span>{:else}{draftNote ||
+			{#if sending}{t('mail.compose.sending')}{:else if leaving}{t(
+					'mail.compose.draftSaving',
+				)}{:else if draftError}<span class="draft-error">{draftError}</span>{:else}{draftNote ||
 					t('mail.compose.draftAuto')}{/if}
 		</p>
 	</form>
@@ -530,10 +572,22 @@
 	<NasPicker onpick={addNas} onclose={() => (pickingNas = false)} />
 {/if}
 
+{#if askLeave}
+	<Confirm
+		title={t('mail.compose.leaveTitle')}
+		text={t('mail.compose.leaveText')}
+		confirm={t('mail.compose.leaveAnyway')}
+		danger
+		error={draftError}
+		onconfirm={leaveNow}
+		onclose={() => (askLeave = false)}
+	/>
+{/if}
+
 {#if confirmDiscard}
 	<Confirm
 		title={t('mail.compose.discardTitle')}
-		text={draftUid ? t('mail.compose.discardDraft') : t('mail.compose.discardText')}
+		text={draft ? t('mail.compose.discardDraft') : t('mail.compose.discardText')}
 		confirm={t('mail.compose.discard')}
 		danger
 		busy={discarding}

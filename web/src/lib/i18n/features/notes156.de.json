@@ -53,6 +53,8 @@
 	"notes.checklist": "Checkliste",
 	"notes.codeBlock": "Code-Block",
 	"notes.attach": "Bild oder Datei",
+	"notes.attach.elsewhere": "Die Dateien liegen in „{note}“ unter „Anhänge“.",
+	"notes.attach.missing": "Nicht zu „{note}“ hinzugefügt: {files}.",
 	"notes.pin": "Anheften",
 	"notes.unpin": "Nicht mehr anheften",
 	"notes.moveTo": "Ordner",

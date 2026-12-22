@@ -27,9 +27,22 @@ async function test(name, run) {
   }
 }
 const NAMES = [
-  "3D Druck", "Alicia&Patrick", "Automator", "Backup", "Desktop", "Documents",
-  "Downloads", "KK-KM", "KK-KM Wärmebilanz Heizung 2025", "Numbers", "Pages",
-  "RPI", "TextEdit", "Trust", "VW Golf Variant", "Youtube",
+  "3D Druck",
+  "Alicia&Patrick",
+  "Automator",
+  "Backup",
+  "Desktop",
+  "Documents",
+  "Downloads",
+  "KK-KM",
+  "KK-KM Wärmebilanz Heizung 2025",
+  "Numbers",
+  "Pages",
+  "RPI",
+  "TextEdit",
+  "Trust",
+  "VW Golf Variant",
+  "Youtube",
 ];
 async function phone(theme, style = "glass") {
   const made = await fixture("owner", theme, 390, "de", {
@@ -40,11 +53,20 @@ async function phone(theme, style = "glass") {
     hasTouch: true,
     viewport: { width: 390, height: 844 },
   });
-  made.data.prefs.appearance = { ...(made.data.prefs.appearance ?? {}), theme, style };
+  made.data.prefs.appearance = {
+    ...(made.data.prefs.appearance ?? {}),
+    theme,
+    style,
+  };
   made.data.prefs.fileviews = { default: "grid", folders: [] };
   await made.ctx.route("**/api/v1/files/list?**", (route) =>
     route.fulfill({
-      json: NAMES.map((name) => ({ name, dir: true, size: 0, modified: "2026-11-28T20:00:00Z" })),
+      json: NAMES.map((name) => ({
+        name,
+        dir: true,
+        size: 0,
+        modified: "2026-11-28T20:00:00Z",
+      })),
     }),
   );
   return made;
@@ -54,14 +76,22 @@ const solidPanels = (page) =>
   page.evaluate(() => {
     const out = [];
     for (const el of document.querySelectorAll("main *")) {
-      if (el.closest(".notice-warn, .notice-error, .notice-ok, .win-toolbar, dialog, [role=menu]")) continue;
+      if (
+        el.closest(
+          ".notice-warn, .notice-error, .notice-ok, .win-toolbar, dialog, [role=menu]",
+        )
+      )
+        continue;
       const r = el.getBoundingClientRect();
       if (r.width < 150 || r.height < 60) continue;
       const bg = getComputedStyle(el).backgroundColor;
       const n = bg.match(/[\d.]+/g);
       if (!n) continue;
       const alpha = n.length >= 4 ? Number(n[3]) : 1;
-      if (alpha >= 0.9) out.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} ${bg}`);
+      if (alpha >= 0.9)
+        out.push(
+          `${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]} ${bg}`,
+        );
     }
     return out;
   });
@@ -69,16 +99,39 @@ const solidPanels = (page) =>
 for (const theme of ["graphit", "hell"]) {
   await test(`${theme}: Dateien on the phone is glass, names whole`, async () => {
     const { ctx, page } = await phone(theme);
+    // The columns of every frame: the names must not start in too narrow ones.
+    await page.addInitScript(() => {
+      window.columnsSeen = new Set();
+      const look = () => {
+        const items = document
+          .querySelector("[data-file-name]")
+          ?.closest(".items");
+        if (items) window.columnsSeen.add(items.style.gridTemplateColumns);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
     await page.goto(base + "/files");
-    await page.locator("[data-file-name='Alicia&Patrick']").waitFor({ timeout: 15000 });
+    await page
+      .locator("[data-file-name='Alicia&Patrick']")
+      .waitFor({ timeout: 15000 });
     assert.deepEqual(await solidPanels(page), [], "no solid panels");
     const cut = await page.evaluate(cutTextIn);
     assert.deepEqual(cut, [], "no cut text, no broken words");
     // "Alicia&Patrick" breaks only after "&", the long name is shown whole.
-    const lines = await page.locator("[data-file-name='Alicia&Patrick'] strong .part").allInnerTexts();
+    const lines = await page
+      .locator("[data-file-name='Alicia&Patrick'] strong .part")
+      .allInnerTexts();
     assert.deepEqual(lines, ["Alicia&", "Patrick"]);
-    const long = await page.locator("[data-file-name='KK-KM Wärmebilanz Heizung 2025'] strong").innerText();
-    assert.equal(long.replace(/\s+/g, " ").trim(), "KK-KM Wärmebilanz Heizung 2025");
+    const long = await page
+      .locator("[data-file-name='KK-KM Wärmebilanz Heizung 2025'] strong")
+      .innerText();
+    assert.equal(
+      long.replace(/\s+/g, " ").trim(),
+      "KK-KM Wärmebilanz Heizung 2025",
+    );
+    const columns = await page.evaluate(() => [...window.columnsSeen]);
+    assert.equal(columns.length, 1, `the grid jumped: ${columns}`);
     await ctx.close();
   });
   for (const path of ["/settings", "/docker", "/vms", "/apps", "/account"])
@@ -100,7 +153,9 @@ await test("Flach keeps the phone's panels solid", async () => {
 });
 
 await browser.close();
-const relevant = errors.filter((e) => !/favicon|ResizeObserver loop/.test(String(e)));
+const relevant = errors.filter(
+  (e) => !/favicon|ResizeObserver loop/.test(String(e)),
+);
 if (relevant.length) {
   failed++;
   console.log("page errors:", relevant.slice(0, 10));

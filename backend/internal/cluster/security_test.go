@@ -275,11 +275,11 @@ type failingImport struct {
 	fail *bool
 }
 
-func (f failingImport) Import(user auth.User) (auth.User, bool, error) {
+func (f failingImport) Import(user auth.User, namesake bool) (auth.User, bool, error) {
 	if *f.fail {
 		return auth.User{}, false, errors.New("stick not writable")
 	}
-	return f.Accounts.Import(user)
+	return f.Accounts.Import(user, namesake)
 }
 
 // An account that could not be taken over keeps its old version here, so

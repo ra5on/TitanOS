@@ -38,6 +38,9 @@ export type Win = {
 
 const KEY = 'titanos.desktop.windows';
 
+/** Nod (up to 2.06) as an app: its window would wait for an app that is gone. */
+const NOD_WINDOW = /^docker:nod-[0-9a-f]{10}$/;
+
 export const wm = $state<{
 	windows: Win[];
 	focused: string | null;
@@ -140,6 +143,7 @@ function loadWindows() {
 				)
 				// 1.98: a Kyce window from before stays closed while Kyce is hidden (kyce/visible.ts).
 				.filter((w) => kyceVisible || w.app !== 'app:agent')
+				.filter((w) => !NOD_WINDOW.test(w.app))
 				.slice(0, 30)
 				// The order the windows lay in stays (stored z), the numbers start anew.
 				.map((w, i) => ({ w, i, z: Number.isFinite(w.z) ? Number(w.z) : i }))

@@ -6,9 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/config"
 	command "github.com/ra5on/TitanOS/backend/internal/run"
@@ -29,24 +26,10 @@ const (
 	kyceGuard     = "titanos_kyce"
 )
 
-// StopKyceApp stops the running Kyce containers at once (1.94 start): they
-// keep their data, and with the restart policy "unless-stopped" they stay
-// stopped, also after a restart of Docker. A fall-back to 1.93 starts them
-// again; removing them waits for KyceApp.
+// StopKyceApp stops the running Kyce containers at once (1.94 start). A
+// fall-back to 1.93 starts them again; removing them waits for KyceApp.
 func StopKyceApp(ctx context.Context, docker command.Runner) error {
-	run := func(args ...string) (string, error) {
-		c, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		return docker.Run(c, "", "docker", args...)
-	}
-	out, err := run("ps", "-q", "--filter", kyceLabel)
-	if err != nil {
-		return err
-	}
-	if ids := strings.Fields(out); len(ids) > 0 {
-		_, err = run(append([]string{"stop"}, ids...)...)
-	}
-	return err
+	return dockerCLI{ctx, docker}.stop(kyceLabel)
 }
 
 // KyceApp takes away what the Kyce containers left: containers, networks,
@@ -54,50 +37,25 @@ func StopKyceApp(ctx context.Context, docker command.Runner) error {
 // Without Docker running it waits.
 func KyceApp(store *config.Store, docker, nft command.Runner, dockerRoot func() string) Step {
 	return Step{Name: "kyceapp", Fresh: true, Do: func(ctx context.Context) error {
-		run := func(args ...string) (string, error) {
-			c, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			defer cancel()
-			return docker.Run(c, "", "docker", args...)
-		}
-		if _, err := run("info", "--format", "{{.ID}}"); err != nil {
-			return fmt.Errorf("docker does not run: %w", err)
-		}
-		if out, err := run("ps", "-aq", "--filter", kyceLabel); err != nil {
-			return err
-		} else if ids := strings.Fields(out); len(ids) > 0 {
-			if _, err := run(append([]string{"rm", "-f"}, ids...)...); err != nil {
-				return err
-			}
-		}
-		out, err := run("network", "ls", "-q", "--filter", "name="+kyceNetworks)
-		if err != nil {
+		d := dockerCLI{ctx, docker}
+		if err := d.answers(); err != nil {
 			return err
 		}
-		for _, id := range strings.Fields(out) {
-			if _, err := run("network", "rm", id); err != nil {
-				return err
-			}
-		}
-		out, err = run("image", "ls", "-q", "--no-trunc", kyceImage)
-		if err != nil {
+		if err := d.removeContainers(kyceLabel); err != nil {
 			return err
 		}
-		for _, id := range unique(strings.Fields(out)) {
-			if _, err := run("image", "rm", "-f", id); err != nil {
-				return err
-			}
+		if err := d.removeNetworks(kyceNetworks); err != nil {
+			return err
 		}
-		// The host rule lives in RAM; a table that is gone is fine.
-		if nft != nil {
-			c, cancel := context.WithTimeout(ctx, 30*time.Second)
-			_, _ = nft.Run(c, "", "nft", "delete", "table", "inet", kyceGuard)
-			cancel()
+		if err := d.removeImages(kyceImage); err != nil {
+			return err
 		}
+		dropTable(ctx, nft, kyceGuard)
 		root := dockerRoot()
 		if root == "" {
 			return errors.New("docker's volume is not known yet")
 		}
-		dir := kyceAppDir(root)
+		dir := besideDocker(root, kyceDir)
 		if dir == "" {
 			return fmt.Errorf("refusing to remove the Kyce folder next to %s", root)
 		}
@@ -109,26 +67,4 @@ func KyceApp(store *config.Store, docker, nft command.Runner, dockerRoot func() 
 		}
 		return nil
 	}}
-}
-
-// kyceAppDir is .titanos/kyce next to Docker's data root (.titanos/docker),
-// "" when the root is not where it belongs.
-func kyceAppDir(dockerRoot string) string {
-	parent := filepath.Dir(filepath.Clean(dockerRoot))
-	if filepath.Base(parent) != ".titanos" || filepath.Base(dockerRoot) != "docker" {
-		return ""
-	}
-	return filepath.Join(parent, kyceDir)
-}
-
-func unique(list []string) []string {
-	seen := map[string]bool{}
-	out := list[:0]
-	for _, v := range list {
-		if !seen[v] {
-			seen[v] = true
-			out = append(out, v)
-		}
-	}
-	return out
 }

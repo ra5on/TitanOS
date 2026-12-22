@@ -105,7 +105,7 @@ func TestVersionTagsFromTheFloorOn(t *testing.T) {
 		t.Errorf("beta: %s", got)
 	}
 	// The newest release of the feed for the beta channel is a TitanOS
-	// release, never one of the Nod channel (1.98, docs/NOD.md).
+	// release, never one of the Nod channel (nod-v…, 1.98–2.06).
 	if m := feedTag.FindSubmatch([]byte(`<a href="https://x/releases/tag/nod-v0.10.11"/><a href="https://x/releases/tag/nod-stable"/><a href="https://x/releases/tag/v1.98.0"/>`)); m == nil || string(m[1]) != "v1.98.0" {
 		t.Errorf("newest of the feed: %q", m)
 	}

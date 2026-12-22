@@ -36,11 +36,18 @@ IPv64.net) ist mit PLAN 79-2 entfernt, alte Links `/settings/ipv64` und
 
 ## Fehler und Grenzen der Anbieter
 
-- Nach einem Fehler neuer Versuch nach höchstens 5 Minuten; verlangt der
-  Anbieter eine Pause (HTTP 429 mit `Retry-After`, gesperrter Schlüssel), wartet
-  TitanOS so lange, mindestens 10 Minuten.
-- Meldung `ddns_failed` einmal je Fehlerreihe; Aktivitätsprotokoll
-  `ddns_updated` (Namen und Adressen) bzw. `ddns_failed`.
+- Lehnt der Anbieter ab (oder ist er nicht erreichbar), neuer Versuch nach
+  5 Minuten, danach verdoppelt sich die Wartezeit bis höchstens 6 Stunden;
+  verlangt der Anbieter eine Pause (HTTP 429 mit `Retry-After`, gesperrter
+  Schlüssel), wartet TitanOS so lange, mindestens 10 Minuten.
+- Fehlt nur eine Adressart (z. B. ein Anschluss ohne IPv6), ist das kein
+  Fehler des Anbieters: Die Seite zeigt den Hinweis, die andere Adresse wird
+  eingetragen und das gewählte Intervall gilt weiter, ohne Meldung.
+- Findet TitanOS gar keine Adresse (Internet weg), wird der Anbieter nicht
+  gefragt; TitanOS sieht nach höchstens 5 Minuten wieder nach.
+- Meldung `ddns_failed` einmal je Fehlerreihe: wenn der Anbieter ablehnt oder
+  wenn gar keine Adresse gefunden wird; Aktivitätsprotokoll `ddns_updated`
+  (Namen und Adressen) bzw. `ddns_failed`.
 - Dienste, die eine fehlende Adresse aus der Absenderadresse ergänzen könnten
   (dyndns2, DuckDNS, IPv64-Updater), bekommen immer beide bekannten Adressen
   zusammen.

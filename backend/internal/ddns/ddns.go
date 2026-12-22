@@ -128,9 +128,12 @@ type Manager struct {
 	seeded     bool
 	lastCheck  time.Time
 	lastUpdate time.Time
-	lastError  string
-	failing    bool
-	// failures counts the failed attempts in a row, for the backoff.
+	// lastError is what the page shows: a refusal of the provider or an
+	// address that was not found.
+	lastError string
+	// failing: the provider refused the last update.
+	failing bool
+	// failures counts the refused updates in a row, for the backoff.
 	failures   int
 	running    bool
 	nextCheck  time.Time
@@ -323,6 +326,32 @@ func retryWait(failures int) time.Duration {
 	return min(retry<<min(max(failures-1, 0), 10), maxRetry)
 }
 
+// blind tells whether the last look found no address at all; called with
+// mu held.
+func (m *Manager) blind() bool {
+	return m.lastError != "" && !m.current4.IsValid() && !m.current6.IsValid()
+}
+
+// wait is the time until the next look; called with mu held.
+func (m *Manager) wait() time.Duration {
+	wait := m.settings.interval()
+	switch {
+	case m.failures > 0:
+		// The first retry comes soon; after that the wait doubles with
+		// every failure in a row, up to maxRetry. A provider that keeps
+		// saying no (wrong key, unknown host, blocked for abuse) is not
+		// asked 288 times a day: that is what gets accounts locked. A
+		// change of the settings or "check now" asks at once.
+		wait = retryWait(m.failures)
+	case m.blind():
+		// The internet connection is probably down and comes back with
+		// another address. No provider is asked meanwhile.
+		wait = min(wait, retry)
+	}
+	// A provider that asks to wait (429, locked key) is obeyed.
+	return max(wait, m.retryAfter)
+}
+
 // Run looks at the addresses every interval until ctx ends.
 func (m *Manager) Run(ctx context.Context) {
 	go m.runHeartbeat(ctx)
@@ -330,18 +359,7 @@ func (m *Manager) Run(ctx context.Context) {
 	for {
 		m.check(ctx, force)
 		m.mu.Lock()
-		wait := m.settings.interval()
-		if m.lastError != "" {
-			// The first retry comes soon; after that the wait doubles
-			// with every failure in a row, up to maxRetry. A provider
-			// that keeps saying no (wrong key, unknown host, blocked
-			// for abuse) is not asked 288 times a day: that is what
-			// gets accounts locked. A change of the settings or
-			// "check now" asks at once.
-			wait = retryWait(m.failures)
-		}
-		// A provider that asks to wait (429, locked key) is obeyed.
-		wait = max(wait, m.retryAfter)
+		wait := m.wait()
 		m.nextCheck = m.now().Add(wait)
 		m.mu.Unlock()
 		timer := time.NewTimer(wait)
@@ -468,8 +486,8 @@ func (m *Manager) check(ctx context.Context, force bool) {
 		sendErr = m.send(ctx, s, v4, v6, send4, send6)
 	}
 	sent := (send4 || send6) && sendErr == nil
-	// A family that could not be found is worth a look even when the other
-	// one went through.
+	// A family that could not be found is shown even when the other one
+	// went through, but it is no failure: many lines have no IPv6.
 	err := sendErr
 	if err == nil && len(problems) > 0 {
 		err = errors.New(strings.Join(problems, "; "))
@@ -487,6 +505,7 @@ func (m *Manager) check(ctx context.Context, force bool) {
 		m.mu.Unlock()
 		return
 	}
+	wasFailing, wasBlind, lastError := m.failing, m.blind(), m.lastError
 	m.current4, m.current6, m.lastCheck, m.seeded = v4, v6, now, seeded
 	m.published4, m.published6 = p4, p6
 	if sent {
@@ -499,7 +518,6 @@ func (m *Manager) check(ctx context.Context, force bool) {
 		// What was sent is known now; DNS caches would only tell old news.
 		m.lastUpdate, m.seeded = now, true
 	}
-	wasFailing := m.failing
 	m.retryAfter = 0
 	var apiErr *dnsprovider.APIError
 	if errors.As(err, &apiErr) {
@@ -509,12 +527,17 @@ func (m *Manager) check(ctx context.Context, force bool) {
 			m.retryAfter = max(m.retryAfter, 10*time.Minute)
 		}
 	}
+	m.lastError = ""
 	if err != nil {
-		m.lastError, m.failing = err.Error(), true
+		m.lastError = err.Error()
+	}
+	blind := m.blind()
+	switch {
+	case sendErr != nil:
+		m.failing = true
 		m.failures++
-	} else {
-		m.lastError, m.failing = "", false
-		m.failures = 0
+	case !blind:
+		m.failing, m.failures = false, 0
 	}
 	m.mu.Unlock()
 
@@ -530,12 +553,14 @@ func (m *Manager) check(ctx context.Context, force bool) {
 		slog.Info("dynamic DNS updated", "hosts", s.Hostnames, "addresses", addrs)
 		m.activity("ddns_updated", target+": "+strings.Join(addrs, ", "), true)
 	}
-	if err != nil {
+	// An address that stays missing is not logged with every look.
+	if sendErr != nil || err != nil && err.Error() != lastError {
 		slog.Warn("dynamic DNS", "hosts", s.Hostnames, "err", err)
-		if !wasFailing {
-			m.event("warning", "ddns_failed", s.Hostnames[0])
-			m.activity("ddns_failed", target, false)
-		}
+	}
+	// Once per series: the provider refuses, or there is no address to send.
+	if sendErr != nil && !wasFailing || blind && !wasBlind && !wasFailing {
+		m.event("warning", "ddns_failed", s.Hostnames[0])
+		m.activity("ddns_failed", target, false)
 	}
 }
 

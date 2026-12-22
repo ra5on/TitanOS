@@ -2,9 +2,11 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ra5on/TitanOS/backend/internal/diskwake"
+	"github.com/ra5on/TitanOS/backend/internal/run"
 )
 
 // Native Btrfs volumes use one of btrfsLayouts for data and metadata. No md
@@ -223,9 +226,15 @@ func (m *Manager) btrfsStatus(volume *Volume, status *Status, devices []blockDev
 		// The mounted filesystem is authoritative: a mirror mounted degraded
 		// stays degraded even after the other disk is visible again.
 		volume.State = VolumeDegraded
+	case state.Mixed:
+		volume.State, volume.Unmirrored = VolumeDegraded, true
+	case len(cfg.Outdated) > 0:
+		volume.State = VolumeDegraded
 	default:
 		volume.State = VolumeOK
 	}
+	volume.Outdated = len(cfg.Outdated) > 0 && len(volume.Members) >= btrfsDiskCount(cfg) && state.Missing == 0
+	volume.Returned = returnedView(cfg)
 	if state.State != "" {
 		volume.State, volume.Sync = state.State, state.Sync
 	}
@@ -415,25 +424,124 @@ func (m *Manager) replaceMissingBtrfs(ctx context.Context, volume VolumeConfig, 
 			return err
 		}
 	}
-	_, err = m.runner.Run(ctx, "", "btrfs", "replace", "start", missing, part, point)
+	err = m.startReplace(ctx, volume, missing, part, point)
 	if err == nil {
 		m.setBtrfsProgress(volume.Name, VolumeRebuilding)
+		// The new disk takes the ID of the one that is gone, with new copies.
+		if i := slices.Index(volume.Outdated, missing); i >= 0 {
+			m.setOutdated(volume.Name, slices.Delete(slices.Clone(volume.Outdated), i, i+1))
+		}
 	} else {
 		m.undoNewMember(ctx, volume, rawPart)
 	}
 	return err
 }
 
+// ErrReplaceNoSpace: a replacement needs space on the other disks that Btrfs
+// has not given to any block group; free space inside them does not count.
+var ErrReplaceNoSpace = errors.New("storage: the remaining disks have no unallocated space left for the replacement; nothing was lost, the volume still misses a disk")
+
+// replaceStartWait is how long starting a replacement waits for it to fail
+// (replaced in tests).
+var replaceStartWait = 2 * time.Second
+
+// startReplace starts to rebuild a missing disk and returns while that runs.
+// Only with -B does btrfs say why it failed; without, it is gone at once and
+// the status just reads "canceled".
+func (m *Manager) startReplace(ctx context.Context, volume VolumeConfig, missing, part, point string) error {
+	// One that failed is "suspended" again after a restart, its disk gone, and
+	// Btrfs then refuses every new one. One that runs is never suspended.
+	status, err := m.runner.Run(ctx, "", "btrfs", "replace", "status", "-1", point)
+	if err != nil {
+		return err
+	}
+	if btrfsSuspended.MatchString(status) {
+		if _, err := m.runner.Run(ctx, "", "btrfs", "replace", "cancel", point); err != nil {
+			return err
+		}
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := m.runner.Run(context.WithoutCancel(ctx), "", "btrfs", "replace", "start", "-B", missing, part, point)
+		var command *run.CommandError
+		if errors.As(err, &command) && strings.Contains(command.Output, "No space left on device") {
+			err = fmt.Errorf("%w: %v", ErrReplaceNoSpace, err)
+		}
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(replaceStartWait):
+	}
+	if m.btrfsReplacing == nil {
+		m.btrfsReplacing = map[string]bool{}
+	}
+	m.btrfsReplacing[volume.Name] = true
+	go func() {
+		err := <-ended
+		m.actions.Lock()
+		defer m.actions.Unlock()
+		delete(m.btrfsReplacing, volume.Name)
+		if err == nil {
+			return
+		}
+		m.forgetNewMember(context.WithoutCancel(ctx), volume)
+		m.mu.Lock()
+		delete(m.btrfsProgress, volume.Name) // look again at once
+		m.mu.Unlock()
+		m.replaceFailed(volume.Name, err)
+	}()
+	return nil
+}
+
+func (m *Manager) replaceFailed(name string, err error) {
+	slog.Error("rebuilding a Btrfs volume on a new disk failed", "name", name, "err", err)
+	if m.OnReplaceFailed != nil {
+		m.OnReplaceFailed(name, err)
+	}
+}
+
+// scrubStartWait is how long starting a check waits for it to fail
+// (replaced in tests).
+var scrubStartWait = 2 * time.Second
+
+// startScrub starts a scrub and returns while it runs. Without -B btrfs
+// leaves a child behind that keeps its output open, so the runner would wait
+// for the end anyway, with the storage actions held.
+func (m *Manager) startScrub(ctx context.Context, name string) error {
+	ended := make(chan error, 1)
+	go func() {
+		_, err := m.runner.Run(ctx, "", "btrfs", "scrub", "start", "-B", m.MountPoint(name))
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 3 {
+			err = nil // it ran and found errors it could not correct: in the status
+		}
+		ended <- err
+	}()
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(scrubStartWait):
+	}
+	go func() {
+		if err := <-ended; err != nil {
+			slog.Warn("check of a Btrfs volume ended early", "name", name, "err", err)
+		}
+	}()
+	return nil
+}
+
 func (m *Manager) checkBtrfs(ctx context.Context, volume VolumeConfig, start bool) error {
 	if !m.readMounts()[m.MountPoint(volume.Name)] {
 		return ErrNotPossible
 	}
-	action := "cancel"
-	if start {
-		action = "start"
+	if !start {
+		_, err := m.runner.Run(ctx, "", "btrfs", "scrub", "cancel", m.MountPoint(volume.Name))
+		return err
 	}
-	_, err := m.runner.Run(ctx, "", "btrfs", "scrub", action, m.MountPoint(volume.Name))
-	if err == nil && start {
+	err := m.startScrub(ctx, volume.Name)
+	if err == nil {
 		m.setBtrfsProgress(volume.Name, VolumeChecking)
 	}
 	return err

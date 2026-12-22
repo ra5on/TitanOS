@@ -23,7 +23,6 @@
 	} from '#lib/format.ts';
 	import { apiErrorText, errorText, t } from '#lib/i18n/index.svelte.ts';
 	import Changelog from '#lib/update/Changelog.svelte';
-	import NodUpdatesMoved from '#lib/nod/NodUpdatesMoved.svelte';
 	import {
 		counts,
 		leadOf,
@@ -154,6 +153,13 @@
 	const pickOlder = $derived(
 		!!pick && !!status && (olderThan(pick.version, status.version) || !pick.newest),
 	);
+	// Going back to an older version switches automatic installation off
+	// (update.Manager.Rollback); the dialog says so when it was on.
+	function stopsAutoInstall(version: string | undefined): boolean {
+		if (!status?.settings.autoInstall) return false;
+		const newest = status.available?.version ?? status.version;
+		return !version || olderThan(version, status.version) || olderThan(version, newest);
+	}
 	let restarting = $state(false);
 	// Encrypted volumes, looked up when going back is asked for: a system
 	// before 0.31.0 cannot open them (they stay unmounted there).
@@ -1089,9 +1095,6 @@
 		</SettingGroup>
 	</form>
 
-	<!-- 2.01: Nod updates come from the App Store; they are in the App-Center. -->
-	{#if !activeNode()}<NodUpdatesMoved />{/if}
-
 	<!-- The nodes of the cluster keep their own section (cluster work). -->
 	{#if !activeNode()}<ClusterUpdates />{/if}
 {/if}
@@ -1148,6 +1151,9 @@
 	>
 		<p>{t('update.rollbackText')}</p>
 		<p class="notice-warn">{t('update.rollbackWarn')}</p>
+		{#if stopsAutoInstall(other.version)}<p class="notice-warn" data-testid="rollback-auto-off">
+				{t('update.choose.autoOff')}
+			</p>{/if}
 		{#if encrypted.length && beforeEncryption(other.version || '')}
 			<p class="notice-error" role="alert" data-testid="rollback-encrypted">
 				{t('update.rollbackEncrypted', { version: other.version, volumes: encrypted.join(', ') })}
@@ -1176,6 +1182,12 @@
 	>
 		<p>{t('update.app.rollbackText')}</p>
 		<p class="notice-warn">{t('update.rollbackWarn')}</p>
+		{#if stopsAutoInstall(status.app.previous || status.base)}<p
+				class="notice-warn"
+				data-testid="rollback-auto-off"
+			>
+				{t('update.choose.autoOff')}
+			</p>{/if}
 		<div class="dialog-actions">
 			<button type="button" class="btn" onclick={() => (asking = '')}>{t('common.cancel')}</button>
 			<button type="button" class="btn btn-primary" onclick={() => act('app-rollback')}

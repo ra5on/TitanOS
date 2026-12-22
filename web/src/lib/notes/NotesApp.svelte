@@ -200,6 +200,8 @@
 	let saveState = $state<'saved' | 'saving' | 'dirty' | 'conflict' | 'error'>('saved');
 	let saveError = $state('');
 	let pendingWrite: Promise<void> | null = null;
+	/** The note being locked or unlocked: its saves wait, they need the new form. */
+	let locking: { id: string; done: Promise<void> } | null = null;
 	let manualDraft = false;
 	let query = $state('');
 	let hits = $state<Hit[] | null>(null);
@@ -239,7 +241,7 @@
 		} catch {
 			// a private window: the choice holds until the page is left
 		}
-		if (on && saveState === 'dirty') void flush();
+		if (on) void flush('explicit');
 	}
 	let settingsOpen = $state(false);
 	let moreOpen = $state(false);
@@ -433,6 +435,15 @@
 	});
 	const dirty = $derived(
 		saveState === 'dirty' || saveState === 'error' || saveState === 'conflict',
+	);
+	/** The last save failed: until one succeeds the text is only in this page. */
+	let saveFailed = $state(false);
+	// Leaving the page asks: "Automatisch speichern" saves on the way out only
+	// what the NAS takes.
+	const unsaved = $derived(
+		saveState === 'conflict' ||
+			(saveState === 'dirty' && !autosave) ||
+			(saveFailed && saveState !== 'saved'),
 	);
 	/** Before another note, a new one or the way back: save, drop or stay. */
 	async function leaveNote(): Promise<boolean> {
@@ -982,6 +993,7 @@
 		clearTimeout(idleTimer);
 		draft = '';
 		savedPlain = '';
+		unanswered = [];
 		resetHistory();
 		textView = null;
 		versions = null;
@@ -1105,6 +1117,8 @@
 			key = null;
 		}
 		d.busy = false;
+		// Cancelled meanwhile: the key opens or locks nothing.
+		if (unlockDlg !== d) return;
 		if (!key) {
 			if (!d.error)
 				d.error = t(
@@ -1257,13 +1271,41 @@
 			if (setupDlg) setupDlg.busy = false;
 		}
 	}
+	/** Locking or unlocking the open note begins, after a save on its way; `end` lets saves go on. */
+	async function startLocking(): Promise<{ n: Note; end: () => void } | null> {
+		const id = note?.id;
+		while (pendingWrite) await pendingWrite;
+		const n = note;
+		if (!n || n.id !== id || locking) return null;
+		let open = () => {};
+		locking = { id: n.id, done: new Promise((done) => (open = done)) };
+		busy = true;
+		return {
+			n,
+			end: () => {
+				locking = null;
+				busy = false;
+				open();
+			},
+		};
+	}
+	/** The note's new form arrived with `text`; what was typed meanwhile stays, unsaved. */
+	function lockingDone(text: string, now: string) {
+		draft = prevDraft = now;
+		savedPlain = text;
+		saveFailed = false;
+		retries = 0;
+		unanswered = [];
+		saveState = now === text ? 'saved' : 'dirty';
+	}
 	/** Encrypts the note (attachments first: new encrypted copies, then the text). */
 	async function doLock(key: Uint8Array<ArrayBuffer>) {
-		const n = note;
-		if (!n) return;
-		busy = true;
+		const at = await startLocking();
+		if (!at) return;
+		const { n } = at;
 		try {
 			let text = draft;
+			const renamed: [string, string][] = [];
 			const kept: Attachment[] = [];
 			for (const a of n.attachments) {
 				if (a.encrypted) continue;
@@ -1271,52 +1313,63 @@
 				const na = await attachEncrypted(n.id, a.name, blob);
 				kept.push(na);
 				text = remapNoteAttachment(text, a.id, na.id);
+				renamed.push([a.id, na.id]);
 			}
 			const env = await encryptText(key, n.id, text);
 			const saved = await lockNote(n.id, env, n.rev, plainTitle(text));
+			patchList(saved);
+			// Another note was opened meanwhile: it stays as it is.
+			if (note?.id !== n.id) return;
 			note = { ...saved, text: env };
 			noteKey = key;
-			draft = text;
-			savedPlain = text;
-			saveState = 'saved';
+			lockingDone(
+				text,
+				renamed.reduce((all, [a, b]) => remapNoteAttachment(all, a, b), draft),
+			);
 			resetHistory();
-			patchList(saved);
 			touchIdle();
 		} catch (err) {
 			notice = apiErrorText(err);
 		} finally {
-			busy = false;
+			at.end();
 		}
 	}
 	/** "Sperre entfernen": the plain attachments first, then the plain text. */
 	async function removeLock() {
 		moreOpen = false;
-		const n = note;
 		const key = noteKey;
-		if (!n || !key) return;
-		busy = true;
+		const at = key && (await startLocking());
+		if (!at) return;
+		const { n } = at;
 		try {
+			if (noteKey !== key) return;
 			let text = draft;
+			const renamed: [string, string][] = [];
 			for (const a of n.attachments) {
 				if (!a.encrypted) continue;
 				const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
 				if (!plain) throw new Error(t('notes.lock.damaged'));
 				const na = await attach(n.id, new File([plain], a.name), true);
 				text = remapNoteAttachment(text, a.id, na.id);
+				renamed.push([a.id, na.id]);
 			}
 			const saved = await unlockNote(n.id, text, n.rev);
 			clearLockedDraft(lockUser(), n.id);
+			patchList(saved);
+			if (note?.id !== n.id) return;
+			// Locked again by the clock meanwhile: the editor is empty, nothing was typed.
+			const now =
+				noteKey === key
+					? renamed.reduce((all, [a, b]) => remapNoteAttachment(all, a, b), draft)
+					: text;
 			noteKey = null;
 			clearTimeout(idleTimer);
 			note = { ...saved, text };
-			draft = text;
-			savedPlain = text;
-			saveState = 'saved';
-			patchList(saved);
+			lockingDone(text, now);
 		} catch (err) {
 			notice = err instanceof Error && !(err instanceof ApiError) ? err.message : apiErrorText(err);
 		} finally {
-			busy = false;
+			at.end();
 		}
 	}
 	/** Pictures and files of a locked note: fetched, decrypted, shown as blob URLs. */
@@ -1407,10 +1460,11 @@
 	let textView = $state<{ name: string; html: string; lang: string; error: string } | null>(null);
 	async function viewText(noteID: string, att: { id: string; name: string }) {
 		textView = { name: att.name, html: '', lang: '', error: '' };
+		const key = noteKey;
 		try {
 			let body: string;
-			if (note?.locked && noteKey) {
-				const plain = await decryptBytes(noteKey, noteID, await attachmentBytes(noteID, att.id));
+			if (note?.locked && key) {
+				const plain = await decryptBytes(key, noteID, await attachmentBytes(noteID, att.id));
 				if (!plain) throw new Error('damaged');
 				body = new TextDecoder().decode(plain);
 			} else {
@@ -1422,8 +1476,11 @@
 			}
 			const ext = (att.name.split('.').pop() ?? '').toLowerCase();
 			const lang = textLang[ext] ?? guessLanguage(body);
+			// Left or locked meanwhile: its text does not come back.
+			if (note?.id !== noteID || noteKey !== key) return;
 			textView = { name: att.name, html: highlight(body, lang), lang, error: '' };
 		} catch {
+			if (note?.id !== noteID || noteKey !== key) return;
 			textView = { name: att.name, html: '', lang: '', error: t('notes.file.error') };
 		}
 	}
@@ -1547,10 +1604,29 @@
 
 	// ---- open, edit, save ----
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let retries = 0;
+	let gone = false;
 	onDestroy(() => {
+		gone = true;
 		clearTimeout(timer);
-		void flush();
+		// After a failure the page asked: what was discarded there is not saved here.
+		if (!saveFailed) void flush();
 	});
+	/** "Automatisch speichern" after a failure: again in 5 s, 10 s, 20 s … at most 5 minutes. */
+	function retryLater() {
+		if (gone || !autosave) return;
+		const id = note?.id;
+		clearTimeout(timer);
+		timer = setTimeout(
+			() => {
+				if (!autosave || saveState !== 'error' || note?.id !== id) return;
+				// Asked right now whether to keep the text: the answer decides.
+				if (askSave) retryLater();
+				else void flush('explicit');
+			},
+			Math.min(5000 * 2 ** retries++, 5 * 60_000),
+		);
+	}
 
 	async function open(id: string, reloadCurrent = false) {
 		if (!reloadCurrent && id === selected && note?.id === id) {
@@ -1578,6 +1654,9 @@
 		editing = false;
 		sourceMode = false;
 		saveState = 'saved';
+		saveFailed = false;
+		retries = 0;
+		unanswered = [];
 		if (compact) level = 'content';
 		try {
 			const n = await getNote(id);
@@ -1617,18 +1696,20 @@
 		prevDraft = draft;
 		if (saveState === 'conflict') return;
 		saveState = 'dirty';
+		retries = 0;
 		clearTimeout(timer);
 		if (autosave) timer = setTimeout(() => void flush(), 700);
 	}
 
 	/** Serialise revisions. A queued checklist change must never commit a newer manual text draft. */
 	async function flush(mode: 'auto' | 'explicit' | 'task' = 'auto') {
-		clearTimeout(timer);
 		const id = note?.id;
-		while (pendingWrite) await pendingWrite;
+		while (pendingWrite || locking?.id === id)
+			await (locking?.id === id ? locking?.done : pendingWrite);
 		if (note?.id !== id) return;
 		if (!note || (saveState !== 'dirty' && !(mode !== 'auto' && saveState === 'error'))) return;
 		if (!autosave && (mode === 'auto' || (mode === 'task' && manualDraft))) return;
+		clearTimeout(timer);
 		const write = writeDraft(note, draft);
 		pendingWrite = write;
 		try {
@@ -1637,33 +1718,74 @@
 			if (pendingWrite === write) pendingWrite = null;
 		}
 	}
-	async function writeDraft(n: Note, text: string) {
+	/** Texts sent since the last success: one may have arrived although no answer came. */
+	let unanswered: string[] = [];
+	/** After a conflict: the note as it is on the NAS if this page wrote it so itself, else null. */
+	async function ownWrite(n: Note, key: typeof noteKey, sent: string[]) {
+		const fresh = await getNote(n.id);
+		if (!!fresh.locked !== !!n.locked || fresh.text === undefined) return null;
+		const text = n.locked ? key && (await decryptText(key, n.id, fresh.text)) : fresh.text;
+		return typeof text === 'string' && sent.includes(text) ? { fresh, text } : null;
+	}
+	/** The NAS has `text` of the open note, as `saved`. */
+	function stored(saved: Note, text: string) {
+		saveFailed = false;
+		retries = 0;
+		unanswered = [];
+		savedPlain = text;
+		if (draft === text) {
+			manualDraft = false;
+			if (saved.locked) clearLockedDraft(lockUser(), saved.id);
+		}
+		note = saved;
+		saveState = draft === text ? 'saved' : 'dirty';
+		if (saveState === 'dirty' && autosave) typed(false);
+		patchList(saved);
+	}
+	async function writeDraft(n: Note, text: string): Promise<void> {
 		if (n.locked && !noteKey) return;
+		const key = noteKey;
 		saveState = 'saving';
 		try {
 			// 1.62: a locked note goes to the NAS only encrypted.
-			const body = n.locked && noteKey ? await encryptText(noteKey, n.id, text) : text;
+			const body = n.locked && key ? await encryptText(key, n.id, text) : text;
 			const saved = n.locked
 				? await saveLockedNote(n.id, body, n.rev, plainTitle(text))
 				: await saveNote(n.id, text, n.rev);
-			if (note?.id === n.id) {
-				savedPlain = text;
-				if (draft === text) {
-					manualDraft = false;
-					if (n.locked) clearLockedDraft(lockUser(), n.id);
-				}
-				note = { ...saved, text: body };
-				saveState = draft === text ? 'saved' : 'dirty';
-				if (saveState === 'dirty' && autosave) typed(false);
-			}
-			patchList(saved);
+			if (note?.id === n.id) stored({ ...saved, text: body }, text);
+			else patchList(saved);
 		} catch (err) {
 			if (note?.id !== n.id) return;
-			if (err instanceof ApiError && err.code === 'notes_conflict') saveState = 'conflict';
-			else {
-				saveState = 'error';
-				saveError = apiErrorText(err);
-			}
+			saveFailed = true;
+			let failure = err;
+			if (err instanceof ApiError && err.code === 'notes_conflict') {
+				let own: Awaited<ReturnType<typeof ownWrite>> = null;
+				try {
+					// Only the answer of an earlier save was lost? Then the NAS has that very text.
+					if (unanswered.length) own = await ownWrite(n, key, unanswered);
+					failure = null;
+				} catch (unread) {
+					// Not known yet: the next try asks again.
+					failure = unread;
+				}
+				if (note?.id !== n.id) return;
+				if (own) {
+					note = own.fresh;
+					if (own.text !== text) return writeDraft(own.fresh, text);
+					return stored(own.fresh, text);
+				}
+				if (!failure) {
+					saveState = 'conflict';
+					return;
+				}
+			} else if (
+				!(err instanceof ApiError && err.code === 'nas_unreachable') &&
+				!unanswered.includes(text)
+			)
+				unanswered.push(text);
+			saveState = 'error';
+			saveError = apiErrorText(failure);
+			retryLater();
 		}
 	}
 
@@ -1974,6 +2096,7 @@
 		const c = ctx;
 		ctx = null;
 		const el = editor;
+		const id = note?.id;
 		if (!c) return;
 		const sel = c.view
 			? (window.getSelection()?.toString() ?? '')
@@ -1983,7 +2106,7 @@
 		try {
 			if ((kind === 'copy' || kind === 'cut') && sel) {
 				await navigator.clipboard.writeText(sel);
-				if (kind === 'cut' && el)
+				if (kind === 'cut' && el && note?.id === id)
 					applyEdit({
 						text: draft.slice(0, caret().start) + draft.slice(caret().end),
 						start: caret().start,
@@ -1991,6 +2114,8 @@
 					});
 			} else if (kind === 'paste' && el) {
 				const text = await navigator.clipboard.readText();
+				// The browser may ask first: another note can be open by now.
+				if (note?.id !== id) return;
 				const at = caret().start;
 				applyEdit(
 					pasteEdit(draft, at, caret().end, text) ?? {
@@ -2034,22 +2159,25 @@
 	// ---- versions ----
 	async function openVersions() {
 		moreOpen = false;
-		if (!note) return;
+		const id = note?.id;
+		if (!id) return;
 		versions = { list: null, shown: null, error: '' };
 		try {
-			const list = await listVersions(note.id);
-			if (versions) versions = { ...versions, list };
+			const list = await listVersions(id);
+			if (versions && note?.id === id) versions = { ...versions, list };
 		} catch (err) {
-			if (versions) versions = { ...versions, error: apiErrorText(err) };
+			if (versions && note?.id === id) versions = { ...versions, error: apiErrorText(err) };
 		}
 	}
 	async function showVersion(v: Version) {
-		if (!note || !versions) return;
+		const id = note?.id;
+		if (!id || !versions) return;
 		try {
-			const full = await getVersion(note.id, v.rev);
-			if (versions) versions = { ...versions, shown: full };
+			const full = await getVersion(id, v.rev);
+			// "Wiederherstellen" writes it into the open note: only its own.
+			if (versions && note?.id === id) versions = { ...versions, shown: full };
 		} catch (err) {
-			if (versions) versions = { ...versions, error: apiErrorText(err) };
+			if (versions && note?.id === id) versions = { ...versions, error: apiErrorText(err) };
 		}
 	}
 	async function restoreVersion() {
@@ -2105,32 +2233,54 @@
 		await uploadFiles(files);
 	}
 	async function uploadFiles(files: File[]) {
-		if (!note || !files.length || note.readOnly) return;
+		if (!note || !files.length || note.readOnly || sealed) return;
+		// The note, its lock and its key of this moment: every file goes there,
+		// whatever is open by the time an upload is through.
+		const { id, locked } = note;
+		const key = noteKey;
+		const name = titleOf(note);
 		if (!editing) {
 			editing = true;
 			await tick();
 		}
 		busy = true;
 		notice = '';
+		const left = [...files];
+		const sent: Attachment[] = [];
+		// A link goes only into the text it was meant for (not once it was left or locked).
+		let linked = true;
 		try {
-			for (const file of files) {
+			while (left.length) {
+				const file = left[0];
 				const a =
-					note.locked && noteKey
+					locked && key
 						? await attachEncrypted(
-								note.id,
+								id,
 								file.name,
-								await encryptBytes(noteKey, note.id, await file.arrayBuffer()),
+								await encryptBytes(key, id, await file.arrayBuffer()),
 							)
-						: await attach(note.id, file);
-				note.attachments = [...note.attachments, a];
+						: await attach(id, file);
+				left.shift();
+				sent.push(a);
+				if (note?.id !== id || noteKey !== key) linked = false;
+				if (note?.id === id) {
+					// Read again meanwhile, the note may name some of them already.
+					const known = new Set(note.attachments.map((x) => x.id));
+					note.attachments = [...note.attachments, ...sent.filter((x) => !known.has(x.id))];
+				}
+				if (!linked) continue;
 				const image =
 					/^image\/(png|jpeg|gif|webp)$/.test(a.type) ||
 					(!!a.encrypted && /\.(png|jpe?g|gif|webp)$/i.test(a.name));
 				insertAt(`${image ? '!' : ''}[${a.name.replace(/[[\]]/g, '')}](att:${a.id})\n`);
 			}
-			await flush();
+			if (linked) await flush();
+			else notice = t('notes.attach.elsewhere', { note: name });
 		} catch (err) {
-			notice = apiErrorText(err);
+			notice =
+				apiErrorText(err) +
+				' ' +
+				t('notes.attach.missing', { note: name, files: left.map((f) => f.name).join(', ') });
 		} finally {
 			busy = false;
 		}
@@ -2138,11 +2288,12 @@
 
 	async function removeAttachment() {
 		const a = askDetach;
-		if (!a || !note) return;
+		const id = note?.id;
+		if (!a || !id) return;
 		busy = true;
 		try {
-			await detach(note.id, a.id);
-			note.attachments = note.attachments.filter((x) => x.id !== a.id);
+			await detach(id, a.id);
+			if (note?.id === id) note.attachments = note.attachments.filter((x) => x.id !== a.id);
 			askDetach = null;
 		} catch (err) {
 			notice = apiErrorText(err);
@@ -3234,6 +3385,7 @@
 												>{/if}
 											{#if !n.sharedBy && !n.readOnly}<button
 													role="menuitem"
+													disabled={busy}
 													onclick={() => {
 														moreOpen = false;
 														void lockCurrent();
@@ -3330,6 +3482,7 @@
 										{#if isLocked && noteKey}<button
 												type="button"
 												role="menuitem"
+												disabled={busy}
 												onclick={() => void removeLock()}
 												data-remove-lock
 												><Icon name="unlock" size={17} />{t('notes.lock.remove')}</button
@@ -4037,7 +4190,7 @@
 	/>
 {/if}
 
-<NavigationGuard dirty={dirty && !autosave} />
+<NavigationGuard dirty={unsaved} />
 <svelte:window onkeydown={closeMenus} />
 
 {#if passage && withAgent && !agentOpen && !isLocked && !note?.trashed && !ctx && !objectMenu && !formatSelection && !switcherOpen}

@@ -38,7 +38,9 @@ const row = (page, name) =>
   page.locator("table.scripts tbody tr:not(.output)").filter({ hasText: name });
 const settle = (dialog) =>
   dialog.evaluate((d) =>
-    Promise.all(d.getAnimations({ subtree: true }).map((a) => a.finished)),
+    Promise.allSettled(
+      d.getAnimations({ subtree: true }).map((a) => a.finished),
+    ),
   );
 const lastPut = (data) =>
   JSON.parse(

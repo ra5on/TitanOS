@@ -68,6 +68,9 @@ func files(t *testing.T, m *Manager) map[string]string {
 	found := map[string]string{}
 	entries, _ := os.ReadDir(m.dir)
 	for _, entry := range entries {
+		if entry.Name() == trialFile {
+			continue // means nothing to networkd
+		}
 		data, _ := os.ReadFile(filepath.Join(m.dir, entry.Name()))
 		found[entry.Name()] = string(data)
 	}

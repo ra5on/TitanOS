@@ -181,9 +181,11 @@
 		// 1.49: the book of the address (the module may still hold another).
 		bookShown = place.b || BOOK;
 		useBook(bookShown);
+		const of = bookShown;
 		try {
 			const [list, over] = await Promise.all([loadContacts(), loadOverview()]);
-			all = list ?? all;
+			// Late, after a switch: the list of the other book stays.
+			if (of === bookShown) all = list ?? all;
 			overview = over;
 			shown = { kind: 'ready' };
 		} catch (err) {
@@ -201,13 +203,16 @@
 
 	/** The list again (a 304 when nothing changed) and the side bar; false when it failed. */
 	async function refresh(): Promise<boolean> {
+		const of = bookShown;
 		try {
 			const [list, over] = await Promise.all([loadContacts(), loadOverview()]);
+			// The book was switched meanwhile: its own request brings its list.
+			if (of !== bookShown) return false;
 			if (list) all = list;
 			overview = over;
 			if (shown.kind !== 'ready') shown = { kind: 'ready' };
 		} catch (err) {
-			notice = failed(err);
+			if (of === bookShown) notice = failed(err);
 			return false;
 		}
 		if (answered) void search(answered);
@@ -295,7 +300,7 @@
 		}
 		const own = (searching = new AbortController());
 		try {
-			const found = await searchContacts(want, own.signal);
+			const found = await searchContacts(want, own.signal, bookShown);
 			if (own.signal.aborted) return;
 			hits = found.contacts;
 			sugHits = mail ? found.suggestions : [];
@@ -838,7 +843,14 @@
 		untrack(() => {
 			useBook(want);
 			all = [];
+			// Hits of the other book go; the text still in the field is searched here.
+			clearTimeout(wait);
+			searching?.abort();
+			answered = '';
+			hits = [];
+			sugHits = [];
 			void refresh();
+			if (query.trim()) void search(query);
 		});
 	});
 	const duplicates = $derived(dups === null ? (overview?.duplicates ?? 0) : dupShown.length);

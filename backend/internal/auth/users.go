@@ -38,6 +38,10 @@ type User struct {
 	// LocalAccessStamp binds consent to changes observed by this NAS when an
 	// imported account replaces a local one or a legacy peer reports a new version.
 	LocalAccessStamp string `json:"localAccessStamp,omitempty"`
+	// LocalSince is set when an account of the cluster replaced one of the
+	// same name that only this NAS had (joining): the creation time of the
+	// replaced account, to which the data on this NAS stays bound. See Since.
+	LocalSince time.Time `json:"localSince,omitzero"`
 	// UID is the number of the Linux user with the same name. The system is
 	// rebuilt on every boot, so the number has to be kept here for files to
 	// keep their owner.
@@ -69,6 +73,17 @@ type User struct {
 	Disabled   bool      `json:"disabled,omitempty"`
 	DisabledAt time.Time `json:"disabledAt,omitzero"`
 	DisabledBy string    `json:"disabledBy,omitempty"`
+}
+
+// Since is the creation time the data of the account on this NAS is bound to
+// (calendars, notes, mail, Kyce, rights): Created, or that of the local
+// account it took over when this NAS joined a cluster. Whatever proves who
+// somebody is (sessions, tokens, device passwords) goes by Created instead.
+func (u User) Since() time.Time {
+	if !u.LocalSince.IsZero() {
+		return u.LocalSince
+	}
+	return u.Created
 }
 
 // TwoFactor reports whether the account logs in with a second factor.

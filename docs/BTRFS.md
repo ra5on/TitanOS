@@ -95,12 +95,169 @@ nach drei Minuten degradiert ein. Unter **Platte hinzufügen** eine mindestens
 ausreichend große Ersatzplatte auswählen und das Löschen bestätigen. TitanOS
 verwendet `btrfs replace`, damit die Kopien erhalten bleiben. Die bisherige,
 entfernte Platte nicht gleichzeitig wieder anschließen. Hot-Spares gibt es bei
-Btrfs nicht. Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
+Btrfs nicht.
+
+**Kopien danach:** Solange zu wenige Platten für das Profil da sind, legt Btrfs
+neue Blockgruppen ohne zweite Kopie an (`single`). `btrfs replace` lässt sie so
+und legt selbst noch welche an, darunter die System-Blockgruppe, ohne die sich
+das Dateisystem nicht mehr lesen lässt. Nach dem Ersetzen vergleicht titand
+deshalb die Profile (`btrfs filesystem df`) mit dem des Volumes und startet,
+wenn Blockgruppen mit weniger Kopien da sind, eine Balance mit
+`-dconvert=<profil>,soft -mconvert=<profil>,soft`. Das gilt auch, wenn titand
+inzwischen neu gestartet wurde oder die alte Platte nach einem Neustart einfach
+wieder da ist. Während der Balance steht das Volume auf „Umbau“. Bleiben danach
+Blockgruppen ohne alle Kopien übrig (meist fehlt freier Platz), ist es
+„Eingeschränkt“ (`degraded` mit `unmirrored`), es gibt die Meldung
+`volume_unmirrored`, und titand versucht es nach 24 Stunden erneut; „Kopien
+jetzt anlegen“ startet die Balance sofort.
+
+**Die alte Platte kommt zurück:** Ist das Volume noch ohne sie eingebunden, benutzt
+der Kernel sie nicht, auch wenn `btrfs filesystem show` sie wieder nennt; das
+Volume bleibt „Eingeschränkt“ (`writeable` unter `/sys/fs/btrfs/<uuid>/devinfo`),
+und eine Balance ist erst nach dem nächsten Einbinden möglich, also nach einem
+Neustart des NAS. Danach trägt die Platte noch ihren alten Stand. Btrfs erkennt
+veraltete Blöcke an Prüfsummen und Generation und erneuert sie beim Lesen; erst
+eine **Prüfung (Scrub)** erneuert alle. TitanOS startet sie einmal von selbst,
+nach der Balance oder gleich, wenn keine nötig ist (bei drei Platten mit RAID 1
+fehlen keine Kopien, veraltet sind sie trotzdem). Bis sie ganz durchgelaufen ist,
+steht das Volume auf „Prüfung“ oder „Eingeschränkt“ (`outdated`), nie auf „OK“;
+es gibt die Meldungen `volume_outdated` und danach `volume_renewed` (oder
+`volume_renew_errors`, wenn Fehler blieben). So lange lässt sich keine Platte
+herausnehmen: Das Umkopieren könnte von VM-Platten die alte Kopie nehmen. Wird sie
+abgebrochen, beginnt sie nach 24 Stunden oder einem Neustart von vorn.
+
+Ob eine Platte etwas verpasst hat, liest titand vor dem Einbinden an der
+Generation im Superblock jeder Platte ab (`btrfs inspect-internal dump-super`):
+Jeder Commit schreibt sie auf alle benutzten Platten. Ein normaler Neustart und
+eine Platte, die nur fehlte, solange das Volume nicht eingebunden war, lösen
+deshalb keine Prüfung aus. Der Vermerk steht in `/config`, damit ihn ein Neustart
+mitten in der Prüfung nicht verliert; er entfällt auch, wenn die Platte durch eine
+neue ersetzt wird. Platten, die schon unter einer Version vor 2.07 zurückkamen
+und seither eingebunden waren, erkennt titand nicht mehr: dort die Prüfung einmal
+von Hand starten.
+
+Dateien ohne Prüfsummen (NOCOW, also **VM-Platten** unter `vms/`) kann Btrfs nicht
+unterscheiden: Lesezugriffe liefern dann je nach Prozess den alten oder den neuen
+Inhalt, auch nach Prüfung und Balance. Mit VMs auf dem Volume die alte Platte
+deshalb nicht wieder anschließen, sondern gelöscht als Ersatzplatte hinzufügen.
+Ist sie schon wieder in Benutzung: VMs ausschalten, NAS herunterfahren, genau diese
+Platte abziehen (Modell und Seriennummer stehen am Volume unter Speicher), starten und eine
+leere Platte hinzufügen. Zieht man die andere ab, bleibt nur der alte Stand der
+VM-Platten. „Platte tauschen“ ist dafür nicht der Weg.
+
+**Vermerk zu den VMs** (`returned` in `volumes.json`, `storage/btrfs_returned.go`):
+Welche Platte zurückkam (Geräte-ID, Modell, Seriennummer, Zeit, PARTUUID), bleibt
+auch nach der Prüfung gespeichert und steht am Volume. Er endet,
+
+- wenn die Platte neu aufgebaut ist: Das Volume ist vollständig, nichts läuft
+  mehr, und unter ihrer Geräte-ID steht eine andere Partition. Ein nur begonnenes
+  oder gescheitertes Ersetzen zählt nicht. War inzwischen noch eine andere Platte
+  zurückgekehrt oder ersetzt worden, können alte Kopien weitergegeben sein; dann
+  endet er nur von Hand. Meldung `volume_returned_rebuilt`.
+- wenn ein Administrator „VMs geprüft oder wiederhergestellt“ bestätigt (nur in
+  der Weboberfläche, `POST …/volumes/{name}/returned` mit den gezeigten Platten;
+  kam inzwischen eine weitere zurück, wird abgelehnt). Die Platte bleibt danach
+  als früher zurückgekehrt gespeichert, denn alte Kopien können noch darauf
+  liegen: Kommt später eine andere zurück, sagt das eine eigene Meldung
+  (`volume_outdated_again`), und beide stehen am Volume.
+
+Solange er offen ist, lassen sich keine Platte herausnehmen und kein anderes
+Profil wählen (`outdated_copies`): Beides kopiert Daten von einer beliebigen
+Platte. Der Vermerk steht nur in `/config`: Nach dem Einspielen einer älteren
+Konfigurationssicherung oder dem Übernehmen des Volumes auf einem anderen NAS ist
+er weg.
+
+**VMs starten solange nicht von selbst** (`vm/olddisks.go`, seit 2.07): Liegt eine
+Platte, die Firmware-Einstellungen oder ein direkt benutztes Abbild einer VM auf
+so einem Volume, lehnt `vm.Start` mit `vm_old_disks` ab, solange nicht eine Person
+die Warnung auf der VM-Seite bestätigt hat (`acceptOldDisks`, zählt nur aus einer
+Sitzung im Browser, nicht von Tokens, Assistent oder Home Assistant). Weil die
+Ablehnung der Normalfall ist, gilt sie für jeden selbsttätigen Weg: Autostart und
+Startreihenfolge nach dem Hochfahren, Zeitplan, Entsperren eines Volumes,
+abgebrochenes Herunterfahren, Wiederanlauf nach einer App-Sicherung. Der Vermerk
+entsteht vor dem Einbinden, also bevor ein Autostart das Volume sieht. Außerdem:
+
+- Eine Meldung (`vm_old_disks`) nennt alle VMs, die deshalb aus blieben. Nach dem
+  Abschließen startet nichts nachträglich, der Autostart gilt ab dem nächsten Start.
+- Geplante Snapshots pausieren: Sie enthielten womöglich alte Daten und würden gute
+  ältere verdrängen. Snapshots mit RAM wiederherstellen fragt wie ein Start nach.
+- Was eine abgebrochene Sicherung in einem Overlay hinterließ, wird erst mit dem
+  bestätigten Start in das Abbild übernommen.
+- Eine App-Sicherung, die eine laufende VM anhalten und wieder starten müsste,
+  beginnt nicht und nennt den Grund; die VM läuft weiter.
+
+Nicht gesperrt sind **LXC und Docker**: TitanOS legt ihre Daten mit Prüfsummen an
+(`chattr +C` gibt es nur für VM-Ordner), Btrfs erkennt alte Blöcke dort selbst und
+nimmt die richtige Kopie. Ausnahme ist Software in einem Container, die sich selbst
+Dateien ohne Prüfsummen anlegt (etwa QEMU-Abbilder in Docker oder das Journal von
+systemd in LXC); das erkennt TitanOS nicht. iSCSI bietet TitanOS nicht an.
+
+Das Abziehen und Ersetzen hilft nur eingeschränkt (am 22.12.2026 in einer Wegwerf-VM mit NOCOW-Dateien
+durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
+
+- Liefen seit der Rückkehr keine VMs, ist danach jede Kopie richtig. Neue
+  Schreibzugriffe gehen auf beide Kopien, die andere Platte hat also immer den
+  neuesten Stand.
+- Liefen VMs, kann Schaden bleiben: Wer weniger als einen ganzen 4-KiB-Block
+  schreibt, liest den Rest vorher, womöglich aus der alten Kopie, und schreibt
+  das Gemisch auf **beide** Platten. Ebenso rechnet ein Gast mit alten Daten
+  weiter. Kein Umbau macht das rückgängig: VM prüfen oder aus einem Backup
+  wiederherstellen (ein vollständig neu geschriebenes Abbild ist auf beiden
+  Kopien richtig).
+- Kam vorher schon eine **andere** Platte zurück und wurde nur geprüft, halten
+  beide Platten je einen Teil des neuesten Stands. Dann keine abziehen, sondern
+  die VMs aus einem Backup wiederherstellen.
+- Das Ersetzen braucht auf den übrigen Platten Platz für neue Blockgruppen. Sind
+  sie fast ganz zugeteilt (`btrfs filesystem show`, `used`), bricht es mit
+  „no space“ ab, das Volume bleibt „Eingeschränkt“; die Daten bleiben erhalten.
+  titand nennt den Grund, sofort im Dialog (`replace_no_space`) oder später als
+  Meldung (`volume_replace_no_space`, sonst `volume_replace_failed`); dafür läuft
+  `btrfs replace start` mit `-B` im Hintergrund, denn der Status sagt nur
+  „canceled“. Setzt der Kernel einen Ersatz nach einem Neustart selbst fort und
+  der scheitert, steht der Grund nur im Kernelprotokoll. Gelöschter Platz zählt
+  erst wieder als nicht zugeteilt, wenn Btrfs ganze leere Blöcke zurückgibt (in
+  der Wegwerf-VM waren 3 Sekunden zu kurz, 45 genug). Nach einem Neustart steht ein
+  gescheiterter Ersatz auf „suspended“ und Btrfs lehnt jeden neuen ab; titand
+  bricht ihn deshalb vorher mit `btrfs replace cancel` ab.
+
+**Nach Ersatz und Umbau** (`announceMembers`, seit 2.07): Der Kernel schreibt die
+Btrfs-Kennung der neuen Platte erst, nachdem udev sie angesehen hat, und meldet
+das nicht. `lsblk` zeigte sie deshalb bis zum nächsten Neustart ohne Dateisystem:
+Das Volume blieb „eingeschränkt“, und die Platte galt nicht als sein Mitglied.
+titand stößt udev jetzt für die Platten des Volumes an, sobald Ersatz oder
+Balance beendet sind (nachgestellt und geprüft in einer VM, Kernel 6.12).
+
+**Unterbrochener Ersatz** (`storage/btrfs_target.go`): Bis zum Ende trägt die neue
+Platte die ID 0. War sie nach einem Abbruch immer dabei, macht der Kernel nach dem
+Neustart richtig weiter. Fehlte sie einen Start lang, während auf das Volume
+geschrieben wurde, macht er trotzdem an der alten Stelle weiter: Das vorher
+Kopierte bleibt veraltet, bei VM-Platten für immer und ohne Fehlermeldung (am
+22.12.2026 in einer Wegwerf-VM mit Kernel 6.14 belegt). titand vergleicht deshalb
+vor dem Einbinden die Generationen, leert ein veraltetes Ziel und beginnt den
+Aufbau von vorn. Geleert wird nur, wenn der Superblock die UUID des Volumes, die
+ID 0 und eine ältere Generation nennt und die übrigen Platten allein, nur lesend
+und ohne Änderung, einbindbar sind, genau ein Gerät vermissen und einen nicht
+beendeten Ersatz melden. Ist etwas davon unklar, wird nichts gelöscht, das Volume
+bleibt aus und die Meldung `volume_target_unclear` rät, die neue Platte
+herauszunehmen. Bricht der Start genau nach dem Leeren ab, bleibt das Volume
+eingeschränkt, bis die neue Platte noch einmal hinzugefügt wird.
+
+Damit die Generationen etwas sagen, macht titand nach jedem eingeschränkten
+Einbinden sofort einen Commit (`commitDegraded`). Das Einbinden selbst schreibt
+keinen, und VM-Platten werden an Ort und Stelle überschrieben: Nach einem Absturz
+vor dem ersten Commit sähe die fehlende Platte sonst aktuell aus (ebenfalls in der
+Wegwerf-VM belegt). Offen bleibt der Fall, dass eine Platte im Betrieb ausfällt und
+das NAS vor dem nächsten Commit (höchstens etwa 30 Sekunden) abstürzt.
+
+Zum vollständigen Löschen müssen alle Mitglieder erreichbar sein.
 Ein fehlendes Mitglied wird dabei nicht stillschweigend vergessen.
 
 Der Test `scripts/smoke-storage.py` prüft diesen Ablauf in QEMU einschließlich
-Neustarts, Plattenausfall und Ersatz. Echte Platten, Stromausfälle und defekte
-Sektoren sind damit noch nicht geprüft.
+Neustarts, Plattenausfall, Ersatz und der Kopien danach. Ersatz, Rückkehr der
+alten Platte, die Balance und die Prüfung danach sind außerdem am 22.12.2026 in einer Wegwerf-VM mit
+dem Code von titand geprüft (Kernel 6.14, btrfs-progs 6.6.3, RAID 1 aus zwei
+Platten; `TestBtrfsMirrorsAgainOnRealBtrfs`). Echte Platten, Stromausfälle und
+defekte Sektoren sind damit noch nicht geprüft.
 
 ## Erweiterte Abläufe ab 0.16.0
 

@@ -10,6 +10,7 @@ import { mail } from '#lib/tmail/store.svelte.ts';
 import type { MailAccount } from '#lib/tmail/types.ts';
 import { page } from '$app/state';
 import { reply } from './fetch.ts';
+import { forgetGuards, gotoCalls, tryNavigate } from './stubs/app-navigation.ts';
 
 i18n.locale = 'de';
 
@@ -29,18 +30,25 @@ const account: MailAccount = {
 
 type Call = { method: string; url: URL; body: unknown };
 let calls: Call[] = [];
-let sendAnswer: () => Response = () => reply(204);
+let sendAnswer: () => Response | Promise<Response> = () => reply(204);
+/** Stands before the answer of POST …/draft: a wait, or an error instead of it. */
+let beforeDraft: () => Promise<Response | void> = async () => {};
 let drafts = 0;
+/** What GET /message answers differently from the usual mail. */
+let message: Record<string, unknown> = {};
 const names = new Map<string, string>();
 
 beforeEach(() => {
 	calls = [];
 	drafts = 0;
+	message = {};
 	page.url = new URL('http://nas.test/mail/compose');
 	sendAnswer = () => reply(204);
+	beforeDraft = async () => {};
 	mail.accounts = [account];
 	mail.folders = {
 		a1: [{ path: 'Drafts', name: 'Drafts', role: 'drafts', unread: 0, total: 0 }],
+		b2: [{ path: 'Entwürfe', name: 'Entwürfe', role: 'drafts', unread: 0, total: 0 }],
 	};
 	vi.stubGlobal(
 		'fetch',
@@ -80,8 +88,9 @@ beforeEach(() => {
 					cid: '',
 				}));
 				for (const f of fresh) names.set(f.part, f.name);
-				return Promise.resolve(
-					reply(200, { uid: 41 + drafts++, attachments: [...kept, ...fresh] }),
+				const uid = 41 + drafts++;
+				return beforeDraft().then(
+					(refused) => refused ?? reply(200, { uid, attachments: [...kept, ...fresh] }),
 				);
 			}
 			if (u.pathname.endsWith('/message'))
@@ -104,6 +113,7 @@ beforeEach(() => {
 						externalImages: false,
 						attachments: [],
 						truncated: false,
+						...message,
 					}),
 				);
 			if (u.pathname.endsWith('/send')) return Promise.resolve(sendAnswer());
@@ -114,9 +124,21 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
+	forgetGuards();
 	mail.accounts = null;
 	mail.folders = {};
 });
+
+const metas = (what: 'draft' | 'send') =>
+	calls
+		.filter((c) => c.url.pathname.endsWith('/' + what))
+		.map((c) => JSON.parse((c.body as FormData).get('meta') as string));
+/** An answer that waits until the test lets it go. */
+function gate<T>() {
+	let open!: (value: T) => void;
+	const wait = new Promise<T>((r) => (open = r));
+	return { wait, open };
+}
 
 test('suggestions come from the address book and are picked with the keyboard', async () => {
 	const onchange = vi.fn();
@@ -181,6 +203,22 @@ test('sending without a recipient says so; a refused send shows the server answe
 	expect(screen.getByRole('alert').textContent).toContain('nicht angenommen');
 });
 
+test('a send without an answer says that the e-mail may be out, and keeps the text', async () => {
+	sendAnswer = () =>
+		reply(502, { error: { code: 'mail_send_unconfirmed', message: 'may have been sent' } });
+	render(Compose);
+	const subject = (await screen.findByLabelText('Betreff')) as HTMLInputElement;
+	await fireEvent.input(subject, { target: { value: 'Angebot' } });
+	await fireEvent.input(screen.getByLabelText('An:'), { target: { value: 'ben@example.org,' } });
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	const alert = await screen.findByRole('alert');
+	expect(alert.textContent).toContain('Unklar, ob die E-Mail verschickt wurde');
+	expect(alert.textContent).toContain('bevor du sie noch einmal sendest');
+	expect(alert.textContent).not.toContain('nicht angenommen');
+	expect(subject.value).toBe('Angebot');
+	expect(calls.filter((c) => c.url.pathname.endsWith('/send')).length).toBe(1);
+});
+
 test('throwing away a draft asks first, with Abbrechen first', async () => {
 	render(Compose);
 	const subject = await screen.findByLabelText('Betreff');
@@ -233,4 +271,204 @@ test('a reply names the mail it answers (answers), with references and quote', a
 		answers: { folder: 'INBOX', uid: 7 },
 	});
 	expect(meta.text).toContain('> Kommst du?');
+});
+
+test.each([
+	['reply', /^\n\nAm .+ schrieb Anna:\n> Kommst du\?\n> \n> Gruß\n$/],
+	['forward', /Weitergeleitete Nachricht[^]+\n\nKommst du\?\n\nGruß\n$/],
+])('%s of a mail that is only HTML takes its text along', async (mode, want) => {
+	message = { text: '', html: '<p>Kommst du?</p><p>Gruß</p>', textFromHtml: 'Kommst du?\n\nGruß' };
+	page.url = new URL(`http://nas.test/mail/compose?a=a1&mode=${mode}&f=INBOX&uid=7`);
+	render(Compose);
+	const text = (await screen.findByLabelText('Text der E-Mail')) as HTMLTextAreaElement;
+	expect(text.value).toMatch(want);
+});
+
+test('leaving the page saves the draft first, also what was typed while a save ran', async () => {
+	render(Compose);
+	const text = (await screen.findByLabelText('Text der E-Mail')) as HTMLTextAreaElement;
+	await fireEvent.input(text, { target: { value: 'eins' } });
+	const first = gate<void>();
+	beforeDraft = () => first.wait;
+	expect(tryNavigate('/mail')).toBe(true);
+	await waitFor(() => expect(metas('draft').length).toBe(1));
+	await fireEvent.input(text, { target: { value: 'eins zwei' } });
+	// A second tap on the arrow starts nothing of its own.
+	expect(tryNavigate('/mail')).toBe(true);
+	expect(gotoCalls).toEqual([]);
+	beforeDraft = async () => {};
+	first.open();
+	await waitFor(() => expect(gotoCalls).toEqual(['/mail']));
+	expect(metas('draft').map((m) => m.text)).toEqual(['eins', 'eins zwei']);
+});
+
+test('a draft that cannot be saved keeps the page and asks', async () => {
+	render(Compose);
+	const text = (await screen.findByLabelText('Text der E-Mail')) as HTMLTextAreaElement;
+	await fireEvent.input(text, { target: { value: 'wichtig' } });
+	beforeDraft = async () => reply(502, { error: { code: 'mail_unreachable', message: 'x' } });
+	expect(tryNavigate('/mail')).toBe(true);
+	let dialog = await screen.findByRole('dialog', { name: 'Seite verlassen?' });
+	expect(dialog.textContent).toContain('Keine Verbindung zum Mailserver');
+	expect(gotoCalls).toEqual([]);
+	await fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+	expect(screen.queryByRole('dialog')).toBeNull();
+	expect(text.value).toBe('wichtig');
+
+	expect(tryNavigate('/mail/settings')).toBe(true);
+	dialog = await screen.findByRole('dialog', { name: 'Seite verlassen?' });
+	await fireEvent.click(screen.getByRole('button', { name: 'Trotzdem verlassen' }));
+	expect(gotoCalls).toEqual(['/mail/settings']);
+	expect(tryNavigate('/mail/settings')).toBe(false);
+});
+
+test('without a mailbox nothing is saved, so leaving asks too', async () => {
+	mail.accounts = [];
+	render(Compose);
+	const text = await screen.findByLabelText('Text der E-Mail');
+	await fireEvent.input(text, { target: { value: 'wichtig' } });
+	expect(tryNavigate('/mail')).toBe(true);
+	await screen.findByRole('dialog', { name: 'Seite verlassen?' });
+	expect(gotoCalls).toEqual([]);
+});
+
+test('leaving while the e-mail is being sent waits for the answer', async () => {
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('An:'), {
+		target: { value: 'ben@example.org,' },
+	});
+	const sent = gate<Response>();
+	sendAnswer = () => sent.wait;
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	await waitFor(() => expect(metas('send').length).toBe(1));
+	expect(tryNavigate('/mail')).toBe(true);
+	sent.open(reply(502, { error: { code: 'mail_send_failed', message: '550 no' } }));
+	expect((await screen.findByRole('alert')).textContent).toContain('550 no');
+	// No draft was made beside the e-mail under way, and the page is still there.
+	expect(metas('draft')).toEqual([]);
+	expect(gotoCalls).toEqual([]);
+});
+
+/** A second mailbox; "Von" changes to it. */
+const other: MailAccount = { ...account, id: 'b2', name: 'Arbeit', email: 'me@work.example' };
+async function writeFrom(id: string) {
+	await fireEvent.change(screen.getByLabelText('Von'), { target: { value: id } });
+}
+const boxes = (what: 'draft' | 'send') =>
+	calls
+		.filter((c) => c.url.pathname.endsWith('/' + what))
+		.map((c) => c.url.pathname.split('/').at(-2));
+
+test('a changed sender takes the draft along by its own mailbox', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	mail.accounts = [account, other];
+	const { container } = render(Compose);
+	const subject = await screen.findByLabelText('Betreff');
+	const input = container.querySelector('input[type=file]') as HTMLInputElement;
+	const file = new File(['abc'], 'plan.txt', { type: 'text/plain' });
+	Object.defineProperty(input, 'files', { value: [file], configurable: true });
+	await fireEvent.change(input);
+	await vi.advanceTimersByTimeAsync(31_000);
+	await writeFrom('b2');
+	await vi.advanceTimersByTimeAsync(31_000);
+	await fireEvent.input(subject, { target: { value: 'Plan' } });
+	await vi.advanceTimersByTimeAsync(31_000);
+	expect(boxes('draft')).toEqual(['a1', 'b2', 'b2']);
+	const [, moved, next] = metas('draft');
+	// The UID of a1 never stands for a draft of b2.
+	expect(moved).toMatchObject({ draftUid: 0, oldDraft: { account: 'a1', uid: 41 } });
+	expect(moved.attachFrom).toEqual({ parts: ['10'] });
+	expect(next.draftUid).toBe(42);
+	expect(next.oldDraft).toBeUndefined();
+});
+
+test('a save still running for the old sender changes nothing for the new one', async () => {
+	mail.accounts = [account, other];
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('An:'), {
+		target: { value: 'ben@example.org,' },
+	});
+	const first = gate<void>();
+	beforeDraft = () => first.wait;
+	tryNavigate('/mail'); // saves now
+	await waitFor(() => expect(boxes('draft')).toEqual(['a1']));
+	beforeDraft = async () => reply(502, { error: { code: 'mail_unreachable', message: 'x' } });
+	await writeFrom('b2');
+	first.open();
+	// The draft of a1 came in after the change: it is still the one of a1.
+	await screen.findByRole('dialog', { name: 'Seite verlassen?' });
+	expect(metas('draft')[1]).toMatchObject({ draftUid: 0, oldDraft: { account: 'a1', uid: 41 } });
+	await fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	await waitFor(() => expect(boxes('send')).toEqual(['b2']));
+	expect(metas('send')[0]).toMatchObject({ draftUid: 0, oldDraft: { account: 'a1', uid: 41 } });
+});
+
+test.each([
+	['reply', 'answers'],
+	['forward', 'forwards'],
+])('a %s from another mailbox names the one its mail lies in', async (mode, field) => {
+	mail.accounts = [account, other];
+	message = {
+		attachments: [
+			{ part: '2', name: 'plan.txt', type: 'text/plain', size: 3, inline: false, cid: '' },
+		],
+	};
+	page.url = new URL(`http://nas.test/mail/compose?a=a1&mode=${mode}&f=INBOX&uid=7`);
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('An:'), {
+		target: { value: 'ben@example.org,' },
+	});
+	await writeFrom('b2');
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	await waitFor(() => expect(boxes('send')).toEqual(['b2']));
+	const [meta] = metas('send');
+	expect(meta[field]).toEqual({ account: 'a1', folder: 'INBOX', uid: 7 });
+	if (mode === 'forward')
+		expect(meta.attachFrom).toEqual({ account: 'a1', folder: 'INBOX', uid: 7, parts: ['2'] });
+});
+
+test('sending waits for a draft being saved and takes that one', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('An:'), {
+		target: { value: 'ben@example.org,' },
+	});
+	const first = gate<void>();
+	beforeDraft = () => first.wait;
+	await vi.advanceTimersByTimeAsync(31_000);
+	expect(boxes('draft')).toEqual(['a1']);
+	const sent = gate<Response>();
+	sendAnswer = () => sent.wait;
+	await fireEvent.input(screen.getByLabelText('Betreff'), { target: { value: 'Plan' } });
+	await fireEvent.click(screen.getByRole('button', { name: /Senden/ }));
+	expect(boxes('send')).toEqual([]);
+	first.open();
+	await waitFor(() => expect(boxes('send')).toEqual(['a1']));
+	expect(metas('send')[0]).toMatchObject({ draftUid: 41, subject: 'Plan' });
+	// No draft beside the e-mail under way.
+	await vi.advanceTimersByTimeAsync(61_000);
+	expect(boxes('draft')).toEqual(['a1']);
+	sent.open(reply(204));
+	await waitFor(() => expect(gotoCalls).toEqual(['/mail']));
+});
+
+test('throwing away removes the draft where it lies, also one still being saved', async () => {
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	mail.accounts = [account, other];
+	render(Compose);
+	await fireEvent.input(await screen.findByLabelText('Betreff'), { target: { value: 'Etwas' } });
+	const first = gate<void>();
+	beforeDraft = () => first.wait;
+	await vi.advanceTimersByTimeAsync(31_000);
+	await writeFrom('b2');
+	await fireEvent.click(screen.getByRole('button', { name: /Verwerfen/ }));
+	const dialog = await screen.findByRole('dialog', { name: 'E-Mail verwerfen?' });
+	await fireEvent.click(dialog.querySelector('.btn-danger')!);
+	first.open();
+	await waitFor(() => expect(gotoCalls).toEqual(['/mail']));
+	const removed = calls.filter((c) => c.url.pathname.endsWith('/delete'));
+	expect(
+		removed.map((c) => [c.url.pathname.split('/').at(-2), JSON.parse(c.body as string)]),
+	).toEqual([['a1', { folder: 'Drafts', uids: [41] }]]);
 });

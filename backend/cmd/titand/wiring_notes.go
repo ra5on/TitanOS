@@ -15,7 +15,7 @@ func (w *titand) wireNotes() error {
 		Choose: w.webApps.Volume, MountRoot: "/mnt", Dev: w.opts.dev}
 	w.notes = &notes.Store{Open: w.notesApp.Open, Account: func(name string) (time.Time, bool) {
 		u, ok := w.users.Get(name)
-		return u.Created, ok
+		return u.Since(), ok
 	}}
 	return nil
 }

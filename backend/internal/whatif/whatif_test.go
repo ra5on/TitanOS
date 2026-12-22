@@ -335,3 +335,46 @@ func TestUsable(t *testing.T) {
 		t.Errorf("btrfs single: %d", got)
 	}
 }
+
+// All disks are there, but not every copy: written while a disk was missing,
+// or a disk that is back and not in use yet. No disk may fail now.
+func TestMissingCopiesAreNoRedundancy(t *testing.T) {
+	for _, c := range []struct {
+		name, level string
+		n           int
+		change      func(*Volume)
+	}{
+		{"raid1 unmirrored", "raid1", 2, func(v *Volume) { v.State, v.Unmirrored = "degraded", true }},
+		{"raid1c3 unmirrored", "raid1c3", 3, func(v *Volume) { v.State, v.Unmirrored = "degraded", true }},
+		{"unmirrored during the balance", "raid1c3", 3, func(v *Volume) { v.State, v.Unmirrored = "reshaping", true }},
+		{"disk back but not in use", "raid1", 2, func(v *Volume) { v.State = "degraded" }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := nas(c.level, "btrfs", c.n)
+			c.change(&m.Volumes[0])
+			r, err := Run(m, Scenario{Kind: KindDisk, Disk: "sda"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Outcome != OutcomePossiblyLost || r.DataAtRiskBytes == 0 {
+				t.Errorf("outcome %s, at risk %d", r.Outcome, r.DataAtRiskBytes)
+			}
+			if r.Risk == nil || r.Risk.Level != RiskHigh {
+				t.Errorf("risk %+v", r.Risk)
+			}
+			if slices.ContainsFunc(r.Advice, func(a Advice) bool { return a.Code == AdviceMirror }) {
+				t.Error("a mirror told to become a mirror")
+			}
+			if text := Summary(r); strings.Contains(text, "RAID 10") || strings.Contains(text, "mirror pair") {
+				t.Error(text)
+			}
+			r, err = Run(m, Scenario{Kind: KindLevel, Volume: "Data", Level: "raid1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Compare.From.Tolerates != 0 {
+				t.Errorf("tolerates %d", r.Compare.From.Tolerates)
+			}
+		})
+	}
+}

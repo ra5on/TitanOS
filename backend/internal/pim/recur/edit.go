@@ -36,6 +36,9 @@ type EditOptions struct {
 	NewUID string
 	// ProdID is written when the file has none.
 	ProdID string
+	// KeepEnd: the person saw the rule with its last day, so that day stays
+	// where DTSTART moves; without it the end goes along.
+	KeepEnd bool
 }
 
 // EditResult is the outcome of Update or Delete.
@@ -316,8 +319,18 @@ func (e *editor) following(rid tz.Value, change Change) error {
 	e.filterDates(n, ical.PropExceptionDates, notBefore)
 	e.filterDates(n, ical.PropRecurrenceDates, notBefore)
 	startBefore, durBefore := timing(n)
+	ruleBefore := ruleText(n)
 	if err := change(n); err != nil {
 		return err
+	}
+	if sp := n.Props.Get(ical.PropDateTimeStart); sp != nil {
+		moved, err := e.f.tz.Parse(sp)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		if moved.IsDate() == rid.IsDate() {
+			e.shiftUntil(n, ruleBefore, rid, moved)
+		}
 	}
 	e.fixUntil(n)
 	n.Props.Del(ical.PropSequence)
@@ -423,11 +436,7 @@ func (e *editor) all(change Change) error {
 		if shift != nil {
 			e.mapDates(c, ical.PropExceptionDates, shift)
 			e.mapDates(c, ical.PropRecurrenceDates, shift)
-			if r := ruleOf(c); r != nil && r.Until != nil && !r.Until.IsDate() {
-				u := shift(*r.Until)
-				r.Until = &u
-				setRule(c, r)
-			}
+			e.shiftUntil(c, ruleText(m.Component), old, newStart)
 			for _, o := range overrides {
 				oc := cloneComponent(o.Component)
 				p := oc.Props.Get(ical.PropRecurrenceID)
@@ -486,6 +495,45 @@ func (e *editor) shifter(old, moved tz.Value) func(tz.Value) tz.Value {
 		}
 		return valueLike(at, v, local)
 	}
+}
+
+// shiftUntil moves the UNTIL of c along with its DTSTART (from old to
+// moved). A rule written by the change (not before any more) names its end
+// already, and dates stay.
+func (e *editor) shiftUntil(c *ical.Component, before string, old, moved tz.Value) {
+	shift := e.shifter(old, moved)
+	r := ruleOf(c)
+	if shift == nil || r == nil || r.Until == nil || r.Until.IsDate() || ruleText(c) != before {
+		return
+	}
+	u := e.moveUntil(*r.Until, old, moved, shift)
+	r.Until = &u
+	setRule(c, r)
+}
+
+// moveUntil moves UNTIL along with DTSTART (shift, from old to moved) so
+// that the same occurrences stay. One at the end of a day means that day
+// (Simple.Rule and iOS write it so): it moves by the days DTSTART moved and
+// stays at the end of the day, also where the shift alone would reach the
+// day after – the page would show that one.
+func (e *editor) moveUntil(u, old, moved tz.Value, shift func(tz.Value) tz.Value) tz.Value {
+	local := e.opt.Local
+	from, to := old.InZone(local), moved.InZone(local)
+	date := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC) }
+	at := untilIn(u, from, false, local)
+	day := date(at)
+	if !e.opt.KeepEnd {
+		day = day.Add(date(to).Sub(date(from)))
+	}
+	next := shift(u)
+	if e.opt.KeepEnd || (at.Hour() == 23 && at.Minute() == 59) || date(untilIn(next, to, false, local)).After(day) {
+		like := tz.Value{Kind: tz.KindUTC}
+		if moved.Kind == tz.KindFloating {
+			like.Kind = tz.KindFloating
+		}
+		return valueLike(time.Date(day.Year(), day.Month(), day.Day(), 23, 59, 59, 0, to.Location()), like, local)
+	}
+	return next
 }
 
 // fixUntil puts UNTIL into the form the (possibly changed) DTSTART needs.
@@ -624,6 +672,14 @@ func ruleOf(c *ical.Component) *Rule {
 		return nil
 	}
 	return r
+}
+
+// ruleText is the RRULE as written, "" without one.
+func ruleText(c *ical.Component) string {
+	if p := c.Props.Get(ical.PropRecurrenceRule); p != nil {
+		return p.Value
+	}
+	return ""
 }
 
 func setRule(c *ical.Component, r *Rule) {

@@ -9,9 +9,11 @@
 	import { apiErrorText, t } from '#lib/i18n/index.svelte.ts';
 	import { stateTone } from './labels.ts';
 	import { api } from '#lib/api.ts';
+	import { degradedCause, oldVms } from '#lib/disk-swap.ts';
 	import { canShrink, takesDisk } from './btrfs.ts';
 	import CachePanel from './CachePanel.svelte';
 	import SyncSpeedPanel from './SyncSpeedPanel.svelte';
+	import ReturnedDisks from './ReturnedDisks.svelte';
 	import VolumeSleep from './VolumeSleep.svelte';
 	import EncryptionPanel from './EncryptionPanel.svelte';
 	import { isLocked, lockedBlocks } from './crypt.ts';
@@ -26,6 +28,8 @@
 		ondelete: () => void;
 		onremove: (disk: string) => void;
 		onprofile: () => void;
+		/** Makes the copies a Btrfs volume lacks (volume.unmirrored). */
+		onrestorecopies: () => void;
 		diskSleep?: DiskSleepStatus;
 	};
 	let {
@@ -37,6 +41,7 @@
 		ondelete,
 		onremove,
 		onprofile,
+		onrestorecopies,
 		diskSleep,
 	}: Props = $props();
 
@@ -85,8 +90,8 @@
 	});
 
 	const problem = $derived(
-		volume.state === 'degraded'
-			? t('storage.degradedNote')
+		volume.state === 'degraded' || volume.outdated
+			? t(`storage.${degradedCause(volume)}Note`)
 			: volume.state === 'failed'
 				? t('storage.failedNote')
 				: volume.state === 'missing'
@@ -97,7 +102,9 @@
 	const locked = $derived(isLocked(volume));
 	const canCheck = $derived(
 		volume.level !== 'raid0' &&
-			(volume.state === 'ok' || volume.state === 'checking') &&
+			(volume.state === 'ok' ||
+				volume.state === 'checking' ||
+				(volume.state === 'degraded' && !!volume.outdated)) &&
 			!lockedBlocks(volume),
 	);
 	const canAdd = $derived(takesDisk(volume) && !lockedBlocks(volume));
@@ -143,6 +150,7 @@
 		</div>
 	{/if}
 	{#if problem}<p class="notice-error" role="alert">{problem}</p>{/if}
+	{#if volume.returned?.length}<ReturnedDisks {volume} {canAdminister} />{/if}
 
 	<div class="block">
 		<span class="label">{t('storage.members')}</span>
@@ -239,6 +247,12 @@
 					{t(volume.state === 'checking' ? 'storage.checkStop' : 'storage.checkStart')}
 				</button>
 			{/if}
+			{#if volume.state === 'degraded' && volume.unmirrored && !locked}<button
+					type="button"
+					class="btn btn-primary"
+					onclick={onrestorecopies}
+					disabled={busy}>{t('storage.unmirroredRepair')}</button
+				>{/if}
 			{#if canAdd}<button type="button" class="btn" onclick={onadd} disabled={busy}
 					>{t('storage.addDisk')}</button
 				>{/if}
@@ -246,7 +260,7 @@
 					class="btn"
 					href="/storage/replace?volume={encodeURIComponent(volume.name)}">{t('swap.button')}</a
 				>{/if}
-			{#if volume.filesystem === 'btrfs' && volume.state === 'ok' && !locked}<button
+			{#if volume.filesystem === 'btrfs' && volume.state === 'ok' && !locked && !oldVms(volume)}<button
 					type="button"
 					class="btn"
 					onclick={onprofile}

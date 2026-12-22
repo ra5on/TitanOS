@@ -30,7 +30,12 @@ Tailscale-Adressen, Port 8750, und kennt jeden Sender an Name und Token. Unter
   beim ersten Lauf alles.
 - Der Empfänger schreibt mit `btrfs receive -e` zuerst in einen eigenen Ordner
   `.incoming`, erst danach erscheint der Stand unter
-  `.titanos/replicas/<sender>/<stand>`. Ein abgebrochener Empfang hinterlässt
+  `.titanos/replicas/<sender>/<stand>`: als schreibgeschützter Snapshot des
+  empfangenen Subvolumes, das danach aus `.incoming` gelöscht wird. Umbenennen
+  geht nicht (der Kernel verschiebt kein schreibgeschütztes Subvolume in einen
+  anderen Ordner), und beschreibbar machen würde die empfangene UUID
+  (`Received UUID`) löschen, an der `btrfs receive` die Grundlage der nächsten
+  Differenz erkennt. Ein abgebrochener Empfang hinterlässt
   keinen halben Stand; Reste werden beim nächsten Empfang entfernt.
 - Danach löscht der Empfänger Stände über der gewählten Zahl (mindestens zwei
   bleiben). Mit „Behalten, bis auf dem anderen NAS der Platz knapp wird“
@@ -63,5 +68,9 @@ Geprüft mit Unit-Tests, die Sender und Empfänger über einen echten
 HTTP-Server mit nachgebautem `btrfs` verbinden (erste und folgende Läufe,
 Differenzen, Aufbewahrung (Zahl und „bis knapp“ mit nachgebautem freiem
 Platz), falsches Token, abgebrochener Empfang,
-Wiederherstellen). Echtes `btrfs send/receive` zwischen zwei NAS über
-Tailscale ist noch nicht geprüft.
+Wiederherstellen). Mit echtem `btrfs send/receive` geprüft am 22.12.2026 in einer
+Wegwerf-VM (Kernel 6.14, btrfs-progs 6.6.3, zwei Btrfs-Dateisysteme, Sender und
+Empfänger in einem Prozess): ein voller und drei inkrementelle Läufe,
+Aufbewahrung und Wiederherstellen (`TestReplicationOnRealBtrfs`, läuft nur mit
+`TITANOS_TEST_BTRFS`). Bis 2.05 scheiterte dort jeder Lauf beim Veröffentlichen.
+Zwei NAS über Tailscale sind noch nicht geprüft.

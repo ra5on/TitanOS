@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -2097,6 +2098,9 @@ func TestPowerEndsTheGuestsFirst(t *testing.T) {
 		StartVM: func(_ context.Context, name string) error {
 			mu.Lock()
 			defer mu.Unlock()
+			if running[name] {
+				return errors.New("the VM is running")
+			}
 			running[name], started = true, append(started, name)
 			return nil
 		},
@@ -2170,13 +2174,28 @@ func TestPowerEndsTheGuestsFirst(t *testing.T) {
 	if res.StatusCode != http.StatusOK || after.Preparing != nil {
 		t.Fatalf("cancel: %d %s", res.StatusCode, body)
 	}
-	mu.Lock()
-	slices.Sort(started)
-	got := slices.Clone(started)
-	mu.Unlock()
-	if !slices.Equal(got, []string{"haos", "win"}) {
-		t.Fatalf("started again: %v", got)
+	// In the background, win as soon as it is off.
+	again := func(want ...string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			mu.Lock()
+			got := slices.Clone(started)
+			mu.Unlock()
+			if slices.Equal(got, want) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("started again: %v, want %v", got, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
 	}
+	again("haos")
+	mu.Lock()
+	running["win"] = false
+	mu.Unlock()
+	again("haos", "win")
 	select {
 	case action := <-ts.power.actions:
 		t.Fatalf("went down after cancel: %s", action)

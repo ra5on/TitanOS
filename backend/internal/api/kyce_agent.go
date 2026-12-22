@@ -75,6 +75,8 @@ type kyceRunState struct {
 	content, thinking string
 	steps             []kyce.Step
 	tainted           bool
+	// links are the web addresses the person or a search gave (kyceLinks).
+	links map[string]bool
 }
 
 type kyceAgentState struct {
@@ -89,6 +91,8 @@ type kyceAgentState struct {
 	model kyceModelSource
 	// open is set by tests: the folder of an account.
 	open func(dir string, create bool) (*os.Root, func(), error)
+	// trash is set by tests: the folder of kyceTrashDir.
+	trash string
 	// ollama is the client of the Ollama app, looked up again after a
 	// minute (the app may have moved to another port).
 	ollama   *agent.Ollama
@@ -103,7 +107,7 @@ type kyceAgentState struct {
 // bound to the creation time, so a new account of the same name starts
 // empty.
 func kyceAccountDir(u auth.User) string {
-	sum := sha256.Sum256([]byte("kyce/" + u.Name + "/" + strconv.FormatInt(u.Created.UnixNano(), 10)))
+	sum := sha256.Sum256([]byte("kyce/" + u.Name + "/" + strconv.FormatInt(u.Since().UnixNano(), 10)))
 	return u.Name + "-" + hex.EncodeToString(sum[:])[:10]
 }
 
@@ -193,6 +197,8 @@ func (s *Server) kyceOpen(dir string, create bool) (*os.Root, func(), error) {
 // kyceForget removes the data of a deleted account and ends its runs.
 func (s *Server) kyceForget(u auth.User) {
 	s.kyceStopRuns(func(r *kyceRunState) bool { return r.account == u.Name })
+	s.kyceForgetRights(u.Name)
+	s.kyceForgetTrash(u.Name)
 	dir := kyceAccountDir(u)
 	s.kyce.mu.Lock()
 	delete(s.kyce.stores, dir)
@@ -339,14 +345,14 @@ func (s *Server) kyceStopped(u auth.User) bool {
 		return true
 	}
 	r, ok := v.Accounts[u.Name]
-	return ok && r.Created.Equal(u.Created) && (r.Stopped || r.Off)
+	return ok && r.Created.Equal(u.Since()) && (r.Stopped || r.Off)
 }
 
 // kyceOff tells whether an administrator switched Kyce off for u (only an
 // administrator switches it on again; the person's stop is another switch).
 func (s *Server) kyceOff(u auth.User) bool {
 	r, ok := s.kyceApp().Accounts[u.Name]
-	return ok && r.Created.Equal(u.Created) && r.Off
+	return ok && r.Created.Equal(u.Since()) && r.Off
 }
 
 // kyceStopRuns ends the runs that match.
@@ -641,6 +647,17 @@ func (s *Server) kyceExecute(ctx context.Context, rs *kyceRunState, t kyceTask, 
 	box.project = c.Project
 	if history.Foreign {
 		box.taint()
+	}
+	box.knowLinks(t.prompt)
+	if t.kind == kyce.KindChat {
+		for _, m := range c.Messages {
+			switch {
+			case m.Role == "user":
+				box.knowLinks(m.Content)
+			case m.Tool != nil && kyceLinkTools[m.Tool.Name]:
+				box.knowLinks(m.Tool.Result)
+			}
+		}
 	}
 	in := kyce.PromptInput{Person: u.Name, Now: time.Now(), Zone: zone, Memory: mem, Skills: skills, Groups: box.groupLines(), Kind: t.kind}
 	if c.Project != "" && t.kind != kyce.KindAssist {

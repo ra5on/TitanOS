@@ -91,7 +91,8 @@ func (m *Manager) runSnapshotSchedules(ctx context.Context, mounted []string, no
 	}
 	for _, status := range m.List(mounted) {
 		s := status.SnapshotSchedule
-		if !status.Available || !s.Enabled || !validSnapshotSchedule(s) || !slices.Contains(s.Days, int(now.Weekday())) {
+		// A new one can hold old data, and would push out one from before.
+		if status.OldDisks || !status.Available || !s.Enabled || !validSnapshotSchedule(s) || !slices.Contains(s.Days, int(now.Weekday())) {
 			continue
 		}
 		// Due from its time on for an hour, once a day (the note below):

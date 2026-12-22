@@ -41,7 +41,7 @@ class ReleaseKindTest(unittest.TestCase):
 
     def test_plugin_signing_is_not_part_of_the_image(self):
         result = self.decide("0.8.2", ["web/src/app.css", ".github/workflows/plugin-sign.yml",
-                                       ".github/workflows/plugin-sign-request.yml"])
+                                       ".github/workflows/plugin-sign-request.yml", "scripts/plugin-catalog.py"])
         self.assertEqual(result[:2], ("app", "0.8.0"))
 
     def test_the_contributor_agreement_is_not_part_of_the_image(self):
@@ -113,6 +113,13 @@ class ReleaseKindTest(unittest.TestCase):
     def test_an_unpublished_tag_is_skipped(self):
         # v0.8.3-beta.1 was tagged but never published.
         self.assertEqual(self.decide("0.8.3", ["web/x.ts"])[:2], ("app", "0.8.0"))
+
+    def test_the_release_it_was_compared_with(self):
+        # The publish job refuses the release when another one is the newest.
+        before = lambda version: kind.newest_before(version, "https://example", fetch, TAGS)[0]  # noqa: E731
+        self.assertEqual(before("0.8.2"), "v0.8.1")
+        self.assertEqual(before("0.8.4"), "v0.8.1")  # v0.8.3-beta.1 never came out
+        self.assertEqual(before("0.7.2"), "")
 
     def test_versions_sort_like_semver(self):
         self.assertLess(kind.key("0.8.0-beta.2"), kind.key("0.8.0-beta.10"))

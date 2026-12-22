@@ -385,8 +385,13 @@ func TestGoingBackAndCancelling(t *testing.T) {
 	t.Cleanup(func() { encryptionSince = since })
 	current.Mounted = func() []string { return []string{"tank", "vault"} }
 	current.Encrypted = func() []string { return []string{"vault"} }
+	autoInstall(t, current)
 	if err := current.Rollback(); err != nil {
 		t.Fatal(err)
+	}
+	// The next night would undo it: the settings are those of 1.0.0, too.
+	if current.Status().Settings.AutoInstall || e.manager(t, "1.0.0", "a", "boot-2").Status().Settings.AutoInstall {
+		t.Error("automatic installation still on after going back")
 	}
 	if got := entries(e); got != "titanos-a+3.conf[titanos-1] titanos-b.conf[titanos-2]" {
 		t.Errorf("after going back: %s", got)
@@ -402,6 +407,46 @@ func TestGoingBackAndCancelling(t *testing.T) {
 	old.Confirm()
 	if got := e.event(t); got != "update_rolled_back:1.0.0" {
 		t.Errorf("event: %q", got)
+	}
+}
+
+func autoInstall(t *testing.T, m *Manager) {
+	t.Helper()
+	settings := m.Status().Settings
+	settings.AutoInstall = true
+	if err := m.SetSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The other slot may hold the newer version, after going back once: changing
+// to it again is no reason to stop.
+func TestChangingToTheNewerSlotKeepsAutomaticInstallation(t *testing.T) {
+	e := newEnv(t)
+	fallbackInB(t, e)
+	os.WriteFile(filepath.Join(e.boot, "titanos/b/version"), []byte("1.1.0\n"), 0o644)
+	e.publish(t, "1.1.0", ChannelStable, nil)
+	if err := e.m.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	autoInstall(t, e.m)
+	if err := e.m.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if status := e.m.Status(); status.Pending == nil || status.Pending.Version != "1.1.0" || !status.Settings.AutoInstall {
+		t.Fatalf("pending %+v, auto %v", status.Pending, status.Settings.AutoInstall)
+	}
+}
+
+// Going back that fails changes nothing.
+func TestRefusedRollbackKeepsAutomaticInstallation(t *testing.T) {
+	e := newEnv(t)
+	autoInstall(t, e.m)
+	if err := e.m.Rollback(); !errors.Is(err, ErrNothing) {
+		t.Fatal(err)
+	}
+	if !e.m.Status().Settings.AutoInstall {
+		t.Error("switched off without a change")
 	}
 }
 
@@ -599,6 +644,44 @@ func TestPluginPreparationFailurePreservesFallbackSlot(t *testing.T) {
 		got, err := os.ReadFile(path)
 		if err != nil || string(got) != want {
 			t.Fatal("plugin failure overwrote rollback", path, err)
+		}
+	}
+}
+
+// Plugins that had to be held back take their place when the slot that could
+// start with the old ones is empty, and before the new one can start.
+func TestHeldBackPluginsWaitForTheEmptySlot(t *testing.T) {
+	for _, room := range []bool{true, false} {
+		e := newEnv(t)
+		fallbackInB(t, e)
+		if !room {
+			for _, name := range slotFiles {
+				os.WriteFile(filepath.Join(e.boot, "titanos/b", name), make([]byte, 2<<20), 0o644)
+			}
+			e.m.freeSpace = func() (int64, error) { return 8 << 20, nil }
+		}
+		var calls []string
+		dropped := 0
+		e.m.DropPlugins = func() { dropped++ }
+		e.m.ReplacePlugins = func(version, variant string) error {
+			calls = append(calls, version+"/"+variant+" "+entries(e))
+			return nil
+		}
+		// Broken off with room for three systems: the fallback still starts,
+		// with its plugins.
+		e.publish(t, "1.1.0", ChannelStable, nil)
+		if room {
+			e.release.assets["titanos-1.1.0-initrd.img"][100] ^= 0xff
+			e.install(t)
+			if len(calls) != 0 || dropped != 1 {
+				t.Fatalf("replaced beside a fallback that can start: %v, dropped %d", calls, dropped)
+			}
+			dropped = 0
+			e.publish(t, "1.1.0", ChannelStable, nil)
+		}
+		e.install(t)
+		if dropped != 0 || e.m.Status().Progress.Phase != "done" || !slices.Equal(calls, []string{"1.1.0/stable titanos-a.conf[titanos-a]"}) {
+			t.Fatalf("room %v: %v, %+v", room, calls, e.m.Status().Progress)
 		}
 	}
 }

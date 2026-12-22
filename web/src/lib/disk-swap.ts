@@ -21,6 +21,25 @@ export type SwapCandidate = {
 	mode: SwapMode;
 };
 
+/**
+ * Why a volume is degraded: a disk is missing, a Btrfs disk is connected
+ * again but not used before the next mount, one holds old copies that a check
+ * renews, or only copies written without a disk are missing. All but the
+ * first need no new disk.
+ */
+export function degradedCause(volume: Volume): 'degraded' | 'returned' | 'outdated' | 'unmirrored' {
+	if (volume.outdated) return 'outdated';
+	if (volume.unmirrored) return 'unmirrored';
+	if (volume.filesystem === 'btrfs' && volume.members.length >= volume.raidDisks) return 'returned';
+	return 'degraded';
+}
+
+/** VM disks on the volume may be old: a disk came back and nobody has checked them. */
+export const oldVms = (volume: Volume) => !!volume.returned?.some((d) => !d.checked);
+
+const lacksDisk = (volume: Volume) =>
+	volume.state === 'degraded' && degradedCause(volume) === 'degraded';
+
 /** The members of a volume, those that need swapping first. */
 export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 	const noCopy = volume.level === 'raid0' && volume.filesystem !== 'btrfs';
@@ -32,6 +51,8 @@ export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 			let mode: SwapMode;
 			if (noCopy) mode = 'impossible';
 			else if (failed) mode = 'rebuild';
+			// Taking a disk out copies the data; of VM disks maybe the old copy.
+			else if (volume.outdated || oldVms(volume)) mode = 'impossible';
 			else if (volume.filesystem === 'btrfs')
 				mode = volume.members.length > 1 ? 'addRemove' : 'impossible';
 			else if (volume.state !== 'ok' || member.state !== 'active') mode = 'impossible';
@@ -45,7 +66,7 @@ export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 				a.disk.localeCompare(b.disk),
 		);
 	// mdadm does not list a disk that is gone: offer its empty place.
-	if (!noCopy && volume.state === 'degraded' && !list.some((c) => c.mode === 'rebuild'))
+	if (!noCopy && lacksDisk(volume) && !list.some((c) => c.mode === 'rebuild'))
 		list.unshift({ disk: '', state: 'missing', present: false, warn: false, mode: 'rebuild' });
 	return list;
 }
@@ -53,7 +74,7 @@ export function swapCandidates(volume: Volume, disks: Disk[]): SwapCandidate[] {
 /** Volumes missing a disk come first: the wizard offers them at once. */
 export function needsSwap(volume: Volume): boolean {
 	return (
-		volume.state === 'degraded' ||
+		lacksDisk(volume) ||
 		volume.state === 'failed' ||
 		volume.members.some((m) => m.state === 'faulty')
 	);

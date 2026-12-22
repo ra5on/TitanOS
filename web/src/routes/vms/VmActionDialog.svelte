@@ -1,10 +1,10 @@
 <script lang="ts" module>
-	export type VmDialogKind = 'remove' | 'poweroff' | 'paste';
+	export type VmDialogKind = 'remove' | 'poweroff' | 'paste' | 'startold';
 	export type VmDialogDraft = { deleteDisks: boolean; text: string };
 </script>
 
 <script lang="ts">
-	// Removing a VM, forcing it off, or pasting text into its screen.
+	// Removing a VM, forcing it off, starting one whose disks may be old, or pasting text into its screen.
 	import type { VM } from '#lib/api.ts';
 	import Dialog from '#lib/components/Dialog.svelte';
 	import { t } from '#lib/i18n/index.svelte.ts';
@@ -61,6 +61,8 @@
 			{/if}
 		{:else if kind === 'poweroff'}
 			<p class="text">{t('vms.poweroffText')}</p>
+		{:else if kind === 'startold'}
+			<p class="notice-warn">{t('vms.oldDisksWarning')}</p>
 		{:else if kind === 'paste'}
 			<p class="text" id="vm-paste-text">{t('vms.pasteText')}</p>
 			<!-- svelte-ignore a11y_autofocus -->

@@ -28,16 +28,13 @@ func (w *titand) wireMail() error {
 	w.mail = tmail.New(w.store)
 	w.mail.Account = func(name string) (tmail.Account, bool) {
 		u, ok := w.users.Get(name)
-		return tmail.Account{Name: u.Name, Created: u.Created, Disabled: u.Disabled, Admin: u.Role.CanAdminister()}, ok
+		return tmail.Account{Name: u.Name, Created: u.Since(), Disabled: u.Disabled, Admin: u.Role.CanAdminister()}, ok
 	}
 	ports := []int{backuptarget.DefaultPort, cluster.RelayPort, buddy.DefaultPort, speech.WhisperPort, speech.PiperPort}
 	web := webPorts(w.opts)
 	ports = append(ports, web.HTTPS)
 	if web.HTTP > 0 {
 		ports = append(ports, web.HTTP)
-	}
-	if web.NodDesktop > 0 {
-		ports = append(ports, web.NodDesktop)
 	}
 	w.mail.OwnPorts = ports
 	// Mails with attachments lie in RAM for a moment: within the budget

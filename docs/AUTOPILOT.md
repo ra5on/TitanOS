@@ -25,17 +25,27 @@ Autopilot wartet auf diesen Tag. Kernel-Updates laufen also nur mit
 2. **Tag wählen** (`scripts/autopilot.py plan`): die nächste freie Version
    nach dem neuesten veröffentlichten Release. Ab 0.72 ist das die nächste
    zweite Zahl (0.74 → 0.75, Tag `v0.75.0`; Entscheidung vom 10.11.2026),
-   davor war es der nächste Patch (0.45.1 → 0.45.2). Vorhandene Tags werden
-   übersprungen. Der Autopilot wartet,
-   - solange ein eigener Tag noch kein Release hat (baut noch, wartet auf
-     Plugin-Sätze oder ist gescheitert: nie ein zweiter Tag dafür),
+   davor war es der nächste Patch (0.45.1 → 0.45.2). Die Nummer liegt über
+   **allen** vorhandenen Tags derselben Hauptversion, nicht in der ersten
+   Lücke: neben einem wartenden 2.4 ist es 2.5, nicht 2.3 (Vorfall vom
+   15.12.2026). Ist darüber keine Nummer frei, die Schritt 5 zulässt (nur
+   beim Wechsel der Hauptversion, z. B. 1.99 mit wartendem 2.00), wartet der
+   Autopilot auf den Inhaber und sagt es im Issue „wartet auf die
+   Veröffentlichung“. Der Autopilot wartet,
+   - solange ein eigener Tag auf dem neuesten Release noch kein Release hat
+     (baut noch, wartet auf Plugin-Sätze oder ist gescheitert: nie ein
+     zweiter Tag dafür). Ein eigener Tag, dessen Elternteil nicht mehr das
+     neueste Release ist, ist verfallen: Er kann nicht mehr erscheinen
+     (Schritt 6) und hält weder den nächsten Tag auf, noch bekommt er
+     Plugin-Sätze ohne Freigabe,
    - solange ein Tag des Inhabers, der neuer als das letzte Release ist,
      jünger als drei Tage ist (sein Release ist unterwegs).
 3. **Schneiden:** vom Tag des neuesten Releases genau ein Commit, der nur
    `build/debian-security.txt` ändert (Paketliste und Prüfdatum), dann ein
    Tag mit der Betreffzeile `Sicherheitsupdate (Autopilot)`. Seine Nachricht
-   ist der Changelog: Pakete, Rückweg und „Nicht auf echter Hardware
-   geprüft“. Gebaut wird **nicht von `main`**, also kommen keine halbfertigen
+   ist der Changelog: Pakete, fertige, aber noch nicht veröffentlichte
+   Änderungen des Inhabers, die fehlen („Noch nicht enthalten“), Rückweg und
+   „Nicht auf echter Hardware geprüft“. Gebaut wird **nicht von `main`**, also kommen keine halbfertigen
    Funktionen mit. Der Code von titand bleibt der des letzten Releases.
 4. **Bauen und prüfen** (`release.yml`, gestartet mit `publish=true` auf dem
    Tag): `build/` hat sich geändert, also ein volles Release mit mkosi, beide
@@ -59,13 +69,51 @@ Autopilot wartet auf diesen Tag. Kernel-Updates laufen also nur mit
      ein späterer Patch derselben Minor-Version,
    - der Commit ändert **nur** `build/debian-security.txt`.
    Die Tag-Nachricht spielt dabei keine Rolle.
-6. **Auf dem NAS:** Das Update erscheint über die normale Suche. Mit „Von
+6. **Nie rückwärts:** Ein Release erscheint nur auf dem Release, gegen das es
+   gebaut wurde. `scripts/autopilot.py publishable` vergleicht das neueste
+   veröffentlichte Release mit dem beim Build (beim Autopiloten: mit dem, von
+   dem der Tag geschnitten ist) und verlangt eine höhere Nummer – vor dem
+   Build, vor dem Signieren und direkt vor dem Veröffentlichen, für **jedes**
+   Release, auch die des Inhabers. Sonst bricht der Lauf ab und sagt, was zu
+   tun ist: neu taggen. Anlass: 1.97 wurde gebaut, bevor 1.96 (Autopilot)
+   erschien, und nahm den NAS dessen libc6 und dbus wieder weg (9.12.2026).
+   Ohne Antwort von GitHub erscheint nichts. Vorabversionen sind ausgenommen,
+   sie werden nie das neueste Release.
+7. **Auf dem NAS:** Das Update erscheint über die normale Suche. Mit „Von
    selbst installieren“ wird es zur eingestellten Uhrzeit installiert. Ein
    Fehlstart fällt über A/B auf die vorige Version zurück.
 
-**Fehler:** Scheitert der nächtliche Lauf oder ein Autopilot-Release, öffnet
-der Workflow ein Issue mit dem Label `autopilot` (oder kommentiert das
-offene). Die NAS bleiben auf ihrer Version. Solange der gescheiterte Tag ohne
+### Wenn ein Release des Inhabers wartet
+
+Entscheidung vom 22.12.2026: melden, nach der Frist trotzdem sichern, nie
+still und nie rückwärts. Der Schritt „Releases of the owner that wait“
+(`scripts/autopilot.py owner-waiting`) läuft **jede Nacht**, auch ohne
+Debian-Updates und auch, wenn ein Schritt davor gescheitert ist. Er sucht
+Tags des Inhabers, die nie veröffentlicht wurden und nicht im neuesten
+Release stecken, gleich mit welcher Nummer, und führt dafür **ein** Issue mit
+dem Label `autopilot-wartet`:
+
+- Link zum Release-Lauf und sein Zustand, Ende der Frist (drei Tage nach dem
+  Tag), wie lange das Build-Artefakt noch da ist (30 Tage), welche Releases
+  es überholt haben, die Änderungen, die im neuesten Release fehlen
+  (`git log --first-parent`), und was zu tun ist.
+- Der Text wird jede Nacht aktualisiert, ohne neues Issue. Je ein Kommentar
+  kommt kurz vor dem Ende der Frist (in der letzten Nacht davor) und wenn ein
+  Sicherheitsupdate den Tag überholt.
+- Geschlossen wird es, wenn der Tag gelöscht ist oder seine Änderungen im
+  neuesten Release stecken. Ein Issue, das der Inhaber selbst schließt,
+  öffnet der Autopilot für denselben Tag nicht wieder; die Kommentare kommen
+  trotzdem.
+- Ein Tag vom selben Tag, dessen Lauf noch baut, wird noch nicht gemeldet.
+
+**Ein überholtes Release nicht mehr freigeben**, sondern die Freigabe
+ablehnen, den Tag löschen und denselben Stand mit einer höheren Nummer neu
+taggen. Ab dem ersten Release mit Schritt 6 bricht der Lauf sonst selbst ab.
+
+**Fehler:** Scheitert der nächtliche Lauf, ein Autopilot-Release oder ein
+Release-Lauf für einen Tag des Inhabers, öffnet der Workflow ein Issue mit
+dem Label `autopilot` (oder kommentiert das offene). Eine abgelehnte Freigabe
+ist kein Fehler. Die NAS bleiben auf ihrer Version. Solange der gescheiterte Tag ohne
 Release besteht, schneidet der Autopilot keinen neuen; nach der Klärung den
 Tag löschen oder den Release-Lauf wiederholen.
 
@@ -89,7 +137,7 @@ Die Trennung der beiden Repositorys steht in [PLUGIN-REPO.md](PLUGIN-REPO.md).
 | Repository-Variable | Wirkung |
 |---|---|
 | `AUTOPILOT=on` | Der Autopilot schneidet und veröffentlicht. Ohne die Variable (ab Werk) öffnet der Lauf wie früher die wöchentliche Prüfung nur einen PR mit dem Label `debian-security`, der den nächsten Tag des Inhabers zu einem vollen Release macht. Das ist zugleich die Notbremse. |
-| `AUTOPILOT_PLUGINS=on` | Ohne Freigabe signiert (`plugin-sign.yml`, Environment `security-release`): die Kernel- und gemeinsamen Sätze eines wartenden Autopilot-Releases, und ein gemeinsamer Satz des nächtlichen Laufs für neue Plugin-Versionen, der sich nur in neueren Versionen von Tailscale oder NetBird unterscheidet. NVIDIA-Treiber-Updates behalten immer die Freigabe. Ohne die Variable wartet ein Release mit neuem Kernel auf deine Freigabe der Plugin-Signatur. |
+| `AUTOPILOT_PLUGINS=on` | Ohne Freigabe signiert (`plugin-sign.yml`, Environment `security-release`): die Kernel- und gemeinsamen Sätze eines wartenden Autopilot-Releases, und ein gemeinsamer Satz des nächtlichen Laufs für neue Plugin-Versionen, der sich nur in neueren Versionen von Tailscale oder NetBird unterscheidet. Ergänzt auch einen fehlenden Eintrag im Plugin-Katalog für einen schon veröffentlichten Satz ([PLUGIN-REPO.md](PLUGIN-REPO.md)). NVIDIA-Treiber-Updates behalten immer die Freigabe. Ohne die Variable wartet ein Release mit neuem Kernel auf deine Freigabe der Plugin-Signatur. |
 
 Ein veröffentlichtes Release lässt sich wie jedes andere zurückziehen
 (Release auf GitHub löschen oder als Entwurf setzen). NAS, die es schon
@@ -181,6 +229,12 @@ PLAN.md Punkt 31).
   echten Wegwerf-Repository. `verify` zusätzlich gegen das lokale Abbild
   (`components.json`, Kernel 6.12.113-1): eine erfüllte Liste geht durch, eine
   mit 6.12.115-2 scheitert.
+- Ebenda (22.12.2026): Nummer über allen Tags, verfallener eigener Tag,
+  `publishable` mit den Vorfällen (1.97 nach 1.96, 2.4 nach 2.5, Autopilot 2.5
+  auf 2.3 nach 2.4), das Issue zu wartenden Releases gegen ein nachgebautes
+  `gh` und die Reihenfolge der Schritte in den Workflows. `owner-waiting
+  --dry-run` gegen das echte Repository findet genau `v2.4.0`, überholt von
+  2.3.0 und 2.5.0. **Nicht gelaufen:** die neuen Schritte auf GitHub.
 - `scripts/tests/test_debian_security.py`: Abschnitte der Quellenliste
   (Backports-Kernel überschreibt den Standard-Kernel nicht), Point-Release
   und Backports, Zusammenführen der Paketquellen.

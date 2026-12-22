@@ -21,7 +21,7 @@
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5213 UI_OUTPUT=/path node scripts/test-ui-kontakte-115.mjs
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
-import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
+import { cutTextIn, fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 import {
   calendarState,
   installCalendar,
@@ -528,12 +528,15 @@ try {
       "no bar at the bottom",
     );
     await page.locator("header.phone-bar button[aria-haspopup=menu]").click();
-    await page
-      // Since 1.42 the entry is called "Agent", since 1.92 "Kyce".
+    // Since 1.42 the entry is called "Agent", since 1.92 "Kyce".
+    const item = page
       .getByRole("menuitemcheckbox", { name: /^(Kyce|(KI-)?Agent)$/ })
-      .or(page.getByRole("menuitem", { name: /^(Kyce|(KI-)?Agent)$/ }))
-      .first()
-      .waitFor();
+      .or(page.getByRole("menuitem", { name: /^(Kyce|(KI-)?Agent)$/ }));
+    if (kyceVisible) await item.first().waitFor();
+    else {
+      await page.locator('header.phone-bar [role="menu"]').waitFor();
+      assert.equal(await item.count(), 0, "Kyce is hidden");
+    }
     // No ⋯ of the page's own then: the bar's menu has the entry.
     assert.equal(
       // 1.48: the list's own "Sortieren" stays; no second ⋯ of the page.
@@ -552,10 +555,13 @@ try {
     const { page, ctx } = await open({ width: 420, height: 520, agent: true });
     await page.goto(base + "/contacts");
     await ready(page);
-    await page
-      .locator('[data-contact-list] .navr .dropdown > button[aria-label="Weitere Aktionen"]')
-      .click();
-    await page.getByRole("menuitem", { name: /^(Kyce|(KI-)?Agent)$/ }).waitFor();
+    const more = page.locator(
+      '[data-contact-list] .navr .dropdown > button[aria-label="Weitere Aktionen"]',
+    );
+    if (kyceVisible) {
+      await more.click();
+      await page.getByRole("menuitem", { name: /^(Kyce|(KI-)?Agent)$/ }).waitFor();
+    } else assert.equal(await more.count(), 0, "Kyce is hidden: no menu without an entry");
     await sound(page, "420 own menu");
     await ctx.close();
   }

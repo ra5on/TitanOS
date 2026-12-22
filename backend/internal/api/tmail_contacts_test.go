@@ -63,7 +63,7 @@ func contactsMailServer(t *testing.T) (ts *testServer, pim *pimstore.Store, mail
 		o.PIM = pim
 		pim.Account = func(name string) (time.Time, bool) {
 			u, ok := users.Get(name)
-			return u.Created, ok
+			return u.Since(), ok
 		}
 	})
 	ts.setup()

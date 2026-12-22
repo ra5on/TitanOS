@@ -19,7 +19,7 @@ import {
 import { apiErrorText, errorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 import { session } from '#lib/session.svelte.ts';
 import { refreshStorage, storage } from '#lib/storage.svelte.ts';
-import { takesDisk } from './btrfs.ts';
+import { profileOf, takesDisk } from './btrfs.ts';
 import type { MaintenanceStatus } from '#lib/operations.ts';
 import { checksHintVolumes, sanitizeHints, uncheckedVolumes } from './checks-hint.ts';
 
@@ -239,6 +239,11 @@ export class StoragePage {
 	check = (volume: Volume, start: boolean) =>
 		this.run(() =>
 			api.post(`/storage/volumes/${volume.name}/check`, { action: start ? 'start' : 'stop' }),
+		);
+	// The current profile again: the balance makes what copies are missing.
+	restoreCopies = (volume: Volume) =>
+		this.run(() =>
+			api.put(`/storage/volumes/${volume.name}/profile`, { profile: profileOf(volume) }),
 		);
 	// The dialog stays open and locked while the disk is removed and erased.
 	removeDisk = async () => {

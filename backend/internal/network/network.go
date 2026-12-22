@@ -101,7 +101,7 @@ type Status struct {
 	BridgeReady bool   `json:"bridgeReady"`
 	// NotApplied says why the stored configuration could not be put in
 	// place at the start (the NAS then runs on what the image sets up);
-	// empty when it is in use.
+	// empty when it is in use and while a change is on trial.
 	NotApplied string `json:"notApplied,omitempty"`
 	// Pending is a change on trial; PendingSeconds is how long it has left.
 	Pending        *Config     `json:"pending"`
@@ -134,7 +134,9 @@ type Status struct {
 type Manager struct {
 	attachments sync.RWMutex
 	// CheckChange protects configured workloads, including stopped ones.
-	CheckChange func(Config, Config) error
+	// repair: the previous configuration does not fit this machine and is
+	// not in use, so no workload hangs on its connections.
+	CheckChange func(before, after Config, repair bool) error
 	store       *config.Store
 	runner      run.Runner
 	// Disabled leaves the system alone. Set in development mode.
@@ -151,6 +153,14 @@ type Manager struct {
 	loaded bool
 	// notApplied: see Status.NotApplied.
 	notApplied string
+	// refused: the stored configuration does not fit this machine (a port
+	// is gone), so it was not put in place at the start.
+	refused bool
+	// onImage: with a refused configuration none of our files are there and
+	// the image's DHCP carries the NAS. The refused files must never come:
+	// they would switch DHCP off on the ports that are there. It is false
+	// when the port went away while the configuration was in use.
+	onImage    bool
 	configured bool
 	active     Config
 	pending    *Config
@@ -198,8 +208,11 @@ func (m *Manager) Load(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.active, m.loaded, m.configured = normal(cfg), true, !missing
-	if missing || m.Disabled {
+	if m.Disabled {
 		return nil
+	}
+	if missing {
+		return m.endLeftTrial(ctx)
 	}
 	// The configuration was read; that it cannot be put in place (a port
 	// that is gone after a board or card was swapped, a reload that
@@ -207,14 +220,55 @@ func (m *Manager) Load(ctx context.Context) error {
 	// so that a change on trial is still possible, and the status says
 	// that the stored configuration is not the one in use.
 	if err := m.validate(m.active); err != nil {
-		m.notApplied = err.Error()
-		return err
+		left := m.endLeftTrial(ctx)
+		m.notApplied, m.refused, m.onImage = err.Error(), true, left != nil || !m.ownFiles()
+		return errors.Join(err, left)
 	}
 	if err := m.apply(ctx, m.active); err != nil {
 		m.notApplied = err.Error()
 		return err
 	}
+	m.trialEnded()
 	return nil
+}
+
+// trialFile marks, next to the files of systemd-networkd and as short-lived
+// as they are, that these belong to a change nobody confirmed yet.
+const trialFile = ".titanos-trial"
+
+// endLeftTrial removes the files of a change that was on trial when titand
+// ended, for a start that puts no stored configuration in their place.
+func (m *Manager) endLeftTrial(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(m.dir, trialFile)); err != nil {
+		return nil // no trial was running
+	}
+	slog.Warn("network change was not confirmed before the restart, going back")
+	// An earlier start may have removed the files without networkd noticing.
+	m.reconfigurePending = true
+	if err := m.apply(ctx, defaults()); err != nil {
+		return fmt.Errorf("end the unconfirmed change: %w", err)
+	}
+	m.trialEnded()
+	return nil
+}
+
+func (m *Manager) trialStarted() error {
+	if err := os.MkdirAll(m.dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(m.dir, trialFile), nil, 0o644)
+}
+
+func (m *Manager) trialEnded() {
+	if err := os.Remove(filepath.Join(m.dir, trialFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		slog.Warn("mark of the network trial not removed", "err", err)
+	}
+}
+
+// ownFiles tells whether files of TitanOS are in place.
+func (m *Manager) ownFiles() bool {
+	found, _ := filepath.Glob(filepath.Join(m.dir, prefix+"*")) // only fails for a bad pattern
+	return len(found) > 0
 }
 
 func normal(cfg Config) Config {
@@ -495,16 +549,22 @@ func (m *Manager) applyLinks(ctx context.Context, cfg Config) error {
 		}
 		m.reconfigurePending = false
 	}
-	if current, _ := os.Hostname(); cfg.Hostname != "" && cfg.Hostname != current {
-		if _, err := m.runner.Run(ctx, "", "hostnamectl", "hostname", cfg.Hostname); err != nil {
-			slog.Warn("hostname not set", "err", err)
-		}
-		// What announces the NAS in the network does so by its name.
-		_, _ = m.runner.Run(ctx, "", "systemctl", "try-restart", "avahi-daemon.service", "smbd.service", "nmbd.service", "wsdd2.service") // announcing the new name is a convenience; the services take it at their next start
-	}
+	m.applyHostname(ctx, cfg.Hostname)
 	sort.Strings(names)
 	slog.Info("network configuration in place", "device", device(cfg), "dhcp", cfg.DHCP, "address", cfg.Address, "files", names, "changed", changed)
 	return nil
+}
+
+// applyHostname gives the running system its name.
+func (m *Manager) applyHostname(ctx context.Context, hostname string) {
+	if current, _ := os.Hostname(); hostname == "" || hostname == current {
+		return
+	}
+	if _, err := m.runner.Run(ctx, "", "hostnamectl", "hostname", hostname); err != nil {
+		slog.Warn("hostname not set", "err", err)
+	}
+	// What announces the NAS in the network does so by its name.
+	_, _ = m.runner.Run(ctx, "", "systemctl", "try-restart", "avahi-daemon.service", "smbd.service", "nmbd.service", "wsdd2.service") // announcing the new name is a convenience; the services take it at their next start
 }
 
 // reconfigure makes networkd take up changed files. The caller holds the lock.
@@ -587,7 +647,7 @@ func (m *Manager) Change(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("%w: topology cannot be replaced by a legacy request", ErrInvalid)
 	}
 	if m.CheckChange != nil {
-		if err := m.CheckChange(cloneTopology(m.active), cloneTopology(cfg)); err != nil {
+		if err := m.CheckChange(cloneTopology(m.active), cloneTopology(cfg), m.refused); err != nil {
 			return err
 		}
 	}
@@ -671,13 +731,22 @@ func (m *Manager) changeLocked(ctx context.Context, cfg Config) error {
 	// Losing the HTTP connection is expected while its interface moves to br0.
 	// Finish the bounded operation and leave rollback to the confirmation timer.
 	ctx = context.WithoutCancel(ctx)
+	if err := m.trialStarted(); err != nil {
+		return err
+	}
+	m.before = m.active
+	if m.onImage {
+		// The way back is what carries the NAS now, not the stored
+		// configuration: no files of ours, the image's DHCP on every port
+		// and the current name.
+		m.before = defaults()
+	}
 	if err := m.apply(ctx, cfg); err != nil {
 		// Half a change is worse than none.
-		m.before, m.pending = m.active, &cfg
+		m.pending = &cfg
 		return errors.Join(err, m.rollback(ctx))
 	}
-	m.notApplied = ""
-	m.before, m.pending, m.deadline = m.active, &cfg, time.Now().Add(m.trial)
+	m.pending, m.deadline = &cfg, time.Now().Add(m.trial)
 	m.timer = time.AfterFunc(m.trial, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -710,7 +779,13 @@ func (m *Manager) SetHostname(ctx context.Context, hostname string) error {
 	}
 	cfg := m.active
 	cfg.Hostname = hostname
-	if err := m.apply(ctx, cfg); err != nil {
+	if m.notApplied != "" {
+		// The stored configuration is not in use: bringing it up here would
+		// cut the connection without a trial.
+		bounded, cancel := context.WithTimeout(ctx, applyTimeout)
+		m.applyHostname(bounded, hostname)
+		cancel()
+	} else if err := m.apply(ctx, cfg); err != nil {
 		return err
 	}
 	if err := m.saveConfig(cfg); err != nil {
@@ -741,6 +816,10 @@ func (m *Manager) rollback(ctx context.Context) error {
 		return err
 	}
 	m.pending, m.reverting = nil, false
+	m.trialEnded()
+	if !m.refused {
+		m.notApplied = "" // the stored configuration is in use now
+	}
 	return nil
 }
 
@@ -762,7 +841,8 @@ func (m *Manager) Confirm() error {
 	}
 	m.timer.Stop()
 	m.active, m.pending = *m.pending, nil
-	m.configured = true
+	m.configured, m.notApplied, m.refused, m.onImage = true, "", false, false
+	m.trialEnded()
 	slog.Info("network change confirmed")
 	return nil
 }
@@ -808,8 +888,9 @@ func (m *Manager) Status(ctx context.Context) Status {
 		pending := *m.pending
 		status.Pending = &pending
 		status.PendingSeconds = max(1, int(time.Until(m.deadline).Seconds()))
+	} else {
+		status.NotApplied = m.notApplied
 	}
-	status.NotApplied = m.notApplied
 	status.VLANsInUse = m.vlansInUseLocked()
 	status.VLANs = m.options.VLANs || status.VLANsInUse
 	m.mu.Unlock()

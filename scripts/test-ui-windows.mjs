@@ -64,7 +64,7 @@ const containers = [
 // [program, path, page name in the title bar (or null), tool bar expected].
 // Pages without actions have no tool bar: an empty bar would only take room.
 const representative = [
-  ["docker", "/docker", "Container", true],
+  ["docker", "/docker", "Apps", true],
   ["docker", "/docker/networks", "Netzwerke", true],
   ["storage", "/storage", "Übersicht", true],
   ["storage", "/storage/smart", null, true],
@@ -75,7 +75,7 @@ const representative = [
   ["vms", "/vms/media", null, false],
   ["lxc", "/lxc", null, true],
   ["appcenter", "/apps", null, true],
-  ["backup", "/settings/backups", null, true],
+  ["backup", "/settings/backups", null, false],
   ["monitor", "/tools/taskmanager", null, false],
   ["logs", "/tools/logs", null, false],
   ["planner", "/tools/scripts", null, false],
@@ -83,7 +83,7 @@ const representative = [
   ["security", "/settings/firewall", null, false],
   ["account", "/account", null, false],
   ["settings", "/settings/updates", "Updates", false], // PLAN 74: the search is in "Diese Version"
-  ["settings", "/settings/network", null, true],
+  ["settings", "/settings/network", null, false],
   ["settings", "/settings/about", null, false],
 ];
 

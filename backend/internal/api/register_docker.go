@@ -14,5 +14,4 @@ func (s *Server) registerAppStore(mux *routeMux) {
 	// The app store: templates to install as Docker apps.
 	s.appStoreArea().register(mux, s.guards())
 	s.appAccessArea().register(mux, s.guards())
-	s.registerNod(mux)
 }

@@ -53,7 +53,11 @@ func (w *titand) wireUpdates() error {
 			return w.machines.Action(ctx, name, "shutdown")
 		},
 		StartVM: func(ctx context.Context, name string) error {
-			return w.machines.Start(ctx, name, w.volumes.Mounted())
+			err := w.machines.Start(ctx, name, w.volumes.Mounted())
+			if errors.Is(err, vm.ErrOldDisks) {
+				return nil // stays off, the VM manager tells of it
+			}
+			return err
 		},
 		// Pulls the plug of a VM that did not shut down in time, as switching
 		// the VM service off and locking a volume do.
@@ -146,6 +150,7 @@ func (w *titand) wireUpdates() error {
 	w.updates.PreparePlugins = func(ctx context.Context, version, variant, kernel, kernelPackage, baseVersion string, assets map[string]string, fetch func(context.Context, string, int64) ([]byte, error), download func(context.Context, string, string, string, int64) error) error {
 		return w.extensions.PrepareUpdate(ctx, version, variant, kernel, kernelPackage, baseVersion, assets, w.volumes.Mounted(), fetch, download)
 	}
+	w.updates.ReplacePlugins, w.updates.DropPlugins = w.extensions.ReplacePrepared, w.extensions.DropPrepared
 	w.updates.Reboot = w.unattended("reboot", "update", w.power.Reboot)
 	if !w.opts.dev && w.slot != "" && w.base != "" {
 		w.updates.Base, w.updates.Apps = w.base, app.New("/efi", w.slot)

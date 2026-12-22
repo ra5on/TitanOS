@@ -74,8 +74,10 @@ try {
     const { ctx, page, data } = await fixture();
     try {
       await page.goto(base + "/docker");
-      const open = page.getByRole("link", { name: "App öffnen", exact: true });
-      assert.equal(await open.getAttribute("href"), "https://photos.example.test/");
+      // 1.46: the row of an app opens it with "Öffnen"; since 1.80 (owner)
+      // at the address of the NAS with the app's port.
+      const open = page.locator('.app-row[data-app="photos"]').getByRole("link", { name: "Öffnen", exact: true });
+      await open.and(page.locator('[href="http://192.168.1.20:2283/"]')).waitFor();
       data.webMissing = true;
       await page.reload();
       await page.getByRole("button", { name: /photos starten/i }).waitFor();

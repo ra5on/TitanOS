@@ -96,16 +96,20 @@ func (d *davFS) OpenFile(ctx context.Context, raw string, flag int, _ os.FileMod
 		} else if err != nil && (!errors.Is(err, fs.ErrNotExist) || flag&os.O_CREATE == 0) {
 			return nil, err
 		}
-		part := path.Join(path.Dir(p), ".titanos-dav-"+randomID()+partSuffix)
-		f, err := r.OpenFile(part, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o660)
+		id := randomID()
+		part := path.Join(path.Dir(p), ".titanos-dav-"+id+partSuffix)
+		d.m.holdCopyPart(d.root, id, part)
+		// 0600 until it is published: the sweep after a crash trusts only that.
+		f, err := r.OpenFile(part, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
+			d.m.releaseCopyPart(d.root, id)
 			return nil, err
 		}
 		expected, _ := ctx.Value(davLengthKey{}).(int64)
 		if _, known := ctx.Value(davLengthKey{}).(int64); !known {
 			expected = -1
 		}
-		return &davWrite{File: f, fs: d, ctx: ctx, part: part, final: p, expected: expected}, nil
+		return &davWrite{File: f, fs: d, ctx: ctx, id: id, part: part, final: p, expected: expected}, nil
 	}
 	created := false
 	if flag&os.O_CREATE != 0 {
@@ -195,6 +199,7 @@ type davWrite struct {
 	*os.File
 	fs       *davFS
 	ctx      context.Context
+	id       string // of the part file, see holdCopyPart
 	part     string
 	final    string
 	expected int64
@@ -237,11 +242,12 @@ func (f *davWrite) Close() error {
 	closeErr := f.File.Close()
 	r, err := f.fs.open()
 	if err != nil {
+		f.fs.m.letGoCopyPart(f.id)
 		return err
 	}
 	defer r.Close()
 	drop := func(err error) error {
-		_ = r.Remove(f.part) // cleanup, best effort: the sweep of part files takes what is left
+		f.fs.m.dropPart(r, f.fs.root, f.id, f.part)
 		return err
 	}
 	switch {
@@ -256,6 +262,7 @@ func (f *davWrite) Close() error {
 	if err := r.Rename(f.part, f.final); err != nil {
 		return drop(err)
 	}
+	f.fs.m.releaseCopyPart(f.fs.root, f.id)
 	return nil
 }
 

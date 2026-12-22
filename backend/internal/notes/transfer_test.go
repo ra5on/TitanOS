@@ -130,6 +130,54 @@ func TestNotesJoplin161(t *testing.T) {
 	}
 }
 
+// Only the last block of a Joplin item are its properties (BaseItem.serialize:
+// title, body and properties, a blank line between them): lines of the text
+// that look like properties stay text, and a resource whose name has spaces
+// or brackets is linked.
+func TestNotesJoplinTextLikeProperties(t *testing.T) {
+	folder, note, res := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	jex := func(items ...[2]string) *bytes.Reader {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for _, it := range items {
+			_ = tw.WriteHeader(&tar.Header{Name: it[0], Mode: 0600, Size: int64(len(it[1])), Typeflag: tar.TypeReg})
+			_, _ = tw.Write([]byte(it[1]))
+		}
+		_ = tw.Close()
+		return bytes.NewReader(buf.Bytes())
+	}
+	tail := "Telefon: 0221 123\n\nid: " + strings.Repeat("d", 32) + "\ntype_: 2\nStand:"
+	s, _ := testStore(t, accounts())
+	r, err := s.Import("anna", "jex", jex(
+		[2]string{folder + ".md", "Haushalt\n\nid: " + folder + "\nparent_id: \ntype_: 2"},
+		[2]string{note + ".md", "Klempner\n\n[Angebot](:/" + res + ")\n\n" + tail + "\n\nid: " + note + "\nparent_id: " + folder + "\ntype_: 1"},
+		[2]string{res + ".md", "Mein Angebot (neu).pdf\n\nid: " + res + "\nmime: application/pdf\ntype_: 4"},
+		[2]string{"resources/" + res + ".pdf", "%PDF-1.4 " + strings.Repeat("y", 40)},
+		// A link between a note and a tag: properties only, no blank line.
+		[2]string{strings.Repeat("e", 32) + ".md", "id: " + strings.Repeat("e", 32) + "\nnote_id: " + note + "\ntype_: 6"},
+	))
+	if err != nil || r.Notes != 1 || r.Folders != 1 || r.Attachments != 1 || len(r.Skipped) != 0 {
+		t.Fatalf("joplin %+v %v", r, err)
+	}
+	v, _ := s.List("anna")
+	if len(v.Notes) != 1 || v.Notes[0].Title != "Klempner" {
+		t.Fatalf("notes %+v", v.Notes)
+	}
+	full, err := s.Get("anna", v.Notes[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(*full.Text, tail) {
+		t.Errorf("the end of the text is gone: %q", *full.Text)
+	}
+	if want := "[Angebot](att:" + full.Attachments[0].ID + ")"; !strings.Contains(*full.Text, want) {
+		t.Errorf("no %s in %q", want, *full.Text)
+	}
+	if full.Attachments[0].Name != "Mein Angebot (neu).pdf" {
+		t.Errorf("attachment %q", full.Attachments[0].Name)
+	}
+}
+
 // A file uploaded without a saved Markdown link still belongs to the page.
 // Native exports can also distinguish a Markdown attachment from its own page.
 func TestNotesTransferUnlinkedFilesAndPlainText(t *testing.T) {

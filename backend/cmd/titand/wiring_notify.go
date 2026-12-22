@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/personalagent"
 	command "github.com/ra5on/TitanOS/backend/internal/run"
 	"github.com/ra5on/TitanOS/backend/internal/shares"
+	"github.com/ra5on/TitanOS/backend/internal/shutdown"
 	"github.com/ra5on/TitanOS/backend/internal/stickwatch"
 	"github.com/ra5on/TitanOS/backend/internal/storage"
 	"github.com/ra5on/TitanOS/backend/internal/sysdata"
@@ -115,7 +117,7 @@ func (w *titand) wireNotifications() error {
 		if !ok {
 			return time.Time{}
 		}
-		return user.Created
+		return user.Since()
 	}
 	// The daily summary of the ways out, at the time in the NAS time zone.
 	w.background(func() {
@@ -228,8 +230,24 @@ func (w *titand) wireNotifications() error {
 	})
 	// Encrypted volumes: notice after a start, stopping and restarting
 	// what runs on them around locking (encryption.go).
-	wireEncryption(w.volumes, w.folders, w.machines, w.systemContainers, w.notifier, w.logs)
+	wireEncryption(w.volumes, w.folders, w.machines, w.systemContainers, w.notifier, w.logs, func() *shutdown.Manager { return w.ending })
 	w.volumes.OnCacheMissing = func(volume string) { w.notifier.Notify(notify.Error, "volume_cache_missing", volume) }
+	w.volumes.OnOutdated(func(volume, what string) {
+		switch what {
+		case storage.OutdatedFound:
+			w.notifier.Notify(notify.Warning, "volume_outdated", volume)
+		case storage.OutdatedAnother:
+			w.notifier.Notify(notify.Error, "volume_outdated_again", volume)
+		case storage.OutdatedRebuilt:
+			w.notifier.Notify(notify.Info, "volume_returned_rebuilt", volume)
+		case storage.OutdatedTarget:
+			w.notifier.Notify(notify.Error, "volume_target_unclear", volume)
+		case storage.OutdatedRenewed:
+			w.notifier.Notify(notify.Info, "volume_renewed", volume)
+		case storage.OutdatedErrors:
+			w.notifier.Notify(notify.Error, "volume_renew_errors", volume)
+		}
+	})
 	w.volumes.OnCacheRemoved = func(volume string) { w.notifier.Notify(notify.Info, "volume_cache_removed", volume) }
 	w.background(func() { w.volumes.RunCacheCleaner(ctx) })
 	w.volumes.OnReshaped = func(volume string, err error) {
@@ -238,6 +256,13 @@ func (w *titand) wireNotifications() error {
 			return
 		}
 		w.notifier.Notify(notify.Info, "volume_disk_removed", volume)
+	}
+	w.volumes.OnReplaceFailed = func(volume string, err error) {
+		if errors.Is(err, storage.ErrReplaceNoSpace) {
+			w.notifier.Notify(notify.Error, "volume_replace_no_space", volume)
+			return
+		}
+		w.notifier.Notify(notify.Error, "volume_replace_failed", volume)
 	}
 	w.volumes.OnTestInterrupted = func(test storage.DiskTest) {
 		disk := test.Disk

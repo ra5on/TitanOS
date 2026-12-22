@@ -94,25 +94,7 @@ func (m *Manager) Handler(next http.Handler) http.Handler {
 				r.Header.Del(name)
 			}
 		}
-		if p, mine := m.personalFor(gateApp(key)); mine {
-			// A name of one account (Nod): every request needs that
-			// account's pass; only then goes its token along.
-			// 1.99: Nod's bridge page for connecting an app comes
-			// without the pass and goes on without the token: Nod lets
-			// exactly it in and checks its one-time capability itself.
-			if personalBridge(p, r) {
-				r.Header.Del("Authorization")
-			} else {
-				if r = m.personalGate(w, r, gateApp(key)); r == nil {
-					return
-				}
-				if !p.Strict && r.URL.Path == PersonalDesktopPath {
-					servePersonalDesktop(w)
-					return
-				}
-				r.Header.Set("Authorization", "Bearer "+p.Bearer)
-			}
-		} else if !m.gate(w, r, gateApp(key)) {
+		if !m.gate(w, r, gateApp(key)) {
 			return
 		}
 		m.handlerFor(key, route).proxy.ServeHTTP(w, r)
@@ -271,15 +253,7 @@ func ownAddress(addr netip.Addr) bool {
 	return false
 }
 
-// desktopBridge tells whether the pages of a name get the bridge for links
-// (desktop.go): the names of an account's Nod.
-func (m *Manager) desktopBridge(key string) bool {
-	p, ok := m.personalFor(gateApp(key))
-	return ok && !p.Strict
-}
-
-func (m *Manager) newProxy(key string, route Route) *httputil.ReverseProxy {
-	app := key
+func (m *Manager) newProxy(app string, route Route) *httputil.ReverseProxy {
 	scheme := route.Scheme
 	if scheme == "" {
 		scheme = "http"
@@ -304,19 +278,11 @@ func (m *Manager) newProxy(key string, route Route) *httputil.ReverseProxy {
 				pr.Out.Header.Set("X-Real-Ip", addr.String())
 			}
 			stripSessionCookies(pr.Out.Header)
-			if m.desktopBridge(key) && pageLoad(pr.In) && !fromDesktop(pr.In) {
-				// Uncompressed pages, so the bridge can go into them.
-				pr.Out.Header.Del("Accept-Encoding")
-			}
 		},
 		ModifyResponse: func(res *http.Response) error {
 			dropSessionSetCookies(res.Header)
 			// Only the web UI of TitanOS may frame the app (desktop windows).
 			rewriteFrameHeaders(res.Header, m.frameOrigins())
-			// Nod's desktop app brings its own bridge (2.01).
-			if m.desktopBridge(key) && !fromDesktop(res.Request) {
-				return injectPersonalDesktop(res)
-			}
 			return nil
 		},
 		Transport: m.transportFor(route),

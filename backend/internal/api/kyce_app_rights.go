@@ -157,10 +157,6 @@ type kyceAccountRights struct {
 	// Person are the choices of the person per area: auto, ask, never
 	// (missing: auto). Only the person sets them (kyceMineRoute).
 	Person map[string]string `json:"person,omitempty"`
-	// Max is the administrator's ceiling per "area:action" for a Nod
-	// (2.02, nod_rights.go): never, ask or auto. Missing: the ceiling
-	// follows from Areas as before. Kyce does not use it.
-	Max map[string]string `json:"max,omitempty"`
 	// Stopped is the person's emergency stop (PUT /api/v1/kyce/stop).
 	Stopped bool `json:"stopped,omitempty"`
 	// Off: an administrator switched Kyce off for this account (owner
@@ -182,9 +178,10 @@ type kyceAppSettings struct {
 	// Stopped is the administrator's stop for the whole NAS: no runs, no
 	// schedules, no Home Assistant answers until it is off again.
 	Stopped bool `json:"stopped,omitempty"`
-	// Nod are the rights of the accounts' Nods (1.98, nod_rights.go): the
-	// same model, kept apart from Kyce's.
-	Nod map[string]kyceAccountRights `json:"nod,omitempty"`
+	// Nod are the rights the Nods of the accounts had (1.98–2.06). Nothing
+	// reads them any more; they are only written back as they are, so that
+	// a fall-back finds every restriction, until RetireNod drops them.
+	Nod json.RawMessage `json:"nod,omitempty"`
 }
 
 type kyceAppState struct {
@@ -248,7 +245,6 @@ func (s *Server) kyceApp() kyceAppSettings {
 	}
 	out := st.v
 	out.Accounts = maps.Clone(st.v.Accounts)
-	out.Nod = maps.Clone(st.v.Nod)
 	return out
 }
 
@@ -265,6 +261,23 @@ func (s *Server) kyceAppSave(change func(*kyceAppSettings)) error {
 	return nil
 }
 
+// kyceForgetRights drops what the settings of Kyce keep of a removed
+// account: its rights, and that Home Assistant asks as it (by name alone).
+func (s *Server) kyceForgetRights(name string) {
+	v := s.kyceApp()
+	if _, ok := v.Accounts[name]; !ok && v.Assist != name {
+		return
+	}
+	if err := s.kyceAppSave(func(v *kyceAppSettings) {
+		delete(v.Accounts, name)
+		if v.Assist == name {
+			v.Assist = ""
+		}
+	}); err != nil {
+		slog.Error("Kyce rights of a removed account not removed", "account", name, "err", err)
+	}
+}
+
 // kyceCeiling is the ceiling of an area for an account now: the saved one
 // or the default, never more than its role or the area allows.
 func (s *Server) kyceCeiling(u auth.User, areaID string) kyceLevel {
@@ -273,7 +286,7 @@ func (s *Server) kyceCeiling(u auth.User, areaID string) kyceLevel {
 		return kyceNever
 	}
 	level := a.Default
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Since()) {
 		if l, ok := r.Areas[areaID]; ok && l.valid() {
 			level = l
 		}
@@ -334,7 +347,7 @@ func (s *Server) kyceChoice(u auth.User, areaID, action string) string {
 		return "never"
 	}
 	var person map[string]string
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Since()) {
 		// Kyce off for the account: nothing at all (also MCP's PIM tools).
 		// The ceilings stay saved for when it is on again.
 		if r.Off {
@@ -369,7 +382,7 @@ func (s *Server) kyceChoice(u auth.User, areaID, action string) string {
 // area off for the account (Areas["mail:send"] = "never") while the area
 // itself may be changed.
 func (s *Server) kyceAdminDenies(u auth.User, areaID, action string) bool {
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Since()) {
 		return r.Areas[areaID+":"+action] == kyceNever
 	}
 	return false
@@ -399,7 +412,7 @@ func (s *Server) kyceAllows(u auth.User, capID string, change bool) bool {
 func (s *Server) kyceSharesFor(u auth.User) map[string]string {
 	// 1.98: never nil – {"shares": null} made the account page of the web
 	// UI fail for an account with rights saved but no shares chosen.
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) && r.Shares != nil {
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Since()) && r.Shares != nil {
 		return maps.Clone(r.Shares)
 	}
 	return map[string]string{}
@@ -408,7 +421,7 @@ func (s *Server) kyceSharesFor(u auth.User) map[string]string {
 // kyceModelsFor are the models of an account: its own, else the NAS's.
 func (s *Server) kyceModelsFor(u auth.User) kyceModels {
 	v := s.kyceApp()
-	if r, ok := v.Accounts[u.Name]; ok && r.Created.Equal(u.Created) && r.Models != nil {
+	if r, ok := v.Accounts[u.Name]; ok && r.Created.Equal(u.Since()) && r.Models != nil {
 		return *r.Models
 	}
 	return v.Models
@@ -485,7 +498,7 @@ func (s *Server) kyceAccountView(u auth.User) kyceAccountView {
 	for _, a := range kyceAreas {
 		v.Areas[a.ID] = s.kyceCeiling(u, a.ID)
 	}
-	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Created) {
+	if r, ok := s.kyceApp().Accounts[u.Name]; ok && r.Created.Equal(u.Since()) {
 		v.Own, v.Off = r.Models != nil, r.Off
 	}
 	return v
@@ -551,8 +564,8 @@ func (s *Server) kyceAccountRoute(w http.ResponseWriter, r *http.Request) {
 				v.Accounts = map[string]kyceAccountRights{}
 			}
 			cur, ok := v.Accounts[account.Name]
-			if !ok || !cur.Created.Equal(account.Created) {
-				cur = kyceAccountRights{Created: account.Created}
+			if !ok || !cur.Created.Equal(account.Since()) {
+				cur = kyceAccountRights{Created: account.Since()}
 			}
 			if body.Areas != nil {
 				cur.Areas = *body.Areas
@@ -633,8 +646,8 @@ func (s *Server) kyceMineRoute(w http.ResponseWriter, r *http.Request) {
 				v.Accounts = map[string]kyceAccountRights{}
 			}
 			a, ok := v.Accounts[u.Name]
-			if !ok || !a.Created.Equal(u.Created) {
-				a = kyceAccountRights{Created: u.Created}
+			if !ok || !a.Created.Equal(u.Since()) {
+				a = kyceAccountRights{Created: u.Since()}
 			}
 			person := map[string]string{}
 			for id, c := range in.Choices {

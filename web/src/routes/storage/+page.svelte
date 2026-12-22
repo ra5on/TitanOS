@@ -14,6 +14,7 @@
 	import PageHead from '#lib/components/PageHead.svelte';
 	import SettingGroup from '#lib/components/settings/SettingGroup.svelte';
 	import SettingRow from '#lib/components/settings/SettingRow.svelte';
+	import { degradedCause, oldVms } from '#lib/disk-swap.ts';
 	import { formatDiskBytes, formatPercent } from '#lib/format.ts';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 	import { registerMenuCommands } from '#lib/menu-commands.svelte.ts';
@@ -165,17 +166,30 @@
 <div class="overview">
 	{#if loadError}<p class="notice-error" role="alert">{loadError}</p>{/if}
 	{#if !storage.status}<p class="muted" role="status">{t('common.loading')}</p>{/if}
-	{#each volumes.filter((v) => v.state === 'degraded') as volume (volume.name)}
+	{#each volumes.filter((v) => v.state === 'degraded' || v.outdated) as volume (volume.name)}
+		{@const cause = degradedCause(volume)}
 		<section class="notice-warn notice" aria-labelledby="degraded-{volume.name}">
 			<strong id="degraded-{volume.name}"
-				>{t('storage.degradedTitle', { volume: volume.name })}</strong
+				>{t(`storage.${cause}Title`, { volume: volume.name })}</strong
 			>
-			<p>{t('storage.degradedNote')}</p>
+			<p>{t(`storage.${cause}Note`)}</p>
 			<div class="row-actions">
 				<a class="btn" href="/storage/volumes#volume-{encodeURIComponent(volume.name)}"
 					>{t('storage.showVolume')}</a
 				>
-				{#if admin}<a class="btn" href="/storage/replace">{t('desktop.side.replace')}</a>{/if}
+				{#if admin && cause === 'degraded'}<a class="btn" href="/storage/replace"
+						>{t('desktop.side.replace')}</a
+					>{/if}
+			</div>
+		</section>
+	{/each}
+	{#each volumes.filter((v) => oldVms(v) && v.state !== 'degraded' && !v.outdated) as volume (volume.name)}
+		<section class="notice-warn notice" aria-labelledby="old-{volume.name}">
+			<strong id="old-{volume.name}">{t('storage.old.title', { volume: volume.name })}</strong>
+			<div class="row-actions">
+				<a class="btn" href="/storage/volumes#volume-{encodeURIComponent(volume.name)}"
+					>{t('storage.showVolume')}</a
+				>
 			</div>
 		</section>
 	{/each}

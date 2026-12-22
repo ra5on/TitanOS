@@ -79,10 +79,6 @@ class ReleaseTest(unittest.TestCase):
         (self.repo / "scripts").mkdir()
         for name in ["make-release.sh", "sign-release.sh", "third-party-licenses.py", "fetch-webapps.py", "release-kind.py"]:
             shutil.copy2(REPO / "scripts" / name, self.repo / "scripts" / name)
-        # Nod (PLAN §149): the pinned images and their package lists.
-        shutil.copytree(REPO / "build/nod/packages", self.repo / "build/nod/packages")
-        (self.repo / "backend/internal/nod").mkdir(parents=True)
-        shutil.copy2(REPO / "backend/internal/nod/version.json", self.repo / "backend/internal/nod/version.json")
         # One web app (PLAN 66) from a local folder instead of GitHub.
         self.webapp_source = self.repo / "webapp-source"
         self.webapp_source.mkdir()
@@ -182,14 +178,6 @@ class ReleaseTest(unittest.TestCase):
     def test_release_and_tamper_detection(self):
         self.pack()
         self.sign()
-        # Nod's images are distributed by TitanOS: their sources are listed
-        # and their package lists are in the license archive.
-        sources = (self.release / "titanos-0.1.0-beta.1-sources.txt").read_text()
-        self.assertIn("Nod images nod-v", sources)
-        self.assertIn("ghcr.io/ra5on/titanos-nod-server@sha256:", sources)
-        self.assertIn("https://snapshot.debian.org/package/", sources.split("Nod images", 1)[1])
-        with tarfile.open(self.release / "titanos-0.1.0-beta.1-licenses.tar.gz") as archive:
-            self.assertIn("nod/nod.json", archive.getnames())
         self.assertEqual(verify.verify(self.release, self.keys), "0.1.0-beta.1")
         manifest = json.loads((self.release / "manifest.json").read_text())
         self.assertEqual(manifest["app"]["base"], "0.1.0-beta.1")

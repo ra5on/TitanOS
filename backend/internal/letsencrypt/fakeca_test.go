@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -142,6 +143,17 @@ func (ca *fakeCA) serve(w http.ResponseWriter, r *http.Request) {
 			Identifiers []struct{ Type, Value string } `json:"identifiers"`
 		}
 		json.Unmarshal(payload, &req)
+		// Like Let's Encrypt: no name next to a wildcard that holds it.
+		for _, id := range req.Identifiers {
+			_, parent, _ := strings.Cut(id.Value, ".")
+			for _, other := range req.Identifiers {
+				if !strings.HasPrefix(id.Value, "*.") && other.Value == "*."+parent {
+					ca.reply(w, http.StatusBadRequest, map[string]string{"type": "urn:ietf:params:acme:error:malformed",
+						"detail": fmt.Sprintf("Domain name %q is redundant with a wildcard domain in the same request. Remove one or the other from the certificate request.", id.Value)})
+					return
+				}
+			}
+		}
 		o := &fakeOrder{id: fmt.Sprint(len(ca.orders) + 1)}
 		for _, id := range req.Identifiers {
 			o.ids = append(o.ids, id.Value)
@@ -180,6 +192,16 @@ func (ca *fakeCA) serve(w http.ResponseWriter, r *http.Request) {
 		csr, err := x509.ParseCertificateRequest(der)
 		if err != nil || ca.status(o) != "ready" {
 			ca.reply(w, http.StatusForbidden, map[string]string{"type": "urn:ietf:params:acme:error:orderNotReady"})
+			return
+		}
+		// The request holds the names of the order, no more and no less,
+		// and its common name is one of them.
+		have, want := slices.Clone(csr.DNSNames), slices.Clone(o.ids)
+		slices.Sort(have)
+		slices.Sort(want)
+		if cn := csr.Subject.CommonName; !slices.Equal(have, want) || cn != "" && !slices.Contains(want, cn) {
+			ca.reply(w, http.StatusBadRequest, map[string]string{"type": "urn:ietf:params:acme:error:badCSR",
+				"detail": fmt.Sprintf("CSR does not specify same identifiers as Order: %q, %q", csr.Subject.CommonName, csr.DNSNames)})
 			return
 		}
 		ca.issued++

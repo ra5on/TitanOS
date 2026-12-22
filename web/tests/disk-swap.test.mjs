@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	degradedCause,
 	newlyAttached,
 	needsSwap,
 	replacementDisks,
@@ -122,4 +123,44 @@ test('a disk mdadm no longer lists leaves an empty place to fill', () => {
 		[disk('sda'), disk('sdb')],
 	);
 	assert.deepEqual([list[0].disk, list[0].mode, list[0].present], ['', 'rebuild', false]);
+});
+
+test('a Btrfs volume that has all its disks needs no replacement', () => {
+	const mirror = (over) => ({
+		name: 'tank',
+		level: 'raid1',
+		filesystem: 'btrfs',
+		state: 'degraded',
+		raidDisks: 2,
+		members: [
+			{ disk: 'sda', state: 'active' },
+			{ disk: 'sdb', state: 'active' },
+		],
+		...over,
+	});
+	const disks = [disk('sda'), disk('sdb')];
+	for (const [volume, cause] of [
+		[mirror({ unmirrored: true }), 'unmirrored'],
+		[mirror({}), 'returned'],
+		[mirror({ outdated: true }), 'outdated'],
+		[mirror({ outdated: true, unmirrored: true }), 'outdated'],
+		[mirror({ outdated: true, state: 'checking' }), 'outdated'],
+	]) {
+		assert.equal(degradedCause(volume), cause);
+		assert.ok(!needsSwap(volume));
+		assert.ok(!swapCandidates(volume, disks).some((c) => c.mode === 'rebuild'));
+		if (volume.outdated)
+			assert.ok(swapCandidates(volume, disks).every((c) => c.mode === 'impossible'));
+	}
+	// Checked, but VM disks may still be old: nothing leaves until someone looked.
+	const old = { id: '2', model: 'M', serial: 'S', found: '2026-12-22T12:00:00Z' };
+	const later = (returned) => mirror({ state: 'ok', returned });
+	assert.ok(swapCandidates(later([old]), disks).every((c) => c.mode === 'impossible'));
+	const checked = { ...old, checked: '2026-12-23T12:00:00Z' };
+	assert.ok(swapCandidates(later([checked]), disks).every((c) => c.mode === 'addRemove'));
+	assert.ok(swapCandidates(later([checked, old]), disks).every((c) => c.mode === 'impossible'));
+	const alone = mirror({ members: [{ disk: 'sda', state: 'active' }] });
+	assert.equal(degradedCause(alone), 'degraded');
+	assert.ok(needsSwap(alone));
+	assert.equal(swapCandidates(alone, disks)[0].mode, 'rebuild');
 });

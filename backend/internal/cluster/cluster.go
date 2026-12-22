@@ -157,7 +157,7 @@ type self struct {
 type Accounts interface {
 	List() []auth.User
 	Get(name string) (auth.User, bool)
-	Import(user auth.User) (auth.User, bool, error)
+	Import(user auth.User, namesake bool) (auth.User, bool, error)
 	Forget(name string) (auth.User, bool, error)
 }
 

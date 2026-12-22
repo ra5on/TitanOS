@@ -290,7 +290,7 @@ try {
   {
     const { ctx, page } = await fixture("owner", "graphit", 1440);
     await page.goto(base + "/storage");
-    await page.getByRole("button", { name: "Neues Volume" }).first().click();
+    await page.getByRole("button", { name: "Volume anlegen" }).first().click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
     await dialog

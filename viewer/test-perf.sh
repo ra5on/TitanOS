@@ -6,7 +6,7 @@
 #
 # Starts the viewer with titand's container settings (also its CPU limit:
 # at most 2 cores, docker --cpus 2) on an internal network with a busybox
-# web server that serves a long chat-like page (like Nod's conversation),
+# web server that serves a long chat-like page (like a conversation),
 # and the Go test client turns the wheel for 8 s per size (testclient
 # -phase scroll). The PERF lines show the agent's stats per second (fps,
 # kbps, latency), the mode switches (tiles/video), the bytes and the time
@@ -35,21 +35,21 @@ ip_of() { docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddr
 mkdir -p "$WORK/www" "$WORK/profile" "$WORK/policy"
 chmod 777 "$WORK/profile"
 # A long conversation: alternating text blocks with a little colour, a
-# fixed bar at the top and a composer at the bottom, like Nod.
+# fixed bar at the top and a composer at the bottom, like a chat.
 python3 - "$WORK/www/index.html" <<'EOF'
 import sys
 words = "Das NAS hat drei Platten im RAID 5 und eine Sicherung jede Nacht. Die Antwort nennt Schritte, Befehle und einen Link. ".split()
 blocks = []
 for i in range(400):
     text = " ".join(words[(i * 7 + k) % len(words)] for k in range(40 + i % 60))
-    who = "me" if i % 3 == 0 else "nod"
+    who = "me" if i % 3 == 0 else "bot"
     code = f"<pre>docker compose -f /mnt/data/app{i}.yml up -d\nsystemctl status titand</pre>" if i % 5 == 0 else ""
-    blocks.append(f'<div class="m {who}"><b>{"Du" if who == "me" else "Nod"}</b><p>{text}</p>{code}</div>')
+    blocks.append(f'<div class="m {who}"><b>{"Du" if who == "me" else "Bot"}</b><p>{text}</p>{code}</div>')
 open(sys.argv[1], "w").write("""<!doctype html><html><head><meta charset="utf-8"><title>chat</title><style>
 html,body{margin:0;background:#1c1c1e;color:#e5e5ea;font:16px/1.5 sans-serif}
 header{position:fixed;top:0;left:0;right:0;height:52px;background:#2c2c2e;border-bottom:1px solid #3a3a3c}
 main{max-width:820px;margin:70px auto 120px;padding:0 24px}
-.m{margin:18px 0;padding:12px 16px;border-radius:14px}.me{background:#0a84ff33;margin-left:120px}.nod{background:#2c2c2e}
+.m{margin:18px 0;padding:12px 16px;border-radius:14px}.me{background:#0a84ff33;margin-left:120px}.bot{background:#2c2c2e}
 pre{background:#000;color:#9f9;padding:10px;border-radius:8px;overflow:auto}
 footer{position:fixed;bottom:0;left:0;right:0;height:90px;background:#2c2c2e;border-top:1px solid #3a3a3c}
 </style></head><body><header></header><main>""" + "".join(blocks) + "</main><footer></footer></body></html>")

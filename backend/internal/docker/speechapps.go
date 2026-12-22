@@ -133,7 +133,16 @@ func (m *Manager) SpeechApps(ctx context.Context) ([]SpeechApp, error) {
 		}
 		role, engine := c.Labels[SpeechRoleLabel], c.Labels[SpeechEngineLabel]
 		port, _ := strconv.Atoi(c.Labels[SpeechWyomingLabel])
-		byImage := imageRepository(c.Image) == PhononRepository && engine == ""
+		byImage := false
+		if engine == "" {
+			ref, err := m.imageRef(ctx, c)
+			if notFound(err) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			byImage = imageRepository(ref) == PhononRepository
+		}
 		if byImage {
 			role, engine, port = "tts", "phonon", 10200
 		}

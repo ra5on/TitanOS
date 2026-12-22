@@ -404,6 +404,12 @@ export type Volume = {
 	members: { disk: string; state: MemberState }[];
 	sync: { percent: number; speedBytesPerSecond: number; remainingSeconds: number } | null;
 	mismatches: number;
+	/** Btrfs: every disk is there, but part of the data has fewer copies than the profile (state degraded). */
+	unmirrored?: boolean;
+	/** Btrfs: every disk is there, one holds old copies until a check has renewed them; also set while it runs. */
+	outdated?: boolean;
+	/** Btrfs: disks that came back with old copies; VM disks on them may be old until one is rebuilt or checked. */
+	returned?: ReturnedDisk[];
 	/** Limits for shares: ext4/XFS only, switched on take effect at the next start. */
 	shareQuotas: 'unsupported' | 'off' | 'pending' | 'active';
 	shareQuotasError?: string;
@@ -413,6 +419,15 @@ export type Volume = {
 	encryption?: VolumeEncryption;
 	/** Rebuild speed of the RAID array (storage/syncspeed.go); missing for Btrfs and RAID 0. */
 	syncSpeed?: SyncSpeed;
+};
+
+export type ReturnedDisk = {
+	id: string;
+	model: string;
+	serial: string;
+	found: string;
+	/** When a person confirmed the VMs; the disk is only remembered then. */
+	checked?: string;
 };
 
 export type SyncSpeed = 'gentle' | 'normal' | 'fast';
@@ -790,6 +805,8 @@ export type VM = {
 	ioError?: boolean;
 	/** Held after an interrupted backup until its disks are repaired (PLAN 80-2). */
 	backupHeld?: boolean;
+	/** Its disks may be out of date: TitanOS does not start it by itself, a person only after a warning. */
+	oldDisks?: boolean;
 	/** RAM of the NAS the VM occupies right now. */
 	memoryBytes: number;
 	since: string;

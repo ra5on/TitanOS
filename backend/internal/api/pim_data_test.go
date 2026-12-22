@@ -63,7 +63,7 @@ func TestPIMDataRouteRights(t *testing.T) {
 		o.PIM = pim
 		pim.Account = func(name string) (time.Time, bool) {
 			u, ok := o.Users.Get(name)
-			return u.Created, ok
+			return u.Since(), ok
 		}
 	})
 	ts.setup()
@@ -182,7 +182,7 @@ func pimServer(t *testing.T) (*testServer, *pimstore.Store, string, func(string)
 		users, store := o.Users, o.Store
 		pim.Account = func(name string) (time.Time, bool) {
 			u, ok := users.Get(name)
-			return u.Created, ok
+			return u.Since(), ok
 		}
 		pim.ReadMark = func(account string) ([]byte, error) { return store.Read("users/" + account + "/pim.json") }
 		pim.WriteMark = func(account string, data []byte) error {

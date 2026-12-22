@@ -63,3 +63,83 @@ func TestDraggedSeries(t *testing.T) {
 		t.Errorf("the new series keeps its end: %s", res.New)
 	}
 }
+
+// The form saves the whole series at another time together with its rule:
+// a Monday series until 20 December becomes one on Tuesdays until the 27th.
+// The page then shows the end that was chosen, not one shifted once more.
+func TestWholeSeriesMovedWithNewRule(t *testing.T) {
+	data := ics("BEGIN:VEVENT", "UID:w", "DTSTAMP:20261101T100000Z",
+		"DTSTART;TZID=Europe/Berlin:20261130T090000", "DTEND;TZID=Europe/Berlin:20261130T100000",
+		"RRULE:FREQ=WEEKLY;UNTIL=20261220T225959Z;BYDAY=MO", "SUMMARY:Team", "END:VEVENT")
+	opt := EditOptions{Local: berlin, Now: now}
+	open := func(in Input) View {
+		t.Helper()
+		res, changed, err := Edit(data, "20261130T080000Z", recur.ScopeAll, in, opt)
+		if err != nil || !changed {
+			t.Fatalf("edit: %v %v", changed, err)
+		}
+		v, err := Open(res.Data, "", berlin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	repeat := func(day, until string) Opt[recur.Simple] {
+		return Opt[recur.Simple]{Set: true, Value: &recur.Simple{Freq: "weekly", Interval: 1, ByDay: []string{day}, Until: until}}
+	}
+	v := open(Input{Start: "2026-12-01T09:00", End: "2026-12-01T10:00", Repeat: repeat("TU", "2026-12-27")})
+	if v.Rule == nil || v.Rule.Until != "2026-12-27" || v.Occurrences == nil || *v.Occurrences != 4 {
+		t.Errorf("with a new rule: %+v, %v occurrences", v.Rule, v.Occurrences)
+	}
+	// An hour later with the rule as it was: the same three, the same end.
+	v = open(Input{Start: "2026-11-30T10:00", End: "2026-11-30T11:00", Repeat: repeat("MO", "2026-12-20")})
+	if v.Rule == nil || v.Rule.Until != "2026-12-20" || v.Occurrences == nil || *v.Occurrences != 3 {
+		t.Errorf("an hour later: %+v, %v occurrences", v.Rule, v.Occurrences)
+	}
+}
+
+// The form names the rule with the end it shows; that end is saved, also
+// when the days move and the rule stays the same. Dragging names no rule:
+// there the end goes along.
+func TestFormKeepsShownEnd(t *testing.T) {
+	opt := EditOptions{Local: berlin, Now: now, NewUID: "n"}
+	daily := &recur.Simple{Freq: "daily", Interval: 1, Until: "2026-12-20"}
+	custom := &recur.Simple{Freq: "daily", Interval: 1, Custom: true}
+	for _, c := range []struct {
+		name, rule, occurrence string
+		scope                  recur.Scope
+		day                    string
+		repeat                 *recur.Simple
+		until                  string
+		n                      int
+	}{
+		{"whole series", "FREQ=DAILY;UNTIL=20261220T225959Z", "20261214T080000Z", recur.ScopeAll, "16", daily, "2026-12-20", 5},
+		{"end at the last start", "FREQ=DAILY;UNTIL=20261220T080000Z", "20261214T080000Z", recur.ScopeAll, "16", daily, "2026-12-20", 5},
+		{"following", "FREQ=DAILY;UNTIL=20261220T225959Z", "20261215T080000Z", recur.ScopeFollowing, "17", daily, "2026-12-20", 4},
+		{"a rule of another device", "FREQ=DAILY;BYMONTH=12;UNTIL=20261220T225959Z", "20261214T080000Z", recur.ScopeAll, "16", custom, "2026-12-20", 5},
+		{"dragged", "FREQ=DAILY;UNTIL=20261220T225959Z", "20261214T080000Z", recur.ScopeAll, "16", nil, "2026-12-22", 7},
+	} {
+		data := ics("BEGIN:VEVENT", "UID:d", "DTSTAMP:20261101T100000Z", "DTSTART;TZID=Europe/Berlin:20261214T090000",
+			"DTEND;TZID=Europe/Berlin:20261214T100000", "RRULE:"+c.rule, "SUMMARY:Kur", "END:VEVENT")
+		// An hour later as well: the time alone must not cost the last day.
+		in := Input{Start: "2026-12-" + c.day + "T10:00", End: "2026-12-" + c.day + "T11:00"}
+		if c.repeat != nil {
+			in.Repeat = Opt[recur.Simple]{Set: true, Value: c.repeat}
+		}
+		res, _, err := Edit(data, c.occurrence, c.scope, in, opt)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		out := res.Data
+		if c.scope == recur.ScopeFollowing {
+			out = res.New
+		}
+		v, err := Open(out, "", berlin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Rule == nil || v.Rule.Until != c.until || v.Occurrences == nil || *v.Occurrences != c.n {
+			t.Errorf("%s: %+v, %v occurrences, want until %s and %d", c.name, v.Rule, v.Occurrences, c.until, c.n)
+		}
+	}
+}

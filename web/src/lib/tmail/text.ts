@@ -85,6 +85,11 @@ export function forwardSubject(subject: string): string {
 	return prefixed(subject, 'Fwd:', /^(fwd?|wg)\s*:/i);
 }
 
+/** The text to quote or pass on: the mail's own, else the one titand read from its HTML. */
+export function bodyText(msg: Pick<Message, 'text' | 'textFromHtml'>): string {
+	return msg.text.trim() ? msg.text : msg.textFromHtml || msg.text;
+}
+
 /** Every line of a text with "> " in front. */
 export function quote(text: string): string {
 	return text

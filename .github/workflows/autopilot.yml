@@ -17,6 +17,11 @@ name: Autopilot
 # the autopilot, it does what the weekly check did: a pull request that
 # makes the next tag of the owner a full release.
 #
+# Every night, updates or not, it also reports a release of the owner that is
+# tagged but not published (label autopilot-wartet, autopilot.py
+# owner-waiting): such a release holds a security update back for three days
+# only, and what is then left behind stands in the tag message.
+#
 # A failure opens (or comments on) one issue with the label autopilot.
 
 on:
@@ -44,6 +49,11 @@ jobs:
           # The release tags, to cut the security release from the latest one.
           fetch-depth: 0
 
+      - name: Keep the autopilot of this branch
+        # The cut below switches the checkout to the latest release, with its
+        # older script.
+        run: cp scripts/autopilot.py "$RUNNER_TEMP/autopilot.py"
+
       - name: Debian updates for the latest release
         id: check
         run: python3 scripts/debian-security.py --out "$RUNNER_TEMP/debian-security.txt" >> "$GITHUB_OUTPUT"
@@ -62,7 +72,11 @@ jobs:
             echo "action=old" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          python3 scripts/autopilot.py plan --latest "$LATEST" >> "$GITHUB_OUTPUT"
+          # Not in a pipe, which would hide a failure.
+          python3 "$RUNNER_TEMP/autopilot.py" plan --latest "$LATEST" > "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+          # A night that waits says why, on the page of the run.
+          sed -n 's/^reason=/Plan: /p' "$RUNNER_TEMP/plan.txt" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cut the security release and start its release workflow
         if: steps.plan.outputs.action == 'tag'
@@ -74,6 +88,8 @@ jobs:
         run: |
           version=${TAG#v}
           previous=${FROM#v}
+          # Finished changes of the owner that this release does not have.
+          python3 "$RUNNER_TEMP/autopilot.py" left-behind --latest "$previous" > "$RUNNER_TEMP/left-behind.md"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch --detach "$FROM"
@@ -93,6 +109,10 @@ jobs:
             grep -E '^(Image with|[a-z0-9][a-z0-9.+-]*: )' build/debian-security.txt
             echo '```'
             echo
+            if [ -s "$RUNNER_TEMP/left-behind.md" ]; then
+              cat "$RUNNER_TEMP/left-behind.md"
+              echo
+            fi
             echo "Rückweg auf $previous über Einstellungen › Updates."
             echo
             echo '- Vom Autopilot gebaut und geprüft: alle Tests und QEMU-Starts des Release-Workflows (UEFI, Legacy-BIOS, 32-Bit-UEFI, Kernel „Neu“, Speicher, SSD-Cache, Plugins).'
@@ -144,6 +164,19 @@ jobs:
           } > body.md
           gh pr create --base main --head "$branch" --label debian-security \
             --title 'Debian-Updates: nächstes Release als volles Release' --body-file body.md
+
+      - name: Releases of the owner that wait
+        # After the cut, so an overtaken release is reported the same night,
+        # and also when the steps above failed.
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OFF: ${{ vars.AUTOPILOT != 'on' && '--off' || '' }}
+        run: |
+          # OFF is one flag or nothing.
+          # shellcheck disable=SC2086
+          python3 "$RUNNER_TEMP/autopilot.py" owner-waiting --run "$RUN" --repo "$GITHUB_REPOSITORY" $OFF >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report a failure
         if: failure()

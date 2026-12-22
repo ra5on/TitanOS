@@ -134,6 +134,10 @@ func (b *agentToolbox) mailBox(name string) (tmail.MailboxView, error) {
 	return tmail.MailboxView{}, toolcatalog.Errorf("there is no mailbox %q; mail_folders names them", name)
 }
 
+// errMailUnconfirmed answers a tool that sent a mail without the server
+// confirming it: the model must not call it again on its own.
+var errMailUnconfirmed = toolcatalog.Errorf("Mail: mail_send_unconfirmed. The mail server did not confirm the mail, it may have been sent already. Do not send it again on your own: tell the person, who asks the recipient or looks into Sent first. / Der Mailserver hat die Mail nicht bestätigt, sie kann schon verschickt sein. Nicht von selbst erneut senden, sondern der Person Bescheid geben.")
+
 // mailError words an error of Mail for the model; an account that only
 // reaches the internet gets the vague code, as on the page.
 func (b *agentToolbox) mailError(err error) error {
@@ -146,6 +150,8 @@ func (b *agentToolbox) mailError(err error) error {
 		return toolcatalog.Errorf("no such mail or folder; take uid and folder from mail_list or mail_search")
 	case "mail_invalid":
 		return toolcatalog.Errorf("Mail refused it: %v", err)
+	case "mail_send_unconfirmed":
+		return errMailUnconfirmed
 	case "":
 		return errors.New("the mail program could not do it")
 	}

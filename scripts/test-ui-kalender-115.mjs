@@ -24,7 +24,7 @@
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5191 node scripts/test-ui-kalender-115.mjs
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
+import { cutTextIn, fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 import {
   calendarState,
   installCalendar,
@@ -728,18 +728,19 @@ try {
       "no agent among the pills",
     );
     await page.locator('header.phone-bar button[aria-haspopup="menu"]').click();
-    const item = page
-      .locator('header.phone-bar [role="menu"]')
-      .getByText(/^(Kyce|(KI-)?Agent)$/);
-    await item.waitFor();
+    const menu = page.locator('header.phone-bar [role="menu"]');
+    const item = menu.getByText(/^(Kyce|(KI-)?Agent)$/);
+    await (kyceVisible ? item : menu).waitFor();
     await sound(page, "⋯ menu");
     await keep(page, "agent-menue-handy-graphit");
-    await item.click();
-    // The open state of the panel is not stored in the browser any more.
-    await page.locator("[role=dialog] [data-kyce-field]").waitFor();
+    if (kyceVisible) {
+      await item.click();
+      // The open state of the panel is not stored in the browser any more.
+      await page.locator("[role=dialog] [data-kyce-field]").waitFor();
+    } else assert.equal(await item.count(), 0, "Kyce is hidden");
     await ctx.close();
   }
-  {
+  if (kyceVisible) {
     // Without the agent the entry is there but cannot be chosen.
     const { page, ctx } = await open({
       width: 390,

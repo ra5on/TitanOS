@@ -1,6 +1,7 @@
 package viewer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,6 +39,12 @@ type fakeEngine struct {
 	memory     uint64
 	inUse      map[string]bool
 	removedIm  []string
+	// hold keeps ViewerRemove of a container waiting until its channel
+	// closes, like Chromium that writes its profile; removing names it then.
+	hold     map[string]chan struct{}
+	removing chan string
+	// appAddress is the app's address on the viewer network, when it matters.
+	appAddress string
 }
 
 func newFakeEngine() *fakeEngine {
@@ -67,6 +74,13 @@ func (f *fakeEngine) ViewerStart(_ context.Context, id string) error {
 	return nil
 }
 func (f *fakeEngine) ViewerRemove(_ context.Context, id string) error {
+	f.mu.Lock()
+	hold := f.hold[id]
+	f.mu.Unlock()
+	if hold != nil {
+		f.removing <- id
+		<-hold
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.removed = append(f.removed, id)
@@ -135,7 +149,7 @@ func (f *fakeEngine) ViewerAttach(_ context.Context, network, id, _ string) (str
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.attached[network+"|"+id] = true
-	return "172.30.0.2", true, nil
+	return cmp.Or(f.appAddress, "172.30.0.2"), true, nil
 }
 func (f *fakeEngine) ViewerDetach(_ context.Context, network, id, _ string) error {
 	f.mu.Lock()

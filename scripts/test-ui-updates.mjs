@@ -347,11 +347,14 @@ try {
     state = {
       ...state,
       app: { current: "0.8.1", previous: "", trial: false, canRollback: true },
+      settings: { ...state.settings, autoInstall: true },
     };
     await page.reload();
     await page
       .getByRole("button", { name: "Zurückgehen … – Systemabbild 0.8.0" })
       .click();
+    // The next night would undo it: said before going back.
+    await page.getByTestId("rollback-auto-off").waitFor();
     await page.locator(".dialog-actions .btn-primary").click();
     await page
       .getByText("TitanOS 0.8.0 läuft.", { exact: false })
@@ -445,6 +448,7 @@ try {
     await ctx.close();
     // Without encrypted volumes there is nothing to warn about.
     volumes = [{ name: "Data", mounted: true, state: "ok" }];
+    state.settings.autoInstall = true;
     const second = await context();
     await second.page.goto(`${base}/settings/updates`);
     await second.page
@@ -461,7 +465,31 @@ try {
       await second.page.getByTestId("rollback-encrypted-unknown").count(),
       0,
     );
+    assert.match(
+      await second.page.getByTestId("rollback-auto-off").textContent(),
+      /wird ausgeschaltet/,
+    );
+    await second.page.screenshot({
+      path: `${out}/rollback-auto-off-graphit-1440.png`,
+      fullPage: true,
+    });
     await second.ctx.close();
+    // Changing to a newer version in the other slot leaves it on.
+    state.slots = [state.slots[0], { ...state.slots[1], version: "0.32.0" }];
+    const newer = await context("hell", 390);
+    await newer.page.goto(`${base}/settings/updates`);
+    await newer.page
+      .getByRole("button", { name: /0\.32\.0/ })
+      .first()
+      .click();
+    await newer.page.locator(".dialog-actions").waitFor();
+    assert.equal(
+      await newer.page.getByTestId("rollback-auto-off").count(),
+      0,
+    );
+    await newer.ctx.close();
+    state.slots = [state.slots[0], { ...state.slots[1], version: "0.30.0" }];
+    state.settings.autoInstall = false;
     // Durchsicht 102 (D102-44): when the volumes cannot be looked up, the
     // dialog says that it does not know instead of saying nothing.
     volumes = null;
@@ -476,6 +504,10 @@ try {
     assert.match(
       await unknown.textContent(),
       /ließ sich nicht prüfen: .*0\.30\.0 kann verschlüsselte Volumes nicht öffnen/s,
+    );
+    assert.equal(
+      await third.page.getByTestId("rollback-auto-off").count(),
+      0,
     );
     await third.ctx.close();
     volumes = [{ name: "Data", mounted: true, state: "ok" }];

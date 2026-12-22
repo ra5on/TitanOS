@@ -12,7 +12,7 @@
 // then the page sweep signs in there instead of using fixtures.
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
-import { fixtureFactory } from "./test-ui-fixtures.mjs";
+import { fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
@@ -33,7 +33,9 @@ const source = await readFile(
 const list =
   source.match(/export const settingsAreas:[^=]*=\s*\[([\s\S]*?)\n\];/)?.[1] ??
   "";
-const entries = list.match(/\{\s*id:[^}]*\}/g) ?? [];
+const entries = (list.match(/\{\s*id:[^}]*\}/g) ?? []).filter(
+  (e) => kyceVisible || !/id: 'kyce'/.test(e),
+);
 const ids = entries.map((e) => e.match(/id: '([^']+)'/)[1]);
 const userIds = entries
   .filter((e) => !/admin:\s*true/.test(e))
@@ -170,14 +172,14 @@ const ownerGroups = [
   "Netzwerk",
   "Sicherheit und Zugriff",
   "Hardware und Energie",
-  "Apps, KI und Smart Home",
+  "Integrationen",
 ];
 const userGroups = [
   "System",
   "Persönlich",
   "Sicherheit und Zugriff",
   "Hardware und Energie",
-  "Apps, KI und Smart Home",
+  "Integrationen",
 ];
 // 1.42: the list also leads to what lives outside the settings (Mein Konto
 // under Persönlich; Speicher and Freigaben under Daten, admins only).

@@ -308,3 +308,108 @@ func TestRetryBacksOff(t *testing.T) {
 		t.Errorf("after many failures: %v, want %v", got, maxRetry)
 	}
 }
+
+// nextWait lets Run look once more and returns how long it waits then.
+func (w *world) nextWait(t *testing.T) time.Duration {
+	t.Helper()
+	before := w.m.Status().NextCheck // before Run can look
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.m.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if st := w.m.Status(); st.NextCheck != nil && (before == nil || !st.NextCheck.Equal(*before)) {
+			return st.NextCheck.Sub(*st.LastCheck).Round(time.Minute)
+		}
+	}
+	t.Fatal("no look")
+	return 0
+}
+
+func (w *world) failedEvents() int {
+	count := 0
+	for _, e := range w.events {
+		if e == "ddns_failed nas.example.org" {
+			count++
+		}
+	}
+	return count
+}
+
+// A line without IPv6 (both families are on by default) is no refusal of
+// the provider: the hint shows, the interval stays, and a later refusal is
+// still reported.
+func TestMissingFamilyIsNoFailure(t *testing.T) {
+	w := newWorld(t)
+	w.v6 = netip.Addr{}
+	if err := w.m.Set(settings(), nil); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		w.m.check(context.Background(), false)
+	}
+	if got := w.nextWait(t); got != DefaultInterval*time.Minute {
+		t.Errorf("next look after %v, want %d minutes", got, DefaultInterval)
+	}
+	if st := w.m.Status(); !strings.Contains(st.LastError, "IPv6") || st.PublishedIPv4 != "203.0.113.10" {
+		t.Errorf("%+v", st)
+	}
+	if n := w.failedEvents(); n != 0 {
+		t.Errorf("%d messages about a missing family", n)
+	}
+	// Now the provider really says no.
+	w.v4 = netip.MustParseAddr("198.51.100.20")
+	w.up.fail = &dnsprovider.APIError{Provider: "Cloudflare", Status: 403, Message: "Invalid access token"}
+	w.m.check(context.Background(), false)
+	if n := w.failedEvents(); n != 1 {
+		t.Errorf("%d messages about the refusal, want 1: %v", n, w.events)
+	}
+	w.m.check(context.Background(), false)
+	if got := w.nextWait(t); got != 20*time.Minute || w.failedEvents() != 1 {
+		t.Errorf("after three refusals: %v, %d messages", got, w.failedEvents())
+	}
+	// Accepted again: back to the interval.
+	w.up.fail = nil
+	if got := w.nextWait(t); got != DefaultInterval*time.Minute {
+		t.Errorf("after the refusals: %v", got)
+	}
+}
+
+// Without any address (the internet connection is down) nobody is asked to
+// change a record: one message, and the next look comes soon, however long
+// it lasts and however long the interval is.
+func TestNoAddressAtAllLooksAgainSoon(t *testing.T) {
+	w := newWorld(t)
+	s := settings()
+	s.Interval = 1440
+	if err := w.m.Set(s, nil); err != nil {
+		t.Fatal(err)
+	}
+	v4 := w.v4
+	w.v4, w.v6 = netip.Addr{}, netip.Addr{}
+	for range 6 {
+		w.m.check(context.Background(), false)
+	}
+	if got := w.nextWait(t); got != retry {
+		t.Errorf("next look after %v, want %v", got, retry)
+	}
+	if st := w.m.Status(); !strings.Contains(st.LastError, "IPv4") || !strings.Contains(st.LastError, "IPv6") {
+		t.Errorf("hint: %q", st.LastError)
+	}
+	if n := w.failedEvents(); n != 1 || len(w.up.take()) != 0 {
+		t.Errorf("%d messages: %v", n, w.events)
+	}
+	// The connection is back, but the provider refuses: that is news.
+	w.v4 = v4
+	w.up.fail = &dnsprovider.APIError{Provider: "Cloudflare", Status: 403, Message: "Invalid access token"}
+	w.m.check(context.Background(), false)
+	if n := w.failedEvents(); n != 2 {
+		t.Errorf("%d messages, want 2", n)
+	}
+	w.m.check(context.Background(), false)
+	// Gone again: this says nothing about the provider, its count stays.
+	w.v4 = netip.Addr{}
+	if got := w.nextWait(t); got != retryWait(2) || w.failedEvents() != 2 {
+		t.Errorf("no address after two refusals: %v, %d messages", got, w.failedEvents())
+	}
+}

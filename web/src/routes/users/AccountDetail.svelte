@@ -8,7 +8,6 @@
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import DesktopIcon from '#lib/desktop/DesktopIcon.svelte';
 	import Expander from '#lib/components/explorer/Expander.svelte';
-	import NodSwitch from '#lib/nod/NodSwitch.svelte';
 	import KyceRights from '#lib/kyce-app/KyceRights.svelte';
 	import { apiErrorText, i18n, t } from '#lib/i18n/index.svelte.ts';
 
@@ -270,7 +269,7 @@
 	}
 </script>
 
-<!-- 1.98: an optional part that fails while it is drawn (Nod, Kyce, cameras)
+<!-- 1.98: an optional part that fails while it is drawn (Kyce, cameras)
      says so in its place; the account page stays. -->
 {#snippet partFailed(err: unknown, reset: () => void)}
 	<div class="notice-error part part-failed" role="alert">
@@ -358,11 +357,6 @@
 			<p class="muted part mail-hint">{t('users.apps.mailHint')}</p>
 			{#if mailError}<p class="notice-error part" role="alert">{mailError}</p>{/if}
 		{/if}
-		<!-- 1.69 (PLAN §149): the account's own Nod. -->
-		<svelte:boundary onerror={partError}>
-			<NodSwitch name={account.name} locked={account.disabled === true} />
-			{#snippet failed(err, reset)}{@render partFailed(err, reset)}{/snippet}
-		</svelte:boundary>
 		{#if !apps}
 			<p class="muted part" role="status">{t('common.loading')}</p>
 		{:else if apps.admin}
@@ -597,6 +591,12 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-2) var(--space-4);
+	}
+	/* Two lines of switches: their touch areas (touch.css) stay apart. */
+	@media (pointer: coarse) {
+		.cam-rights {
+			row-gap: 14px;
+		}
 	}
 	.cam-rights label {
 		display: inline-flex;

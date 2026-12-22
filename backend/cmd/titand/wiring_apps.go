@@ -97,7 +97,7 @@ func (w *titand) wireApplications() error {
 	if err := w.systemContainers.Load(); err != nil {
 		slog.Warn("containers not readable from /config", "err", err)
 	}
-	w.connection.CheckChange = func(before, after network.Config) error {
+	w.connection.CheckChange = func(before, after network.Config, repair bool) error {
 		refs := map[string]bool{}
 		legacy := false
 		for _, n := range w.containers.LANNetworks() {
@@ -116,6 +116,9 @@ func (w *titand) wireApplications() error {
 			} else {
 				refs[strings.TrimPrefix(ref, "network:")] = true
 			}
+		}
+		if repair {
+			return network.KeepAttachments(after, refs, legacy)
 		}
 		return network.ProtectAttachments(before, after, refs, legacy)
 	}
@@ -161,6 +164,7 @@ func (w *titand) wireApplications() error {
 	w.machines.Disabled = w.opts.dev
 	// Copies of the VM settings go only to volumes mounted right now.
 	w.machines.Mounted = w.volumes.Mounted
+	w.machines.OldDisks = w.volumes.MayHoldOldVMs
 	if err := w.machines.Load(); err != nil {
 		slog.Warn("VMs not readable from /config", "err", err)
 	}

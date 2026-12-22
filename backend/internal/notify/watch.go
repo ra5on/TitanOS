@@ -77,12 +77,24 @@ func (w *Watcher) Run(ctx context.Context, status func(context.Context) (storage
 	}
 }
 
+// unmirrored is what a degraded volume is reported as when no disk is
+// missing: a message to replace one would be wrong.
+const unmirrored = "unmirrored"
+
 // trouble maps the state of a volume to what there is to report about it.
 // The second value is false for states that say nothing about its health:
 // during a check or the first sync the last report stands.
-func trouble(state string) (string, bool) {
-	switch state {
-	case storage.VolumeDegraded, storage.VolumeFailed, storage.VolumeMissing, storage.VolumeRebuilding:
+func trouble(volume storage.Volume) (string, bool) {
+	if volume.Outdated {
+		return "", false // told by the storage manager (OnOutdated)
+	}
+	switch state := volume.State; state {
+	case storage.VolumeDegraded:
+		if volume.Unmirrored {
+			return unmirrored, true
+		}
+		return state, true
+	case storage.VolumeFailed, storage.VolumeMissing, storage.VolumeRebuilding:
 		return state, true
 	case storage.VolumeOK:
 		return "", true
@@ -94,7 +106,12 @@ func trouble(state string) (string, bool) {
 func (w *Watcher) Observe(status storage.Status) {
 	for _, volume := range status.Volumes {
 		name := volume.Name
-		now, clear := trouble(volume.State)
+		now, clear := trouble(volume)
+		if volume.Outdated {
+			// How this ends is told too; "in order again" would hide that VM
+			// disks stay outdated.
+			w.reported[name] = ""
+		}
 		if (now == storage.VolumeFailed || now == storage.VolumeMissing) && w.now().Before(w.settled) {
 			clear = false // still starting: neither reported nor counted
 		}
@@ -107,6 +124,8 @@ func (w *Watcher) Observe(status storage.Status) {
 				switch now {
 				case storage.VolumeDegraded:
 					w.notify.Notify(Error, "volume_degraded", name)
+				case unmirrored:
+					w.notify.Notify(Warning, "volume_unmirrored", name)
 				case storage.VolumeFailed:
 					w.notify.Notify(Error, "volume_failed", name)
 				case storage.VolumeMissing:

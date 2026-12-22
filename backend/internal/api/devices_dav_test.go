@@ -34,7 +34,7 @@ func newDAVTestServer(t *testing.T) *testServer {
 		o.PIM = pim
 		pim.Account = func(name string) (time.Time, bool) {
 			u, ok := o.Users.Get(name)
-			return u.Created, ok
+			return u.Since(), ok
 		}
 	})
 	ts.setup()

@@ -36,6 +36,7 @@ func (m *Manager) Run(ctx context.Context, mounted func() []string) {
 			m.runPowerSchedules(ctx, mounted(), time.Now())
 			m.refreshVolumeCopies(mounted())
 			m.autostart(ctx, mounted())
+			m.tellNotStarted()
 			m.sample()
 			m.checkIOErrors(ctx)
 			if m.AfterPoll != nil {
@@ -75,7 +76,7 @@ func (m *Manager) autostart(ctx context.Context, mounted []string) {
 	m.mu.Unlock()
 	sort.Strings(due)
 	for _, name := range due {
-		if err := m.Start(ctx, name, mounted); err != nil && !errors.Is(err, ErrRunning) {
+		if err := m.Start(ctx, name, mounted); err != nil && !errors.Is(err, ErrRunning) && !errors.Is(err, ErrOldDisks) {
 			slog.Error("autostart of a VM failed", "vm", name, "err", err)
 		}
 	}

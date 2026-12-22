@@ -83,3 +83,35 @@ func TestUsesSpeechNetwork(t *testing.T) {
 		}
 	}
 }
+
+// Another app with Phonon's image was updated: Docker lists this container
+// with the bare image ID only.
+func TestPhononIsFoundWhenItsTagMovedOn(t *testing.T) {
+	m, _, _ := newTestManager(t)
+	if err := m.store.Write(composeFile("phonon"), []byte("services: {}\n")); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			w.Write([]byte(`[
+			 {"Id":"p1","Image":"sha256:old","ImageID":"sha256:old","State":"running","Labels":{"com.docker.compose.project":"phonon","com.docker.compose.service":"phonon"}},
+			 {"Id":"gone","Image":"sha256:old","ImageID":"sha256:old","State":"running","Labels":{"com.docker.compose.project":"phonon"}},
+			 {"Id":"x1","Image":"sha256:old","ImageID":"sha256:old","State":"running","Labels":{"com.docker.compose.project":"foreign"}}]`))
+		case strings.HasSuffix(r.URL.Path, "/containers/p1/json"):
+			w.Write([]byte(`{"Id":"p1","Image":"sha256:old","State":{"Running":true,"Status":"running"},
+			 "Config":{"Image":"ghcr.io/gradium-ai/ptts-openai-server:latest","Env":["PTTS_WYOMING_ADDR=0.0.0.0:10200"]}}`))
+		case strings.HasSuffix(r.URL.Path, "/containers/gone/json"):
+			http.Error(w, `{"message":"no such container"}`, http.StatusNotFound)
+		default:
+			t.Errorf("asked %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	m.api = &client{http: &http.Client{Transport: rewriteTransport{server.URL}}}
+	list, err := m.SpeechApps(context.Background())
+	if err != nil || len(list) != 1 || list[0].Container != "p1" || list[0].Engine != "phonon" {
+		t.Fatalf("found %+v, %v", list, err)
+	}
+}

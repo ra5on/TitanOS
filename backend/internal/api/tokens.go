@@ -76,10 +76,6 @@ func (a tokensArea) bearerAccess(next http.Handler) http.Handler {
 			writeError(w, failed.status, failed.code, failed.message)
 			return
 		}
-		if token.MCPOnly {
-			writeError(w, 403, "token_mcp_only", "this API token works only at the MCP server")
-			return
-		}
 		scope := publicScope(r.Method, r.URL.Path)
 		if scope == "" || !slices.Contains(token.Scopes, scope) {
 			writeError(w, 403, "token_scope_required", "API token does not allow this endpoint")
@@ -121,4 +117,16 @@ func (a tokensArea) handleTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
+}
+
+// RetireNod takes back what Nod had in the API: the tokens and the rights
+// of the accounts' Nods (titand's cleanup of removed features, retire.Nod).
+func (s *Server) RetireNod() error {
+	if err := s.tokens.RevokeRetired(); err != nil {
+		return err
+	}
+	if len(s.kyceApp().Nod) == 0 {
+		return nil
+	}
+	return s.kyceAppSave(func(v *kyceAppSettings) { v.Nod = nil })
 }

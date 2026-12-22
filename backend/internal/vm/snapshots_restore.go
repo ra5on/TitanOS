@@ -53,6 +53,9 @@ func (m *Manager) RestoreSnapshot(ctx context.Context, name, id, confirm string,
 		return ErrInvalid
 	}
 	if memory {
+		if err := m.checkOldDisks(ctx, v); err != nil {
+			return err
+		}
 		runtime, err := m.snapshotRuntime(ctx, s.VM)
 		if err != nil {
 			return err
@@ -290,6 +293,9 @@ func (m *Manager) RecoverSnapshot(ctx context.Context, name, confirm string, dis
 	if op.Memory && m.pid(v.Name) == 0 && !discardMemory {
 		if op.Phase == "resume-started" {
 			return ErrSnapshotRecovery
+		}
+		if e := m.checkOldDisks(ctx, v); e != nil {
+			return e
 		}
 		runtime, e := m.snapshotRuntime(ctx, op.Original)
 		if e != nil {

@@ -471,6 +471,8 @@ for (const [width, height, label] of [
     "peaks",
   );
   // Logout from the menu (PLAN 79-10: its second row of buttons).
+  // Since 1.37 the phone has the menu button on its app pages.
+  if (width < 900) await page.goto(base + "/?phone=pages");
   await page.locator("[data-menu-button]").first().click();
   await page.locator('.launcher [data-menu-do="logout"]').click();
   await login.waitFor({ timeout: 15000 });

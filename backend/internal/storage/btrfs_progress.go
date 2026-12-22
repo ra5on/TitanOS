@@ -2,6 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,12 +17,45 @@ type btrfsProgress struct {
 	State  string
 	Sync   *Sync
 	Errors uint64
-	// Missing is the number of devices the mounted filesystem misses.
+	// Missing is the number of devices the mounted filesystem misses, or
+	// knows and does not use (btrfsUnused).
 	Missing int
+	// Mixed is set when part of the volume has fewer copies than its
+	// profile; profiled when that is known and nothing has happened since.
+	Mixed, profiled bool
+	// scrubbed is when the last scrub began ("Scrub started"), if that one
+	// has reached its end; empty when it was stopped, still runs or never ran.
+	scrubbed string
+	// canceled is set when the last replacement did not reach its end.
+	canceled bool
+}
+
+// btrfsUnused counts the disks a mounted file system knows but does not
+// write to. A disk that comes back while the volume is mounted without it is
+// listed by `btrfs filesystem show` like any other; the kernel only uses it
+// again after the next mount, and a balance cannot make copies before.
+func (m *Manager) btrfsUnused(uuid string) int {
+	if m.sysBtrfs == "" || uuid == "" {
+		return 0
+	}
+	dir := filepath.Join(m.sysBtrfs, uuid, "devinfo")
+	entries, _ := os.ReadDir(dir) // kernels without it: nothing is known
+	unused := 0
+	for _, entry := range entries {
+		device := filepath.Join(dir, entry.Name())
+		if readSysfs(filepath.Join(device, "writeable")) == "0" && readSysfs(filepath.Join(device, "replace_target")) != "1" {
+			unused++
+		}
+	}
+	return unused
 }
 
 var btrfsPercent = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)% done`)
 var btrfsRunning = regexp.MustCompile(`(?mi)^status:\s*running`)
+var btrfsFinished = regexp.MustCompile(`(?mi)^status:\s*finished`)
+var btrfsScrubStart = regexp.MustCompile(`(?mi)^scrub started:\s*(\S.*?)\s*$`)
+var btrfsCanceled = regexp.MustCompile(`(?m)^Started on .*, canceled on `)
+var btrfsSuspended = regexp.MustCompile(`(?m)^Started on .*, suspended on `)
 var btrfsErrors = regexp.MustCompile(`uncorrectable_errors:\s*(\d+)`)
 
 func parseBtrfsProgress(scrub, replace string) btrfsProgress {
@@ -26,10 +63,14 @@ func parseBtrfsProgress(scrub, replace string) btrfsProgress {
 	if match := btrfsErrors.FindStringSubmatch(scrub); match != nil {
 		result.Errors, _ = strconv.ParseUint(match[1], 10, 64)
 	}
+	if match := btrfsScrubStart.FindStringSubmatch(scrub); match != nil && btrfsFinished.MatchString(scrub) {
+		result.scrubbed = match[1]
+	}
 	if btrfsRunning.MatchString(scrub) || strings.Contains(scrub, "running for") {
 		result.State = VolumeChecking
 		result.Sync = &Sync{RemainingSeconds: -1}
 	}
+	result.canceled = btrfsCanceled.MatchString(replace)
 	if match := btrfsPercent.FindStringSubmatch(replace); match != nil {
 		percent, _ := strconv.ParseFloat(match[1], 64)
 		result.State = VolumeRebuilding
@@ -68,6 +109,26 @@ func (m *Manager) btrfsDue(mounted []string) bool {
 	return false
 }
 
+var btrfsMemberPath = regexp.MustCompile(`(?m)^\s*devid\s+\d+\s.*\spath\s+(/dev/\S+)`)
+
+// announceMembers has udev look at the disks of a volume again once a
+// replacement or balance has ended. The kernel writes the superblock of a new
+// member after udev last looked at the partition and tells nobody: lsblk went
+// on showing it without a file system, the volume stayed "degraded" and the
+// disk did not count as its member until the next start (seen in a VM).
+func (m *Manager) announceMembers(ctx context.Context, show string) {
+	args := []string{"trigger", "--action=change"}
+	for _, match := range btrfsMemberPath.FindAllStringSubmatch(show, -1) {
+		args = append(args, match[1])
+	}
+	if len(args) == 2 {
+		return // without a device it would be every device of the NAS
+	}
+	if _, err := m.runner.Run(ctx, "", "udevadm", args...); err != nil {
+		slog.Warn("udev not told about the disks of a Btrfs volume", "err", err)
+	}
+}
+
 // These commands read kernel progress/status records, never file contents.
 // The caller (Run) comes every btrfsBusyInterval; btrfsDue decides.
 func (m *Manager) refreshBtrfs(ctx context.Context) {
@@ -75,6 +136,7 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		return
 	}
 	defer m.actions.Unlock()
+	m.passOutdatedNews()
 	mounts := m.readMounts() // once per round, not once per volume
 	var mounted []string
 	volumes := m.configured()
@@ -87,6 +149,11 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		return
 	}
 	states := map[string]btrfsProgress{}
+	unsure := map[string]bool{} // which disks are in use was not read
+	shown := map[string]string{}
+	if m.outdatedUnsaved {
+		m.outdatedUnsaved = m.saveVolumes(m.configured()) != nil
+	}
 	for _, volume := range volumes {
 		if !slices.Contains(mounted, volume.Name) {
 			continue
@@ -107,16 +174,58 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		state.Missing = btrfsMissing(show)
 		if showErr != nil {
 			state.Missing = previous.Missing // unknown: keep what was seen
+			unsure[volume.Name] = true
 		}
+		state.Missing = max(state.Missing, m.btrfsUnused(volume.FilesystemUUID))
 		// An observation failure must not let the standby worker treat a
 		// previously busy mirror as idle.
 		if state.State == "" && (scrubErr != nil && previous.State == VolumeChecking || replaceErr != nil && previous.State == VolumeRebuilding || balanceErr != nil && previous.State == VolumeReshaping) {
 			state = previous
 		}
-		states[volume.Name] = state
+		if previous.State == VolumeRebuilding && state.State == "" && state.canceled && !m.btrfsReplacing[volume.Name] {
+			// Taken up again by the kernel after a restart: nobody waits for it.
+			m.replaceFailed(volume.Name, errors.New("canceled by Btrfs, see the kernel log"))
+		}
+		if (previous.State == VolumeRebuilding || previous.State == VolumeReshaping) && state.State == "" && showErr == nil {
+			m.announceMembers(ctx, show)
+		}
+		state.Mixed, state.profiled = previous.Mixed, previous.profiled
+		switch layout := btrfsLayouts[btrfsProfile(volume)]; {
+		case layout.copies < 2:
+			state.Mixed = false
+		case state.State != "" || state.Missing > 0:
+			// Both change the chunks: look at them again afterwards.
+			state.profiled = false
+		case !state.profiled || state.Mixed:
+			df, err := m.runner.Run(ctx, "", "btrfs", "filesystem", "df", m.MountPoint(volume.Name))
+			if err != nil {
+				slog.Warn("Btrfs profiles not read", "name", volume.Name, "err", err)
+			} else if _, fewer, known := btrfsOtherChunks(df, layout); known {
+				state.Mixed, state.profiled = fewer, true
+			}
+		}
+		states[volume.Name], shown[volume.Name] = state, show
 	}
 	m.mu.Lock()
 	m.btrfsProgress = states
 	m.btrfsProbed = m.now()
+	for name, state := range states {
+		if state.Missing > 0 || state.State == VolumeRebuilding {
+			delete(m.btrfsBalanced, name) // a new disk: its copies are to be made at once
+		}
+	}
 	m.mu.Unlock()
+	for _, volume := range volumes {
+		if state, ok := states[volume.Name]; ok && state.Mixed && state.State == "" && state.Missing == 0 {
+			m.restoreBtrfsCopies(ctx, volume)
+		}
+	}
+	for _, volume := range volumes {
+		if state, ok := states[volume.Name]; ok && !unsure[volume.Name] && (state.profiled || state.State != "" || state.Missing > 0) {
+			if state.State == "" && state.Missing == 0 {
+				volume = m.forgetRebuilt(ctx, volume, shown[volume.Name])
+			}
+			m.renewOutdated(ctx, volume, state)
+		}
+	}
 }

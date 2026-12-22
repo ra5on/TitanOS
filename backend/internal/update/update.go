@@ -346,6 +346,12 @@ type Manager struct {
 	// PreparePlugins gets version, kernel variant, kernel, kernel package,
 	// base version and the plugin assets of the target.
 	PreparePlugins func(context.Context, string, string, string, string, string, map[string]string, func(context.Context, string, int64) ([]byte, error), func(context.Context, string, string, string, int64) error) error
+	// ReplacePlugins puts plugins of that version and variant into place that
+	// PreparePlugins had to hold back, because the slot being replaced could
+	// still start with others of the same release. Called once it cannot.
+	ReplacePlugins func(version, variant string) error
+	// DropPlugins removes held-back plugins when the installation failed.
+	DropPlugins    func()
 	PluginsHealthy func() bool
 
 	// Base is the version of the system image; "" for one that knows no

@@ -205,3 +205,143 @@ func TestKernelVariantsKeepTheirOwnPluginSets(t *testing.T) {
 		t.Errorf("set of the new kernel not protected: %+v", list)
 	}
 }
+
+// changedSet prepares the plugins of 1.1.0 twice, with a newer build of the
+// plugin the second time: the set of the first attempt stays behind.
+func changedSet(t *testing.T) (m *Manager, dest, before, after string) {
+	t.Helper()
+	m, _ = newTestManager(t)
+	ctx := context.Background()
+	m.Release = "1.0.0"
+	if err := m.Load(); err != nil {
+		t.Fatal(err)
+	}
+	path := plugin(t, filepath.Join(m.mountRoot, "data/media"), "tools", nil)
+	if err := m.Install(ctx, path, "data", "tools", []string{"data"}); err != nil {
+		t.Fatal(err)
+	}
+	prepare := func() {
+		t.Helper()
+		if err := m.PrepareUpdate(ctx, "1.1.0", "", m.kernel, "", "", nil, []string{"data"}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare()
+	dest = m.releaseDir("data", "1.1.0")
+	before = m.readSet(t, dest)
+	plugin(t, m.dir("data"), "tools", func(p *Manifest) { p.Version = "2.0" })
+	prepare()
+	after = m.readSet(t, m.dir("data"))
+	if before == after {
+		t.Fatal("the plugin did not change")
+	}
+	return m, dest, before, after
+}
+
+func (m *Manager) readSet(t *testing.T, dir string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "tools"+manifestSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func leftovers(t *testing.T, m *Manager) []string {
+	t.Helper()
+	list, err := filepath.Glob(filepath.Join(m.baseDir("data"), "releases", ".*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// A set left by an earlier attempt (or by a version one went back from) made
+// every further update to that base fail with ErrExists.
+func TestAnotherSetOfTheTargetIsReplacedOnceItsSlotIsGone(t *testing.T) {
+	m, dest, before, after := changedSet(t)
+	// The other slot may still start with the old set: nothing changes yet.
+	if got := m.readSet(t, dest); got != before {
+		t.Fatalf("replaced while its slot can start: %s", got)
+	}
+	if err := m.ReplacePrepared("1.1.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.readSet(t, dest); got != after {
+		t.Fatalf("not replaced: %s", got)
+	}
+	if left := leftovers(t, m); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+	// Nothing prepared, nothing to do.
+	if err := m.ReplacePrepared("1.1.0", ""); err != nil {
+		t.Fatal(err)
+	}
+	m.Release = "1.1.0"
+	if err := m.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if m.installed("data")["tools"].Version != "2.0" || len(m.current().Enabled) != 1 {
+		t.Fatalf("the new system does not find its plugins: %+v", m.current())
+	}
+}
+
+func TestAFailedReplacementKeepsTheOldSet(t *testing.T) {
+	m, dest, before, _ := changedSet(t)
+	for _, stage := range leftovers(t, m) {
+		if err := os.RemoveAll(stage); err != nil { // the volume went away, say
+			t.Fatal(err)
+		}
+	}
+	if err := m.ReplacePrepared("1.1.0", ""); err == nil {
+		t.Fatal("no error")
+	}
+	if got := m.readSet(t, dest); got != before {
+		t.Fatalf("lost the old set: %s", got)
+	}
+}
+
+func TestASetInUseIsNeverReplaced(t *testing.T) {
+	m, dest, before, _ := changedSet(t)
+	if err := os.MkdirAll(m.extDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dest, "tools.raw"), filepath.Join(m.extDir, "other.raw")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.ReplacePrepared("1.1.0", ""); !errors.Is(err, ErrExists) {
+		t.Fatalf("replaced a set in use: %v", err)
+	}
+	// Known before the update empties the slot.
+	if err := m.PrepareUpdate(context.Background(), "1.1.0", "", m.kernel, "", "", nil, []string{"data"}, nil, nil); !errors.Is(err, ErrExists) {
+		t.Fatalf("prepared over a set in use: %v", err)
+	}
+	if got := m.readSet(t, dest); got != before {
+		t.Fatalf("lost the set in use: %s", got)
+	}
+}
+
+func TestAFailedUpdateLeavesNothingBehind(t *testing.T) {
+	m, dest, before, _ := changedSet(t)
+	m.DropPrepared()
+	if left := leftovers(t, m); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
+	}
+	if err := m.ReplacePrepared("1.1.0", ""); err != nil || m.readSet(t, dest) != before {
+		t.Fatalf("replaced with nothing: %v", err)
+	}
+}
+
+// An attempt that broke off leaves its folder; the next one removes it.
+func TestPreparationRemovesWhatAnEarlierOneLeft(t *testing.T) {
+	m, _, _, after := changedSet(t)
+	if got := len(leftovers(t, m)); got != 1 {
+		t.Fatalf("%d prepared sets", got)
+	}
+	if err := m.PrepareUpdate(context.Background(), "1.1.0", "", m.kernel, "", "", nil, []string{"data"}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if left := leftovers(t, m); len(left) != 1 || m.readSet(t, left[0]) != after {
+		t.Fatalf("left behind: %v", left)
+	}
+}

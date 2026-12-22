@@ -28,6 +28,12 @@ name: Release
 # tag with publish=true instead. Such a run is a tag build like a push.
 # scripts/autopilot.py guard decides from git alone whether the tag may be
 # published through the environment security-release without an approval.
+#
+# A release only goes out on top of the release it was built against: while a
+# tag waits for its approval, a security release of the autopilot may come
+# out, and publishing the older build afterwards would take its packages back
+# (1.97 did that to 1.96). scripts/autopilot.py publishable checks it before
+# the build, before signing and right before the release goes public.
 
 on:
   push:
@@ -121,6 +127,9 @@ jobs:
       kind: ${{ steps.kind.outputs.kind }}
       base: ${{ steps.kind.outputs.base }}
       autopilot: ${{ steps.autopilot.outputs.autopilot }}
+      # The newest release when this one was built; for a security release
+      # the one it was cut from.
+      basis: ${{ steps.autopilot.outputs.basis || steps.kind.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,6 +180,16 @@ jobs:
           else
             echo "autopilot=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Can this tag still be published
+        # Otherwise two hours of building end in the same refusal.
+        if: env.REAL_TAG == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          BASIS: ${{ steps.autopilot.outputs.basis || steps.kind.outputs.previous }}
+          SECURITY: ${{ steps.autopilot.outputs.autopilot }}
+        run: python3 scripts/autopilot.py publishable "$VERSION" --basis "$BASIS" --autopilot "$SECURITY"
 
       - uses: ./.github/actions/image-tools
 
@@ -410,7 +429,9 @@ jobs:
           name: ${{ env.REAL_TAG == 'true' && 'release' || 'release-rehearsal' }}
           path: out/release/
           if-no-files-found: error
-          retention-days: 7
+          # A real tag may wait for its approval as long as GitHub lets it
+          # (30 days); after 7 days nothing was left to publish.
+          retention-days: ${{ env.REAL_TAG == 'true' && 30 || 7 }}
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
@@ -427,6 +448,14 @@ jobs:
     steps:
       # Only for the public keys and the release notes; nothing is built here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Is the release it was built against still the newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BASIS: ${{ needs.build.outputs.basis }}
+          SECURITY: ${{ needs.build.outputs.autopilot }}
+        run: python3 scripts/autopilot.py publishable "$VERSION" --basis "$BASIS" --autopilot "$SECURITY"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -474,6 +503,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           CHANNEL: ${{ needs.build.outputs.channel }}
+          BASIS: ${{ needs.build.outputs.basis }}
+          SECURITY: ${{ needs.build.outputs.autopilot }}
         run: |
           apache=$(date -u -d '+2 years' +%Y-%m-%d)
           base=$(python3 -c 'import json; print(json.load(open("release/manifest.json"))["app"]["base"])')
@@ -520,29 +551,47 @@ jobs:
             echo "::error::$file could not be uploaded"
             exit 1
           done
+          # Once more: the upload takes up to an hour. The draft stays then.
+          python3 scripts/autopilot.py publishable "$VERSION" --basis "$BASIS" --autopilot "$SECURITY"
           gh release edit "$GITHUB_REF_NAME" --draft=false --title "TitanOS $shown" --notes-file notes.md
 
   autopilot-failed:
-    # A tag of the autopilot that did not make it: one issue for the owner.
-    # NAS stay on the release they have.
-    if: failure() && github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v')
+    # A tag that did not make it: one issue for the owner. NAS stay on the
+    # release they have. A tag the owner pushed is reported too – it holds the
+    # autopilot back while its grace lasts –, unless the owner refused it.
+    if: failure() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: [build, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
+      actions: read
     steps:
       - name: Report
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SECURITY: ${{ needs.build.outputs.autopilot }}
         run: |
+          # An approval the owner refused ends the job as a failure as well.
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" --jq 'any(.[]; .state == "rejected")')" = true ]; then
+            echo "The owner refused the approval; nothing to report."
+            exit 0
+          fi
           gh label create autopilot --color B60205 --description 'The autopilot needs the owner' 2>/dev/null || true
           issue=$(gh issue list --state open --label autopilot --json number --jq '.[0].number // empty')
-          text="$GITHUB_REF_NAME wurde nicht veröffentlicht: $RUN. Der Autopilot schneidet kein neues Release, solange dieser Tag ohne Release besteht. Nach der Klärung den Tag löschen oder den Lauf wiederholen."
+          # Only the autopilot starts a tag with publish=true; its build may
+          # have failed before it said so.
+          if [ "$SECURITY" = true ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            title="Autopilot: $GITHUB_REF_NAME nicht veröffentlicht"
+            text="$GITHUB_REF_NAME wurde nicht veröffentlicht: $RUN. Der Autopilot schneidet kein neues Release, solange dieser Tag ohne Release besteht und auf dem neuesten Release aufbaut. Nach der Klärung den Tag löschen oder den Lauf wiederholen."
+          else
+            title="$GITHUB_REF_NAME nicht veröffentlicht"
+            text="$GITHUB_REF_NAME wurde nicht veröffentlicht: $RUN. Der Autopilot hält Sicherheitsupdates für diesen Tag höchstens drei Tage zurück. Den Lauf wiederholen oder den Tag löschen; der Grund steht im Lauf."
+          fi
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --body "$text"
           else
-            gh issue create --label autopilot --title "Autopilot: $GITHUB_REF_NAME nicht veröffentlicht" --body "$text"
+            gh issue create --label autopilot --title "$title" --body "$text"
           fi

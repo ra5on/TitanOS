@@ -10,7 +10,7 @@
 // PLAYWRIGHT_MODULE=/abs/playwright/index.mjs UI_URL=http://127.0.0.1:5262 node scripts/test-ui-nvr.mjs
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
-import { cutTextIn, fixtureFactory } from "./test-ui-fixtures.mjs";
+import { cutTextIn, fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 import { installNvr, nvrState, pinAfternoon } from "./test-ui-nvr-fixtures.mjs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
@@ -663,7 +663,10 @@ try {
     await pill("Tage", "Sa").click();
     await pill("Tage", "So").click();
     await page.getByLabel("von", { exact: true }).fill("21:30");
-    await page.getByRole("switch", { name: "KI-Agent" }).check();
+    // Hidden since 1.98 (web/src/lib/kyce/visible.ts): then no way to choose it.
+    const agent = page.getByRole("switch", { name: "KI-Agent" });
+    if (kyceVisible) await agent.check();
+    else assert.equal(await agent.count(), 0, "Kyce is hidden");
     await sound(page, "camera notifications");
     await page.locator("#nvr-notify-recipients").screenshot({ path: `${out}/kamera-empfaenger-${WIDTH}.png`, animations: "disabled" });
     await page.getByRole("button", { name: "Speichern" }).click();
@@ -674,7 +677,7 @@ try {
       { user: "sam", bell: false, push: true, email: false },
     ]);
     assert.equal(notify.pauseSeconds, 300);
-    assert.equal(notify.agent, true);
+    assert.equal(notify.agent, kyceVisible);
     assert.deepEqual(notify.window, { on: true, days: [1, 2, 3, 4, 5], from: "21:30", to: "06:00" });
 
     // A chosen account that may no longer see the camera: said, and it can be removed.

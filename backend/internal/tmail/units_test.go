@@ -469,3 +469,26 @@ func TestCheckRateLimit(t *testing.T) {
 		t.Fatalf("after a minute: %v", err)
 	}
 }
+
+func TestReadableText(t *testing.T) {
+	for name, c := range map[string][2]string{
+		"paragraphs and lines": {"<p>Hallo\n  <b>du</b>,</p>\n<p>eins<br>zwei</p><div>drei</div><div><br></div><div>vier</div>", "Hallo du,\n\neins\nzwei\n\ndrei\n\nvier"},
+		"quotes":               {"<div>Ja.</div><blockquote>Kommst du?<blockquote>Wann?</blockquote></blockquote><p>Gruß</p>", "Ja.\n\n> Kommst du?\n\n>> Wann?\n\nGruß"},
+		"table":                {"<table><tr><td>Summe</td><td>12&nbsp;€</td></tr><tr><th>Datum</th><td>heute</td></tr></table>", "Summe 12 €\nDatum heute"},
+		"list":                 {"<ul><li>eins</li><li><p>zwei</p></li><li></li></ul>Ende", "- eins\n\n- zwei\n\nEnde"},
+		"pre":                  {"<pre>a\n  b <b>c</b> <i>d</i>\n</pre>x", "a\n  b c d\n\nx"},
+		"not shown":            {`<div style="color:red;display:none">Vorschau</div><style>p{}</style><script>alert(1)</script>Text` + "\u200b\u00ad", "Text"},
+		"warning of titand":    {`<a href="https://evil.example/x">www.sparkasse.de</a> weiter`, "www.sparkasse.de weiter"},
+		"pictures only":        {`<div><img src="https://a.example/x.png" alt="Logo"></div>`, ""},
+	} {
+		doc, _ := SanitizeHTML(c[0], nil, false)
+		if got := readableText(doc); got != c[1] {
+			t.Errorf("%s: %q, want %q", name, got, c[1])
+		}
+	}
+	// Quotes in quotes do not blow the text up.
+	deep := strings.Repeat("<blockquote>", 200) + strings.Repeat("x<br>", 1000)
+	if got := readableText(deep); len(got) > 10*1000 || !strings.HasPrefix(got, ">>>>> x\n") {
+		t.Errorf("deep quotes: %d bytes, %.20q", len(got), got)
+	}
+}

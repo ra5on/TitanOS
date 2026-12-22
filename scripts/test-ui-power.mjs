@@ -65,7 +65,8 @@ async function open(width) {
   );
   // The menu: desktop's top bar, phone's home screen (PLAN 65: no classic frame).
   await made.ctx.addInitScript(() => localStorage.removeItem("titanos.layout"));
-  await made.page.goto(`${base}/`);
+  // On the phone the menu stands on the home screen of pages.
+  await made.page.goto(`${base}/${width < 700 ? "?phone=pages" : ""}`);
   return { ...made, state };
 }
 

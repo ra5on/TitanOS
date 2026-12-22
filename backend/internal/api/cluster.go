@@ -41,46 +41,32 @@ type clusterArea struct {
 	ssh            *sshd.Manager
 	sessions       sessionsFunc
 	tokens         *auth.Tokens
-	prefs          *preferences
 	requireUser    func(http.HandlerFunc) http.HandlerFunc
 	sessionToken   func(r *http.Request) string
 	reconfirmProof func(w http.ResponseWriter, user auth.User, p proof) bool
 	forgetWebDAV   func(name string)
-	// nvrForgetUser takes an account another node deleted off the cameras
-	// of the NVR, as the deletion here does (docs/NVR.md "auch über den
-	// Cluster"; it was missing, review PLAN 85-4).
-	nvrForgetUser func(name string)
+	// forgetAccount removes what the NAS keeps of an account another node
+	// deleted or made anew, as for one deleted here (account_forget.go).
+	forgetAccount func(user auth.User)
 	// whileLoginHolds ends a proxied stream with the login it came with.
 	whileLoginHolds func(r *http.Request, user auth.User) (context.Context, context.CancelFunc)
-	// The KI-Agent's data of an account another node deleted goes as for
-	// one deleted here (agent_forget.go, 1.03); an account taken over anew
-	// does not inherit what an earlier one of its name left.
-	// mailForgetUser: T-Mail of an account deleted elsewhere goes, and an
-	// account taken over anew does not inherit an earlier one's.
-	mailForgetUser func(name string)
 	// mailRoleChanged: the role decides where T-Mail may connect.
 	mailRoleChanged func(name string)
-	// nodRoleChanged: the scopes of Nod's token follow the role (1.98).
-	nodRoleChanged func(user auth.User)
 	// appVPNPrune: WireGuard devices of apps follow the account's role and lock.
 	appVPNPrune func()
-	// devicesRevokeAll and pimForgetUser as in usersArea: the device
-	// passwords of an account whose password or TOTP changed elsewhere are
-	// revoked; calendars, contacts and devices of one deleted or made anew
-	// elsewhere go.
+	// devicesRevokeAll as in usersArea: the device passwords of an account
+	// whose password or TOTP changed elsewhere are revoked.
 	devicesRevokeAll func(name string)
-	pimForgetUser    func(name string)
 }
 
 // clusterArea is the area of the server; New wires its callbacks into the
 // cluster manager, the handler chain starts with clusterAccess.
 func (s *Server) clusterArea() clusterArea {
 	return clusterArea{cluster: s.opts.Cluster, version: s.opts.Version, monitor: s.opts.Monitor, storage: s.opts.Storage,
-		notify: s.opts.Notify, shares: s.opts.Shares, ssh: s.opts.SSH, sessions: s.sessionStore, tokens: s.tokens, prefs: s.prefs,
+		notify: s.opts.Notify, shares: s.opts.Shares, ssh: s.opts.SSH, sessions: s.sessionStore, tokens: s.tokens,
 		requireUser: s.requireUser, sessionToken: s.authArea().sessionToken, reconfirmProof: s.authArea().reconfirmProof, forgetWebDAV: s.davArea().forgetWebDAV,
-		nvrForgetUser: s.nvrArea().nvrForgetUser, whileLoginHolds: s.whileLoginHolds,
-		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged, nodRoleChanged: s.nodRightsSaved, appVPNPrune: s.appVPNPrune,
-		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser}
+		forgetAccount: s.forgetAccount, whileLoginHolds: s.whileLoginHolds,
+		mailRoleChanged: s.mailRoleChanged, appVPNPrune: s.appVPNPrune, devicesRevokeAll: s.devicesRevokeAll}
 }
 
 // routeCluster registers the routes of the cluster.
@@ -587,59 +573,43 @@ func sameOrigin(r *http.Request) bool {
 }
 
 // clusterApplied follows up an account another node changed, as the
-// handlers of users.go do for a change made here.
+// handlers of users.go do for a change made here. A cluster account that
+// took the place of a namesake only this NAS had (joining) keeps the data
+// on this NAS (auth.User.Since), but none of its logins.
 func (a clusterArea) clusterApplied(before auth.User, existed bool, after auth.User, deleted bool) {
 	name := after.Name
 	if deleted {
 		name = before.Name
 	}
-	if a.mailForgetUser != nil && (deleted || !existed || !before.Created.Equal(after.Created)) {
-		a.mailForgetUser(name)
-	} else if a.mailRoleChanged != nil && existed && (before.Role != after.Role || before.Disabled != after.Disabled) {
-		a.mailRoleChanged(name)
-	}
-	if a.nodRoleChanged != nil && existed && !deleted && before.Role != after.Role {
-		a.nodRoleChanged(after)
-	}
-	if a.appVPNPrune != nil && existed && (before.Role != after.Role || before.Disabled != after.Disabled) {
-		a.appVPNPrune()
-	}
-	if a.pimForgetUser != nil && (deleted || !existed || !before.Created.Equal(after.Created)) {
-		a.pimForgetUser(name)
-	}
 	switch {
 	case deleted:
-		a.sessions().DeleteUser(name, "")
-		if err := a.tokens.RemoveUser(name); err != nil {
-			slog.Error("remove API tokens of the deleted account", "user", name, "err", err)
-		}
-		a.prefs.forget(name)
-		a.notify.ForgetPersonal(name)
-		a.notify.ForgetBell(name)
-		if err := a.shares.ForgetUser(name); err != nil {
-			slog.Error("remove account from shares", "user", name, "err", err)
-		}
-		if a.nvrForgetUser != nil {
-			a.nvrForgetUser(name)
-		}
-	case !existed || !before.Created.Equal(after.Created):
-		if existed {
-			a.sessions().DeleteUser(name, "")
-			a.forgetWebDAV(name)
-			if a.devicesRevokeAll != nil {
-				a.devicesRevokeAll(name)
+		a.forgetAccount(before)
+	case !existed:
+		a.forgetAccount(after)
+	case !before.Since().Equal(after.Since()):
+		a.forgetAccount(before)
+	default:
+		other := !before.Created.Equal(after.Created)
+		if other {
+			if err := a.tokens.RemoveUser(name); err != nil {
+				slog.Error("remove API tokens of the replaced account", "user", name, "err", err)
 			}
 		}
-	case existed && (before.PasswordHash != after.PasswordHash || before.TOTPSecret != after.TOTPSecret ||
-		after.Disabled || len(after.Passkeys) < len(before.Passkeys) || !before.Created.Equal(after.Created)):
+		if other || before.Role != after.Role || before.Disabled != after.Disabled {
+			a.mailRoleChanged(name)
+		}
 		// Whoever knew the old password or held a removed factor is out.
-		a.sessions().DeleteUser(name, "")
-		if before.PasswordHash != after.PasswordHash || before.TOTPSecret != after.TOTPSecret {
-			a.forgetWebDAV(name)
-			if a.devicesRevokeAll != nil {
-				a.devicesRevokeAll(name)
-			}
+		credentials := other || before.PasswordHash != after.PasswordHash || before.TOTPSecret != after.TOTPSecret
+		if credentials || after.Disabled || len(after.Passkeys) < len(before.Passkeys) {
+			a.sessions().DeleteUser(name, "")
 		}
+		if credentials {
+			a.forgetWebDAV(name)
+			a.devicesRevokeAll(name)
+		}
+	}
+	if existed && (deleted || before.Role != after.Role || before.Disabled != after.Disabled || !before.Created.Equal(after.Created)) {
+		a.appVPNPrune()
 	}
 	slog.Info("account taken over from the cluster", "user", name, "deleted", deleted)
 	a.shares.Kick()

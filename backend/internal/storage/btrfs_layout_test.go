@@ -1,10 +1,13 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -99,13 +102,37 @@ func TestBtrfsCreateProfiles(t *testing.T) {
 // layoutRunner records the btrfs commands too and answers usage/balance.
 type layoutRunner struct {
 	*treeRunner
+	mu      sync.Mutex // scrub and replace run beside the test
 	btrfs   []string
 	usage   string
 	balance string
-	removed chan struct{}
+	df      string // answer to filesystem df
+	dfs     int    // how often it was asked for
+	scrub   string // answer to scrub status
+	// scrubEnds, when set, is what a scrub waits for before it returns.
+	scrubEnds   chan error
+	replaceEnds chan error // the same for a replacement
+	replace     string     // answer to replace status
+	// generations by partition, for the superblocks; devid is the order.
+	generations map[string]int
+	sameID      map[string]int // partitions with another devid
+	showErr     error
+	fsid        string // in the superblocks, "fs" when empty
+	probe       string // answer to replace status while mounted read-only
+	probeFails  bool   // mounting the others without the new disk
+	removed     chan struct{}
+}
+
+func (r *layoutRunner) note(command string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.btrfs = append(r.btrfs, command)
 }
 
 func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
+	if name == "mount" && r.probeFails && strings.Contains(strings.Join(args, " "), "nologreplay") {
+		return "", errors.New("mount failed")
+	}
 	if name == "btrfs" {
 		command := strings.Join(args, " ")
 		switch {
@@ -113,10 +140,39 @@ func (r *layoutRunner) Run(ctx context.Context, stdin, name string, args ...stri
 			return r.usage, nil
 		case strings.HasPrefix(command, "balance status"):
 			return r.balance, nil
+		case strings.HasPrefix(command, "replace status"):
+			if r.probe != "" && !strings.HasSuffix(command, "/tank") {
+				return r.probe, nil
+			}
+			return r.replace, nil
+		case strings.HasPrefix(command, "scrub status"):
+			r.note(command)
+			return r.scrub, nil
+		case strings.HasPrefix(command, "inspect-internal dump-super"):
+			for i, d := range r.devices {
+				for _, part := range d.Children {
+					if n, ok := r.generations[part.KName]; ok && part.KName == args[2] {
+						if id := r.sameID[part.KName]; id != 0 {
+							i = max(id, 0) - 1 // -1: the target of a replacement
+						}
+						return fmt.Sprintf("superblock: bytenr=65536, device=%s\nfsid\t\t\t%s\ngeneration\t\t%d\nchunk_root_generation\t%d\ndev_item.devid\t\t%d\n", part.KName, cmp.Or(r.fsid, "fs"), n, n+100, i+1), nil
+					}
+				}
+			}
+			return "", errors.New("no superblock")
+		case strings.HasPrefix(command, "filesystem df"):
+			r.dfs++
+			return r.df, nil
 		case strings.HasPrefix(command, "filesystem show"):
-			return r.btrfsShow, nil
+			return r.btrfsShow, r.showErr
 		}
-		r.btrfs = append(r.btrfs, command)
+		r.note(command)
+		if strings.HasPrefix(command, "scrub start") && r.scrubEnds != nil {
+			return "", <-r.scrubEnds
+		}
+		if strings.HasPrefix(command, "replace start") && r.replaceEnds != nil {
+			return "", <-r.replaceEnds
+		}
 		if strings.HasPrefix(command, "device remove") && r.removed != nil {
 			<-r.removed
 			// Btrfs clears its signature on the device it gave up.
@@ -188,12 +244,16 @@ func TestAddDiskToCompleteBtrfsVolume(t *testing.T) {
 func TestAddDiskReplacesMissingBtrfsMember(t *testing.T) {
 	ctx := context.Background()
 	m, runner := layoutManager(t, btrfsMember("sda"), tdisk("sdc", "C"))
+	m.volumes[0].Outdated = []string{"1", "2"}
 	runner.btrfsShow = "\tTotal devices 2\n\tdevid    1 size 8589934592 used 1 path /dev/sda1\n\t*** Some devices missing\n"
 	if err := m.AddDisk(ctx, "tank", "sdc", true, idOf(m, "sdc")); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(runner.btrfs, "\n"); !strings.Contains(got, "replace start 2 /dev/sdc1") || strings.Contains(got, "device add") {
+	if got := strings.Join(runner.btrfs, "\n"); !strings.Contains(got, "replace start -B 2 /dev/sdc1") || strings.Contains(got, "device add") {
 		t.Fatal(got)
+	}
+	if cfg, _ := m.find("tank"); len(cfg.Outdated) != 1 || cfg.Outdated[0] != "1" {
+		t.Fatalf("a new disk has no old copies, the other one still does: %v", cfg.Outdated)
 	}
 }
 
@@ -356,5 +416,34 @@ func TestRemovedBtrfsDiskIsFoundAgainByItsPartition(t *testing.T) {
 	}
 	if !strings.Contains(all, "wipefs --all --force /dev/sdd1\n") {
 		t.Fatal("the removed disk was not wiped under its new name:", runner.commands)
+	}
+}
+
+// btrfs scrub start leaves a child that keeps the output open: waiting for
+// it held every storage action, also mounting, for hours.
+func TestBtrfsCheckDoesNotHoldStorageActions(t *testing.T) {
+	ctx := context.Background()
+	defer func(d time.Duration) { scrubStartWait = d }(scrubStartWait)
+	scrubStartWait = time.Second
+	m, runner := layoutManager(t, btrfsMember("sda"), btrfsMember("sdb"))
+	runner.scrubEnds = make(chan error, 1)
+	runner.scrubEnds <- errors.New("already running")
+	if err := m.Check(ctx, "tank", true); err == nil {
+		t.Fatal("a check that did not start was reported as started")
+	}
+	scrubStartWait = 10 * time.Millisecond
+	done := make(chan error, 1)
+	go func() { done <- m.Check(ctx, "tank", true) }()
+	defer close(runner.scrubEnds)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("starting a check waits for its end")
+	}
+	if m.ActionsRunning() || tankState(t, m).State != VolumeChecking {
+		t.Fatalf("actions held %v, %+v", m.ActionsRunning(), tankState(t, m))
 	}
 }

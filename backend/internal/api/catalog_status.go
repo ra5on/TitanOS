@@ -253,6 +253,11 @@ func (s *Server) toolStorage(ctx context.Context) (any, error) {
 		Members    any    `json:"members"`
 		Sync       any    `json:"sync,omitempty"`
 		Mismatches uint64 `json:"mismatches,omitempty"`
+		// All disks are there: no new one is needed (storage.Volume).
+		Unmirrored bool `json:"unmirrored,omitempty"`
+		Outdated   bool `json:"outdated,omitempty"`
+		// Disks that came back with old copies: VM disks may be old.
+		Returned any `json:"returned,omitempty"`
 	}
 	type disk struct {
 		Name        string `json:"name"`
@@ -268,7 +273,11 @@ func (s *Server) toolStorage(ctx context.Context) (any, error) {
 	volumes := []volume{}
 	for _, v := range status.Volumes {
 		item := volume{Name: v.Name, Level: v.Level, Filesystem: v.Filesystem, State: v.State, Mounted: v.Mounted,
-			SizeBytes: v.SizeBytes, UsedBytes: v.UsedBytes, RaidDisks: v.RaidDisks, Members: v.Members, Mismatches: v.Mismatches}
+			SizeBytes: v.SizeBytes, UsedBytes: v.UsedBytes, RaidDisks: v.RaidDisks, Members: v.Members, Mismatches: v.Mismatches,
+			Unmirrored: v.Unmirrored, Outdated: v.Outdated}
+		if len(v.Returned) > 0 {
+			item.Returned = v.Returned
+		}
 		if v.Sync != nil {
 			item.Sync = v.Sync
 		}
@@ -394,12 +403,14 @@ func (s *Server) toolVMs(ctx context.Context) (any, error) {
 		MemoryBytes uint64    `json:"memoryBytes"`
 		Since       time.Time `json:"since"`
 		Autostart   bool      `json:"autostart"`
-		Addresses   []string  `json:"addresses,omitempty"`
+		// Not started by itself: its disks may be out of date (vm.ErrOldDisks).
+		OldDisks  bool     `json:"oldDisks,omitempty"`
+		Addresses []string `json:"addresses,omitempty"`
 	}
 	list := []machine{}
 	for _, vm := range env.vms.List(env.storage.Mounted()) {
 		item := machine{Name: vm.Name, DisplayName: vm.DisplayName, Description: vm.Description, State: vm.State, Available: vm.Available,
-			VCPUs: vm.VCPUs, MemoryMiB: vm.MemoryMiB, CPUPercent: math.Round(vm.CPUPercent*10) / 10, MemoryBytes: vm.MemoryBytes, Since: vm.Since, Autostart: vm.Autostart}
+			VCPUs: vm.VCPUs, MemoryMiB: vm.MemoryMiB, CPUPercent: math.Round(vm.CPUPercent*10) / 10, MemoryBytes: vm.MemoryBytes, Since: vm.Since, Autostart: vm.Autostart, OldDisks: vm.OldDisks}
 		if vm.State == "running" {
 			lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
 			if addresses, err := env.vms.Addresses(lookup, vm.Name); err == nil {

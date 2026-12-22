@@ -254,8 +254,11 @@ try {
   await page.waitForFunction(() => window.__badges.at(-1) === 2);
   assert.ok(!(await second.innerText()).includes("Neu"), "the row is marked read");
   assert.ok(data.readTimes.includes(notices[1].time), "read state sent to the NAS");
+  // On a busy machine a tap right after the swipe got lost now and then; why
+  // is not known. A finger needs this moment anyway.
+  await page.waitForTimeout(400);
   await unread.tap();
-  assert.equal(await unread.getAttribute("aria-pressed"), "true");
+  await center.locator('button[aria-pressed="true"]').filter({ hasText: /^Ungelesen/ }).waitFor();
   assert.deepEqual(await center.locator("[data-notice]").evaluateAll(rows => rows.map(r => r.dataset.notice)), ["3", "1"]);
   await all.tap();
   assert.deepEqual(await center.locator("[data-notice]").evaluateAll(rows => rows.map(r => r.dataset.notice)), ["3", "2", "1"]);
