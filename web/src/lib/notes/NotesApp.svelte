@@ -239,7 +239,7 @@
 		} catch {
 			// a private window: the choice holds until the page is left
 		}
-		if (on && saveState === 'dirty') void flush();
+		if (on) void flush('explicit');
 	}
 	let settingsOpen = $state(false);
 	let moreOpen = $state(false);
@@ -433,6 +433,15 @@
 	});
 	const dirty = $derived(
 		saveState === 'dirty' || saveState === 'error' || saveState === 'conflict',
+	);
+	/** The last save failed: until one succeeds the text is only in this page. */
+	let saveFailed = $state(false);
+	// Leaving the page asks: "Automatisch speichern" saves on the way out only
+	// what the NAS takes.
+	const unsaved = $derived(
+		saveState === 'conflict' ||
+			(saveState === 'dirty' && !autosave) ||
+			(saveFailed && saveState !== 'saved'),
 	);
 	/** Before another note, a new one or the way back: save, drop or stay. */
 	async function leaveNote(): Promise<boolean> {
@@ -1556,10 +1565,29 @@
 
 	// ---- open, edit, save ----
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let retries = 0;
+	let gone = false;
 	onDestroy(() => {
+		gone = true;
 		clearTimeout(timer);
-		void flush();
+		// After a failure the page asked: what was discarded there is not saved here.
+		if (!saveFailed) void flush();
 	});
+	/** "Automatisch speichern" after a failure: again in 5 s, 10 s, 20 s … at most 5 minutes. */
+	function retryLater() {
+		if (gone || !autosave) return;
+		const id = note?.id;
+		clearTimeout(timer);
+		timer = setTimeout(
+			() => {
+				if (!autosave || saveState !== 'error' || note?.id !== id) return;
+				// Asked right now whether to keep the text: the answer decides.
+				if (askSave) retryLater();
+				else void flush('explicit');
+			},
+			Math.min(5000 * 2 ** retries++, 5 * 60_000),
+		);
+	}
 
 	async function open(id: string, reloadCurrent = false) {
 		if (!reloadCurrent && id === selected && note?.id === id) {
@@ -1587,6 +1615,8 @@
 		editing = false;
 		sourceMode = false;
 		saveState = 'saved';
+		saveFailed = false;
+		retries = 0;
 		if (compact) level = 'content';
 		try {
 			const n = await getNote(id);
@@ -1626,18 +1656,19 @@
 		prevDraft = draft;
 		if (saveState === 'conflict') return;
 		saveState = 'dirty';
+		retries = 0;
 		clearTimeout(timer);
 		if (autosave) timer = setTimeout(() => void flush(), 700);
 	}
 
 	/** Serialise revisions. A queued checklist change must never commit a newer manual text draft. */
 	async function flush(mode: 'auto' | 'explicit' | 'task' = 'auto') {
-		clearTimeout(timer);
 		const id = note?.id;
 		while (pendingWrite) await pendingWrite;
 		if (note?.id !== id) return;
 		if (!note || (saveState !== 'dirty' && !(mode !== 'auto' && saveState === 'error'))) return;
 		if (!autosave && (mode === 'auto' || (mode === 'task' && manualDraft))) return;
+		clearTimeout(timer);
 		const write = writeDraft(note, draft);
 		pendingWrite = write;
 		try {
@@ -1656,6 +1687,8 @@
 				? await saveLockedNote(n.id, body, n.rev, plainTitle(text))
 				: await saveNote(n.id, text, n.rev);
 			if (note?.id === n.id) {
+				saveFailed = false;
+				retries = 0;
 				savedPlain = text;
 				if (draft === text) {
 					manualDraft = false;
@@ -1668,10 +1701,12 @@
 			patchList(saved);
 		} catch (err) {
 			if (note?.id !== n.id) return;
+			saveFailed = true;
 			if (err instanceof ApiError && err.code === 'notes_conflict') saveState = 'conflict';
 			else {
 				saveState = 'error';
 				saveError = apiErrorText(err);
+				retryLater();
 			}
 		}
 	}
@@ -4077,7 +4112,7 @@
 	/>
 {/if}
 
-<NavigationGuard dirty={dirty && !autosave} />
+<NavigationGuard dirty={unsaved} />
 <svelte:window onkeydown={closeMenus} />
 
 {#if passage && withAgent && !agentOpen && !isLocked && !note?.trashed && !ctx && !objectMenu && !formatSelection && !switcherOpen}
