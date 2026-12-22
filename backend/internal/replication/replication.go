@@ -785,7 +785,8 @@ func (r *Receiver) receive(w http.ResponseWriter, req *http.Request, source, vol
 		http.Error(w, "receive failed", http.StatusInternalServerError)
 		return
 	}
-	if err := os.Rename(filepath.Join(incoming, name), filepath.Join(dir, name)); err != nil {
+	if err := r.publish(context.WithoutCancel(req.Context()), filepath.Join(incoming, name), filepath.Join(dir, name)); err != nil {
+		slog.Warn("replica received but not published", "source", source, "snapshot", name, "err", err)
 		http.Error(w, "receive failed", http.StatusInternalServerError)
 		return
 	}
@@ -799,6 +800,21 @@ func (r *Receiver) receive(w http.ResponseWriter, req *http.Request, source, vol
 		_, _ = btrfs(context.WithoutCancel(req.Context()), r.runner, "subvolume", "delete", filepath.Join(dir, old)) // cleanup, best effort: nothing more can be done if it fails
 	}
 	w.WriteHeader(http.StatusCreated)
+}
+
+// publish gives a received subvolume its place among the snapshots of its
+// source. The kernel refuses to rename a read-only subvolume into another
+// folder (EROFS), and making it writable would drop the received UUID that
+// btrfs receive finds the parent of the next difference by. A read-only
+// snapshot of it keeps that UUID and appears complete or not at all.
+func (r *Receiver) publish(ctx context.Context, from, to string) error {
+	_, err := btrfs(ctx, r.runner, "subvolume", "snapshot", "-r", from, to)
+	// Published or not, the inbox is emptied. What stays there only takes
+	// space: the next transfer removes it.
+	if _, gone := btrfs(ctx, r.runner, "subvolume", "delete", from); gone != nil {
+		slog.Warn("received subvolume left in the inbox", "path", from, "err", gone)
+	}
+	return err
 }
 
 // maxKeep is the most snapshots a count keeps, and what a rolling job

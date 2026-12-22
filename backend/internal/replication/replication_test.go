@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +20,9 @@ import (
 	"github.com/ra5on/TitanOS/backend/internal/retention"
 )
 
-// fakeBtrfs makes and deletes snapshot folders like btrfs would.
+// fakeBtrfs makes and deletes snapshot folders like btrfs would. A received
+// subvolume is read-only: like the kernel (EROFS), its folder without write
+// permission refuses to move to another parent.
 type fakeBtrfs struct {
 	mu       sync.Mutex
 	commands []string
@@ -31,8 +34,22 @@ func (f *fakeBtrfs) Run(_ context.Context, _ string, name string, args ...string
 	f.mu.Unlock()
 	switch {
 	case len(args) >= 4 && args[1] == "snapshot":
-		return "", os.MkdirAll(args[len(args)-1], 0o700)
+		from, to := args[len(args)-2], args[len(args)-1]
+		if err := os.MkdirAll(to, 0o700); err != nil {
+			return "", err
+		}
+		// Of a volume only the snapshot itself matters here, of a received
+		// subvolume its content too.
+		if stream, err := os.ReadFile(filepath.Join(from, "stream")); err == nil {
+			if err := os.WriteFile(filepath.Join(to, "stream"), stream, 0o600); err != nil {
+				return "", err
+			}
+		}
+		if args[2] == "-r" {
+			return "", os.Chmod(to, 0o500)
+		}
 	case len(args) >= 3 && args[1] == "delete":
+		_ = os.Chmod(args[2], 0o700)
 		return "", os.RemoveAll(args[2])
 	}
 	return "", nil
@@ -62,7 +79,7 @@ func fakeSend(_ context.Context, args ...string) *exec.Cmd {
 }
 
 func fakeReceive(_ context.Context, args ...string) *exec.Cmd {
-	return exec.Command("sh", "-c", `read l; n=${l#NAME:}; n=${n%% *}; mkdir "$1/$n" && echo "$l" > "$1/$n/stream"`, "_", args[len(args)-1])
+	return exec.Command("sh", "-c", `read l; n=${l#NAME:}; n=${n%% *}; mkdir "$1/$n" && echo "$l" > "$1/$n/stream" && chmod 500 "$1/$n"`, "_", args[len(args)-1])
 }
 
 func code(url, user, token string) string {
@@ -82,8 +99,18 @@ type pair struct {
 func newPair(t *testing.T) *pair {
 	t.Helper()
 	p := &pair{btrfs: &fakeBtrfs{}, clock: time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)}
-	receiveRoot := t.TempDir()
+	receiveRoot, sendRoot := t.TempDir(), t.TempDir()
 	os.Mkdir(filepath.Join(receiveRoot, "backup"), 0o755)
+	t.Cleanup(func() { // the read-only folders, for TempDir
+		for _, root := range []string{receiveRoot, sendRoot} {
+			filepath.WalkDir(root, func(path string, entry fs.DirEntry, _ error) error {
+				if entry != nil && entry.IsDir() {
+					os.Chmod(path, 0o700)
+				}
+				return nil
+			})
+		}
+	})
 	p.receiver = &Receiver{MountRoot: receiveRoot, Mounted: func() []string { return []string{"backup"} }, runner: p.btrfs, command: fakeReceive, busy: map[string]bool{},
 		Filesystem: func(string) string { return "btrfs" }}
 	p.inbox = filepath.Join(receiveRoot, "backup", receivedDir, "home")
@@ -99,7 +126,6 @@ func newPair(t *testing.T) *pair {
 	}))
 	t.Cleanup(p.server.Close)
 
-	sendRoot := t.TempDir()
 	os.Mkdir(filepath.Join(sendRoot, "tank"), 0o755)
 	p.sender = NewManager(config.Open(t.TempDir()))
 	p.sender.mountRoot, p.sender.runner, p.sender.command = sendRoot, p.btrfs, fakeSend
@@ -167,6 +193,44 @@ func TestReplicationSendsIncrementallyAndKeeps(t *testing.T) {
 	}
 	if !p.btrfs.has("btrfs subvolume snapshot -r " + filepath.Join(p.sender.mountRoot, "tank")) {
 		t.Fatal("no read-only snapshot of the volume")
+	}
+	// A received subvolume cannot be renamed into another folder. It is
+	// published as a read-only snapshot of itself, which keeps the received
+	// UUID the next difference is applied to, and leaves the inbox.
+	incoming := filepath.Join(p.inbox, ".incoming")
+	if !p.btrfs.has("btrfs subvolume snapshot -r " + filepath.Join(incoming, names[2]) + " " + filepath.Join(p.inbox, names[2])) {
+		t.Fatalf("not published as a read-only snapshot: %v", p.btrfs.commands)
+	}
+	if left, _ := os.ReadDir(incoming); len(left) != 0 {
+		t.Fatalf("left in the inbox: %v", left)
+	}
+}
+
+// failingSnapshot is a full volume: btrfs cannot publish what it received.
+type failingSnapshot struct{ *fakeBtrfs }
+
+func (f failingSnapshot) Run(ctx context.Context, stdin, name string, args ...string) (string, error) {
+	if len(args) > 3 && args[1] == "snapshot" && strings.Contains(args[len(args)-2], ".incoming") {
+		return "", errors.New("No space left on device")
+	}
+	return f.fakeBtrfs.Run(ctx, stdin, name, args...)
+}
+
+func TestReplicaThatCannotBePublishedIsNoSuccess(t *testing.T) {
+	p := newPair(t)
+	p.receiver.runner = failingSnapshot{p.btrfs}
+	id, _ := p.sender.Save("", Request{Name: "offsite", Enabled: true, Volume: "tank", Code: code(p.server.URL+"/home", "home", "secret"), EveryHours: 24, Keep: 7})
+	done := make(chan error, 1)
+	p.sender.OnResult = func(_ Job, err error) { done <- err }
+	p.sender.Start(context.Background(), id)
+	if err := <-done; err == nil {
+		t.Fatal("reported as success")
+	}
+	if got := received(p.inbox); len(got) != 0 {
+		t.Fatalf("listed: %v", got)
+	}
+	if left, _ := os.ReadDir(filepath.Join(p.inbox, ".incoming")); len(left) != 0 {
+		t.Fatalf("left in the inbox: %v", left)
 	}
 }
 
