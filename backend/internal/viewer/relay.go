@@ -93,7 +93,7 @@ const (
 // The copies do not stop with ctx: a cancelled read would close the
 // browser's connection before the caller could say why it ends. The caller
 // closes both connections after Relay returned; that ends them.
-func Relay(ctx context.Context, browser, agent *websocket.Conn, onInput func()) End {
+func Relay(ctx context.Context, browser *Window, agent *websocket.Conn, onInput func()) End {
 	done := ctx
 	ctx = context.WithoutCancel(ctx)
 	ends := make(chan End, 2)
@@ -104,7 +104,7 @@ func Relay(ctx context.Context, browser, agent *websocket.Conn, onInput func()) 
 				ends <- EndAgent
 				return
 			}
-			if browser.Write(ctx, kind, data) != nil {
+			if browser.conn.Write(ctx, kind, data) != nil {
 				ends <- EndBrowser
 				return
 			}
@@ -112,7 +112,7 @@ func Relay(ctx context.Context, browser, agent *websocket.Conn, onInput func()) 
 	}()
 	go func() {
 		for {
-			kind, data, err := browser.Read(ctx)
+			kind, data, err := browser.read()
 			if err != nil {
 				ends <- EndBrowser
 				return

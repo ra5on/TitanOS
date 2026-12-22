@@ -227,16 +227,25 @@ func (a viewerArea) handleViewerStream(w http.ResponseWriter, r *http.Request) {
 	// The window can show that the view is starting (a container may take
 	// a few seconds).
 	_ = conn.Write(ctx, websocket.MessageText, []byte(`{"t":"starting"}`))
-	lease, err := opener.Open(ctx, user.Name, app)
+	// The context of the request does not end with an upgraded connection:
+	// open does, so that nothing starts for a window that is gone.
+	whole, cancel := context.WithCancel(ctx)
+	defer cancel()
+	window, open := viewer.NewWindow(whole, conn)
+	lease, err := opener.Open(open, user.Name, app)
 	// Right before dialling: the container still runs with its address on
 	// the view's own network; otherwise the view starts afresh once.
 	if err == nil {
-		if err = lease.Check(ctx); errors.Is(err, viewer.ErrStale) {
-			lease, err = opener.Open(ctx, user.Name, app)
+		if err = lease.Check(open); errors.Is(err, viewer.ErrStale) {
+			lease, err = opener.Open(open, user.Name, app)
 			if err == nil {
-				err = lease.Check(ctx)
+				err = lease.Check(open)
 			}
 		}
+	}
+	if err != nil && open.Err() != nil {
+		slog.Info("remote view not started, the window is gone", "user", user.Name, "app", app)
+		return
 	}
 	if err != nil {
 		code, text := viewerError(err)
@@ -268,9 +277,12 @@ func (a viewerArea) handleViewerStream(w http.ResponseWriter, r *http.Request) {
 		fail(code, text, extra)
 		return
 	}
-	agent, err := lease.Dial(ctx)
+	agent, err := lease.Dial(open)
 	if err != nil {
-		lease.Close(false)
+		lease.Close(open.Err() != nil) // without its window the view waits
+		if open.Err() != nil {
+			return
+		}
 		slog.Warn("remote view agent not reached", "user", user.Name, "app", app, "err", err)
 		record("viewer_start", app+", viewer_agent", false)
 		fail("viewer_agent", "the remote view did not start", nil)
@@ -281,7 +293,7 @@ func (a viewerArea) handleViewerStream(w http.ResponseWriter, r *http.Request) {
 	slog.Info("remote view opened", "user", user.Name, "app", app, "ip", remoteIP(r))
 
 	reason := a.watchViewer(ctx, r, user, app, lease, func(run context.Context, input func()) viewer.End {
-		return viewer.Relay(run, conn, agent, input)
+		return viewer.Relay(run, window, agent, input)
 	})
 	linger := false
 	switch reason {

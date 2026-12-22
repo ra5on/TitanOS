@@ -255,3 +255,57 @@ func TestDeletedAccountLosesItsViewerProfiles(t *testing.T) {
 	}
 	t.Fatal("profiles of the deleted account kept")
 }
+
+// waitingOpen is a view that takes long to start.
+type waitingOpen struct{ started, ended chan struct{} }
+
+func (o *waitingOpen) Open(ctx context.Context, _, _ string) (*viewer.Lease, error) {
+	close(o.started)
+	select {
+	case <-ctx.Done():
+	case <-time.After(5 * time.Second):
+	}
+	if ctx.Err() == nil {
+		return nil, viewer.ErrMemory
+	}
+	close(o.ended)
+	return nil, ctx.Err()
+}
+
+// A window closed while its view starts ends the start, also when it had
+// sent something before.
+func TestClosedWindowEndsTheStart(t *testing.T) {
+	for name, leave := range map[string]func(*websocket.Conn){
+		"closed": func(c *websocket.Conn) { go c.Close(websocket.StatusNormalClosure, "") },
+		"lost":   func(c *websocket.Conn) { c.CloseNow() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := newTestServer(t)
+			ts.setup()
+			open := &waitingOpen{make(chan struct{}), make(chan struct{})}
+			ts.server.viewerOpen = open
+			base, _ := url.Parse(ts.url)
+			header := http.Header{}
+			for _, cookie := range ts.client.Jar.Cookies(base) {
+				header.Add("Cookie", cookie.String())
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(ts.url, "http")+"/api/v1/viewer/immich/stream", &websocket.DialOptions{HTTPHeader: header})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			if err := conn.Write(ctx, websocket.MessageText, []byte(`{"t":"size","w":800,"h":600}`)); err != nil {
+				t.Fatal(err)
+			}
+			<-open.started
+			leave(conn)
+			select {
+			case <-open.ended:
+			case <-time.After(2 * time.Second):
+				t.Fatal("the start goes on without its window")
+			}
+		})
+	}
+}

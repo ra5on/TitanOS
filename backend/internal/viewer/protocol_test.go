@@ -76,7 +76,8 @@ func TestRelayPassesAndChecks(t *testing.T) {
 	agentSide, agent := pair(t)     // titand's end, the agent
 	inputs := 0
 	done := make(chan End, 1)
-	go func() { done <- Relay(context.Background(), browserSide, agentSide, func() { inputs++ }) }()
+	window, _ := NewWindow(t.Context(), browserSide)
+	go func() { done <- Relay(context.Background(), window, agentSide, func() { inputs++ }) }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// Agent → browser passes unchanged, binary and text.
@@ -98,4 +99,31 @@ func TestRelayPassesAndChecks(t *testing.T) {
 	if inputs != 1 {
 		t.Fatalf("inputs %d", inputs)
 	}
+}
+
+// What the window sends while its view starts reaches the agent, in order.
+func TestWindowKeepsEarlyMessages(t *testing.T) {
+	browserSide, browser := pair(t)
+	agentSide, agent := pair(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	window, open := NewWindow(t.Context(), browserSide)
+	for _, x := range []string{"1", "2"} {
+		if err := browser.Write(ctx, websocket.MessageText, []byte(`{"t":"mouse","x":`+x+`,"y":1,"buttons":0}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(50 * time.Millisecond)
+	done := make(chan End, 1)
+	go func() { done <- Relay(t.Context(), window, agentSide, nil) }()
+	for _, x := range []string{"1", "2"} {
+		if _, data, err := agent.Read(ctx); err != nil || !strings.Contains(string(data), `"x":`+x) {
+			t.Fatalf("message %s: %s %v", x, data, err)
+		}
+	}
+	browser.CloseNow()
+	if end := <-done; end != EndBrowser {
+		t.Fatalf("end %v", end)
+	}
+	<-open.Done()
 }
