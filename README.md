@@ -489,7 +489,8 @@ Voraussetzungen: Go 1.27+, Node.js 24+, Python 3 und `make`. Für Systemabbilder
 | `make build` | Weboberfläche, `backend/bin/titand` mit eingebetteter UI und `backend/bin/titanosctl` bauen |
 | `make test` | Go vet/Tests, Webtests und Svelte-/TypeScript-Prüfung ausführen |
 | `make test-release` | Paketierung, Lizenzinventar, Signaturen und Manipulationserkennung prüfen |
-| `node scripts/test-ui-*.mjs` | Browserprüfungen mit isolierten Testdaten gegen `npm --prefix web run preview` (Playwright, `UI_URL`, `PLAYWRIGHT_MODULE`) |
+| `node scripts/test-ui-all.mjs` | Alle Browserprüfungen mit isolierten Testdaten gegen die gebaute Oberfläche (Playwright, `PLAYWRIGHT_MODULE`; `--group`, `--shard`, einzelne Namen – siehe [Entwicklungsanleitung](docs/DEVELOPMENT.md)) |
+| `node scripts/test-ui-*.mjs` | Eine einzelne Browserprüfung gegen `npm --prefix web run preview` (`UI_URL`, `PLAYWRIGHT_MODULE`) |
 | `node scripts/test-ui-crawl.mjs` | Jede Seite eines `titand -dev` öffnen und jeden Knopf klicken, um Darstellungsfehler zu finden (`UI_URL`, `UI_LOGIN=name:passwort`) |
 | `node scripts/capture-readme-screenshots.mjs` | Die Bilder dieser README mit Beispieldaten neu aufnehmen (`PW`, `UI_URL`, `OUT`, `ONLY`; siehe [Screenshots](docs/screenshots/README.md)) |
 | `make dev` | Backend im Entwicklungsmodus und Vite mit automatischem Neuladen starten |

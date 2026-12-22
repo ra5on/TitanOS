@@ -308,7 +308,42 @@ UI_URL=http://127.0.0.1:5186 PLAYWRIGHT_MODULE=/pfad/zu/playwright/index.mjs \
   node scripts/test-ui-023.mjs
 ```
 
-Ergebnisse/Bilder liegen unter `out/validation/ui-023/`. Der Release-Bericht
+Alle Browserprüfungen führt das Sammelskript aus. Es liefert die gebaute
+Oberfläche selbst aus, gibt jeder Prüfung einen eigenen Prozess, Ordner und
+ein Zeitlimit und fasst am Ende zusammen:
+
+```sh
+npm --prefix web run build
+export PLAYWRIGHT_MODULE=/pfad/zu/playwright/index.mjs
+node scripts/test-ui-all.mjs --jobs 2            # Gruppe chromium
+node scripts/test-ui-all.mjs --group webkit
+make build && node scripts/test-ui-all.mjs --group titand
+node scripts/test-ui-all.mjs mail kalender       # einzelne Prüfungen
+node scripts/test-ui-all.mjs --list              # Gruppen und Quarantäne
+```
+
+| Gruppe | Inhalt |
+|---|---|
+| `chromium`, `webkit` | nur die gebaute Oberfläche, die API antwortet aus dem Skript |
+| `titand` | gegen ein echtes `titand -dev` mit leerem Datenordner |
+| `manual` | brauchen mehr (weitere Dienste, Downloads); der Grund steht im Skript |
+| `quarantine` | laufen nicht, mit Grund; er erscheint in jeder Zusammenfassung |
+
+Jede Datei `scripts/test-ui-*.mjs` steht genau einmal in der Liste; eine neue
+ohne Eintrag ist ein Fehler. Eine gescheiterte Prüfung läuft ein zweites Mal;
+besteht sie erst dann, heißt sie „wacklig“ und steht in der Zusammenfassung.
+`--times` schreibt die gemessenen Zeiten nach `scripts/test-ui-times.json`, aus
+denen `--shard i/n` gleich lange Teile bildet. Scheitern Prüfungen an
+wechselnden Stellen mit „Failed to fetch“, ändert sich meist eine Netzadresse
+des Rechners (Router kündigt ständig IPv6 an): Der Kopf des Skripts nennt den
+Aufruf in einem eigenen Netz-Namensraum.
+
+In der CI (`build.yml`) baut `ui-titand` Oberfläche und titand, die Jobs `ui`
+prüfen neben dem Abbild-Build in Teilen, `ui-ok` fasst sie zusammen. Bilder
+und Protokolle gescheiterter Prüfungen liegen als Artefakt `ui-<teil>` am Lauf.
+
+Ergebnisse/Bilder einer einzeln gestarteten Prüfung liegen unter
+`out/validation/ui-…/`. Der Release-Bericht
 nennt den konkreten Quellstand, erfolgreiche Messungen und offene Hardware-/
 Gast-/Cloud-Prüfungen. Ein grüner Test ist kein Nachweis aller Netzadapter,
 Switches, LACP-Konfigurationen, Windows-Versionen oder echter Tailnets.

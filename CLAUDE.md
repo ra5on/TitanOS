@@ -153,7 +153,7 @@ titanos/
 - QEMU mit OVMF (UEFI). Stick-Inhalt als FAT-Laufwerk: entweder `-drive file=fat:rw:<ordner>` (vvfat, Schreibzugriff experimentell) oder ein per mtools erzeugtes FAT-Image.
 - Zusätzliche virtuelle Platten für RAID-Tests (Ausfall simulieren, Rebuild prüfen).
 - Tests auf echter Hardware gezielt ergänzen. Bestätigte frühere Tests gelten nur für den dokumentierten Umfang, nicht automatisch für neue Funktionen.
-- `make test`: Go vet/Tests, Webtests und Svelte-Prüfung. `make test-release`: Paketierungs-/Signaturtests mit echten Werkzeugen. UI-Prüfskripte in `scripts/test-ui-*.mjs`; ausschließlich isolierte Testdaten verwenden. Keine Host-Platten formatieren, keine Host-Sysctls für Tests ändern.
+- `make test`: Go vet/Tests, Webtests und Svelte-Prüfung. `make test-release`: Paketierungs-/Signaturtests mit echten Werkzeugen. UI-Prüfskripte in `scripts/test-ui-*.mjs`; ausschließlich isolierte Testdaten verwenden. Jedes steht in der Gruppenliste von `scripts/test-ui-all.mjs` (ein neues Skript dort eintragen, sonst scheitert die CI); `node scripts/test-ui-all.mjs` führt sie aus, die CI alle in den Jobs `ui`/`ui-ok`. Scheitert eine Prüfung, den Grund klären: Oberfläche beheben oder das veraltete Skript an die neue Entscheidung anpassen, nie nur weicher machen; Quarantäne nur mit Grund. Keine Host-Platten formatieren, keine Host-Sysctls für Tests ändern.
 
 ## Harte Grundsätze (Kurzfassung bereichsübergreifender Regeln)
 
