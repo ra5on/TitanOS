@@ -457,29 +457,25 @@ type joplinItem struct {
 	meta map[string]string
 }
 
+// parseJoplin reads an item as Joplin writes it (BaseItem.serialize): title,
+// body and the lines "key: value", a blank line between the three. Only the
+// last block are properties; a line further up that looks like one is text.
 func parseJoplin(raw string) joplinItem {
 	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
-	meta := map[string]string{}
 	end := len(lines)
-	for end > 0 {
-		line := lines[end-1]
-		if strings.TrimSpace(line) == "" {
-			end--
-			continue
-		}
-		k, v, ok := strings.Cut(line, ": ")
-		if !ok || strings.ContainsAny(k, " \t") {
-			if k2, ok2 := strings.CutSuffix(line, ":"); ok2 && !strings.ContainsAny(k2, " \t") {
-				meta[k2] = ""
-				end--
-				continue
-			}
-			break
-		}
-		meta[k] = v
+	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
 		end--
 	}
-	return joplinItem{body: strings.Join(lines[:end], "\n"), meta: meta}
+	meta := map[string]string{}
+	for ; end > 0; end-- {
+		// The blank line above the block has no colon either.
+		k, v, ok := strings.Cut(strings.TrimSpace(lines[end-1]), ":")
+		if !ok || strings.ContainsAny(k, " \t") {
+			break
+		}
+		meta[k] = strings.TrimSpace(v)
+	}
+	return joplinItem{body: strings.TrimRight(strings.Join(lines[:end], "\n"), "\n"), meta: meta}
 }
 
 func readJoplin(data []byte) ([]importNote, []string, []string, error) {
@@ -580,7 +576,8 @@ func readJoplin(data []byte) ([]importNote, []string, []string, error) {
 			}
 			ref := "res/" + rid + "/" + fileName(name, rid)
 			n.files[ref] = content
-			return "(" + ref + ")"
+			// In <…> as Export writes it: the name may have spaces or brackets.
+			return "(<" + ref + ">)"
 		})
 		n.text = text
 		notes = append(notes, n)
