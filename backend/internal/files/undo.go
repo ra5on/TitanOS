@@ -281,11 +281,13 @@ func (m *Manager) undoAcrossFilesystems(ctx context.Context, sr, dr *os.Root, mo
 	if _, e := treeStamp(ctx, sr, move.Current, true); e != nil {
 		return e
 	}
-	stage := path.Join(path.Dir(move.Original), ".titanos-undo-"+randomID()+partSuffix)
+	stageID := randomID()
+	stage := path.Join(path.Dir(move.Original), undoStage+stageID+partSuffix)
+	m.holdCopyPart(move.OriginalRoot, stageID, stage)
+	defer m.dropPart(dr, move.OriginalRoot, stageID, stage)
 	if e := dr.Mkdir(stage, 0700); e != nil {
 		return e
 	}
-	defer dr.RemoveAll(stage)
 	job := &Job{Move: true, c: &counters{}, completed: map[string]bool{}, targets: map[string]string{}}
 	target := path.Join(stage, "item")
 	if e := m.copyEntry(ctx, job, sr, dr, move.Current, target, ConflictSkip, uid); e != nil {

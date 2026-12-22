@@ -2,6 +2,7 @@ package files
 
 import (
 	"io/fs"
+	"log/slog"
 	"os"
 	"path"
 	"syscall"
@@ -11,7 +12,8 @@ import (
 // target. When titand stops in the middle, the part stays. For targets on a
 // data volume the copy leaves a note like an upload does (sweep.go), and
 // the hourly sweep removes parts that are older than a day and do not
-// belong to a running job. USB drives have no notes; their parts go when a
+// belong to a running job. A save over WebDAV, an extraction and an undo
+// across file systems do the same, the last two with a folder. USB drives have no notes; their parts go when a
 // move or a new copy meets them there.
 
 // holdCopyPart marks a part file as in use and leaves a note for the sweep.
@@ -29,12 +31,29 @@ func (m *Manager) holdCopyPart(root Root, id, part string) {
 
 // releaseCopyPart forgets a part file that was published or removed.
 func (m *Manager) releaseCopyPart(root Root, id string) {
-	m.mu.Lock()
-	delete(m.copyParts, id)
-	m.mu.Unlock()
+	m.letGoCopyPart(id)
 	if root.Dir != "" {
 		m.forgetUpload(root, id)
 	}
+}
+
+// letGoCopyPart ends the work on a part that may still be there; its note
+// stays for the sweep.
+func (m *Manager) letGoCopyPart(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.copyParts, id)
+}
+
+// dropPart removes a part file or stage folder that is not needed any more
+// (or has been published, then there is nothing to remove).
+func (m *Manager) dropPart(r *os.Root, root Root, id, part string) {
+	if err := r.RemoveAll(part); err != nil {
+		slog.Warn("unfinished files cannot be removed, the sweep tries again", "root", root.ID, "err", err)
+		m.letGoCopyPart(id)
+		return
+	}
+	m.releaseCopyPart(root, id)
 }
 
 func (m *Manager) copyPartActive(id string) bool {

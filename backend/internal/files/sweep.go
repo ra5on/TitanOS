@@ -123,6 +123,16 @@ func (m *Manager) sweepVolume(volume, dir string) {
 		case errors.Is(err, fs.ErrNotExist):
 			_ = r.Remove(part + ".json")
 			_ = r.Remove(note)
+		case err == nil && trustedStage(r, part, id, info):
+			if m.now().Sub(info.ModTime()) <= uploadIdle {
+				continue
+			}
+			if err := r.RemoveAll(part); err != nil {
+				slog.Warn("unfinished files cannot be removed", "volume", volume, "err", err)
+				continue
+			}
+			removed++
+			_ = r.Remove(note)
 		case err != nil || !trustedPart(info):
 			// Not ours any more (replaced over SMB, say): leave it alone.
 			_ = r.Remove(note)
@@ -137,6 +147,36 @@ func (m *Manager) sweepVolume(volume, dir string) {
 	if removed > 0 {
 		slog.Info("unfinished uploads removed", "volume", volume, "files", removed)
 	}
+}
+
+// The folders titand gathers its work in before it is published.
+const (
+	extractStage = ".titanos-extract-"
+	undoStage    = ".titanos-undo-"
+)
+
+// trustedStage reports whether part is the folder of the extraction or undo
+// id, as titand made it: private, its own, next to the target on the same
+// file system and not reached through a link. Nobody else can have put
+// anything into such a folder.
+func trustedStage(r *os.Root, part, id string, info fs.FileInfo) bool {
+	base := path.Base(part)
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || !info.IsDir() || info.Mode().Perm() != 0o700 || stat.Uid != uint32(os.Geteuid()) ||
+		base != extractStage+id+partSuffix && base != undoStage+id+partSuffix {
+		return false
+	}
+	dev := stat.Dev
+	for dir := path.Dir(part); dir != "."; dir = path.Dir(dir) {
+		parent, err := r.Lstat(dir)
+		if err != nil || !parent.IsDir() {
+			return false
+		}
+		if dir == path.Dir(part) && parent.Sys().(*syscall.Stat_t).Dev != dev {
+			return false
+		}
+	}
+	return true
 }
 
 // readNote returns the part file a note names, relative to the volume. It must

@@ -168,8 +168,12 @@ func (m *Manager) StartExtract(src Root, archive, version string, selected []str
 		dr.Close()
 		return fail(mapError(e))
 	}
-	stage := path.Join(dir, ".titanos-extract-"+randomID()+partSuffix)
+	// Noted before it is there: the sweep finds what a crash leaves.
+	stageID := randomID()
+	stage := path.Join(dir, extractStage+stageID+partSuffix)
+	m.holdCopyPart(dst, stageID, stage)
 	if e = dr.Mkdir(stage, 0700); e != nil {
+		m.releaseCopyPart(dst, stageID)
 		dr.Close()
 		return fail(mapError(e))
 	}
@@ -181,7 +185,7 @@ func (m *Manager) StartExtract(src Root, archive, version string, selected []str
 	go func() {
 		defer f.Close()
 		defer dr.Close()
-		defer dr.RemoveAll(stage)
+		defer m.dropPart(dr, dst, stageID, stage)
 		err := m.extractArchive(ctx, job, dr, stage, chosen, uid)
 		if err == nil {
 			info, e := f.Stat()
