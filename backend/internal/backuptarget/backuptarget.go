@@ -62,6 +62,10 @@ var (
 	ErrTooMany   = errors.New("backuptarget: too many sources")
 	ErrNoNetwork = errors.New("backuptarget: Tailscale is not connected")
 	ErrDisabled  = errors.New("backuptarget: not available in development mode")
+	// ErrVolumeMissing, ErrDeleteData and ErrRemoving are answers of Remove.
+	ErrVolumeMissing = errors.New("backuptarget: the volume with the backups is not mounted")
+	ErrDeleteData    = errors.New("backuptarget: the backups could not be deleted completely")
+	ErrRemoving      = errors.New("backuptarget: the source is being removed already")
 
 	blobForm      = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	repoTypes     = []string{"data", "index", "keys", "locks", "snapshots"}
@@ -128,6 +132,8 @@ type Manager struct {
 	servers   map[string]*http.Server
 	problem   string
 	statCache map[string]stat
+	// removing holds the sources whose data is being deleted.
+	removing map[string]bool
 	// stall replaces stallLimit in tests.
 	stall time.Duration
 }
@@ -140,7 +146,7 @@ type stat struct {
 
 // NewManager returns a manager for the real system.
 func NewManager(store *config.Store) *Manager {
-	return &Manager{store: store, mountRoot: "/mnt", servers: map[string]*http.Server{}, statCache: map[string]stat{}}
+	return &Manager{store: store, mountRoot: "/mnt", servers: map[string]*http.Server{}, statCache: map[string]stat{}, removing: map[string]bool{}}
 }
 
 // Load reads the settings from /config.
@@ -270,31 +276,69 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Remove forgets a source. Its backups stay unless deleteData is set.
+// Remove forgets a source. Its backups stay unless deleteData is set; then
+// the source is only forgotten once they are gone, so that it can be tried
+// again.
 func (m *Manager) Remove(name string, deleteData bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.loaded {
 		return ErrNotLoaded
 	}
-	at := slices.IndexFunc(m.settings.Sources, func(s Source) bool { return s.Name == name })
-	if at < 0 {
+	known := func(s Source) bool { return s.Name == name }
+	if !slices.ContainsFunc(m.settings.Sources, known) {
 		return ErrNotFound
 	}
+	if m.removing[name] {
+		return ErrRemoving
+	}
+	if volume := m.settings.Volume; deleteData && volume != "" {
+		// A large repository takes minutes: authorize refuses this source
+		// meanwhile and the others do not wait for the lock.
+		m.removing[name] = true
+		m.mu.Unlock()
+		err := m.deleteData(volume, name)
+		m.mu.Lock()
+		delete(m.removing, name)
+		delete(m.statCache, name)
+		if err != nil {
+			return err
+		}
+	}
 	next := m.settings
-	next.Sources = slices.Delete(slices.Clone(m.settings.Sources), at, at+1)
+	next.Sources = slices.DeleteFunc(slices.Clone(m.settings.Sources), known)
 	if err := m.save(next); err != nil {
 		return err
 	}
 	m.settings = next
 	delete(m.statCache, name)
-	if deleteData && m.settings.Volume != "" {
-		if dir := m.repoDir(m.settings.Volume, name); strings.HasPrefix(dir, filepath.Join(m.mountRoot, m.settings.Volume, targetDir)+string(filepath.Separator)) {
-			os.RemoveAll(dir)
-		}
+	return nil
+}
+
+// deleteData removes what a source stores on the volume, which has to be
+// mounted: below an empty mount point nothing would be found and the
+// backups would stay without anyone knowing.
+func (m *Manager) deleteData(volume, name string) error {
+	if !naming.ValidBackup(name) {
+		return fmt.Errorf("%w: name", ErrInvalid)
+	}
+	mounted := []string{volume}
+	if m.Mounted != nil {
+		mounted = m.Mounted()
+	}
+	root, err := volumedata.OpenVolume(m.mountRoot, volume, mounted)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrVolumeMissing, err)
+	}
+	defer root.Close()
+	if err := removeAll(root, filepath.Join(targetDir, name)); err != nil {
+		return fmt.Errorf("%w: %w", ErrDeleteData, err)
 	}
 	return nil
 }
+
+// removeAll deletes a repository; a variable so that tests can hold it.
+var removeAll = (*os.Root).RemoveAll
 
 // View returns the settings with what each source stores.
 func (m *Manager) View() View {
@@ -375,7 +419,7 @@ func (m *Manager) authorize(r *http.Request) (name, volume string) {
 		// Both are compared in full so that timing tells nothing.
 		matchName := subtle.ConstantTimeCompare([]byte(source.Name), []byte(user))
 		matchToken := subtle.ConstantTimeCompare([]byte(source.Hash), []byte(sum))
-		if matchName&matchToken == 1 {
+		if matchName&matchToken == 1 && !m.removing[source.Name] {
 			return source.Name, m.settings.Volume
 		}
 	}

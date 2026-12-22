@@ -197,6 +197,90 @@ func TestAccessIsLimited(t *testing.T) {
 	}
 }
 
+// Without the volume, or when the data cannot be deleted, "remove with its
+// data" is an error and the source stays: the owner can try again.
+func TestRemoveWithDataNeedsTheVolume(t *testing.T) {
+	m, root := newTarget(t)
+	srv := httptest.NewServer(m.Handler())
+	defer srv.Close()
+	serverURL = srv.URL
+	c := decode(t, must(t, m, "alpha"))
+	if res, _ := do(t, c, "POST", "/alpha/?create=true", ""); res.StatusCode != http.StatusOK {
+		t.Fatalf("create: %d", res.StatusCode)
+	}
+	dir := filepath.Join(root, "mnt/tank/.titanos/backup-target/alpha")
+	kept := func(when string) {
+		t.Helper()
+		if len(m.View().Sources) != 1 {
+			t.Errorf("%s: the source is gone", when)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "data")); err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+		if res, _ := do(t, c, "GET", "/alpha/snapshots/", ""); when != "not mounted" && res.StatusCode != http.StatusOK {
+			t.Errorf("%s: the source cannot go on: %d", when, res.StatusCode)
+		}
+	}
+
+	var mounted []string
+	m.Mounted = func() []string { return mounted }
+	if err := m.Remove("alpha", true); !errors.Is(err, ErrVolumeMissing) {
+		t.Errorf("not mounted: %v", err)
+	}
+	kept("not mounted")
+
+	mounted = []string{"tank"}
+	locked := filepath.Join(dir, "data")
+	os.Chmod(locked, 0o500)
+	defer os.Chmod(locked, 0o700)
+	if err := m.Remove("alpha", true); !errors.Is(err, ErrDeleteData) {
+		t.Errorf("data that cannot be deleted: %v", err)
+	}
+	kept("cannot delete")
+
+	os.Chmod(locked, 0o700)
+	if err := m.Remove("alpha", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) || len(m.View().Sources) != 0 {
+		t.Errorf("after removing: %v, %+v", err, m.View().Sources)
+	}
+}
+
+// Deleting a large repository takes minutes: the others go on, and the
+// source that is being removed cannot write any more.
+func TestRemoveWithDataDoesNotHoldTheOthers(t *testing.T) {
+	m, _ := newTarget(t)
+	srv := httptest.NewServer(m.Handler())
+	defer srv.Close()
+	serverURL = srv.URL
+	a, b := decode(t, must(t, m, "alpha")), decode(t, must(t, m, "beta"))
+	started, release := make(chan struct{}), make(chan struct{})
+	remove := removeAll
+	defer func() { removeAll = remove }()
+	removeAll = func(root *os.Root, dir string) error {
+		close(started)
+		<-release
+		return remove(root, dir)
+	}
+	done := make(chan error)
+	go func() { done <- m.Remove("alpha", true) }()
+	<-started
+	if res, _ := do(t, b, "GET", "/beta/snapshots/", ""); res.StatusCode != http.StatusOK {
+		t.Errorf("another source meanwhile: %d", res.StatusCode)
+	}
+	if res, _ := do(t, a, "POST", "/alpha/config", "x"); res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the source being removed: %d", res.StatusCode)
+	}
+	if err := m.Remove("alpha", false); !errors.Is(err, ErrRemoving) {
+		t.Errorf("removing it a second time meanwhile: %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func must(t *testing.T, m *Manager, name string) string {
 	t.Helper()
 	text, err := m.Pair(name)

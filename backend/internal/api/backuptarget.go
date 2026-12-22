@@ -21,6 +21,8 @@ var backupTargetErrors = []struct {
 	{backuptarget.ErrNotFound, http.StatusNotFound, "backup_source_not_found"},
 	{backuptarget.ErrTooMany, http.StatusConflict, "too_many_backup_sources"},
 	{backuptarget.ErrNoNetwork, http.StatusConflict, "backup_target_no_tailscale"},
+	{backuptarget.ErrVolumeMissing, http.StatusConflict, "backup_target_volume_missing"},
+	{backuptarget.ErrRemoving, http.StatusConflict, "backup_source_removing"},
 }
 
 func writeBackupTargetError(w http.ResponseWriter, err error) {
@@ -29,6 +31,11 @@ func writeBackupTargetError(w http.ResponseWriter, err error) {
 			writeError(w, known.status, known.code, known.err.Error())
 			return
 		}
+	}
+	if errors.Is(err, backuptarget.ErrDeleteData) {
+		slog.Error("backup target: cannot delete the data of a source", "err", err)
+		writeError(w, http.StatusInternalServerError, "backup_source_data_left", err.Error())
+		return
 	}
 	writeError(w, http.StatusInternalServerError, "config_write_failed", err.Error())
 }
