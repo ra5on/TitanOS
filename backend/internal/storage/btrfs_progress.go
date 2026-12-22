@@ -109,6 +109,26 @@ func (m *Manager) btrfsDue(mounted []string) bool {
 	return false
 }
 
+var btrfsMemberPath = regexp.MustCompile(`(?m)^\s*devid\s+\d+\s.*\spath\s+(/dev/\S+)`)
+
+// announceMembers has udev look at the disks of a volume again once a
+// replacement or balance has ended. The kernel writes the superblock of a new
+// member after udev last looked at the partition and tells nobody: lsblk went
+// on showing it without a file system, the volume stayed "degraded" and the
+// disk did not count as its member until the next start (seen in a VM).
+func (m *Manager) announceMembers(ctx context.Context, show string) {
+	args := []string{"trigger", "--action=change"}
+	for _, match := range btrfsMemberPath.FindAllStringSubmatch(show, -1) {
+		args = append(args, match[1])
+	}
+	if len(args) == 2 {
+		return // without a device it would be every device of the NAS
+	}
+	if _, err := m.runner.Run(ctx, "", "udevadm", args...); err != nil {
+		slog.Warn("udev not told about the disks of a Btrfs volume", "err", err)
+	}
+}
+
 // These commands read kernel progress/status records, never file contents.
 // The caller (Run) comes every btrfsBusyInterval; btrfsDue decides.
 func (m *Manager) refreshBtrfs(ctx context.Context) {
@@ -165,6 +185,9 @@ func (m *Manager) refreshBtrfs(ctx context.Context) {
 		if previous.State == VolumeRebuilding && state.State == "" && state.canceled && !m.btrfsReplacing[volume.Name] {
 			// Taken up again by the kernel after a restart: nobody waits for it.
 			m.replaceFailed(volume.Name, errors.New("canceled by Btrfs, see the kernel log"))
+		}
+		if (previous.State == VolumeRebuilding || previous.State == VolumeReshaping) && state.State == "" && showErr == nil {
+			m.announceMembers(ctx, show)
 		}
 		state.Mixed, state.profiled = previous.Mixed, previous.profiled
 		switch layout := btrfsLayouts[btrfsProfile(volume)]; {
