@@ -253,7 +253,7 @@ func (m *Manager) Join(ctx context.Context, text string) error {
 		state.Accounts = map[string]AccountVersion{}
 	}
 	for _, user := range res.Accounts {
-		if m.importAccount(user, state.Accounts[user.Name]) != nil {
+		if m.importAccount(user, state.Accounts[user.Name], true) != nil {
 			// Without its version the admin node sends it again.
 			delete(state.Accounts, user.Name)
 		}
@@ -270,8 +270,9 @@ func (m *Manager) Join(ctx context.Context, text string) error {
 
 // importAccount takes over an account of the cluster and lets Applied
 // follow up. An error means the account here is unchanged: its version
-// must not be noted, or the admin node would never send it again.
-func (m *Manager) importAccount(user auth.User, v AccountVersion) error {
+// must not be noted, or the admin node would never send it again. namesake
+// says that an account of this name here is not the cluster's (auth.Import).
+func (m *Manager) importAccount(user auth.User, v AccountVersion, namesake bool) error {
 	user.LocalAccessStamp = "" // never accept another NAS's local stamp
 	if v.GrantRevision != "" && accountGrantRevision(user) != v.GrantRevision {
 		return ErrInvalid
@@ -287,10 +288,13 @@ func (m *Manager) importAccount(user auth.User, v AccountVersion) error {
 		current.AccessRevision == user.AccessRevision && (user.LocalAccessStamp == "" || current.LocalAccessStamp == user.LocalAccessStamp) {
 		return nil
 	}
-	before, existed, err := m.Users.Import(user)
+	before, existed, err := m.Users.Import(user, namesake)
 	if err != nil {
 		slog.Error("cluster: account not taken over", "user", user.Name, "err", err)
 		return err
+	}
+	if now, ok := m.Users.Get(user.Name); ok {
+		user = now // with what this node adds (UID, LocalSince)
 	}
 	if m.Applied != nil {
 		m.Applied(before, existed, user, false)

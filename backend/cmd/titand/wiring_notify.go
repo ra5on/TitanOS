@@ -115,7 +115,7 @@ func (w *titand) wireNotifications() error {
 		if !ok {
 			return time.Time{}
 		}
-		return user.Created
+		return user.Since()
 	}
 	// The daily summary of the ways out, at the time in the NAS time zone.
 	w.background(func() {

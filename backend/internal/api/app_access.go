@@ -78,13 +78,14 @@ type appAccessArea struct {
 	viewerRecheckRights func()
 	sessionToken        func(r *http.Request) string
 	authenticate        func(r *http.Request) (auth.User, bool)
+	watchSession        func(r *http.Request, user auth.User) bool
 }
 
 // appAccessArea is the area of the server; "open with" asks it whether an
 // account may use an app, the web UI which sources apps are framed from.
 func (s *Server) appAccessArea() appAccessArea {
 	return appAccessArea{appAccess: s.opts.AppAccess, appProxy: s.opts.AppProxy, users: s.opts.Users, certificate: s.opts.Certificate,
-		docker: s.opts.Docker, viewerRecheckRights: s.viewerArea().viewerRecheckRights, sessionToken: s.authArea().sessionToken, authenticate: s.authArea().authenticate}
+		docker: s.opts.Docker, viewerRecheckRights: s.viewerArea().viewerRecheckRights, sessionToken: s.authArea().sessionToken, authenticate: s.authArea().authenticate, watchSession: s.watchSession}
 }
 
 // registerCA registers the certificate (never the key) of the TitanOS
@@ -354,6 +355,11 @@ func (ac appAccessArea) handleAppOpen(w http.ResponseWriter, r *http.Request) {
 	user, ok := ac.authenticate(r)
 	if !ok {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	// Not behind requireUser, so its limit of a paired watch is here.
+	if ac.watchSession(r, user) {
+		http.Error(w, "a paired watch may not do this", http.StatusForbidden)
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), contextKey{}, user))

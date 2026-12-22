@@ -35,7 +35,7 @@ func (w *titand) wirePIM() error {
 	}
 	w.pim.Account = func(name string) (time.Time, bool) {
 		u, ok := w.users.Get(name)
-		return u.Created, ok
+		return u.Since(), ok
 	}
 	// The NAS zone (Settings › Time zone) for floating times and dates;
 	// the index keeps those as wall clock, so a new zone needs no rebuild.

@@ -521,6 +521,17 @@ func (m *Manager) Remove(user, id string) error {
 	return m.removeLocked(func(d stored) bool { return d.ID == id && d.User == user })
 }
 
+// ForgetUser takes every device of a removed account away, so that a new
+// account of the same name does not send its messages to them.
+func (m *Manager) ForgetUser(user string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.removeLocked(func(d stored) bool { return d.User == user }); !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
 func (m *Manager) removeLocked(match func(stored) bool) error {
 	if !slices.ContainsFunc(m.st.Devices, match) {
 		return ErrNotFound

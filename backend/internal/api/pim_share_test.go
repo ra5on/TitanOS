@@ -294,7 +294,7 @@ func TestShareTasksAndContactsWeb(t *testing.T) {
 			return time.Time{}, false
 		}
 		u, ok := e.ts.users.Get(name)
-		return u.Created, ok
+		return u.Since(), ok
 	}
 	e.ts.server.pimForgetUser("alex")
 	e.do(e.bea, "GET", "/api/v1/contacts/overview", nil, http.StatusOK, &over)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -61,7 +62,13 @@ type kyceTrashEntry struct {
 // kyceTrashDir is where the copies of an account lie: on the system data
 // volume, like the notifications, never on the stick.
 func (s *Server) kyceTrashDir(account string) (string, bool) {
-	if s.core().storage == nil || account == "" || account != filepath.Base(account) || strings.HasPrefix(account, ".") {
+	if account == "" || account != filepath.Base(account) || strings.HasPrefix(account, ".") {
+		return "", false
+	}
+	if s.kyce.trash != "" {
+		return filepath.Join(s.kyce.trash, account), true
+	}
+	if s.core().storage == nil {
 		return "", false
 	}
 	var volume string
@@ -75,6 +82,20 @@ func (s *Server) kyceTrashDir(account string) (string, bool) {
 		return "", false
 	}
 	return filepath.Join(s.core().storage.MountPoint(volume), ".titanos", "kyce-trash", account), true
+}
+
+// kyceForgetTrash removes the copies of a removed account. The folder goes
+// by the name alone, so a new account must not find it.
+func (s *Server) kyceForgetTrash(account string) {
+	dir, ok := s.kyceTrashDir(account)
+	if !ok {
+		return
+	}
+	kyceTrashMu.Lock()
+	defer kyceTrashMu.Unlock()
+	if err := os.RemoveAll(dir); err != nil {
+		slog.Warn("Kyce trash of a removed account not removed", "account", account, "err", err)
+	}
 }
 
 // kyceTrashObject finds the object a delete names.

@@ -33,7 +33,7 @@ func notesTestSetup(t *testing.T, o *Options, install bool) {
 	o.NotesApp = app
 	o.Notes = &notes.Store{Open: app.Open, Account: func(name string) (time.Time, bool) {
 		u, ok := users.Get(name)
-		return u.Created, ok
+		return u.Since(), ok
 	}}
 }
 

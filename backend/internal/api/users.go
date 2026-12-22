@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -80,36 +79,24 @@ func writeAccountError(w http.ResponseWriter, err error) {
 // password or passkey again, cookieName names the session cookie,
 // forgetWebDAV and viewerForgetUser clear what else belongs to an account.
 type usersArea struct {
-	// kyceForgetUser ends a deleted account's Kyce runs and removes its data.
-	kyceForgetUser   func(user auth.User)
-	users            *auth.Users
-	shares           *shares.Manager
-	ssh              *sshd.Manager
-	notify           *notify.Manager
-	sessions         sessionsFunc
-	limiter          limiterFunc
-	tokens           *auth.Tokens
-	prefs            *preferences
-	reconfirmProof   func(w http.ResponseWriter, user auth.User, p proof) bool
-	cookieName       func() string
-	forgetWebDAV     func(name string)
-	viewerForgetUser func(name string)
-	// nvrForgetUser takes the account off the cameras of the NVR.
-	nvrForgetUser func(name string)
-	// goJob runs the clearing in the background; Close waits for it.
-	goJob jobFunc
-	// mailForgetUser removes what T-Mail keeps of an account: when it is
+	users          *auth.Users
+	shares         *shares.Manager
+	ssh            *sshd.Manager
+	notify         *notify.Manager
+	sessions       sessionsFunc
+	limiter        limiterFunc
+	reconfirmProof func(w http.ResponseWriter, user auth.User, p proof) bool
+	cookieName     func() string
+	forgetWebDAV   func(name string)
+	// forgetAccount removes what the NAS keeps of an account: when it is
 	// deleted, and when one is made (nothing of an earlier account of the
 	// same name goes to it).
-	mailForgetUser func(name string)
+	forgetAccount func(user auth.User)
 	// mailRoleChanged makes T-Mail connect anew with the rules of the role.
 	mailRoleChanged func(name string)
 	// devicesRevokeAll revokes the device passwords of the calendar
-	// (password changed, second factor reset); pimForgetUser drops the
-	// calendars, contacts and device passwords of a deleted account, and
-	// what an earlier account of the name left when one is made.
+	// (password changed, second factor reset).
 	devicesRevokeAll func(name string)
-	pimForgetUser    func(name string)
 	accountData      http.HandlerFunc
 	// appVPNPrune takes WireGuard devices of apps out whose account is
 	// locked, deleted or no administrator any more (appvpn.go).
@@ -119,10 +106,10 @@ type usersArea struct {
 // usersArea is the area of the server.
 func (s *Server) usersArea() usersArea {
 	return usersArea{users: s.opts.Users, shares: s.opts.Shares, ssh: s.opts.SSH, notify: s.opts.Notify,
-		sessions: s.sessionStore, limiter: s.rateLimiter, tokens: s.tokens, prefs: s.prefs,
-		reconfirmProof: s.authArea().reconfirmProof, cookieName: s.authArea().cookieName, forgetWebDAV: s.davArea().forgetWebDAV, viewerForgetUser: s.viewerArea().viewerForgetUser, nvrForgetUser: s.nvrArea().nvrForgetUser, goJob: s.goJob,
-		mailForgetUser: s.mailForgetUser, mailRoleChanged: s.mailRoleChanged,
-		devicesRevokeAll: s.devicesRevokeAll, pimForgetUser: s.pimForgetUser, appVPNPrune: s.appVPNPrune, kyceForgetUser: s.kyceForget, accountData: s.handleAccountData}
+		sessions: s.sessionStore, limiter: s.rateLimiter,
+		reconfirmProof: s.authArea().reconfirmProof, cookieName: s.authArea().cookieName, forgetWebDAV: s.davArea().forgetWebDAV,
+		forgetAccount: s.forgetAccount, mailRoleChanged: s.mailRoleChanged,
+		devicesRevokeAll: s.devicesRevokeAll, appVPNPrune: s.appVPNPrune, accountData: s.handleAccountData}
 }
 
 func (a usersArea) register(mux *routeMux, admin, user func(http.HandlerFunc) http.HandlerFunc) {
@@ -167,8 +154,7 @@ func (a usersArea) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeAccountError(w, err)
 		return
 	}
-	a.mailForgetUser(user.Name)
-	a.pimForgetUser(user.Name)
+	a.forgetAccount(user)
 	slog.Info("account created", "user", user.Name, "role", user.Role, "by", actor.Name, "ip", remoteIP(r))
 	a.shares.Kick()
 	a.ssh.Kick()
@@ -333,25 +319,7 @@ func (a usersArea) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeAccountError(w, err)
 		return
 	}
-	a.sessions().DeleteUser(target.Name, "")
-	if err := a.tokens.RemoveUser(target.Name); err != nil {
-		slog.Error("remove API tokens of the deleted account", "user", target.Name, "err", err)
-	}
-	a.goJob(func(context.Context) { a.viewerForgetUser(target.Name) })
-	a.nvrForgetUser(target.Name)
-	if a.kyceForgetUser != nil {
-		a.kyceForgetUser(target)
-	}
-	// T-Mail: connections end, settings, passwords and the address book go.
-	a.mailForgetUser(target.Name)
-	// T-Kalender and Kontakte: devices.json went with users/<name>.
-	a.pimForgetUser(target.Name)
-	a.prefs.forget(target.Name)
-	a.notify.ForgetPersonal(target.Name)
-	a.notify.ForgetBell(target.Name)
-	if err := a.shares.ForgetUser(target.Name); err != nil {
-		slog.Error("remove account from shares", "user", target.Name, "err", err)
-	}
+	a.forgetAccount(target)
 	slog.Info("account deleted", "user", target.Name, "by", actor.Name, "ip", remoteIP(r))
 	a.shares.Kick()
 	a.ssh.Kick()

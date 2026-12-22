@@ -25,7 +25,7 @@ func accountHash(user auth.User) string {
 	user.UID = 0
 	// Old peers hash the same account JSON. Grant metadata is versioned
 	// separately so newer nodes can still observe a revoke/regrant cycle.
-	user.AccessRevision, user.LocalAccessStamp = 0, ""
+	user.AccessRevision, user.LocalAccessStamp, user.LocalSince = 0, "", time.Time{}
 	data, _ := json.Marshal(user)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -176,7 +176,7 @@ func (m *Manager) record(name string) (accountRecord, bool) {
 		if !exists {
 			return accountRecord{}, false
 		}
-		user.LocalAccessStamp = ""
+		user.LocalAccessStamp, user.LocalSince = "", time.Time{}
 		rec.User = &user
 	}
 	return rec, true
@@ -267,7 +267,8 @@ func (m *Manager) takeAccounts(records []accountRecord) error {
 			if rec.User == nil || rec.User.Name != rec.Name || accountHash(*rec.User) != rec.Version.Hash {
 				continue
 			}
-			if m.importAccount(*rec.User, rec.Version) != nil {
+			// Never held here: an account of the name is this node's own.
+			if m.importAccount(*rec.User, rec.Version, !had) != nil {
 				continue
 			}
 		}
@@ -361,7 +362,7 @@ func (m *Manager) clusterAccounts(state *State) []auth.User {
 	var out []auth.User
 	for _, u := range m.Users.List() {
 		if (admin && !slices.Contains(local, u.Name)) || known[u.Name] {
-			u.LocalAccessStamp = ""
+			u.LocalAccessStamp, u.LocalSince = "", time.Time{}
 			out = append(out, u)
 		}
 	}

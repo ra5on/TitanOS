@@ -21,7 +21,7 @@ func TestPersonalBackupPrivacyAndRecovery(t *testing.T) {
 	pim, _, _ := pimTestStore(t)
 	ts := newTestServerWith(t, func(o *Options) {
 		o.PIM = pim
-		pim.Account = func(name string) (time.Time, bool) { u, ok := o.Users.Get(name); return u.Created, ok }
+		pim.Account = func(name string) (time.Time, bool) { u, ok := o.Users.Get(name); return u.Since(), ok }
 	})
 	ts.setup()
 	user := ts.signIn("bea", auth.RoleUser)

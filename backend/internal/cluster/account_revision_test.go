@@ -19,6 +19,7 @@ func TestCanonicalAccountHashMatchesLegacyWire(t *testing.T) {
 		t.Fatal(err)
 	}
 	user.UID, user.AccessRevision, user.LocalAccessStamp = 1234, 9, "node-local"
+	user.LocalSince = time.Now()
 	digest := sha256.Sum256(raw)
 	if accountHash(user) != hex.EncodeToString(digest[:]) {
 		t.Fatal("grant metadata changed the legacy account hash")
@@ -42,7 +43,7 @@ func TestClusterReplicatesRegrantWithSameAccountHash(t *testing.T) {
 	// Import has no asynchronous replication callback. This models a rights
 	// cycle completed before the cluster's next reconciliation.
 	u.AccessRevision += 2
-	if _, _, err := a.users.Import(u); err != nil {
+	if _, _, err := a.users.Import(u, false); err != nil {
 		t.Fatal(err)
 	}
 	a.m.syncAccounts(t.Context())

@@ -1,6 +1,10 @@
 package auth
 
-import "crypto/rand"
+import (
+	"crypto/rand"
+	"log/slog"
+	"time"
+)
 
 // Accounts of a cluster: every node keeps the same accounts. The cluster
 // package takes them over from the other nodes with Import and Forget; the
@@ -10,7 +14,12 @@ import "crypto/rand"
 // Import writes user as it came from another node. An account of the same
 // name is replaced, keeping its UID; a new one gets the next free number
 // here. It returns the account as it was before, if there was one.
-func (u *Users) Import(user User) (before User, existed bool, err error) {
+//
+// An account with another creation time is another account: with namesake
+// it takes the place of one that only this node had, and what this node
+// keeps of that one stays with it (User.Since); otherwise the cluster made
+// it anew, and it inherits nothing, not even the files in users/<name>.
+func (u *Users) Import(user User, namesake bool) (before User, existed bool, err error) {
 	if err := ValidateName(user.Name); err != nil {
 		return User{}, false, err
 	}
@@ -31,6 +40,14 @@ func (u *Users) Import(user User) (before User, existed bool, err error) {
 		return User{}, false, err
 	}
 	before, existed = u.users[user.Name]
+	user.LocalSince = time.Time{} // never another NAS's
+	switch {
+	case !existed:
+	case before.Created.Equal(user.Created):
+		user.LocalSince = before.LocalSince
+	case namesake:
+		user.LocalSince = before.Since()
+	}
 	if existed {
 		user.UID = before.UID
 		// Keep the authoritative peer revision exactly as received. A separate
@@ -49,7 +66,29 @@ func (u *Users) Import(user User) (before User, existed bool, err error) {
 		return User{}, false, err
 	}
 	u.users[user.Name] = user
+	if existed && !before.Since().Equal(user.Since()) {
+		u.dropFilesLocked(user.Name)
+	}
 	return before, existed, nil
+}
+
+// dropFilesLocked removes what else lies in users/<name>: the settings and
+// devices of an earlier account of the name.
+func (u *Users) dropFilesLocked(name string) {
+	dir := "users/" + name
+	files, err := u.store.List(dir)
+	if err != nil {
+		slog.Error("files of the earlier account not listed", "user", name, "err", err)
+		return
+	}
+	for _, file := range files {
+		if dir+"/"+file == accountFile(name) {
+			continue
+		}
+		if err := u.store.RemoveAll(dir + "/" + file); err != nil {
+			slog.Error("file of the earlier account not removed", "user", name, "file", file, "err", err)
+		}
+	}
 }
 
 // Forget removes an account another node removed. Unlike Delete it keeps

@@ -135,6 +135,10 @@ func TestAppWatchPairing(t *testing.T) {
 			t.Fatalf("watch %s %s: %d %s", c.method, c.path, res.StatusCode, body)
 		}
 	}
+	// The way into an app's own name is not behind requireUser.
+	if res, body := ts.do(wsession, "GET", "/api/v1/apps/immich/open", nil); res.StatusCode != http.StatusForbidden || strings.Contains(string(body), "immich") {
+		t.Fatalf("watch opens an app: %d %s", res.StatusCode, body)
+	}
 	// Home Assistant: switching and scenes yes, a lock no.
 	if res, body := ts.do(wsession, "POST", "/api/v1/homeassistant/call", map[string]any{"domain": "lock", "service": "unlock", "entities": []string{"lock.door"}}); res.StatusCode != http.StatusForbidden || errorCode(t, body) != "watch_forbidden" {
 		t.Fatalf("watch unlocks: %d %s", res.StatusCode, body)

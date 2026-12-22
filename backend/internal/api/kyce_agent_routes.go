@@ -250,7 +250,7 @@ func (s *Server) kyceStateRoute(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	v := s.kyceApp()
 	own, off := false, false
-	if a, ok := v.Accounts[u.Name]; ok && a.Created.Equal(u.Created) {
+	if a, ok := v.Accounts[u.Name]; ok && a.Created.Equal(u.Since()) {
 		own, off = a.Stopped, a.Off
 	}
 	models := s.kyceModelsFor(u)
@@ -289,8 +289,8 @@ func (s *Server) kyceStopRoute(w http.ResponseWriter, r *http.Request) {
 			v.Accounts = map[string]kyceAccountRights{}
 		}
 		a, ok := v.Accounts[u.Name]
-		if !ok || !a.Created.Equal(u.Created) {
-			a = kyceAccountRights{Created: u.Created}
+		if !ok || !a.Created.Equal(u.Since()) {
+			a = kyceAccountRights{Created: u.Since()}
 		}
 		a.Stopped = in.Stopped
 		v.Accounts[u.Name] = a
