@@ -1290,12 +1290,11 @@
 	}
 	/** The note's new form arrived with `text`; what was typed meanwhile stays, unsaved. */
 	function lockingDone(text: string, now: string) {
-		draft = now;
+		draft = prevDraft = now;
 		savedPlain = text;
 		saveFailed = false;
 		retries = 0;
 		saveState = now === text ? 'saved' : 'dirty';
-		resetHistory();
 	}
 	/** Encrypts the note (attachments first: new encrypted copies, then the text). */
 	async function doLock(key: Uint8Array<ArrayBuffer>) {
@@ -1325,6 +1324,7 @@
 				text,
 				renamed.reduce((all, [a, b]) => remapNoteAttachment(all, a, b), draft),
 			);
+			resetHistory();
 			touchIdle();
 		} catch (err) {
 			notice = apiErrorText(err);

@@ -296,6 +296,18 @@ test('text typed while the lock is being removed stays', async () => {
 	await waitFor(() => expect(nas.notes.get('a')!.text).toBe('Tagebuch\n\ngeheim, neu'));
 });
 
+test('removing the lock keeps "Rückgängig"', async () => {
+	const { nas } = await openLocked();
+	const area = await edit();
+	await fireEvent.input(area, { target: { value: 'Tagebuch\n\ngeheim, neu' } });
+	await fireEvent.click(el('[data-more]')!);
+	await fireEvent.click(el('[data-remove-lock]')!);
+	await waitFor(() => expect(nas.notes.get('a')!.locked).toBe(false));
+	await waitFor(() => expect(state()).toBe('saved'));
+	await fireEvent.keyDown(area, { key: 'z', ctrlKey: true });
+	expect(el<HTMLTextAreaElement>('[data-editor]')?.value).toBe('Tagebuch\n\ngeheim');
+});
+
 test('a cancelled unlocking locks nothing', async () => {
 	const nas = notesNas([
 		{ id: 'a', text: 'Tagebuch' },
