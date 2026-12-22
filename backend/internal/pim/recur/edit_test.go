@@ -448,6 +448,43 @@ func TestWholeSeriesUntil(t *testing.T) {
 	}
 }
 
+// "This and following" at another time: the last occurrence stays, also
+// when UNTIL is its very start (as iOS writes it).
+func TestFollowingUntil(t *testing.T) {
+	for _, c := range []struct {
+		name, until string
+		by          time.Duration
+		want, last  string
+	}{
+		{"later", "20261207T080000Z", time.Hour, "20261207T090000Z", "12-07 10:00 Weekly"},
+		{"earlier", "20261207T080000Z", -time.Hour, "20261207T070000Z", "12-07 08:00 Weekly"},
+		{"end of the day", "20261207T225959Z", time.Hour, "20261207T225959Z", "12-07 10:00 Weekly"},
+		{"a day later", "20261207T080000Z", 24 * time.Hour, "20261208T080000Z", "12-08 09:00 Weekly"},
+	} {
+		r, err := Update(weekly("FREQ=WEEKLY;UNTIL="+c.until), "", "20261123T080000Z", ScopeFollowing, moveBy(t, c.by), editOpt(t))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := propValue(component(t, r.New, "new-uid", ""), "RRULE"); got != "FREQ=WEEKLY;UNTIL="+c.want {
+			t.Errorf("%s: RRULE %s, want UNTIL=%s", c.name, got, c.want)
+		}
+		if got := list(t, r.New); len(got) != 3 || got[2] != c.last {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+	// A rule the change wrote itself is taken as it is.
+	r, err := Update(weekly("FREQ=WEEKLY;UNTIL=20261207T080000Z"), "", "20261123T080000Z", ScopeFollowing, func(c *ical.Component) error {
+		c.Props.Get(ical.PropRecurrenceRule).Value = "FREQ=WEEKLY;UNTIL=20261214T225959Z"
+		return moveBy(t, time.Hour)(c)
+	}, editOpt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := propValue(component(t, r.New, "new-uid", ""), "RRULE"); got != "FREQ=WEEKLY;UNTIL=20261214T225959Z" {
+		t.Errorf("new rule: %s", got)
+	}
+}
+
 func TestEditErrors(t *testing.T) {
 	b := weekly("FREQ=WEEKLY;COUNT=6")
 	if _, err := Update(b, "", "20261117T080000Z", ScopeThis, setSummary("x"), editOpt(t)); !errors.Is(err, ErrNoOccurrence) {

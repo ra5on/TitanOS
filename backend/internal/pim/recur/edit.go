@@ -316,8 +316,18 @@ func (e *editor) following(rid tz.Value, change Change) error {
 	e.filterDates(n, ical.PropExceptionDates, notBefore)
 	e.filterDates(n, ical.PropRecurrenceDates, notBefore)
 	startBefore, durBefore := timing(n)
+	ruleBefore := ruleText(n)
 	if err := change(n); err != nil {
 		return err
+	}
+	if sp := n.Props.Get(ical.PropDateTimeStart); sp != nil {
+		moved, err := e.f.tz.Parse(sp)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		if moved.IsDate() == rid.IsDate() {
+			e.shiftUntil(n, ruleBefore, rid, moved)
+		}
 	}
 	e.fixUntil(n)
 	n.Props.Del(ical.PropSequence)
@@ -423,12 +433,7 @@ func (e *editor) all(change Change) error {
 		if shift != nil {
 			e.mapDates(c, ical.PropExceptionDates, shift)
 			e.mapDates(c, ical.PropRecurrenceDates, shift)
-			// A rule written by the change names its end already.
-			if r := ruleOf(c); r != nil && r.Until != nil && !r.Until.IsDate() && ruleText(c) == ruleText(m.Component) {
-				u := e.moveUntil(*r.Until, old, newStart, shift)
-				r.Until = &u
-				setRule(c, r)
-			}
+			e.shiftUntil(c, ruleText(m.Component), old, newStart)
 			for _, o := range overrides {
 				oc := cloneComponent(o.Component)
 				p := oc.Props.Get(ical.PropRecurrenceID)
@@ -487,6 +492,20 @@ func (e *editor) shifter(old, moved tz.Value) func(tz.Value) tz.Value {
 		}
 		return valueLike(at, v, local)
 	}
+}
+
+// shiftUntil moves the UNTIL of c along with its DTSTART (from old to
+// moved). A rule written by the change (not before any more) names its end
+// already, and dates stay.
+func (e *editor) shiftUntil(c *ical.Component, before string, old, moved tz.Value) {
+	shift := e.shifter(old, moved)
+	r := ruleOf(c)
+	if shift == nil || r == nil || r.Until == nil || r.Until.IsDate() || ruleText(c) != before {
+		return
+	}
+	u := e.moveUntil(*r.Until, old, moved, shift)
+	r.Until = &u
+	setRule(c, r)
 }
 
 // moveUntil moves UNTIL along with DTSTART (shift, from old to moved) so
