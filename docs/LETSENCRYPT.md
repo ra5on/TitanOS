@@ -32,6 +32,10 @@ Platzhalter `*.<domain>` – für die HTTPS-Namen der Apps, und erneuert es selb
   `*.<domain>` hinzu, wobei `<domain>` die eigene Domain unter Einstellungen ›
   HTTPS-Namen für Apps ist. Ändert sich diese Domain, wird ein neues Zertifikat
   geholt. Weitere Namen einer Route unter anderen Domains deckt es nicht ab.
+  Einen Namen, den ein Platzhalter schon abdeckt (`nas.<domain>` neben
+  `*.<domain>`), bestellt TitanOS nicht einzeln mit, weil Let's Encrypt beides
+  zusammen ablehnt; im Zertifikat steht dann nur der Platzhalter, er gilt für
+  diesen Namen mit. `<domain>` selbst deckt der Platzhalter nicht ab.
 - **DNS-Anbieter:** Cloudflare, deSEC/dedyn.io, Hetzner (Console/Cloud-API),
   IONOS, Netcup, INWX, DuckDNS, IPv64.net, eigener Nameserver per RFC 2136
   (TSIG: hmac-sha256/-sha512/-sha384/-sha224/-sha1). Zugangsdaten siehe Hinweise

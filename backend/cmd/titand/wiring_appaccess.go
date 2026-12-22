@@ -43,9 +43,7 @@ func (w *titand) wireAppAccess() error {
 	w.routes.UIHosts = func() []string {
 		var hosts []string
 		if w.acmeCerts != nil {
-			if c := w.acmeCerts.Status().Certificate; c != nil {
-				hosts = append(hosts, c.Names...)
-			}
+			hosts = append(hosts, w.acmeCerts.WebNames()...)
 		}
 		if w.certs != nil {
 			if info := w.certs.Info(); info.Kind == tlscert.KindCustom {

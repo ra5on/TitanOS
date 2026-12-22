@@ -136,7 +136,8 @@ func (m *Manager) issue(ctx context.Context, s Settings, names []string) ([]byte
 	if err != nil {
 		return nil, err
 	}
-	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: strings.TrimPrefix(names[0], "*.")}, DNSNames: names}, certKey)
+	// The CA refuses a common name that is not one of the order.
+	csr, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: names[0]}, DNSNames: names}, certKey)
 	if err != nil {
 		return nil, err
 	}

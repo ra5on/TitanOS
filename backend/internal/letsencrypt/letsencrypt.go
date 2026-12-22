@@ -397,7 +397,8 @@ func (m *Manager) poke(force bool) {
 	}
 }
 
-// names returns the names the certificate must cover.
+// names returns the names the certificate is ordered for; what the
+// settings name beyond them is held by one of its wildcards.
 func (m *Manager) names(s Settings) (names []string, appDomain string) {
 	names = append(names, s.Domains...)
 	if m.AppDomain != nil {
@@ -416,7 +417,7 @@ func (m *Manager) names(s Settings) (names []string, appDomain string) {
 			names = append(names, name)
 		}
 	}
-	return names, appDomain
+	return withoutCovered(names), appDomain
 }
 
 // maxSANs is the limit of Let's Encrypt for names in one certificate.
@@ -426,6 +427,18 @@ const maxSANs = 100
 func covered(names []string, name string) bool {
 	_, parent, ok := strings.Cut(name, ".")
 	return ok && slices.Contains(names, "*."+parent)
+}
+
+// withoutCovered drops the names a wildcard of the list holds: Let's Encrypt
+// refuses an order with both. The domain of the wildcard itself stays.
+func withoutCovered(names []string) []string {
+	var kept []string
+	for _, name := range names {
+		if strings.HasPrefix(name, "*.") || !covered(names, name) {
+			kept = append(kept, name)
+		}
+	}
+	return kept
 }
 
 // provable tells whether the DNS provider of the certificate can be
@@ -464,9 +477,11 @@ func renewAt(leaf *x509.Certificate) time.Time {
 	return leaf.NotAfter.Add(-before)
 }
 
-// coversExactly tells whether a certificate names exactly these names.
+// coversExactly tells whether a certificate names exactly these names
+// (from names); listing one a wildcard of it holds as well makes no
+// difference.
 func coversExactly(leaf *x509.Certificate, names []string) bool {
-	have := slices.Clone(leaf.DNSNames)
+	have := withoutCovered(leaf.DNSNames)
 	want := slices.Clone(names)
 	slices.Sort(have)
 	slices.Sort(want)
@@ -612,6 +627,9 @@ func (m *Manager) attempt(ctx context.Context) {
 	m.mu.Unlock()
 
 	subject := names[0]
+	if len(s.Domains) > 0 {
+		subject = s.Domains[0] // may be missing in names, held by a wildcard
+	}
 	if err == nil {
 		slog.Info("certificate from Let's Encrypt in place", "names", names, "until", cert.Leaf.NotAfter)
 		m.install(cert)
@@ -660,6 +678,23 @@ func (m *Manager) Status() Status {
 		st.RenewAt = stamp(renewAt(m.cert.Leaf))
 	}
 	return st
+}
+
+// WebNames returns the names of the web UI the certificate holds: the ones
+// it lists and those of the settings that one of its wildcards covers.
+func (m *Manager) WebNames() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cert == nil {
+		return nil
+	}
+	var names []string
+	for _, name := range slices.Concat(m.cert.Leaf.DNSNames, m.settings.Domains) {
+		if !strings.HasPrefix(name, "*.") && !slices.Contains(names, name) && m.cert.Leaf.VerifyHostname(name) == nil {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // HTTPHandler answers the HTTP-01 challenge on port 80 and hands every
