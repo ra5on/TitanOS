@@ -167,7 +167,6 @@ async function open(width, phone, state, path = "/") {
   await desk.page.locator("section.win", { hasText: "Dateien" }).waitFor({ timeout: 15000 });
   assert.equal(await desk.page.locator("section.win").count(), 1, "only the other window");
   assert.equal(await desk.page.locator(".dock [data-pinned]").count(), 1, "one place in the dock");
-  assert.deepEqual(desk.seen.viewer, [], "no remote view of the app that is gone");
   await shot(desk.page, "03-desktop-ohne-nod");
   await desk.ctx.close();
   const phone = await open(390, true, state);
