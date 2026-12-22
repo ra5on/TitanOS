@@ -43,8 +43,9 @@ Autopilot wartet auf diesen Tag. Kernel-Updates laufen also nur mit
 3. **Schneiden:** vom Tag des neuesten Releases genau ein Commit, der nur
    `build/debian-security.txt` ändert (Paketliste und Prüfdatum), dann ein
    Tag mit der Betreffzeile `Sicherheitsupdate (Autopilot)`. Seine Nachricht
-   ist der Changelog: Pakete, Rückweg und „Nicht auf echter Hardware
-   geprüft“. Gebaut wird **nicht von `main`**, also kommen keine halbfertigen
+   ist der Changelog: Pakete, fertige, aber noch nicht veröffentlichte
+   Änderungen des Inhabers, die fehlen („Noch nicht enthalten“), Rückweg und
+   „Nicht auf echter Hardware geprüft“. Gebaut wird **nicht von `main`**, also kommen keine halbfertigen
    Funktionen mit. Der Code von titand bleibt der des letzten Releases.
 4. **Bauen und prüfen** (`release.yml`, gestartet mit `publish=true` auf dem
    Tag): `build/` hat sich geändert, also ein volles Release mit mkosi, beide
@@ -81,6 +82,33 @@ Autopilot wartet auf diesen Tag. Kernel-Updates laufen also nur mit
 7. **Auf dem NAS:** Das Update erscheint über die normale Suche. Mit „Von
    selbst installieren“ wird es zur eingestellten Uhrzeit installiert. Ein
    Fehlstart fällt über A/B auf die vorige Version zurück.
+
+### Wenn ein Release des Inhabers wartet
+
+Entscheidung vom 22.12.2026: melden, nach der Frist trotzdem sichern, nie
+still und nie rückwärts. Der Schritt „Releases of the owner that wait“
+(`scripts/autopilot.py owner-waiting`) läuft **jede Nacht**, auch ohne
+Debian-Updates und auch, wenn ein Schritt davor gescheitert ist. Er sucht
+Tags des Inhabers, die nie veröffentlicht wurden und nicht im neuesten
+Release stecken, gleich mit welcher Nummer, und führt dafür **ein** Issue mit
+dem Label `autopilot-wartet`:
+
+- Link zum Release-Lauf und sein Zustand, Ende der Frist (drei Tage nach dem
+  Tag), wie lange das Build-Artefakt noch da ist (30 Tage), welche Releases
+  es überholt haben, die Änderungen, die im neuesten Release fehlen
+  (`git log --first-parent`), und was zu tun ist.
+- Der Text wird jede Nacht aktualisiert, ohne neues Issue. Je ein Kommentar
+  kommt kurz vor dem Ende der Frist (in der letzten Nacht davor) und wenn ein
+  Sicherheitsupdate den Tag überholt.
+- Geschlossen wird es, wenn der Tag gelöscht ist oder seine Änderungen im
+  neuesten Release stecken. Ein Issue, das der Inhaber selbst schließt,
+  öffnet der Autopilot für denselben Tag nicht wieder; die Kommentare kommen
+  trotzdem.
+- Ein Tag vom selben Tag, dessen Lauf noch baut, wird noch nicht gemeldet.
+
+**Ein überholtes Release nicht mehr freigeben**, sondern die Freigabe
+ablehnen, den Tag löschen und denselben Stand mit einer höheren Nummer neu
+taggen. Ab dem ersten Release mit Schritt 6 bricht der Lauf sonst selbst ab.
 
 **Fehler:** Scheitert der nächtliche Lauf oder ein Autopilot-Release, öffnet
 der Workflow ein Issue mit dem Label `autopilot` (oder kommentiert das
@@ -200,6 +228,12 @@ PLAN.md Punkt 31).
   echten Wegwerf-Repository. `verify` zusätzlich gegen das lokale Abbild
   (`components.json`, Kernel 6.12.113-1): eine erfüllte Liste geht durch, eine
   mit 6.12.115-2 scheitert.
+- Ebenda (22.12.2026): Nummer über allen Tags, verfallener eigener Tag,
+  `publishable` mit den Vorfällen (1.97 nach 1.96, 2.4 nach 2.5, Autopilot 2.5
+  auf 2.3 nach 2.4), das Issue zu wartenden Releases gegen ein nachgebautes
+  `gh` und die Reihenfolge der Schritte in den Workflows. `owner-waiting
+  --dry-run` gegen das echte Repository findet genau `v2.4.0`, überholt von
+  2.3.0 und 2.5.0. **Nicht gelaufen:** die neuen Schritte auf GitHub.
 - `scripts/tests/test_debian_security.py`: Abschnitte der Quellenliste
   (Backports-Kernel überschreibt den Standard-Kernel nicht), Point-Release
   und Backports, Zusammenführen der Paketquellen.

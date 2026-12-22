@@ -166,6 +166,139 @@ class PublishableTest(unittest.TestCase):
             autopilot.newest_release(broken, pause=0)
 
 
+class WaitingTest(unittest.TestCase):
+    """The report about a release of the owner that waits."""
+
+    DEADLINE = NOW + autopilot.OWNER_GRACE if hasattr(autopilot, "OWNER_GRACE") else 0
+
+    def item(self, **more):
+        return {"tag": "v2.4.0", "subject": "TitanOS 2.04", "created": NOW, "changes": ["Handys koppeln (#515)"],
+                "run": {"url": "https://example/runs/1", "status": "waiting", "conclusion": ""},
+                "expires": NOW + 30 * DAY, "overtaken": [], "guarded": True, **more}
+
+    def report(self, now, on=True, **more):
+        return autopilot.waiting_report([self.item(**more)], "v2.2.0", "v2.5.0", now, "https://example/night", on)
+
+    def test_only_unpublished_owner_tags_outside_the_newest_release(self):
+        tags = [("v2.2.0", 1, "2.02"), ("v2.4.0", 2, "2.04"), ("v2.5.0", 3, MARK), ("v2.1.0", 1, "never out"),
+                ("v0.23.0", 0, "before the history was rewritten"), ("v2.3.0", 2, MARK)]
+        contains = lambda release, tag: tag in ("v2.1.0", "v2.2.0", "v2.5.0")  # noqa: E731
+        got = autopilot.waiting(tags, "v2.5.0", published("v2.2.0", "v2.5.0", "v2.3.0"), contains)
+        self.assertEqual([t[0] for t in got], ["v2.4.0"])
+
+    def test_the_body_names_run_deadline_artifact_and_changes(self):
+        body = self.report(NOW)["body"]
+        for text in ("https://example/runs/1", "Frist", "Build-Artefakt", "Handys koppeln (#515)", "v2.4.0", "v2.5.0"):
+            self.assertIn(text, body)
+
+    def test_one_comment_shortly_before_the_end_of_the_grace(self):
+        self.assertEqual(self.report(NOW)["comments"], [])
+        (marker, text), = self.report(self.DEADLINE - DAY)["comments"]
+        self.assertIn("v2.4.0", marker)
+        self.assertIn("Handys koppeln (#515)", text)
+        self.assertEqual(self.report(self.DEADLINE + DAY)["comments"], [])
+        self.assertEqual(self.report(self.DEADLINE - DAY, on=False)["comments"], [])
+
+    def test_one_comment_when_it_is_overtaken(self):
+        report = self.report(self.DEADLINE + DAY, overtaken=["v2.3.0", "v2.5.0"])
+        (marker, text), = report["comments"]
+        self.assertIn("v2.5.0", marker)
+        self.assertIn("v2.5.0", text)
+        self.assertIn("nicht mehr freigeben", report["body"])
+
+    def test_no_number_left_is_said_loudly(self):
+        report = autopilot.waiting_report([self.item()], "v1.99.0", "", self.DEADLINE + DAY, "", True)
+        self.assertIn("erscheint keines", report["body"])
+
+    def test_an_old_run_does_not_check_itself(self):
+        self.assertIn("prüft das noch nicht selbst", self.report(NOW, overtaken=["v2.5.0"], guarded=False)["body"])
+
+    def test_a_release_that_still_builds_is_not_waiting(self):
+        run = {"status": "in_progress"}
+        self.assertTrue(autopilot.building(run, NOW - 3600, NOW))
+        self.assertFalse(autopilot.building(run, NOW - 2 * DAY, NOW))  # it hangs
+        self.assertFalse(autopilot.building({"status": "waiting"}, NOW - 3600, NOW))
+        self.assertFalse(autopilot.building(None, NOW - 3600, NOW))
+
+    def test_an_expired_artifact_cannot_be_published(self):
+        self.assertIn("abgelaufen", self.report(NOW, expires=0)["body"])
+
+    def test_a_title_does_not_call_people(self):
+        self.assertNotIn("@someone", self.report(NOW, changes=["Danke @someone (#1)"])["body"])
+
+
+class FakeIssues:
+    """gh for one label: issues with their comments, and what was called."""
+
+    def __init__(self, *issues):
+        self.issues = [dict({"state": "OPEN", "comments": []}, **i) for i in issues]
+        self.calls = []
+
+    def __call__(self, *args):
+        import json
+        self.calls.append(args[:2])
+        value = lambda name: args[args.index(name) + 1]  # noqa: E731
+        if args[:2] == ("issue", "list"):
+            return json.dumps([{k: i[k] for k in ("number", "state", "body")} for i in reversed(self.issues)])
+        if args[:2] == ("issue", "create"):
+            self.issues.append({"number": 90 + len(self.issues), "state": "OPEN", "body": value("--body"), "comments": []})
+            return f"https://github.com/o/r/issues/{self.issues[-1]['number']}\n"
+        if args[0] == "label":
+            return ""
+        issue = next(i for i in self.issues if str(i["number"]) == args[2])
+        if args[:2] == ("issue", "view"):
+            return json.dumps({"comments": [{"body": c} for c in issue["comments"]]})
+        if args[:2] == ("issue", "edit"):
+            issue["body"] = value("--body")
+        elif args[:2] == ("issue", "comment"):
+            issue["comments"].append(value("--body"))
+        elif args[:2] == ("issue", "close"):
+            issue["state"] = "CLOSED"
+        else:
+            raise AssertionError(args)
+        return ""
+
+
+class SyncTest(unittest.TestCase):
+    def report(self, tag="v2.4.0", body="b", comments=()):
+        return {"title": "t", "tags": [tag], "body": autopilot.names_marker([tag]) + body, "comments": list(comments)}
+
+    def test_one_issue_whose_text_is_kept_up_to_date(self):
+        gh = FakeIssues()
+        autopilot.sync(self.report(), "", gh)
+        autopilot.sync(self.report(body="new"), "", gh)
+        autopilot.sync(self.report(body="new"), "", gh)
+        self.assertEqual(len(gh.issues), 1)
+        self.assertIn("new", gh.issues[0]["body"])
+        self.assertEqual(gh.calls.count(("issue", "edit")), 1)
+        self.assertEqual(gh.issues[0]["comments"], [])
+
+    def test_a_comment_is_written_once(self):
+        gh = FakeIssues()
+        for _ in range(3):
+            autopilot.sync(self.report(comments=[("<!-- v2.4.0 frist -->", "bald")]), "", gh)
+        self.assertEqual(len(gh.issues[0]["comments"]), 1)
+        autopilot.sync(self.report(comments=[("<!-- v2.4.0 überholt v2.5.0 -->", "weg")]), "", gh)
+        self.assertEqual(len(gh.issues[0]["comments"]), 2)
+
+    def test_closed_with_a_reason_when_nothing_waits(self):
+        gh = FakeIssues({"number": 7, "body": autopilot.names_marker(["v2.4.0"])})
+        autopilot.sync(None, "v2.4.0 steckt in v2.6.0.", gh)
+        self.assertEqual(gh.issues[0]["state"], "CLOSED")
+        self.assertIn("v2.6.0", gh.issues[0]["comments"][0])
+        calls = len(gh.calls)
+        autopilot.sync(None, "", gh)
+        self.assertEqual(gh.calls[calls:], [("issue", "list")])
+
+    def test_an_issue_the_owner_closed_stays_closed(self):
+        gh = FakeIssues({"number": 7, "state": "CLOSED", "body": autopilot.names_marker(["v2.4.0"])})
+        autopilot.sync(self.report(comments=[("<!-- v2.4.0 überholt v2.5.0 -->", "weg")]), "", gh)
+        self.assertEqual((len(gh.issues), gh.issues[0]["state"]), (1, "CLOSED"))
+        self.assertEqual(len(gh.issues[0]["comments"]), 1)  # overtaken: never silently
+        autopilot.sync(self.report("v2.6.0"), "", gh)
+        self.assertEqual(len(gh.issues), 2)
+
+
 class GuardTest(unittest.TestCase):
     def guard(self, version="0.45.2", parents=("a",), tags=("v0.45.1",), changed=("build/debian-security.txt",), pub=("v0.45.1",)):
         return autopilot.guard(version, list(parents), list(tags), list(changed), published(*pub))[0]
@@ -283,6 +416,25 @@ class GitTest(unittest.TestCase):
         self.assertEqual(autopilot.based_on("v0.45.2"), ["v0.45.1"])
         self.assertEqual(autopilot.based_on("v0.45.1"), [])  # the first commit
 
+    def test_what_a_security_release_leaves_behind(self):
+        # The owner's tag beside the autopilot's: a pull request merged with
+        # and one without a merge commit.
+        self.git("switch", "-q", "--detach", "v0.45.1")
+        self.git("switch", "-q", "-c", "feature")
+        self.git("commit", "-q", "--allow-empty", "-m", "a step of the work")
+        self.git("switch", "-q", "--detach", "v0.45.1")
+        self.git("merge", "-q", "--no-ff", "feature", "-m", "Merge pull request #7 from ra5on/feature\n\nHandys koppeln")
+        self.git("commit", "-q", "--allow-empty", "-m", "README: Stand 0.46 (#8)\n\n* more")
+        self.git("tag", "-a", "v0.46.0", "-m", "TitanOS 0.46")
+        self.assertEqual(autopilot.changes("v0.45.2", "v0.46.0"), ["README: Stand 0.46 (#8)", "Handys koppeln (#7)"])
+        self.assertFalse(autopilot.contains("v0.45.2", "v0.46.0"))
+        self.assertTrue(autopilot.contains("v0.45.2", "v0.45.1"))
+        text = autopilot.left_behind(autopilot.local_tags(), "v0.45.2", published("v0.45.1", "v0.45.2"))
+        for part in ("0.46", "Handys koppeln (#7)", "README: Stand 0.46 (#8)"):
+            self.assertIn(part, text)
+        self.assertNotIn("a step of the work", text)
+        self.assertEqual(autopilot.left_behind(autopilot.local_tags(), "v0.46.0", published("v0.46.0")), "")
+
     def test_a_file_renamed_to_the_marker_is_no_security_update(self):
         # Review 1.02: git's rename detection listed only the marker, and
         # the guard let a moved build file through without approval.
@@ -309,12 +461,27 @@ class WorkflowTest(unittest.TestCase):
         end = text.find("\n      - ", start)
         return text[start:end if end > 0 else None]
 
+    def test_the_report_runs_every_night_with_the_newest_script(self):
+        step = self.step(self.AUTOPILOT, "Releases of the owner that wait")
+        self.assertIn("!cancelled()", step)
+        self.assertNotIn("updates", step)
+        # The cut switches the checkout to the last release, whose script may
+        # not know the command yet.
+        self.assertIn('"$RUNNER_TEMP/autopilot.py" owner-waiting', step)
+        self.assertLess(self.AUTOPILOT.index('cp scripts/autopilot.py "$RUNNER_TEMP/autopilot.py"'), self.AUTOPILOT.index("git switch"))
+        self.assertLess(self.AUTOPILOT.index("git push origin \"refs/tags/$TAG\""), self.AUTOPILOT.index(step))
+
     def test_a_failure_does_not_hide_in_a_pipe(self):
         # The shell of a run block has no pipefail.
         for text in (self.AUTOPILOT, self.RELEASE):
             for line in text.splitlines():
                 if "autopilot.py" in line and "python3" in line:
                     self.assertNotIn(" | ", line)
+
+    def test_the_tag_message_names_what_it_leaves_behind(self):
+        step = self.step(self.AUTOPILOT, "Cut the security release and start its release workflow")
+        self.assertLess(step.index("autopilot.py\" left-behind"), step.index("git switch"))
+        self.assertIn('cat "$RUNNER_TEMP/left-behind.md"', step)
 
     def test_publish_checks_before_signing_and_before_going_public(self):
         publish = self.RELEASE[self.RELEASE.index("\n  publish:"):self.RELEASE.index("\n  autopilot-failed:")]
