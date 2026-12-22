@@ -65,11 +65,22 @@ export function notesNas(first: { id: string; text: string; locked?: string }[])
 			return reply(200, a);
 		}
 		if (!m[2] && method === 'PUT') {
-			const c = body as { text?: string; rev?: number; lock?: boolean; title?: string };
+			const c = body as {
+				text?: string;
+				rev?: number;
+				lock?: boolean;
+				unlock?: boolean;
+				title?: string;
+			};
 			if (c.rev !== n.rev) return reply(409, { error: { code: 'notes_conflict', message: '' } });
-			n.text = c.text ?? n.text;
+			const text = c.text ?? n.text;
+			// As titand: plain text into a locked note is refused.
+			if (n.locked && !c.unlock && !text.startsWith('titanos-locked-note:'))
+				return reply(409, { error: { code: 'notes_locked', message: '' } });
+			n.text = text;
 			n.title = c.title ?? n.text.split('\n')[0];
 			if (c.lock) n.locked = true;
+			if (c.unlock) n.locked = false;
 			n.rev++;
 			return reply(200, view(n));
 		}

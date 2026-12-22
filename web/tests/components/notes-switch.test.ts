@@ -4,7 +4,14 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { i18n } from '#lib/i18n/index.svelte.ts';
 import NotesApp from '#lib/notes/NotesApp.svelte';
-import { encryptText, keyID, newNoteKey, newRecoveryKey, wrapKey } from '#lib/notes/lock.ts';
+import {
+	decryptText,
+	encryptText,
+	keyID,
+	newNoteKey,
+	newRecoveryKey,
+	wrapKey,
+} from '#lib/notes/lock.ts';
 import { notesNas } from './notes-nas.ts';
 
 i18n.locale = 'de';
@@ -54,6 +61,7 @@ const pickFiles = (...names: string[]) =>
 	fireEvent.change(el('.tb input[type="file"]')!, {
 		target: { files: names.map((n) => new File(['abc'], n, { type: 'text/plain' })) },
 	});
+const state = () => el('[data-save-state]')?.getAttribute('data-save-state');
 const attached = () => [...document.querySelectorAll('.att .aname')].map((a) => a.textContent);
 const uploads = (nas: ReturnType<typeof notesNas>) => nas.sent('POST').map((a) => a.path);
 
@@ -238,6 +246,54 @@ test('locking a note leaves the one opened meanwhile alone', async () => {
 	await new Promise((r) => setTimeout(r, 20));
 	expect(el<HTMLTextAreaElement>('[data-editor]')?.value).toBe('Einkauf\nMilch');
 	expect(el('[data-save-state]')?.getAttribute('data-save-state')).toBe('dirty');
+});
+
+test.each([false, true])(
+	'text typed while a note is being locked stays (auto: %s)',
+	async (auto) => {
+		if (auto) localStorage.setItem('titanos.notes.autosave', '1');
+		const nas = notesNas([{ id: 'a', text: 'Tagebuch' }]);
+		const key = newNoteKey();
+		const unlock = await lockOn(nas, key);
+		show();
+		await open('Tagebuch');
+		const area = await edit();
+		const go = nas.hold(/^PUT /);
+		await fireEvent.click(el('[data-lock]')!);
+		await unlock();
+		await waitFor(() => expect(nas.sent('PUT')).toHaveLength(1));
+		await fireEvent.input(area, { target: { value: 'Tagebuch\ngeheim' } });
+		// Longer than "Automatisch speichern" waits: nothing goes out plain meanwhile.
+		await new Promise((r) => setTimeout(r, 800));
+		expect(nas.sent('PUT')).toHaveLength(1);
+		go();
+		await waitFor(() => expect(nas.notes.get('a')!.locked).toBe(true));
+		if (!auto) {
+			await waitFor(() => expect(state()).toBe('dirty'));
+			await fireEvent.click(el('[data-save]')!);
+		}
+		await waitFor(() => expect(nas.sent('PUT')).toHaveLength(2));
+		await waitFor(() => expect(state()).toBe('saved'));
+		expect(el<HTMLTextAreaElement>('[data-editor]')?.value).toBe('Tagebuch\ngeheim');
+		for (const p of nas.sent('PUT')) expect(JSON.stringify(p.body)).not.toContain('geheim');
+		expect(await decryptText(key, 'a', nas.notes.get('a')!.text)).toBe('Tagebuch\ngeheim');
+	},
+);
+
+test('text typed while the lock is being removed stays', async () => {
+	const { nas } = await openLocked();
+	const area = await edit();
+	const go = nas.hold(/^PUT /);
+	await fireEvent.click(el('[data-more]')!);
+	await fireEvent.click(el('[data-remove-lock]')!);
+	await waitFor(() => expect(nas.sent('PUT')).toHaveLength(1));
+	await fireEvent.input(area, { target: { value: 'Tagebuch\n\ngeheim, neu' } });
+	go();
+	await waitFor(() => expect(nas.notes.get('a')!.locked).toBe(false));
+	await waitFor(() => expect(state()).toBe('dirty'));
+	expect(el<HTMLTextAreaElement>('[data-editor]')?.value).toBe('Tagebuch\n\ngeheim, neu');
+	await fireEvent.click(el('[data-save]')!);
+	await waitFor(() => expect(nas.notes.get('a')!.text).toBe('Tagebuch\n\ngeheim, neu'));
 });
 
 test('a cancelled unlocking locks nothing', async () => {

@@ -200,6 +200,8 @@
 	let saveState = $state<'saved' | 'saving' | 'dirty' | 'conflict' | 'error'>('saved');
 	let saveError = $state('');
 	let pendingWrite: Promise<void> | null = null;
+	/** The note being locked or unlocked: its saves wait, they need the new form. */
+	let locking: { id: string; done: Promise<void> } | null = null;
 	let manualDraft = false;
 	let query = $state('');
 	let hits = $state<Hit[] | null>(null);
@@ -1268,13 +1270,41 @@
 			if (setupDlg) setupDlg.busy = false;
 		}
 	}
+	/** Locking or unlocking the open note begins, after a save on its way; `end` lets saves go on. */
+	async function startLocking(): Promise<{ n: Note; end: () => void } | null> {
+		const id = note?.id;
+		while (pendingWrite) await pendingWrite;
+		const n = note;
+		if (!n || n.id !== id || locking) return null;
+		let open = () => {};
+		locking = { id: n.id, done: new Promise((done) => (open = done)) };
+		busy = true;
+		return {
+			n,
+			end: () => {
+				locking = null;
+				busy = false;
+				open();
+			},
+		};
+	}
+	/** The note's new form arrived with `text`; what was typed meanwhile stays, unsaved. */
+	function lockingDone(text: string, now: string) {
+		draft = now;
+		savedPlain = text;
+		saveFailed = false;
+		retries = 0;
+		saveState = now === text ? 'saved' : 'dirty';
+		resetHistory();
+	}
 	/** Encrypts the note (attachments first: new encrypted copies, then the text). */
 	async function doLock(key: Uint8Array<ArrayBuffer>) {
-		const n = note;
-		if (!n) return;
-		busy = true;
+		const at = await startLocking();
+		if (!at) return;
+		const { n } = at;
 		try {
 			let text = draft;
+			const renamed: [string, string][] = [];
 			const kept: Attachment[] = [];
 			for (const a of n.attachments) {
 				if (a.encrypted) continue;
@@ -1282,6 +1312,7 @@
 				const na = await attachEncrypted(n.id, a.name, blob);
 				kept.push(na);
 				text = remapNoteAttachment(text, a.id, na.id);
+				renamed.push([a.id, na.id]);
 			}
 			const env = await encryptText(key, n.id, text);
 			const saved = await lockNote(n.id, env, n.rev, plainTitle(text));
@@ -1290,47 +1321,53 @@
 			if (note?.id !== n.id) return;
 			note = { ...saved, text: env };
 			noteKey = key;
-			draft = text;
-			savedPlain = text;
-			saveState = 'saved';
-			resetHistory();
+			lockingDone(
+				text,
+				renamed.reduce((all, [a, b]) => remapNoteAttachment(all, a, b), draft),
+			);
 			touchIdle();
 		} catch (err) {
 			notice = apiErrorText(err);
 		} finally {
-			busy = false;
+			at.end();
 		}
 	}
 	/** "Sperre entfernen": the plain attachments first, then the plain text. */
 	async function removeLock() {
 		moreOpen = false;
-		const n = note;
 		const key = noteKey;
-		if (!n || !key) return;
-		busy = true;
+		const at = key && (await startLocking());
+		if (!at) return;
+		const { n } = at;
 		try {
+			if (noteKey !== key) return;
 			let text = draft;
+			const renamed: [string, string][] = [];
 			for (const a of n.attachments) {
 				if (!a.encrypted) continue;
 				const plain = await decryptBytes(key, n.id, await attachmentBytes(n.id, a.id));
 				if (!plain) throw new Error(t('notes.lock.damaged'));
 				const na = await attach(n.id, new File([plain], a.name), true);
 				text = remapNoteAttachment(text, a.id, na.id);
+				renamed.push([a.id, na.id]);
 			}
 			const saved = await unlockNote(n.id, text, n.rev);
 			clearLockedDraft(lockUser(), n.id);
 			patchList(saved);
 			if (note?.id !== n.id) return;
+			// Locked again by the clock meanwhile: the editor is empty, nothing was typed.
+			const now =
+				noteKey === key
+					? renamed.reduce((all, [a, b]) => remapNoteAttachment(all, a, b), draft)
+					: text;
 			noteKey = null;
 			clearTimeout(idleTimer);
 			note = { ...saved, text };
-			draft = text;
-			savedPlain = text;
-			saveState = 'saved';
+			lockingDone(text, now);
 		} catch (err) {
 			notice = err instanceof Error && !(err instanceof ApiError) ? err.message : apiErrorText(err);
 		} finally {
-			busy = false;
+			at.end();
 		}
 	}
 	/** Pictures and files of a locked note: fetched, decrypted, shown as blob URLs. */
@@ -1664,7 +1701,8 @@
 	/** Serialise revisions. A queued checklist change must never commit a newer manual text draft. */
 	async function flush(mode: 'auto' | 'explicit' | 'task' = 'auto') {
 		const id = note?.id;
-		while (pendingWrite) await pendingWrite;
+		while (pendingWrite || locking?.id === id)
+			await (locking?.id === id ? locking?.done : pendingWrite);
 		if (note?.id !== id) return;
 		if (!note || (saveState !== 'dirty' && !(mode !== 'auto' && saveState === 'error'))) return;
 		if (!autosave && (mode === 'auto' || (mode === 'task' && manualDraft))) return;
