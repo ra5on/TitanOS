@@ -11,19 +11,30 @@ guard    For the release workflow: may this tag be published without the
          release tag, the version follows that release (from 0.72 a later
          minor version with patch 0, before a later patch) and the
          commit changes build/debian-security.txt alone. Prints
-         autopilot=true|false. The tag message plays no part.
+         autopilot=true|false and basis=<the release it was cut from>. The
+         tag message plays no part.
 verify   For the release workflow, after the build: every update listed in
          build/debian-security.txt is in the built image, at that version or
          newer. Otherwise the next night would find it again and cut the
          same release once more.
 pending  For the plugin signing: the autopilot tag that waits for its
          release, if any. Prints pending=<tag> or pending=.
+publishable
+         For the release workflow, before the build, before signing and right
+         before a release goes public: is the release this tag was built
+         against (--basis) still the newest one, and is the own number above
+         it? Otherwise it would take the packages or changes of the release
+         in between back (1.97 did that to 1.96). Exits 1 with what to do.
+
+A tag of the autopilot whose parent is no longer the newest release is stale:
+it can not be published any more, so neither plan nor pending wait for it.
 
 Usage:
   autopilot.py plan --latest <version> [--source URL]
   autopilot.py guard <version> [--source URL]
   autopilot.py pending [--source URL]
   autopilot.py verify <list> <components.json> [<components.json of the image with the newer kernel>]
+  autopilot.py publishable <version> --basis <version> [--autopilot true|false] [--repo OWNER/NAME]
 """
 import argparse
 import http.client
@@ -43,6 +54,7 @@ MARKER_FILE = "build/debian-security.txt"
 # A tag of the owner newer than the latest release is a release on its way
 # (approval, plugin sets). The autopilot waits for it this long.
 OWNER_GRACE = 3 * 24 * 3600
+REPOSITORY = "ra5on/TitanOS"
 
 
 def stable(version):
@@ -125,8 +137,22 @@ def follows(own, release):
     return own[:2] == release[:2]
 
 
-def plan(latest, tags, is_published, now):
-    """Returns (action, tag, reason)."""
+def after(version):
+    """The version that follows, as numbers: x.99 is the last of its major."""
+    major, minor, _ = stable(version)
+    return (major + 1, 0, 0) if minor >= MAX_MINOR else (major, minor + 1, 0)
+
+
+def based_on(tag):
+    """The tags on the parent of a tag's commit: for a tag of the autopilot
+    the release it was cut from."""
+    parents = git("rev-list", "--parents", "-n", "1", f"{tag}^{{commit}}").split()[1:]
+    return git("tag", "--points-at", parents[0]).split() if len(parents) == 1 else []
+
+
+def plan(latest, tags, is_published, now, based_on=None):
+    """Returns (action, tag, reason). based_on tells the tags on the parent
+    commit of a tag (without it no tag counts as stale)."""
     own = stable(latest)
     if own is None:
         return "wait", "", f"the latest release {latest} is not a stable version"
@@ -134,6 +160,8 @@ def plan(latest, tags, is_published, now):
              if numbers(name) and numbers(name) > own and not is_published(name)]
     for name, created, subject in sorted(later, key=lambda t: numbers(t[0])):
         if MARKER in subject:
+            if based_on and f"v{latest}" not in based_on(name):
+                continue  # stale: cut from an older release, publishable refuses it
             # Building, waiting for its plugin set, or failed (an issue says so).
             return "wait", "", f"{name} of the autopilot is not published yet"
         if now - created < OWNER_GRACE:
@@ -144,21 +172,24 @@ def plan(latest, tags, is_published, now):
         # From 0.72 every release raises the second number, a security
         # release too: after 0.74 comes 0.75, never 0.74.1 (docs/RELEASING.md).
         # From 1.00 on two digits (x.xx): after x.99 comes the next major one.
-        minor, patch = minor + 1, 0
-        while (major, minor, patch) in taken or minor > MAX_MINOR:
-            if minor > MAX_MINOR:
-                major, minor = major + 1, 0
-            else:
-                minor += 1
-        return "tag", f"v{major}.{minor}.{patch}", f"next free version after {latest}"
+        # Above every tag of this major version, not into the first hole: the
+        # number of a waiting release of the owner lies below its own content
+        # then (2.3 beside a waiting 2.4), and it could still come out after it.
+        highest = max([n for n in taken if n[0] == major and n >= own] + [own])
+        number = after("%d.%d.%d" % highest)
+        if number in taken or not follows(number, own):
+            blocking = "v%d.%d.%d" % (number if number in taken else highest)
+            return "wait", "", f"no free version after {latest}: {blocking} is taken; the owner has to release or delete it"
+        return "tag", "v%d.%d.%d" % number, f"next version after {latest} above every tag"
     patch += 1
     while (major, minor, patch) in taken:
         patch += 1
     return "tag", f"v{major}.{minor}.{patch}", f"next free patch after {latest}"
 
 
-def pending(tags, is_published):
-    """The newest autopilot tag without a published release, or ""."""
+def pending(tags, is_published, based_on=None):
+    """The newest autopilot tag without a published release, or "". A stale
+    one (see plan) is not on its way any more."""
     ours = [name for name, _, subject in tags if MARKER in subject and stable(name)]
     for name in sorted(ours, key=stable, reverse=True):
         if is_published(name):
@@ -169,8 +200,16 @@ def pending(tags, is_published):
         later = [other for other, _, _ in tags if stable(other) and stable(other) > stable(name)]
         if any(is_published(other) for other in sorted(later, key=stable, reverse=True)):
             return ""
+        if based_on and newest_tag([t for t in tags if t[0] != name], is_published) not in based_on(name):
+            return ""
         return name
     return ""
+
+
+def newest_tag(tags, is_published):
+    """The highest stable tag that was published, or ""."""
+    names = sorted((name for name, _, _ in tags if stable(name)), key=stable, reverse=True)
+    return next((name for name in names if is_published(name)), "")
 
 
 LISTED = re.compile(r"([a-z0-9][a-z0-9.+-]*): (\S+) -> (\S+)")
@@ -203,19 +242,77 @@ def dpkg_at_least(a, b):
 
 
 def guard(version, head_parents, parent_tags, changed, is_published):
-    """Returns (allowed, reason). parent_tags are the tags on the parent commit."""
+    """Returns (allowed, reason, the release it was cut from). parent_tags are
+    the tags on the parent commit."""
     own = stable(version)
     if own is None:
-        return False, "not a stable version"
+        return False, "not a stable version", ""
     if len(head_parents) != 1:
-        return False, "the commit is not a plain child of one release"
+        return False, "the commit is not a plain child of one release", ""
     releases = [t for t in parent_tags if stable(t) and follows(own, stable(t))]
     release = next((t for t in sorted(releases, key=stable, reverse=True) if is_published(t)), None)
     if release is None:
-        return False, "the parent commit is no published release this version may follow"
+        return False, "the parent commit is no published release this version may follow", ""
     if changed != [MARKER_FILE]:
-        return False, f"changed since {release}: " + ", ".join(changed[:10] or ["nothing"])
-    return True, f"only {MARKER_FILE} changed since {release}"
+        return False, f"changed since {release}: " + ", ".join(changed[:10] or ["nothing"]), ""
+    return True, f"only {MARKER_FILE} changed since {release}", release
+
+
+# What may still be published ------------------------------------------------
+
+def gh(*args):
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
+def releases_of(repo):
+    out = gh("api", "--paginate", f"repos/{repo}/releases?per_page=100", "--jq", ".[] | {tag_name, draft, prerelease}")
+    return [json.loads(line) for line in out.splitlines()]
+
+
+def newest_release(releases, attempts=4, pause=10):
+    """The highest published stable version, "" when there is none. Asks the
+    API, not the download address, which may lag behind. Without an answer it
+    ends the program: nothing goes out on a guess."""
+    for attempt in range(1, attempts + 1):
+        try:
+            found = [r["tag_name"] for r in releases() if not r["draft"] and not r["prerelease"]
+                     and r["tag_name"].startswith("v") and stable(r["tag_name"])]
+            return max(found, key=stable)[1:] if found else ""
+        except (subprocess.CalledProcessError, ValueError, KeyError) as error:
+            detail = (getattr(error, "stderr", "") or str(error)).strip()
+            print(f"releases: try {attempt} failed ({detail})", file=sys.stderr, flush=True)
+            time.sleep(pause * attempt if attempt < attempts else 0)
+    raise SystemExit("Die Releases auf GitHub waren nicht lesbar; ohne sie wird nichts veröffentlicht. "
+                     "Später „Re-run failed jobs“ wählen.")
+
+
+def publishable(version, basis, newest, security=False):
+    """Why this version must not be published, with what to do, or "".
+    basis is the newest release when it was built (for a security release the
+    one it was cut from), newest the newest one now."""
+    own = stable(version)
+    if own is None:
+        return ""  # a pre-release never becomes the newest, no NAS updates to it
+    if newest and own == stable(newest):
+        return f"v{version} ist schon veröffentlicht. Es gibt nichts zu tun."
+    reasons = []
+    if newest != basis:
+        reasons.append(f"v{version} wurde auf Grundlage von {'v' + basis if basis else 'keinem Release'} gebaut, "
+                       f"das neueste Release ist jetzt aber {'v' + newest if newest else 'nicht mehr auffindbar'}")
+    if newest and own < stable(newest):
+        reasons.append(f"die Nummer {version} liegt unter dem neuesten Release v{newest}")
+    if not reasons:
+        return ""
+    text = "; ".join(reasons)
+    text = (f"Nicht veröffentlicht: {text}. Dieses Release nähme den NAS neuere Pakete oder Änderungen wieder weg. ")
+    if security:
+        return text + ("Zu tun ist nichts: Der Autopilot schneidet in der nächsten Nacht ein neues Sicherheitsupdate auf dem "
+                       f"neuesten Release. Der Tag v{version} kann gelöscht werden.")
+    if not newest:
+        return text + "Prüfe die Release-Seite, bevor du es noch einmal versuchst."
+    number = "v%d.%d.%d" % max(after(newest), after(version) if own > stable(newest) else (0, 0, 0))
+    return text + (f"Was zu tun ist: denselben Stand mit einer neuen Nummer neu taggen (mindestens {number}), dann baut der "
+                   f"Workflow ihn auf Grundlage von v{newest}. Danach den Tag v{version} und seinen Entwurf löschen.")
 
 
 def main():
@@ -229,6 +326,11 @@ def main():
     g.add_argument("--source", default="https://github.com/ra5on/TitanOS")
     w = sub.add_parser("pending")
     w.add_argument("--source", default="https://github.com/ra5on/TitanOS")
+    u = sub.add_parser("publishable")
+    u.add_argument("version")
+    u.add_argument("--basis", required=True)
+    u.add_argument("--autopilot", choices=("true", "false"), default="false")
+    u.add_argument("--repo", default=REPOSITORY)
     v = sub.add_parser("verify")
     v.add_argument("list")
     v.add_argument("components")
@@ -247,10 +349,18 @@ def main():
             raise SystemExit("the image lacks listed updates; publishing it would repeat the release every night")
         print(f"all {len(base) + len(variant)} listed updates are in the image")
         return
+    if args.command == "publishable":
+        newest = newest_release(lambda: releases_of(args.repo))
+        reason = publishable(args.version, args.basis, newest, args.autopilot == "true")
+        if reason:
+            print(f"::error title=Release v{args.version}::{reason}")
+            raise SystemExit(1)
+        print(f"v{args.version} may be published: v{newest} is the newest release, as when it was built")
+        return
     source = args.source.rstrip("/")
     check = lambda tag: published(source, tag)  # noqa: E731
     if args.command == "plan":
-        action, tag, reason = plan(args.latest, local_tags(), check, time.time())
+        action, tag, reason = plan(args.latest, local_tags(), check, time.time(), based_on)
         print(f"{action}: {reason}", file=sys.stderr)
         print(f"action={action}")
         print(f"tag={tag}")
@@ -258,14 +368,15 @@ def main():
         print(f"reason={reason}")
         return
     if args.command == "pending":
-        print(f"pending={pending(local_tags(), check)}")
+        print(f"pending={pending(local_tags(), check, based_on)}")
         return
     parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
     parent_tags = git("tag", "--points-at", parents[0]).split() if len(parents) == 1 else []
     changed = head_change() if len(parents) == 1 else []
-    allowed, reason = guard(args.version, parents, parent_tags, changed, check)
+    allowed, reason, release = guard(args.version, parents, parent_tags, changed, check)
     print(f"autopilot {'allowed' if allowed else 'not allowed'}: {reason}", file=sys.stderr)
     print(f"autopilot={'true' if allowed else 'false'}")
+    print(f"basis={release[1:]}")
 
 
 if __name__ == "__main__":

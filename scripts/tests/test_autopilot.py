@@ -63,6 +63,33 @@ class PlanTest(unittest.TestCase):
     def test_no_autopilot_on_a_pre_release(self):
         self.assertEqual(autopilot.plan("0.46.0-beta.1", [], published(), NOW)[0], "wait")
 
+    def test_the_number_goes_above_every_tag(self):
+        # 15 Dec 2026: v2.4.0 of the owner waited longer than the grace, and
+        # the autopilot took the hole below it. v2.3.0 came out first; the
+        # waiting v2.4.0 would have taken its packages back.
+        tags = [("v2.2.0", NOW - 9 * DAY, "2.02"), ("v2.4.0", NOW - 4 * DAY, "2.04")]
+        self.assertEqual(autopilot.plan("2.2.0", tags, published("v2.2.0"), NOW)[:2], ("tag", "v2.5.0"))
+        # Another major version is not in the way.
+        tags.append(("v3.0.0", NOW - 4 * DAY, "3.00"))
+        self.assertEqual(autopilot.plan("2.2.0", tags, published("v2.2.0"), NOW)[:2], ("tag", "v2.5.0"))
+
+    def test_never_a_number_the_guard_refuses(self):
+        # Then the release would wait for an approval after all.
+        for latest, waiting in (("2.97.0", "v2.99.0"), ("1.99.0", "v2.0.0")):
+            tags = [(f"v{latest}", NOW - 9 * DAY, "x"), (waiting, NOW - 4 * DAY, "x")]
+            action, tag, reason = autopilot.plan(latest, tags, published(f"v{latest}"), NOW)
+            self.assertEqual((action, tag), ("wait", ""))
+            self.assertIn(waiting, reason)
+
+    def test_an_own_tag_on_an_older_release_does_not_block(self):
+        # v2.3.0 was cut from v2.2.0; meanwhile the owner published v2.4.0.
+        tags = [("v2.2.0", NOW - 9 * DAY, "2.02"), ("v2.5.0", NOW - DAY, MARK), ("v2.4.0", NOW - 2 * DAY, "2.04")]
+        based_on = {"v2.5.0": ["v2.2.0"]}.get
+        self.assertEqual(autopilot.plan("2.4.0", tags, published("v2.2.0", "v2.4.0"), NOW, based_on)[:2], ("tag", "v2.6.0"))
+        # Cut from the newest release it still blocks: never a second one.
+        based_on = {"v2.5.0": ["v2.4.0"]}.get
+        self.assertEqual(autopilot.plan("2.4.0", tags, published("v2.2.0", "v2.4.0"), NOW, based_on)[0], "wait")
+
 
 class PendingTest(unittest.TestCase):
     def test_newest_autopilot_tag_without_release(self):
@@ -76,6 +103,68 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(autopilot.pending(stale, published("v0.45.2", "v0.46.0")), "")
         self.assertEqual(autopilot.pending(stale, published("v0.45.2")), "v0.45.3")
 
+    def test_a_tag_on_an_older_release_is_not_pending(self):
+        # No plugin set is signed without approval for a tag that can never
+        # be published any more.
+        tags = [("v2.2.0", NOW, "2.02"), ("v2.4.0", NOW, "2.04"), ("v2.5.0", NOW, MARK)]
+        on = lambda parent: lambda name: [parent]  # noqa: E731
+        self.assertEqual(autopilot.pending(tags, published("v2.2.0", "v2.4.0"), on("v2.2.0")), "")
+        self.assertEqual(autopilot.pending(tags, published("v2.2.0", "v2.4.0"), on("v2.4.0")), "v2.5.0")
+        self.assertEqual(autopilot.pending(tags, published("v2.2.0"), on("v2.2.0")), "v2.5.0")
+
+
+class PublishableTest(unittest.TestCase):
+    """A release goes out only on top of the one it was built against."""
+
+    def refused(self, version, basis, newest):
+        return autopilot.publishable(version, basis, newest)
+
+    def test_the_normal_case(self):
+        self.assertEqual(self.refused("2.4.0", "2.3.0", "2.3.0"), "")
+        self.assertEqual(self.refused("2.0.0", "1.99.0", "1.99.0"), "")
+        self.assertEqual(self.refused("0.1.0", "", ""), "")
+
+    def test_another_release_came_out_since_the_build(self):
+        # 9 Dec 2026: 1.97 was built against 1.95; 1.96 of the autopilot came
+        # out in between, and 1.97 took its libc6 and dbus back.
+        reason = self.refused("1.97.0", "1.95.0", "1.96.0")
+        self.assertIn("v1.96.0", reason)
+        self.assertIn("v1.95.0", reason)
+        self.assertIn("neu taggen", reason)
+
+    def test_the_own_number_is_not_the_highest(self):
+        reason = self.refused("2.4.0", "2.2.0", "2.5.0")
+        self.assertIn("v2.5.0", reason)
+        self.assertIn("v2.6.0", reason)  # what to tag instead
+        self.assertTrue(self.refused("2.4.0", "2.5.0", "2.5.0"))
+
+    def test_a_security_release_on_an_older_release(self):
+        # Cut from 2.3 while 2.4 waited; 2.4 came out first.
+        self.assertIn("v2.4.0", self.refused("2.5.0", "2.3.0", "2.4.0"))
+
+    def test_published_already(self):
+        self.assertIn("schon veröffentlicht", self.refused("2.4.0", "2.3.0", "2.4.0"))
+
+    def test_a_missing_answer_is_no_permission(self):
+        self.assertTrue(self.refused("2.4.0", "2.3.0", ""))
+        self.assertTrue(self.refused("2.4.0", "", "2.3.0"))
+
+    def test_a_pre_release_never_becomes_the_newest(self):
+        self.assertEqual(self.refused("2.4.0-beta.1", "2.2.0", "2.3.0"), "")
+
+    def test_the_newest_release_is_the_highest_published_stable_one(self):
+        releases = [{"tag_name": tag, "draft": draft, "prerelease": pre} for tag, draft, pre in (
+            ("v1.99.0", False, False), ("v2.0.0", False, False), ("v2.5.0", True, False),
+            ("v2.6.0-beta.1", False, True), ("android-v3.0.0", False, False), ("v1.100.0", False, False))]
+        self.assertEqual(autopilot.newest_release(lambda: releases), "2.0.0")
+        self.assertEqual(autopilot.newest_release(lambda: []), "")
+
+    def test_no_answer_of_github_stops(self):
+        def broken():
+            raise subprocess.CalledProcessError(1, "gh")
+        with self.assertRaises(SystemExit):
+            autopilot.newest_release(broken, pause=0)
+
 
 class GuardTest(unittest.TestCase):
     def guard(self, version="0.45.2", parents=("a",), tags=("v0.45.1",), changed=("build/debian-security.txt",), pub=("v0.45.1",)):
@@ -83,6 +172,12 @@ class GuardTest(unittest.TestCase):
 
     def test_a_patch_that_changes_the_list_alone_is_allowed(self):
         self.assertTrue(self.guard())
+
+    def test_it_names_the_release_it_was_cut_from(self):
+        # What publishable compares with: a 2.4 published before the build
+        # started must stop a 2.5 cut from 2.3, too.
+        self.assertEqual(autopilot.guard("2.5.0", ["a"], ["v2.3.0"], [autopilot.MARKER_FILE], published("v2.3.0", "v2.4.0"))[2], "v2.3.0")
+        self.assertEqual(autopilot.guard("2.5.0", ["a"], ["v2.3.0"], ["x"], published("v2.3.0"))[2], "")
 
     def test_anything_else_needs_the_owner(self):
         self.assertFalse(self.guard(changed=("build/debian-security.txt", "backend/main.go")))
@@ -184,6 +279,10 @@ class GitTest(unittest.TestCase):
         self.assertEqual((tags, changed), (["v0.45.1"], ["build/debian-security.txt"]))
         self.assertTrue(autopilot.guard("0.45.2", parents, tags, changed, published("v0.45.1"))[0])
 
+    def test_the_release_a_tag_was_cut_from(self):
+        self.assertEqual(autopilot.based_on("v0.45.2"), ["v0.45.1"])
+        self.assertEqual(autopilot.based_on("v0.45.1"), [])  # the first commit
+
     def test_a_file_renamed_to_the_marker_is_no_security_update(self):
         # Review 1.02: git's rename detection listed only the marker, and
         # the guard let a moved build file through without approval.
@@ -197,6 +296,36 @@ class GitTest(unittest.TestCase):
         changed = autopilot.head_change()
         self.assertIn("build/mkosi.conf", changed)
         self.assertFalse(autopilot.guard("0.45.4", parents, tags, changed, published("v0.45.3"))[0])
+
+
+class WorkflowTest(unittest.TestCase):
+    """What the workflows make of the commands above."""
+
+    AUTOPILOT = (REPO / ".github/workflows/autopilot.yml").read_text()
+    RELEASE = (REPO / ".github/workflows/release.yml").read_text()
+
+    def step(self, text, name):
+        start = text.index(f"- name: {name}")
+        end = text.find("\n      - ", start)
+        return text[start:end if end > 0 else None]
+
+    def test_a_failure_does_not_hide_in_a_pipe(self):
+        # The shell of a run block has no pipefail.
+        for text in (self.AUTOPILOT, self.RELEASE):
+            for line in text.splitlines():
+                if "autopilot.py" in line and "python3" in line:
+                    self.assertNotIn(" | ", line)
+
+    def test_publish_checks_before_signing_and_before_going_public(self):
+        publish = self.RELEASE[self.RELEASE.index("\n  publish:"):self.RELEASE.index("\n  autopilot-failed:")]
+        first = publish.index("autopilot.py publishable")
+        second = publish.index("autopilot.py publishable", first + 1)
+        self.assertLess(first, publish.index("scripts/sign-release.sh"))
+        self.assertLess(publish.index("gh release upload"), second)
+        between = publish[second:publish.index("gh release edit")]
+        self.assertLessEqual(between.count("\n"), 1)
+        # A tag that can no longer come out does not build for two hours first.
+        self.assertIn("autopilot.py publishable", self.RELEASE[:self.RELEASE.index("\n  publish:")])
 
 
 if __name__ == "__main__":

@@ -25,10 +25,19 @@ Autopilot wartet auf diesen Tag. Kernel-Updates laufen also nur mit
 2. **Tag wählen** (`scripts/autopilot.py plan`): die nächste freie Version
    nach dem neuesten veröffentlichten Release. Ab 0.72 ist das die nächste
    zweite Zahl (0.74 → 0.75, Tag `v0.75.0`; Entscheidung vom 10.11.2026),
-   davor war es der nächste Patch (0.45.1 → 0.45.2). Vorhandene Tags werden
-   übersprungen. Der Autopilot wartet,
-   - solange ein eigener Tag noch kein Release hat (baut noch, wartet auf
-     Plugin-Sätze oder ist gescheitert: nie ein zweiter Tag dafür),
+   davor war es der nächste Patch (0.45.1 → 0.45.2). Die Nummer liegt über
+   **allen** vorhandenen Tags derselben Hauptversion, nicht in der ersten
+   Lücke: neben einem wartenden 2.4 ist es 2.5, nicht 2.3 (Vorfall vom
+   15.12.2026). Ist darüber keine Nummer frei, die Schritt 5 zulässt (nur
+   beim Wechsel der Hauptversion, z. B. 1.99 mit wartendem 2.00), wartet der
+   Autopilot auf den Inhaber und sagt es im Issue „wartet auf die
+   Veröffentlichung“. Der Autopilot wartet,
+   - solange ein eigener Tag auf dem neuesten Release noch kein Release hat
+     (baut noch, wartet auf Plugin-Sätze oder ist gescheitert: nie ein
+     zweiter Tag dafür). Ein eigener Tag, dessen Elternteil nicht mehr das
+     neueste Release ist, ist verfallen: Er kann nicht mehr erscheinen
+     (Schritt 6) und hält weder den nächsten Tag auf, noch bekommt er
+     Plugin-Sätze ohne Freigabe,
    - solange ein Tag des Inhabers, der neuer als das letzte Release ist,
      jünger als drei Tage ist (sein Release ist unterwegs).
 3. **Schneiden:** vom Tag des neuesten Releases genau ein Commit, der nur
@@ -59,7 +68,17 @@ Autopilot wartet auf diesen Tag. Kernel-Updates laufen also nur mit
      ein späterer Patch derselben Minor-Version,
    - der Commit ändert **nur** `build/debian-security.txt`.
    Die Tag-Nachricht spielt dabei keine Rolle.
-6. **Auf dem NAS:** Das Update erscheint über die normale Suche. Mit „Von
+6. **Nie rückwärts:** Ein Release erscheint nur auf dem Release, gegen das es
+   gebaut wurde. `scripts/autopilot.py publishable` vergleicht das neueste
+   veröffentlichte Release mit dem beim Build (beim Autopiloten: mit dem, von
+   dem der Tag geschnitten ist) und verlangt eine höhere Nummer – vor dem
+   Build, vor dem Signieren und direkt vor dem Veröffentlichen, für **jedes**
+   Release, auch die des Inhabers. Sonst bricht der Lauf ab und sagt, was zu
+   tun ist: neu taggen. Anlass: 1.97 wurde gebaut, bevor 1.96 (Autopilot)
+   erschien, und nahm den NAS dessen libc6 und dbus wieder weg (9.12.2026).
+   Ohne Antwort von GitHub erscheint nichts. Vorabversionen sind ausgenommen,
+   sie werden nie das neueste Release.
+7. **Auf dem NAS:** Das Update erscheint über die normale Suche. Mit „Von
    selbst installieren“ wird es zur eingestellten Uhrzeit installiert. Ein
    Fehlstart fällt über A/B auf die vorige Version zurück.
 

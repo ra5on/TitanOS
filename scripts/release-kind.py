@@ -9,11 +9,15 @@ agent and the image of the remote view (viewer/), which are images of
 their own. Everything else, and a tag message
 with "[system]", makes a full release.
 
-Prints kind=app|system and base=<version> as lines for $GITHUB_OUTPUT.
+Prints kind=app|system, base=<version> and previous=<version> (the newest
+release published before, which this one was compared with; empty for the
+first one) as lines for $GITHUB_OUTPUT. The publish job refuses the release
+when another one is the newest by then (scripts/autopilot.py publishable).
 
 Usage: release-kind.py <version> [--tag-message FILE] [--source URL]
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -252,20 +256,24 @@ def only_titand_toolchains(before, after):
     return rest(before) == rest(after)
 
 
-def decide(version, message, source, changed_since=None, fetch=manifest, tags=None, lock=lock_at):
-    """Returns (kind, base, reason)."""
-    if "[system]" in message:
-        return "system", version, "the tag asks for a full release"
+def newest_before(version, source, fetch=manifest, tags=None):
+    """(tag, manifest) of the newest published release below version, or ("", None)."""
     own = key(version)
     if own is None:
         raise ValueError(f"not a version: {version}")
     tags = tags if tags is not None else git("tag", "-l", "v*").split()
-    earlier = sorted((t for t in tags if key(t[1:]) and key(t[1:]) < own), key=lambda t: key(t[1:]), reverse=True)
-    previous = None
-    for tag in earlier:
-        previous = fetch(source, tag)
-        if previous:
-            break
+    for tag in sorted((t for t in tags if key(t[1:]) and key(t[1:]) < own), key=lambda t: key(t[1:]), reverse=True):
+        found = fetch(source, tag)
+        if found:
+            return tag, found
+    return "", None
+
+
+def decide(version, message, source, changed_since=None, fetch=manifest, tags=None, lock=lock_at):
+    """Returns (kind, base, reason)."""
+    if "[system]" in message:
+        return "system", version, "the tag asks for a full release"
+    _, previous = newest_before(version, source, fetch, tags)
     if not previous or not isinstance(previous.get("app"), dict):
         return "system", version, "no earlier release with a base version"
     base = previous["app"]["base"]
@@ -289,10 +297,16 @@ def main():
     parser.add_argument("--source", default="https://github.com/ra5on/TitanOS")
     args = parser.parse_args()
     message = open(args.tag_message, encoding="utf-8").read() if args.tag_message else ""
-    kind, base, reason = decide(args.version, message, args.source.rstrip("/"))
+    source = args.source.rstrip("/")
+    fetch = functools.cache(manifest)
+    kind, base, reason = decide(args.version, message, source, fetch=fetch)
+    # Also for a release that "[system]" made a full one without comparing.
+    # A pre-release is never the newest one of the NAS.
+    previous, _ = newest_before(args.version, source, fetch, [t for t in git("tag", "-l", "v*").split() if "-" not in t])
     print(f"{kind} release on base {base}: {reason}", file=sys.stderr)
     print(f"kind={kind}")
     print(f"base={base}")
+    print(f"previous={previous.removeprefix('v')}")
 
 
 if __name__ == "__main__":

@@ -114,6 +114,13 @@ class ReleaseKindTest(unittest.TestCase):
         # v0.8.3-beta.1 was tagged but never published.
         self.assertEqual(self.decide("0.8.3", ["web/x.ts"])[:2], ("app", "0.8.0"))
 
+    def test_the_release_it_was_compared_with(self):
+        # The publish job refuses the release when another one is the newest.
+        before = lambda version: kind.newest_before(version, "https://example", fetch, TAGS)[0]  # noqa: E731
+        self.assertEqual(before("0.8.2"), "v0.8.1")
+        self.assertEqual(before("0.8.4"), "v0.8.1")  # v0.8.3-beta.1 never came out
+        self.assertEqual(before("0.7.2"), "")
+
     def test_versions_sort_like_semver(self):
         self.assertLess(kind.key("0.8.0-beta.2"), kind.key("0.8.0-beta.10"))
         self.assertLess(kind.key("0.8.0-beta.10"), kind.key("0.8.0"))
