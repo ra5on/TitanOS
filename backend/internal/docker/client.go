@@ -213,6 +213,8 @@ type apiContainer struct {
 type apiInspect struct {
 	Mounts []struct{ Source string }
 	Config struct {
+		// Image is the reference the container was created with.
+		Image  string
 		Env    []string
 		Labels map[string]string
 	}

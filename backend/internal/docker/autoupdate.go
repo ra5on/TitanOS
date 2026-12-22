@@ -122,7 +122,7 @@ func (u updater) rollback(ctx context.Context, app string, before []imageOf) str
 		// An image ID or a reference pinned by digest needs no tag back
 		// (an update cannot move it), and the engine refuses a tag that
 		// holds a digest.
-		if c.id == "" || c.ref == "" || strings.HasPrefix(c.ref, "sha256:") || strings.Contains(c.ref, "@") {
+		if c.id == "" || c.ref == "" || fixedImage(c.ref, c.id) {
 			continue
 		}
 		if err := u.tag(ctx, c.id, c.ref); err != nil {
@@ -350,7 +350,12 @@ func (m *Manager) realUpdater() updater {
 			var out []imageOf
 			for _, c := range containers {
 				if c.Labels["com.docker.compose.project"] == app {
-					out = append(out, imageOf{service: c.Labels["com.docker.compose.service"], ref: c.Image, id: c.ImageID})
+					// Without the name the image could not be tagged back.
+					ref, err := m.imageRef(ctx, c)
+					if err != nil && !notFound(err) {
+						return nil, err
+					}
+					out = append(out, imageOf{service: c.Labels["com.docker.compose.service"], ref: ref, id: c.ImageID})
 				}
 			}
 			return out, nil

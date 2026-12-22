@@ -7,6 +7,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -225,7 +226,10 @@ type Manager struct {
 	remote         map[string]string   // image reference → digest
 	local          map[string][]string // image ID → digests it is known under
 	updatesChecked time.Time
-	updateErrors   map[string]string
+	updateErrors   map[string]string // image reference or image ID → problem
+	// imageRefs: container ID → image reference, see imageRef.
+	imageRefMu sync.Mutex
+	imageRefs  map[string]string
 	// checkingUpdates is set while the loop's update check runs beside it.
 	checkingUpdates atomic.Bool
 	// loadTries and loadAfter pace the reading of unreadable settings.
@@ -237,7 +241,7 @@ type Manager struct {
 func NewManager(store *config.Store, configDir string) *Manager {
 	return &Manager{hardwareRunDir: "/run/titanos-hardware", gpuLeases: map[string]gpuLease{}, composing: map[string]composeUse{}, backupStopped: map[string]bool{},
 		store: store, runner: run.Exec{}, api: newClient(socketPath), configDir: configDir, mountRoot: "/mnt", daemonConfig: daemonConfig,
-		samples: map[string]*sample{}, jobs: map[string]*Job{}, remote: map[string]string{}, local: map[string][]string{},
+		samples: map[string]*sample{}, jobs: map[string]*Job{}, remote: map[string]string{}, local: map[string][]string{}, imageRefs: map[string]string{},
 	}
 }
 
@@ -664,6 +668,11 @@ func (m *Manager) Status(ctx context.Context) Status {
 		return status
 	}
 	status.Running, status.Version = true, version
+	m.forgetImageRefs(containers)
+	for i := range containers {
+		// Without an answer the ID stays, and the next status asks again.
+		containers[i].Image, _ = m.imageRef(ctx, containers[i])
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	status.UpdatesChecked = m.updatesChecked
@@ -681,14 +690,14 @@ func (m *Manager) Status(ctx context.Context) Status {
 		container.PublicURL = c.Labels["titanos.public-url"]
 		container.Icon = c.Labels["titanos.icon"]
 		container.UpdateState = "not_checked"
-		if strings.HasPrefix(c.Image, "sha256:") || strings.Contains(c.Image, "@") {
+		fixed := fixedImage(c.Image, c.ImageID)
+		if fixed {
 			container.UpdateState = "pinned"
-		}
-		if problem := m.updateErrors[c.Image]; problem != "" {
+		} else if problem := cmp.Or(m.updateErrors[c.Image], m.updateErrors[c.ImageID]); problem != "" {
 			container.UpdateState = "failed"
 			container.UpdateError = problem
 		}
-		if remote := m.remote[c.Image]; remote != "" {
+		if remote := m.remote[c.Image]; remote != "" && !fixed {
 			if digests, known := m.local[c.ImageID]; known && len(digests) > 0 && container.UpdateError == "" {
 				container.UpdateState = "current"
 				if !slices.Contains(digests, remote) {
@@ -821,15 +830,22 @@ func (m *Manager) CheckUpdates(ctx context.Context) error {
 	local := map[string][]string{}
 	problems := map[string]string{}
 	for _, c := range containers {
+		if c.Image, err = m.imageRef(ctx, c); err != nil {
+			slog.Debug("update check: image name", "container", c.ID, "err", err)
+		}
 		// An image named by its ID or digest has no tag that could move.
-		if strings.HasPrefix(c.Image, "sha256:") || strings.Contains(c.Image, "@") {
+		if fixedImage(c.Image, c.ImageID) {
 			continue
 		}
+		// Containers with the same reference may run different images:
+		// problems of the local image are kept by its ID.
 		if _, done := local[c.ImageID]; !done {
 			digests, err := m.api.imageDigests(ctx, c.ImageID)
 			local[c.ImageID] = digests
 			if err != nil {
-				problems[c.Image] = "local image digest: " + err.Error()
+				problems[c.ImageID] = "local image digest: " + err.Error()
+			} else if len(digests) == 0 {
+				problems[c.ImageID] = "local image has no comparable digest"
 			}
 		}
 		if _, done := remote[c.Image]; !done {
@@ -839,9 +855,6 @@ func (m *Manager) CheckUpdates(ctx context.Context) error {
 				problems[c.Image] = "registry: " + err.Error()
 			}
 			remote[c.Image] = digest
-		}
-		if len(local[c.ImageID]) == 0 && problems[c.Image] == "" {
-			problems[c.Image] = "local image has no comparable digest"
 		}
 	}
 	// A check whose asker went away (the page was closed) found nothing:
