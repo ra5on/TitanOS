@@ -131,6 +131,67 @@ test('a conflict asks before leaving and is never sent again', async () => {
 	expect(saves(nas)).toBe(1);
 });
 
+test('a save whose answer was lost is no conflict', async () => {
+	const { nas } = await writing();
+	const back = nas.lose(/^PUT /);
+	await type('Reise\nTickets');
+	await pass(700);
+	expect(state()).toBe('error');
+	expect(nas.notes.get('a')!.rev).toBe(2);
+	back();
+	await pass(5000);
+	expect(state()).toBe('saved');
+	expect(nas.notes.get('a')!.rev).toBe(2);
+	// The next change builds on it.
+	await type('Reise\nTickets\nHotel');
+	await pass(700);
+	expect(state()).toBe('saved');
+	expect(nas.notes.get('a')!.text).toBe('Reise\nTickets\nHotel');
+});
+
+test('when the note cannot be read after a lost answer it tries again', async () => {
+	const { nas } = await writing();
+	const back = nas.lose(/^PUT /);
+	await type('Reise\nTickets');
+	await pass(700);
+	back();
+	const read = nas.refuse(/^GET \/notes\/notes\/a$/, 503, 'internal');
+	await pass(5000);
+	expect(state()).toBe('error');
+	read();
+	await pass(10_000);
+	expect(state()).toBe('saved');
+	expect(nas.notes.get('a')!.rev).toBe(2);
+});
+
+test('text typed after the lost answer is saved on top of it', async () => {
+	const { nas } = await writing();
+	const back = nas.lose(/^PUT /);
+	await type('Reise\nTickets');
+	await pass(700);
+	back();
+	await type('Reise\nTickets\nHotel');
+	await pass(700);
+	expect(state()).toBe('saved');
+	expect(nas.notes.get('a')!.text).toBe('Reise\nTickets\nHotel');
+	expect(nas.notes.get('a')!.rev).toBe(3);
+});
+
+test('a change from elsewhere after a lost answer stays a conflict', async () => {
+	const { nas } = await writing();
+	const back = nas.lose(/^PUT /);
+	await type('Reise\nTickets');
+	await pass(700);
+	back();
+	Object.assign(nas.notes.get('a')!, { text: 'Reise\nvon Bea', rev: 3 });
+	await pass(5000);
+	expect(state()).toBe('conflict');
+	await pass(60 * 60_000);
+	expect(state()).toBe('conflict');
+	expect(nas.notes.get('a')!.text).toBe('Reise\nvon Bea');
+	expect(el<HTMLTextAreaElement>('[data-editor]')?.value).toBe('Reise\nTickets');
+});
+
 test('while it asks what to do with the text nothing is saved', async () => {
 	const { nas } = await writing();
 	const back = nas.refuse(/^PUT /, 503, 'internal');

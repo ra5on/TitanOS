@@ -993,6 +993,7 @@
 		clearTimeout(idleTimer);
 		draft = '';
 		savedPlain = '';
+		unanswered = [];
 		resetHistory();
 		textView = null;
 		versions = null;
@@ -1294,6 +1295,7 @@
 		savedPlain = text;
 		saveFailed = false;
 		retries = 0;
+		unanswered = [];
 		saveState = now === text ? 'saved' : 'dirty';
 	}
 	/** Encrypts the note (attachments first: new encrypted copies, then the text). */
@@ -1654,6 +1656,7 @@
 		saveState = 'saved';
 		saveFailed = false;
 		retries = 0;
+		unanswered = [];
 		if (compact) level = 'content';
 		try {
 			const n = await getNote(id);
@@ -1715,37 +1718,74 @@
 			if (pendingWrite === write) pendingWrite = null;
 		}
 	}
-	async function writeDraft(n: Note, text: string) {
+	/** Texts sent since the last success: one may have arrived although no answer came. */
+	let unanswered: string[] = [];
+	/** After a conflict: the note as it is on the NAS if this page wrote it so itself, else null. */
+	async function ownWrite(n: Note, key: typeof noteKey, sent: string[]) {
+		const fresh = await getNote(n.id);
+		if (!!fresh.locked !== !!n.locked || fresh.text === undefined) return null;
+		const text = n.locked ? key && (await decryptText(key, n.id, fresh.text)) : fresh.text;
+		return typeof text === 'string' && sent.includes(text) ? { fresh, text } : null;
+	}
+	/** The NAS has `text` of the open note, as `saved`. */
+	function stored(saved: Note, text: string) {
+		saveFailed = false;
+		retries = 0;
+		unanswered = [];
+		savedPlain = text;
+		if (draft === text) {
+			manualDraft = false;
+			if (saved.locked) clearLockedDraft(lockUser(), saved.id);
+		}
+		note = saved;
+		saveState = draft === text ? 'saved' : 'dirty';
+		if (saveState === 'dirty' && autosave) typed(false);
+		patchList(saved);
+	}
+	async function writeDraft(n: Note, text: string): Promise<void> {
 		if (n.locked && !noteKey) return;
+		const key = noteKey;
 		saveState = 'saving';
 		try {
 			// 1.62: a locked note goes to the NAS only encrypted.
-			const body = n.locked && noteKey ? await encryptText(noteKey, n.id, text) : text;
+			const body = n.locked && key ? await encryptText(key, n.id, text) : text;
 			const saved = n.locked
 				? await saveLockedNote(n.id, body, n.rev, plainTitle(text))
 				: await saveNote(n.id, text, n.rev);
-			if (note?.id === n.id) {
-				saveFailed = false;
-				retries = 0;
-				savedPlain = text;
-				if (draft === text) {
-					manualDraft = false;
-					if (n.locked) clearLockedDraft(lockUser(), n.id);
-				}
-				note = { ...saved, text: body };
-				saveState = draft === text ? 'saved' : 'dirty';
-				if (saveState === 'dirty' && autosave) typed(false);
-			}
-			patchList(saved);
+			if (note?.id === n.id) stored({ ...saved, text: body }, text);
+			else patchList(saved);
 		} catch (err) {
 			if (note?.id !== n.id) return;
 			saveFailed = true;
-			if (err instanceof ApiError && err.code === 'notes_conflict') saveState = 'conflict';
-			else {
-				saveState = 'error';
-				saveError = apiErrorText(err);
-				retryLater();
-			}
+			let failure = err;
+			if (err instanceof ApiError && err.code === 'notes_conflict') {
+				let own: Awaited<ReturnType<typeof ownWrite>> = null;
+				try {
+					// Only the answer of an earlier save was lost? Then the NAS has that very text.
+					if (unanswered.length) own = await ownWrite(n, key, unanswered);
+					failure = null;
+				} catch (unread) {
+					// Not known yet: the next try asks again.
+					failure = unread;
+				}
+				if (note?.id !== n.id) return;
+				if (own) {
+					note = own.fresh;
+					if (own.text !== text) return writeDraft(own.fresh, text);
+					return stored(own.fresh, text);
+				}
+				if (!failure) {
+					saveState = 'conflict';
+					return;
+				}
+			} else if (
+				!(err instanceof ApiError && err.code === 'nas_unreachable') &&
+				!unanswered.includes(text)
+			)
+				unanswered.push(text);
+			saveState = 'error';
+			saveError = apiErrorText(failure);
+			retryLater();
 		}
 	}
 

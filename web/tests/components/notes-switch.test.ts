@@ -308,6 +308,20 @@ test('removing the lock keeps "Rückgängig"', async () => {
 	expect(el<HTMLTextAreaElement>('[data-editor]')?.value).toBe('Tagebuch\n\ngeheim');
 });
 
+test('a locked note whose saving lost its answer is compared decrypted', async () => {
+	const { nas } = await openLocked();
+	const area = await edit();
+	const back = nas.lose(/^PUT /);
+	await fireEvent.input(area, { target: { value: 'Tagebuch\n\ngeheim, neu' } });
+	await fireEvent.click(el('[data-save]')!);
+	await waitFor(() => expect(state()).toBe('error'));
+	back();
+	await fireEvent.click(el('[data-save]')!);
+	await waitFor(() => expect(state()).toBe('saved'));
+	expect(nas.notes.get('a')!.rev).toBe(2);
+	expect(el<HTMLTextAreaElement>('[data-editor]')?.value).toBe('Tagebuch\n\ngeheim, neu');
+});
+
 test('a cancelled unlocking locks nothing', async () => {
 	const nas = notesNas([
 		{ id: 'a', text: 'Tagebuch' },

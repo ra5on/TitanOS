@@ -27,6 +27,7 @@ export function notesNas(first: { id: string; text: string; locked?: string }[])
 	const asked: Asked[] = [];
 	const holds: { match: RegExp; gate: Promise<void> }[] = [];
 	const refusals: { match: RegExp; status: number; code: string }[] = [];
+	const losses: RegExp[] = [];
 	const extra: Record<string, unknown> = {};
 	let files = 0;
 	const view = (n: Stored, full = false) => ({
@@ -96,7 +97,10 @@ export function notesNas(first: { id: string; text: string; locked?: string }[])
 			asked.push({ method, path: path + u.search, body });
 			const held = holds.find((h) => h.match.test(`${method} ${path}`));
 			if (held) await held.gate;
-			return answer(method, u, path, body);
+			const given = answer(method, u, path, body);
+			// Done on the NAS, but the browser never hears of it.
+			if (losses.some((l) => l.test(`${method} ${path}`))) return reply(502, null);
+			return given;
 		}),
 	);
 	return {
@@ -119,6 +123,11 @@ export function notesNas(first: { id: string; text: string; locked?: string }[])
 			const entry = { match, status, code };
 			refusals.push(entry);
 			return () => void refusals.splice(refusals.indexOf(entry), 1);
+		},
+		/** Does what matching requests ask, but loses the answer, until the function returned is called. */
+		lose(match: RegExp) {
+			losses.push(match);
+			return () => void losses.splice(losses.indexOf(match), 1);
 		},
 		/** A fixed answer for "METHOD /path". */
 		give(line: string, body: unknown) {
