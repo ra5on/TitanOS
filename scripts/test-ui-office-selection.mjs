@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fixtureFactory } from "./test-ui-fixtures.mjs";
+import { fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 
 const engine = process.env.UI_ENGINE || "webkit";
 const playwright = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
@@ -273,7 +273,7 @@ try {
           );
           continue;
         }
-        if (id === "t-pdf") {
+        if (id === "t-pdf" && kyceVisible) {
           // A WebAssembly error reported by the editor before its first answer
           // must not turn a dead editor into a manual, default-page handoff.
           const frame = page
@@ -375,6 +375,11 @@ try {
             doc,
           );
           assert.deepEqual((await receipts(3)).at(-1), ["saved", "next"]);
+        }
+        if (!kyceVisible) {
+          // Hidden since 1.98 (web/src/lib/kyce/visible.ts): no way to hand over.
+          assert.equal(await show.count(), 0, "Kyce is hidden");
+          continue;
         }
         await show.click();
         await dlg.getByText("Im Editor ausgewählt").waitFor();

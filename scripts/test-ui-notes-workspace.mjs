@@ -1,7 +1,7 @@
 // End-to-end workspace journeys with local fixtures and a real three-page PDF.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
-import { fixtureFactory } from "./test-ui-fixtures.mjs";
+import { fixtureFactory, kyceVisible } from "./test-ui-fixtures.mjs";
 import { notesFake } from "./test-ui-notes-fixture.mjs";
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const engine = process.env.ENGINE || "webkit",
@@ -274,13 +274,15 @@ try {
       document.dispatchEvent(new Event("selectionchange"));
     });
     const agent = p.locator("[data-ask-passage]");
-    await agent.waitFor();
-    await agent.click();
-    // The quote shows in the Kyce field (1.95: KycePanel).
-    assert.equal(await p.locator("[data-kyce-field] blockquote:visible").innerText(), "Kalku");
-    if (touch || (await p.getByRole("dialog", { name: /^(Kyce|Agent)$/ }).count()))
-      await page.keyboard.press("Escape");
-    else await p.locator("[data-agent-open]").click();
+    if (kyceVisible) {
+      await agent.waitFor();
+      await agent.click();
+      // The quote shows in the Kyce field (1.95: KycePanel).
+      assert.equal(await p.locator("[data-kyce-field] blockquote:visible").innerText(), "Kalku");
+      if (touch || (await p.getByRole("dialog", { name: /^(Kyce|Agent)$/ }).count()))
+        await page.keyboard.press("Escape");
+      else await p.locator("[data-agent-open]").click();
+    } else assert.equal(await agent.count(), 0, "Kyce is hidden");
     await field.focus();
     await field.evaluate((el) => el.setSelectionRange(0, 5));
     await p.locator("[data-format]").click();
@@ -303,7 +305,7 @@ try {
     console.log(
       engine,
       mode,
-      "Auswahl an Kyce übergeben (Zitat geprüft), Fett, Rückgängig/Wiederholen, Schriftart und Größe",
+      `${kyceVisible ? "Auswahl an Kyce übergeben (Zitat geprüft), " : ""}Fett, Rückgängig/Wiederholen, Schriftart und Größe`,
     );
     if (touch) {
       await p.locator(".ncontent>.back:visible").click();

@@ -235,7 +235,11 @@ async function run(asHomeApp, role) {
       assert.equal(await menu.getByRole("menuitemradio").count(), 0);
       await screenshot(page, label + "-" + standalone);
     }
-    assert.deepEqual(errors, []);
+    // WebKit names a request that the reload cut off so. The own origin has no
+    // access control: it is never anything else.
+    const cutOff = (e) =>
+      engine === "webkit" && /^Fetch API cannot load \S+ ?\/127\.0\.0\.1:\d+\/\S* due to access control checks\.$/.test(e);
+    assert.deepEqual(errors.filter((e) => !cutOff(e)), []);
     console.log(
       engine +
         ": local cluster name, switch to peer, reload, switch back, single NAS and unavailable list passed",

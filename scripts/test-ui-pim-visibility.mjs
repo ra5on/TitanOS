@@ -277,6 +277,8 @@ async function desktop(shown, hidden, tag) {
 /** Phone 390: the home grid, opening from it. */
 async function phone(shown, hidden, tag) {
   const { ctx, page } = await signedIn({ phone: true });
+  // Since 1.24 the grid with every program is the second view of the home screen.
+  await page.goto(base + "/?phone=pages");
   await page.locator(".home .pages").waitFor({ timeout: 20000 });
   const icon = (id) => page.locator(`.home [data-home-key="app:${id}"]`);
   for (const id of shown) await icon(id).first().waitFor();
@@ -308,7 +310,7 @@ async function phone(shown, hidden, tag) {
     await checkPage(page, page.mainFrame(), id);
     await page.waitForTimeout(900); // the page slides in
     await shot(page, `phone-${id}`);
-    await page.goto(base + "/");
+    await page.goto(base + "/?phone=pages");
     await page.locator(".home .pages").waitFor({ timeout: 20000 });
   }
   await ctx.close();
