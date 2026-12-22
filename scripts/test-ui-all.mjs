@@ -49,7 +49,7 @@ const timesFile = join(scripts, "test-ui-times.json");
 const CHROMIUM = `
   023 060 061 178 179 180 181 182 account-delete activity appearance appform
   cluster completion content-search contrast copy-confirmation copy-review
-  danger-zones desktop desktop-125 direct disk-sleep-times disk-swap dock-clear
+  danger-zones desktop desktop-125 direct disk-sleep-times disk-swap returned-disk dock-clear
   docker-146 docker-open-width docker-open-with docker-resources docker-table
   docker-window-width drive-format drive-transfers files-143 files-side-151
   firewall fixes-147 ha-connections ha-storage hints-cd
