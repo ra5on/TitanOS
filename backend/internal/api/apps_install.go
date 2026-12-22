@@ -179,6 +179,14 @@ func (a appStoreArea) prepareInstall(ctx context.Context, user auth.User, source
 		if !path.Touched {
 			continue
 		}
+		// The app would reach files the token itself must not.
+		scope := "files:write"
+		if path.ReadOnly() {
+			scope = "files:read"
+		}
+		if call, ok := ctx.Value(mcpCallKey{}).(*mcpCall); ok && !slices.Contains(call.scopes, scope) {
+			return none, refuseInstall(http.StatusForbidden, "app_fields_invalid", "the token lacks the scope %s, which a share for the app needs", scope)
+		}
 		if !path.ReadOnly() && !t.writable[path.Host] {
 			return none, refuseInstall(http.StatusForbidden, "app_fields_invalid", "the app writes in %s, but this account may only read that share", path.Container)
 		}

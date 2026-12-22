@@ -247,13 +247,14 @@ Die Route füllt die Vorlage selbst aus und prüft bei jedem Aufruf alles neu:
   Namens (`app_data_exists`).
 - Eine Freigabe wird nur eingebunden, wenn der Aufruf sie nennt, die Vorlage an
   der Stelle eine vorsieht und das Konto sie öffnen darf (zum Schreiben, wenn
-  die App dort schreibt); Freigaben mit eigenem Ordner je Konto gehen nicht. Sonst nutzt die App ihren eigenen Ordner.
+  die App dort schreibt) und das Token `files:write` hat (nur lesend: `files:read`).
+  Freigaben mit eigenem Ordner je Konto gehen nicht. Sonst nutzt die App ihren
+  eigenen Ordner.
 
 Grenzen: Ein erzeugtes Passwort, das man zum Anmelden braucht, zeigt TitanOS
 nicht an. Es steht in der Umgebung des Containers (Docker › App › Konsole,
 Befehl `env`); wer es vorher wählen will, installiert im Browser. Einen
-HTTPS-Namen richtet `app_install` nicht ein. Zum Einbinden einer Freigabe
-braucht der Token `docker:write`, aber keinen Dateibereich. Kyce hat die drei
+HTTPS-Namen richtet `app_install` nicht ein. Kyce hat die drei
 Werkzeuge nicht.
 
 ### Bereich und Tätigkeit (`_meta`)

@@ -118,7 +118,8 @@ func TestMCPInstallsAnApp(t *testing.T) {
 	if !slices.Contains(names, "app_catalog") || !slices.Contains(names, "app_catalog_details") || slices.Contains(names, "app_install") {
 		t.Fatalf("docker:read tools: %v", names)
 	}
-	token := ts.mcpToken("alex", "mcp", "docker:read", "docker:write")
+	noFiles := ts.mcpToken("alex", "mcp", "docker:read", "docker:write")
+	token := ts.mcpToken("alex", "mcp", "docker:read", "docker:write", "files:write")
 	text, isErr, _ := ts.mcpCall(token, "app_catalog", map[string]any{"query": "NOTIZEN browser"})
 	if isErr || !strings.Contains(text, `"app":"notes"`) || !strings.Contains(text, `"installedAs":[]`) {
 		t.Fatal(text)
@@ -147,6 +148,9 @@ func TestMCPInstallsAnApp(t *testing.T) {
 		t.Fatalf("installed without confirm: %s", text)
 	}
 	args["confirm"] = true
+	if text, isErr, _ := ts.mcpCall(noFiles, "app_install", args); !isErr || !strings.Contains(text, "files:write") || fake.created != 0 {
+		t.Fatalf("a share without the scope for files: %s", text)
+	}
 	answer, isErr, _ := ts.mcpCall(token, "app_install", args)
 	if isErr || fake.created != 1 || fake.name != "notes" || !strings.Contains(answer, `"state":"running"`) {
 		t.Fatalf("%d %s", fake.created, answer)
