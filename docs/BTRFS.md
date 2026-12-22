@@ -216,7 +216,7 @@ durchgespielt, RAID 1 mit zwei und drei Platten, jede Kopie einzeln gelesen):
   „canceled“. Setzt der Kernel einen Ersatz nach einem Neustart selbst fort und
   der scheitert, steht der Grund nur im Kernelprotokoll. Gelöschter Platz zählt
   erst wieder als nicht zugeteilt, wenn Btrfs ganze leere Blöcke zurückgibt (in
-  der Wegwerf-VM nach etwa einer halben Minute). Nach einem Neustart steht ein
+  der Wegwerf-VM waren 3 Sekunden zu kurz, 45 genug). Nach einem Neustart steht ein
   gescheiterter Ersatz auf „suspended“ und Btrfs lehnt jeden neuen ab; titand
   bricht ihn deshalb vorher mit `btrfs replace cancel` ab.
 

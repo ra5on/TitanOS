@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -106,10 +107,18 @@ func TestLateFailureOnlyForgetsTheNewMember(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	opened := cryptName(before, "luks-new")
+	if err := os.WriteFile(m.mapperPath(opened), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tree.commands, runner.crypt = nil, nil
 	m.forgetNewMember(context.Background(), before)
 	if cfg, _ := m.find("pool"); !slices.Equal(cfg.Encryption.UUIDs, before.Encryption.UUIDs) {
 		t.Fatal(cfg.Encryption.UUIDs)
+	}
+	// Left open, the disk could not be added again.
+	if !strings.Contains(runner.commands(), "close "+opened) || m.mapperOpen(opened) {
+		t.Fatal(runner.commands())
 	}
 	if all := strings.Join(tree.commands, "\n") + runner.commands(); strings.Contains(all, "erase") || strings.Contains(all, "wipefs") {
 		t.Fatal(all)

@@ -1,7 +1,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -39,5 +41,15 @@ func TestConfirmReturnedDisk(t *testing.T) {
 	}
 	if _, body := ts.request("GET", "/api/v1/storage", nil); strings.Contains(string(body), "partUUID") {
 		t.Fatal(string(body))
+	}
+}
+
+// The answer of the dialog is all that tells of a rebuild that failed at once.
+func TestFailedRebuildSaysNoSpace(t *testing.T) {
+	w := httptest.NewRecorder()
+	err := fmt.Errorf("%w: btrfs replace start: exit status 1", storage.ErrReplaceNoSpace)
+	writeCryptError(w, httptest.NewRequest("POST", "/", nil), "add disk", err)
+	if w.Code != http.StatusConflict || errorCode(t, w.Body.Bytes()) != "replace_no_space" {
+		t.Fatal(w.Code, w.Body.String())
 	}
 }
