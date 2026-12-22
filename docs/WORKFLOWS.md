@@ -101,6 +101,12 @@ hat. UUID-Prüfung und Löschung teilen dieselbe Speichersperre. Manuelle Ersatz
 gleichen Namens bleiben erhalten. Alte reine Namensinventare werden geleert und
 ihre vorhandenen Kopien erhalten; sie begründen keine Löschrechte. Nach einem Fehler beim Speichern
 des Inventars bleibt eine bereits erzeugte Kopie erhalten und der Fehler sichtbar.
+Das Inventar eines Zeitplans fasst 20.000 Snapshots; mehr, als Anzahl (bis 9999)
+und Löschsperre (stündlich, je 365 Tage: 8760) verlangen können. Nur Regeln ohne
+jede Anzahl (`versions` leer, allein über die API möglich) behalten alles und
+erreichen die Grenze irgendwann. Ist das Inventar voll, räumt der Lauf zuerst
+Abgelaufenes auf. Reicht das nicht, legt er keinen Snapshot an, meldet den Fehler
+und löscht nichts, was die Regeln oder eine Sperre behalten.
 
 **Speicherverbrauch** scannt nur auf ausdrücklichen Start: höchstens 30 Sekunden
 und 200.000 geprüfte Einträge, Verzeichnisse in begrenzten Leseblöcken.

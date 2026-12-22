@@ -395,6 +395,15 @@ func (m *Manager) snapshotIdentity(ctx context.Context, volume, name string) (st
 
 var snapshotUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 
+// maxScheduled is how many snapshots of one plan are kept track of: more
+// than a plan keeps by number (at most 9999) or holds locked (8760, one an
+// hour, each for a year). Only rules without any count, which keep every
+// snapshot, get there in the end; the web UI does not offer them.
+const maxScheduled = 20000
+
+// scheduledBytes is the most the inventory of maxScheduled snapshots takes.
+const scheduledBytes = 4 << 20
+
 // ScheduledSnapshot takes a snapshot for a maintenance job and removes the
 // oldest beyond keep, or, with versions, those the rules by day, week and
 // month do not keep. lockDays > 0 forbids deleting it for that long.
@@ -411,11 +420,8 @@ func (m *Manager) ScheduledSnapshot(ctx context.Context, volume, id string, keep
 	defer root.Close()
 	copies := []scheduledSnapshot{}
 	inventory := id + ".v2.json"
-	if err := volumedata.ReadJSON(root, inventory, &copies, 128<<10); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := volumedata.ReadJSON(root, inventory, &copies, scheduledBytes); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
-	}
-	if len(copies) > 1000 {
-		return errors.New("snapshot schedule inventory exceeds limit")
 	}
 	prefix := "auto-" + id + "-"
 	for _, copy := range copies {
@@ -426,6 +432,15 @@ func (m *Manager) ScheduledSnapshot(ctx context.Context, volume, id string, keep
 	// Unknown legacy copies are retained; names alone never establish identity.
 	if err := volumedata.WriteJSON(root, id+".json", []string{}); err != nil {
 		return err
+	}
+	if len(copies) >= maxScheduled {
+		// Only what the rules let go anyway makes room.
+		if copies, err = m.pruneScheduled(ctx, volume, root, inventory, prefix, copies, keep, versions); err != nil {
+			return fmt.Errorf("no snapshot made, retention failed: %w", err)
+		}
+		if len(copies) >= maxScheduled {
+			return fmt.Errorf("no snapshot made: the plan has %d snapshots it may not delete yet, the limit is %d", len(copies), maxScheduled)
+		}
 	}
 	now := time.Now().UTC()
 	name := prefix + now.Format("20060102T150405") + fmt.Sprintf("-%09d", now.Nanosecond())
@@ -445,36 +460,66 @@ func (m *Manager) ScheduledSnapshot(ctx context.Context, volume, id string, keep
 	if err := volumedata.WriteJSON(root, inventory, copies); err != nil {
 		return fmt.Errorf("snapshot %s created, inventory could not be saved: %w", name, err)
 	}
-	if versions != nil {
-		return m.pruneByVersions(ctx, volume, root, inventory, prefix, copies, *versions)
-	}
-	for len(copies) > keep {
-		old := copies[0]
-		// A locked snapshot stays, and with it the ones after it: retention
-		// goes on once the lock has ended.
-		if !m.lockedUntil(volume, old.Name).IsZero() {
-			break
-		}
-		identity, err := m.snapshotIdentity(ctx, volume, old.Name)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err == nil && identity == old.UUID {
-			if err := m.snapshotAction(ctx, volume, old.Name, "delete", old.Name); err != nil && !errors.Is(err, ErrNotFound) {
-				return fmt.Errorf("snapshot created, retention failed: %w", err)
-			}
-		}
-		copies = copies[1:]
-		if err := volumedata.WriteJSON(root, inventory, copies); err != nil {
-			return err
-		}
+	if _, err := m.pruneScheduled(ctx, volume, root, inventory, prefix, copies, keep, versions); err != nil {
+		return fmt.Errorf("snapshot created, retention failed: %w", err)
 	}
 	return nil
 }
 
-// pruneByVersions removes the scheduled snapshots the rules do not keep.
-// Locked ones and ones whose time cannot be read stay.
-func (m *Manager) pruneByVersions(ctx context.Context, volume string, root *os.Root, inventory, prefix string, copies []scheduledSnapshot, keep retention.Keep) error {
+// pruneScheduled removes the snapshots of a plan its rules do not keep and
+// returns the others. The inventory is written once at the end: a snapshot
+// it still names although it is gone is skipped the next time.
+func (m *Manager) pruneScheduled(ctx context.Context, volume string, root *os.Root, inventory, prefix string, copies []scheduledSnapshot, keep int, versions *retention.Keep) ([]scheduledSnapshot, error) {
+	locked := m.snapshotLocks(volume)
+	expired := expiredByCount(copies, keep, locked)
+	if versions != nil {
+		expired = expiredByVersions(copies, prefix, *versions, locked)
+	}
+	if len(expired) == 0 {
+		return copies, nil
+	}
+	var left []scheduledSnapshot
+	var failed error
+	for _, c := range copies {
+		if failed == nil && expired[c.Name] {
+			if failed = m.removeScheduled(ctx, volume, c); failed == nil {
+				continue
+			}
+		}
+		left = append(left, c)
+	}
+	return left, errors.Join(failed, volumedata.WriteJSON(root, inventory, left))
+}
+
+// removeScheduled deletes a snapshot of a plan if it is still the one the
+// plan made; one that is gone or was replaced by hand is only forgotten.
+func (m *Manager) removeScheduled(ctx context.Context, volume string, c scheduledSnapshot) error {
+	identity, err := m.snapshotIdentity(ctx, volume, c.Name)
+	if errors.Is(err, os.ErrNotExist) || err == nil && identity != c.UUID {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := m.snapshotAction(ctx, volume, c.Name, "delete", c.Name); err != nil && !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	return nil
+}
+
+// expiredByCount returns the oldest beyond keep. A locked snapshot stays,
+// and with it the ones after it: retention goes on once the lock has ended.
+func expiredByCount(copies []scheduledSnapshot, keep int, locked func(string) time.Time) map[string]bool {
+	expired := map[string]bool{}
+	for i := 0; i < len(copies)-keep && locked(copies[i].Name).IsZero(); i++ {
+		expired[copies[i].Name] = true
+	}
+	return expired
+}
+
+// expiredByVersions returns the snapshots the rules do not keep. Locked ones
+// and ones whose time cannot be read stay.
+func expiredByVersions(copies []scheduledSnapshot, prefix string, keep retention.Keep, locked func(string) time.Time) map[string]bool {
 	var versions []retention.Version
 	for _, c := range copies {
 		stamp, _, _ := strings.Cut(strings.TrimPrefix(c.Name, prefix), "-")
@@ -485,24 +530,13 @@ func (m *Manager) pruneByVersions(ctx context.Context, volume string, root *os.R
 		versions = append(versions, retention.Version{ID: c.Name, Time: at.In(time.Local)})
 	}
 	stays := retention.Select(keep, versions, time.Now())
-	var left []scheduledSnapshot
-	for _, c := range copies {
-		known := slices.ContainsFunc(versions, func(v retention.Version) bool { return v.ID == c.Name })
-		if !known || stays[c.Name] || !m.lockedUntil(volume, c.Name).IsZero() {
-			left = append(left, c)
-			continue
-		}
-		identity, err := m.snapshotIdentity(ctx, volume, c.Name)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err == nil && identity == c.UUID {
-			if err := m.snapshotAction(ctx, volume, c.Name, "delete", c.Name); err != nil && !errors.Is(err, ErrNotFound) {
-				return fmt.Errorf("snapshot created, retention failed: %w", err)
-			}
+	expired := map[string]bool{}
+	for _, v := range versions {
+		if !stays[v.ID] && locked(v.ID).IsZero() {
+			expired[v.ID] = true
 		}
 	}
-	return volumedata.WriteJSON(root, inventory, left)
+	return expired
 }
 
 type SnapshotRestorePreview struct {

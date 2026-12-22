@@ -198,6 +198,10 @@ var ErrLocked = errors.New("storage: the snapshot is locked")
 // rights of an administrator account cannot remove them through TitanOS.
 // .titanos/snaplocks/locks.json maps snapshot names to the end of the lock.
 
+// locksBytes is the most read of locks.json: room for the locks of many
+// plans that lock a snapshot every hour for a year (about 90 bytes each).
+const locksBytes = 16 << 20
+
 func (m *Manager) lockSnapshot(volume, name string, until time.Time) error {
 	root, err := volumedata.Open(m.mountRoot, volume, "snaplocks", m.Mounted())
 	if err != nil {
@@ -205,7 +209,7 @@ func (m *Manager) lockSnapshot(volume, name string, until time.Time) error {
 	}
 	defer root.Close()
 	locks := map[string]time.Time{}
-	if err := volumedata.ReadJSON(root, "locks.json", &locks, 1<<20); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := volumedata.ReadJSON(root, "locks.json", &locks, locksBytes); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	for old, end := range locks {
@@ -222,26 +226,35 @@ func (m *Manager) lockSnapshot(volume, name string, until time.Time) error {
 const lockUnknown = 24 * time.Hour
 
 // lockedUntil reports the end of a snapshot's lock, zero if it has none.
-func (m *Manager) lockedUntil(volume, name string) time.Time {
+func (m *Manager) lockedUntil(volume, name string) time.Time { return m.snapshotLocks(volume)(name) }
+
+// snapshotLocks reads the locks of a volume once and returns lockedUntil for
+// its snapshots.
+func (m *Manager) snapshotLocks(volume string) func(name string) time.Time {
+	now := m.now()
+	none := func(string) time.Time { return time.Time{} }
+	unknown := func(string) time.Time { return now.Add(lockUnknown) }
 	root, err := volumedata.Open(m.mountRoot, volume, "snaplocks", m.Mounted())
 	if err != nil {
 		if errors.Is(err, volumedata.ErrUnavailable) {
-			return time.Time{}
+			return none
 		}
 		// The locks cannot be looked at: a snapshot is not deleted on
 		// the guess that it has none.
-		return m.now().Add(lockUnknown)
+		return unknown
 	}
 	defer root.Close()
 	locks := map[string]time.Time{}
-	if err := volumedata.ReadJSON(root, "locks.json", &locks, 1<<20); err != nil {
+	if err := volumedata.ReadJSON(root, "locks.json", &locks, locksBytes); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return time.Time{} // no snapshot was ever locked
+			return none // no snapshot was ever locked
 		}
-		return m.now().Add(lockUnknown) // damaged or unreadable: see above
+		return unknown // damaged or unreadable: see above
 	}
-	if end := locks[name]; end.After(m.now()) {
-		return end
+	return func(name string) time.Time {
+		if end := locks[name]; end.After(now) {
+			return end
+		}
+		return time.Time{}
 	}
-	return time.Time{}
 }
