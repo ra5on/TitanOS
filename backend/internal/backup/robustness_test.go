@@ -53,6 +53,46 @@ func TestMissingShareKeepsOldBackups(t *testing.T) {
 	}
 }
 
+// A full target while a source is missing: the old versions are the only
+// copy of it, so none is removed, whatever the job allows.
+func TestFullTargetWithAMissingShareRemovesNoVersion(t *testing.T) {
+	for name, keep := range map[string]Keep{"rolling": {Mode: "rolling"}, "oldest": {Daily: 7, WhenFull: "oldest"}} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			job := s3Job()
+			job.Sources, job.Keep = []string{"media", "photos"}, keep
+			if err := e.m.Create(job, volumes); err != nil {
+				t.Fatal(err)
+			}
+			versions := filepath.Join(e.dir, "versions")
+			old := "v1 2026-10-01T03:00:00Z\nv2 2026-10-02T03:00:00Z\nv3 2026-10-03T03:00:00Z\n"
+			os.WriteFile(versions, []byte(old), 0o644)
+			os.WriteFile(filepath.Join(e.dir, "full"), []byte("1\n"), 0o644)
+			freed := 0
+			e.m.OnFreed = func(string, int) { freed++ }
+			all := e.m.Sources
+			e.m.Sources = func() []Source { return all()[:1] } // photos' volume is gone
+			e.m.Start("cloud")
+			got := e.result(t)
+			if !strings.Contains(got, "not enough space") || !strings.Contains(got, "photos") {
+				t.Errorf("result: %s", got)
+			}
+			if code := e.state("cloud").LastErrorCode; code != "backup_no_space" {
+				t.Errorf("code %q", code)
+			}
+			if data, _ := os.ReadFile(versions); string(data) != old || freed != 0 {
+				t.Errorf("versions left: %s", data)
+			}
+			// With everything back the job makes room as allowed.
+			e.m.Sources = all
+			e.m.Start("cloud")
+			if got := e.result(t); got != "cloud: ok" || freed != 1 {
+				t.Errorf("all sources back: %s", got)
+			}
+		})
+	}
+}
+
 // Applications are only stopped once the target is known to be there; an
 // unreachable target is retried every half hour.
 func TestApplicationsWaitForTheTarget(t *testing.T) {

@@ -253,6 +253,12 @@ func (m *Manager) backup(ctx context.Context, job Job) (result error) {
 		if err == nil || ctx.Err() != nil || !noSpace(out) || !job.Keep.DropsOldest() {
 			break
 		}
+		if len(sel.missing) > 0 {
+			// The old versions are the only copy of what is missing, as
+			// with the retention below.
+			slog.Warn("backup target full while a source is missing, no version removed", "job", job.ID, "missing", sel.missing)
+			break
+		}
 		if localFull(env) {
 			slog.Warn("backup: no space on this NAS for restic's working files; no version removed at the target", "job", job.ID)
 			break
@@ -287,7 +293,11 @@ func (m *Manager) backup(ctx context.Context, job Job) (result error) {
 			return ctx.Err()
 		}
 		if noSpace(out) {
-			return fmt.Errorf("%w:\n%s", errNoSpace, lastLines(out, job.Password))
+			kept := ""
+			if len(sel.missing) > 0 && job.Keep.DropsOldest() {
+				kept = "\nNot available: " + strings.Join(sel.missing, ", ") + ". No older backup was removed to make room until it is back."
+			}
+			return fmt.Errorf("%w:\n%s", errNoSpace, lastLines(out, job.Password)+kept)
 		}
 		return errors.New(lastLines(out, job.Password))
 	}
