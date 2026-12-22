@@ -494,6 +494,51 @@ func TestDiskAboutToBeClearedIsNeverUsed(t *testing.T) {
 	}
 }
 
+// Whatever is wrong with the others, a disk about to be cleared is not mounted
+// in their place.
+func TestDiskAboutToBeClearedIsNotUsedAlone(t *testing.T) {
+	for what, change := range map[string]func(*rebuildNAS){
+		"other disk gone":       func(r *rebuildNAS) { r.devices[0].Children = nil },
+		"other disk unreadable": func(r *rebuildNAS) { delete(r.generations, "/dev/sda1") },
+		"a second disk with the ID": func(r *rebuildNAS) {
+			r.devices = append(r.devices, btrfsMember("sdc"))
+			r.generations["/dev/sdc1"], r.sameID = 40, map[string]int{"/dev/sdc1": 2}
+		},
+	} {
+		t.Run(what, func(t *testing.T) {
+			m, r := about(t)
+			change(r)
+			now := m.now()
+			m.clock = func() time.Time { return now }
+			r.powerCut()
+			m = r.start(t, m)
+			told := hearOutdated(m)
+			for range 3 {
+				m.mountAll(context.Background())
+				now = now.Add(btrfsGrace)
+			}
+			v, _ := m.find("tank")
+			if err := m.mountWith(context.Background(), v, true); !errors.Is(err, ErrStaleTarget) {
+				t.Error(err)
+			}
+			if len(r.wiped()) != 0 || r.has("subvolid=5") || strings.Join(*told, ",") != "tank "+OutdatedRebuildStuck {
+				t.Fatal(r.lines(), *told)
+			}
+		})
+	}
+}
+
+// The check that runs by itself when a disk comes back begins in the same
+// second.
+func TestCheckRightAfterTheReturnCounts(t *testing.T) {
+	m, r, _, _ := rebuildManager(t)
+	v, _ := m.find("tank")
+	r.scrub = scrubOf(v.Returned[0].Found, nil, "1", "2")
+	if err := order(t, m); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The cleared disk is only used while it still is empty and the same.
 func TestClearedDiskIsKnownAgain(t *testing.T) {
 	for what, change := range map[string]func(*rebuildNAS){

@@ -83,3 +83,21 @@ func TestRebuildNeedsAnAdministratorAtTheBrowser(t *testing.T) {
 		t.Fatal(status, code)
 	}
 }
+
+// A VM that is on is only seen once the order keeps others from starting; the
+// order is taken back then.
+func TestRebuildIsTakenBackForARunningVM(t *testing.T) {
+	ts, _ := rebuildServer(t, func(v *storage.VolumeConfig) {
+		v.Rebuild = &storage.DiskRebuild{ID: "2", State: storage.RebuildAsked, PartUUID: "p"}
+	})
+	a := storageArea{storage: ts.disks, runningVMs: func(volume string) []string {
+		if !ts.disks.RebuildAsked(volume) {
+			t.Error("asked before the order was saved")
+		}
+		return []string{"win"}
+	}}
+	w := httptest.NewRecorder()
+	if a.vmsOff(w, httptest.NewRequest("POST", rebuildPath, nil), "tank") || w.Code != http.StatusConflict || errorCode(t, w.Body.Bytes()) != "rebuild_vms_running" || ts.disks.RebuildAsked("tank") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

@@ -379,12 +379,16 @@ func (m *Manager) prepareRebuild(ctx context.Context, volume VolumeConfig) (*sta
 			others = append(others, s)
 		}
 	}
-	if len(others) == 0 || slices.ContainsFunc(others, func(s btrfsSuper) bool { return s.id == order.ID }) {
-		return nil, nil // nothing to mount yet, or another disk took its place
-	}
 	there, err := m.btrfsMagic(part.KName)
 	if err != nil {
 		return nil, m.targetUnclear(volume.Name, OutdatedRebuildStuck, err)
+	}
+	if len(others) == 0 || slices.ContainsFunc(others, func(s btrfsSuper) bool { return s.id == order.ID }) {
+		if there && order.State == RebuildErasing {
+			// Alone or beside another with its ID it would be mounted.
+			return nil, m.targetUnclear(volume.Name, OutdatedRebuildStuck, ErrRebuildDisk)
+		}
+		return nil, nil // nothing to mount yet, or another disk took its place
 	}
 	if there && order.State == RebuildErased {
 		return nil, nil // the rebuild had begun: see clearStaleTarget

@@ -478,17 +478,26 @@ func (a storageArea) handleRebuildReturned(w http.ResponseWriter, r *http.Reques
 		writeStorageError(w, r, "rebuild returned disk", err)
 		return
 	}
-	// Only now: from here on no VM starts on the volume any more.
-	if on := a.runningVMs(name); len(on) > 0 {
-		if err := a.storage.CancelRebuild(r.Context(), name); err != nil {
-			writeStorageError(w, r, "take back a rebuild", err)
-			return
-		}
-		writeError(w, http.StatusConflict, "rebuild_vms_running", "VMs on the volume are running: "+strings.Join(on, ", "))
+	if !a.vmsOff(w, r, name) {
 		return
 	}
 	slog.Warn("rebuild of a returned disk ordered", "volume", name, "devid", req.Disk.ID, "by", currentUser(r).Name, "ip", remoteIP(r))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// vmsOff takes an order back while a VM on the volume is on. It is asked after
+// the order was saved: from then on no other VM starts there.
+func (a storageArea) vmsOff(w http.ResponseWriter, r *http.Request, name string) bool {
+	on := a.runningVMs(name)
+	if len(on) == 0 {
+		return true
+	}
+	if err := a.storage.CancelRebuild(r.Context(), name); err != nil {
+		writeStorageError(w, r, "take back a rebuild", err)
+		return false
+	}
+	writeError(w, http.StatusConflict, "rebuild_vms_running", "VMs on the volume are running: "+strings.Join(on, ", "))
+	return false
 }
 
 // handleCancelRebuild takes the order back while nothing was cleared.
