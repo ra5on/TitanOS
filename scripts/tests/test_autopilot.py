@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -470,6 +471,46 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('"$RUNNER_TEMP/autopilot.py" owner-waiting', step)
         self.assertLess(self.AUTOPILOT.index('cp scripts/autopilot.py "$RUNNER_TEMP/autopilot.py"'), self.AUTOPILOT.index("git switch"))
         self.assertLess(self.AUTOPILOT.index("git push origin \"refs/tags/$TAG\""), self.AUTOPILOT.index(step))
+
+    def test_the_build_is_kept_as_long_as_an_approval_may_take(self):
+        artifact = self.RELEASE[self.RELEASE.index("'release' || 'release-rehearsal'"):]
+        self.assertIn("retention-days: ${{ env.REAL_TAG == 'true' && 30 || 7 }}", artifact[:600])
+
+    def failed(self, event, security="", approvals="[]", issue=""):
+        """Runs the report of autopilot-failed against a fake gh; returns its calls."""
+        text = self.RELEASE[self.RELEASE.index("\n  autopilot-failed:"):]
+        script = textwrap.dedent(text[text.index("run: |\n") + 7:])
+        with tempfile.TemporaryDirectory() as tmp:
+            gh = Path(tmp, "gh")
+            gh.write_text("""#!/bin/bash
+case "$1 $2" in
+  "api repos/"*) jq -r "${@: -1}" <<<"$APPROVALS" ;;
+  "issue list") echo "$ISSUE" ;;
+  "label create") ;;
+  *) printf '%s\\n' "$*" >> "$CALLS" ;;
+esac
+""")
+            gh.chmod(0o755)
+            calls = Path(tmp, "calls")
+            calls.touch()
+            subprocess.run(["bash", "-e", "-c", script], check=True, capture_output=True, text=True, env={
+                **os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "CALLS": str(calls), "APPROVALS": approvals, "ISSUE": issue,
+                "GITHUB_EVENT_NAME": event, "SECURITY": security, "GITHUB_REF_NAME": "v2.4.0", "GITHUB_REPOSITORY": "o/r",
+                "GITHUB_RUN_ID": "1", "RUN": "https://example/runs/1"})
+            return calls.read_text()
+
+    @unittest.skipUnless(shutil.which("jq"), "jq evaluates the approvals")
+    def test_a_failed_tag_of_the_owner_is_reported_too(self):
+        self.assertIn("push", self.RELEASE[self.RELEASE.index("\n  autopilot-failed:"):].split("needs:")[0])
+        self.assertIn("issue create --label autopilot --title v2.4.0 nicht", self.failed("push", "false"))
+        self.assertIn("--title Autopilot: v2.4.0 nicht", self.failed("workflow_dispatch", "true"))
+        self.assertIn("--title Autopilot: v2.4.0 nicht", self.failed("workflow_dispatch"))  # failed before the guard
+        self.assertIn("issue comment 12", self.failed("push", "false", issue="12"))
+
+    @unittest.skipUnless(shutil.which("jq"), "jq evaluates the approvals")
+    def test_a_refused_approval_is_no_failure(self):
+        self.assertEqual(self.failed("push", "false", approvals='[{"state":"rejected"}]'), "")
+        self.assertIn("issue create", self.failed("push", "false", approvals='[{"state":"approved"}]'))
 
     def test_a_failure_does_not_hide_in_a_pipe(self):
         # The shell of a run block has no pipefail.

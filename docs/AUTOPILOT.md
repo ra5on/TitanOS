@@ -110,9 +110,10 @@ dem Label `autopilot-wartet`:
 ablehnen, den Tag löschen und denselben Stand mit einer höheren Nummer neu
 taggen. Ab dem ersten Release mit Schritt 6 bricht der Lauf sonst selbst ab.
 
-**Fehler:** Scheitert der nächtliche Lauf oder ein Autopilot-Release, öffnet
-der Workflow ein Issue mit dem Label `autopilot` (oder kommentiert das
-offene). Die NAS bleiben auf ihrer Version. Solange der gescheiterte Tag ohne
+**Fehler:** Scheitert der nächtliche Lauf, ein Autopilot-Release oder ein
+Release-Lauf für einen Tag des Inhabers, öffnet der Workflow ein Issue mit
+dem Label `autopilot` (oder kommentiert das offene). Eine abgelehnte Freigabe
+ist kein Fehler. Die NAS bleiben auf ihrer Version. Solange der gescheiterte Tag ohne
 Release besteht, schneidet der Autopilot keinen neuen; nach der Klärung den
 Tag löschen oder den Release-Lauf wiederholen.
 

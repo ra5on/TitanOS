@@ -373,7 +373,11 @@ Release-Seite kann über „Edit release“ erfolgen, ohne die signierten Assets
 oder das Manifest zu ändern.
 
 Der Tag löst einen neuen vollständigen Build samt QEMU-Test aus. Danach
-wartet der Job `publish` auf die Freigabe im Environment `release`.
+wartet der Job `publish` auf die Freigabe im Environment `release`, höchstens
+30 Tage; so lange bleibt auch das Build-Artefakt. Ist bis zur Freigabe ein
+anderes Release erschienen, bricht der Job ab und nennt die nächste freie
+Nummer: denselben Stand damit neu taggen (`docs/AUTOPILOT.md`, „Nie
+rückwärts“).
 Erst dieser Job erhält den privaten Release-Schlüssel. Er signiert Manifest,
 ZIP, Plugin-Manifeste und Prüfsummenliste, verifiziert die Signaturen und alle Dateiinhalte und
 legt das GitHub-Pre-Release an. Ein normaler Tag ohne Vorabkennung wird im
