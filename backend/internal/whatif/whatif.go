@@ -27,7 +27,7 @@ const (
 	OutcomeRedundant     = "redundant"     // still a copy left
 	OutcomeNoRedundancy  = "noRedundancy"  // readable, but no further disk may fail
 	OutcomeLost          = "lost"          // the volume is gone; restore from backup
-	OutcomePossiblyLost  = "possiblyLost"  // RAID 10: depends on which mirror pair
+	OutcomePossiblyLost  = "possiblyLost"  // depends on the disk: RAID 10 pairs, Btrfs without all copies
 	OutcomeNotMember     = "notMember"     // the disk holds no volume
 	OutcomeAlreadyFailed = "alreadyFailed" // the disk has failed already
 	OutcomeSpare         = "spare"         // a spare: nothing changes but the spare is gone
@@ -128,7 +128,10 @@ type Volume struct {
 	UsedBytes  uint64   `json:"usedBytes"`
 	RaidDisks  int      `json:"raidDisks"`
 	Members    []Member `json:"members"`
-	Cache      *Cache   `json:"cache,omitempty"`
+	// Unmirrored: Btrfs has all its disks but not all copies of its data
+	// (storage.Volume.Unmirrored).
+	Unmirrored bool   `json:"unmirrored,omitempty"`
+	Cache      *Cache `json:"cache,omitempty"`
 	// SyncSpeed is the rebuild preset (gentle, normal, fast); empty normal.
 	SyncSpeed string `json:"syncSpeed,omitempty"`
 	// MeasuredBps is the last sync speed seen on this volume (per disk);
@@ -353,8 +356,23 @@ func Tolerates(level string, disks int) int {
 	return 0 // raid0, single
 }
 
-// btrfsTolerates: a Btrfs raid1 keeps two copies, whatever the disk count.
+// lacksCopies reports whether a Btrfs volume that shows all its disks still
+// has data on one disk only: written while a disk was missing, or one that
+// is back and not in use before the next mount.
+func lacksCopies(v Volume) bool {
+	return isBtrfs(v) && (v.Unmirrored || v.State == "degraded" && failedCount(v) == 0)
+}
+
+// tolerates is Tolerates for a volume as it is. A Btrfs raid1 keeps two
+// copies, whatever the disk count; without all copies no disk may fail.
 func tolerates(v Volume) int {
+	if lacksCopies(v) {
+		return 0
+	}
+	return levelTolerates(v)
+}
+
+func levelTolerates(v Volume) int {
 	n := v.RaidDisks
 	if n == 0 {
 		n = len(active(v)) + failedCount(v)
@@ -445,7 +463,7 @@ func diskFails(m Model, sc Scenario) (Result, error) {
 		used = v.SizeBytes
 	}
 	switch {
-	case v.Level == "raid10" && left < 0 && r.Failed > 0:
+	case v.Level == "raid10" && left < 0 && r.Failed > 0, r.Failed == 0 && lacksCopies(v) && levelTolerates(v) > 0:
 		r.Outcome = OutcomePossiblyLost
 		r.DataAtRiskBytes = used
 	case left < 0:
@@ -465,7 +483,7 @@ func diskFails(m Model, sc Scenario) (Result, error) {
 	switch r.Outcome {
 	case OutcomeLost:
 		r.Advice = append(r.Advice, Advice{Code: AdviceRestore, Volume: v.Name})
-		if tolerates(v) == 0 {
+		if levelTolerates(v) == 0 {
 			r.Advice = append(r.Advice, Advice{Code: AdviceMirror, Volume: v.Name})
 		}
 	case OutcomePossiblyLost, OutcomeNoRedundancy:
@@ -507,7 +525,7 @@ func kindSpeed(kind string) uint64 {
 
 // rebuild estimates how long filling a new disk takes.
 func rebuild(m Model, v Volume, failed Disk) *Rebuild {
-	if tolerates(v) == 0 {
+	if levelTolerates(v) == 0 {
 		return nil
 	}
 	r := &Rebuild{Auto: hasSpare(v)}
@@ -602,7 +620,7 @@ func risk(m Model, v Volume, failed Disk, rb *Rebuild, left int) *Risk {
 			}
 		}
 	}
-	if failedCount(v) > 0 {
+	if failedCount(v) > 0 || lacksCopies(v) {
 		r.Reasons = append(r.Reasons, Reason{Code: ReasonDegraded, Value: int64(failedCount(v))})
 		serious = true
 	}
@@ -881,7 +899,11 @@ func Summary(r Result) string {
 		case OutcomeNoRedundancy:
 			fmt.Fprintf(&b, "volume %s (%s) stays readable but without redundancy; %s depend on the remaining disks.", r.Volume, r.Level, tb(r.DataAtRiskBytes))
 		case OutcomePossiblyLost:
-			fmt.Fprintf(&b, "volume %s (RAID 10) may be lost, depending on the mirror pair (%s).", r.Volume, tb(r.DataAtRiskBytes))
+			if r.Level == "raid10" {
+				fmt.Fprintf(&b, "volume %s (RAID 10) may be lost, depending on the mirror pair (%s).", r.Volume, tb(r.DataAtRiskBytes))
+			} else {
+				fmt.Fprintf(&b, "volume %s (%s) may be lost: part of its data has no second copy yet (%s).", r.Volume, r.Level, tb(r.DataAtRiskBytes))
+			}
 		case OutcomeLost:
 			fmt.Fprintf(&b, "volume %s (%s) is lost (%s); only backups bring it back.", r.Volume, r.Level, tb(r.DataAtRiskBytes))
 		}
