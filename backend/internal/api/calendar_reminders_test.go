@@ -173,6 +173,65 @@ func TestCalendarReminders(t *testing.T) {
 	_ = pimstore.Calendar
 }
 
+// "Nur diesen Termin" to a later time keeps the occurrence's id (its
+// RECURRENCE-ID): a reminder already given for the old time must not stop
+// the one of the new time. The same due time never gives a second one.
+func TestReminderAfterMovingOneOccurrence(t *testing.T) {
+	ts, pim, _, _ := pimServer(t)
+	c := ts.server.reminders
+	var pushed []string
+	at := func(hour, minute int) {
+		now := time.Date(2026, 11, 20, hour, minute, 0, 0, time.UTC)
+		c.deps.Store(&reminderDeps{
+			store:  pim,
+			users:  func() []string { return []string{"alex"} },
+			prefs:  func(string) reminderPrefs { return reminderPrefs{hints: true, push: true} },
+			hidden: func(string) []string { return nil },
+			push:   func(_ string, r firedReminder) { pushed = append(pushed, r.At.UTC().Format("15:04")) },
+			now:    func() time.Time { return now },
+		})
+		c.replan("alex")
+		if c.planDirty() {
+			t.Fatal("not planned")
+		}
+		c.fire()
+	}
+	const name = "runde.ics"
+	path := "/api/v1/calendar/events/" + pimstore.DefaultCalendar + "/" + name
+	obj, err := pim.Put(pimstore.Calendar, "alex", pimstore.DefaultCalendar, name, []byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//y//EN\r\nBEGIN:VEVENT\r\nUID:runde\r\nDTSTAMP:20261101T000000Z\r\n"+
+		"DTSTART:20261119T090000Z\r\nDTEND:20261119T100000Z\r\nRRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Runde\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:x\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"), pimstore.PutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	etag := obj.ETag
+	move := func(start, end string) {
+		t.Helper()
+		var w eventWritten
+		res, body := ts.do(ts.client, "PUT", path, map[string]any{"etag": etag, "scope": "this", "occurrence": "20261120T090000Z",
+			"event": map[string]any{"start": "2026-11-20T" + start, "end": "2026-11-20T" + end, "timezone": "UTC"}})
+		if res.StatusCode != http.StatusOK || json.Unmarshal(body, &w) != nil {
+			t.Fatalf("move: %d %s", res.StatusCode, body)
+		}
+		etag = w.ETag
+	}
+	at(8, 46)
+	at(8, 47) // planned again: the same due time
+	if !slices.Equal(pushed, []string{"08:45"}) {
+		t.Fatalf("first reminder: %v", pushed)
+	}
+	move("09:05", "10:05")
+	at(8, 51)
+	if !slices.Equal(pushed, []string{"08:45", "08:50"}) {
+		t.Fatalf("after moving the occurrence: %v", pushed)
+	}
+	// Back again within the grace: 08:45 was given already.
+	move("09:00", "10:00")
+	at(8, 52)
+	if !slices.Equal(pushed, []string{"08:45", "08:50"}) {
+		t.Fatalf("after moving it back: %v", pushed)
+	}
+}
+
 const sameUIDEvent = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//y//EN\r\nBEGIN:VEVENT\r\nUID:same-uid@example.org\r\nDTSTAMP:20261101T000000Z\r\nDTSTART:20261120T090000Z\r\nDTEND:20261120T100000Z\r\nSUMMARY:Termin-%s\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:x\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
 
 // Unabhängige Durchsicht 1.13, A-2: two accounts with an event of the same

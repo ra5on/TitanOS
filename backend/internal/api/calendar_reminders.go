@@ -64,7 +64,7 @@ type firedReminder struct {
 	AllDay     bool      `json:"allDay"`
 	// Minutes before the start (negative: after it).
 	Minutes int    `json:"minutes"`
-	key     string // account, calendar, file, occurrence, minutes
+	key     string // account, calendar, file, occurrence, minutes, due time
 }
 
 type plannedReminder struct {
@@ -283,7 +283,10 @@ func (c *calendarReminders) plan(user string) ([]plannedReminder, error) {
 				// The account first: two accounts may have a calendar of
 				// the same id with a file of the same name (unabhängige
 				// Durchsicht 1.13, A-2); forget drops by this prefix.
-				r.key = reminderKeyPrefix(user) + col.ID + "\x00" + o.Name + "\x00" + v.Occurrence + "\x00" + strconv.Itoa(m)
+				// The due time last: one occurrence moved keeps its id and is
+				// reminded of again at its new time.
+				r.key = reminderKeyPrefix(user) + col.ID + "\x00" + o.Name + "\x00" + v.Occurrence + "\x00" + strconv.Itoa(m) +
+					"\x00" + strconv.FormatInt(at.Unix(), 10)
 				out = append(out, plannedReminder{at: at, firedReminder: r})
 			}
 		}
