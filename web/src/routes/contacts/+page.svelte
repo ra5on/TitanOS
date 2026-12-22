@@ -295,7 +295,7 @@
 		}
 		const own = (searching = new AbortController());
 		try {
-			const found = await searchContacts(want, own.signal);
+			const found = await searchContacts(want, own.signal, bookShown);
 			if (own.signal.aborted) return;
 			hits = found.contacts;
 			sugHits = mail ? found.suggestions : [];
@@ -838,7 +838,14 @@
 		untrack(() => {
 			useBook(want);
 			all = [];
+			// Hits of the other book go; the text still in the field is searched here.
+			clearTimeout(wait);
+			searching?.abort();
+			answered = '';
+			hits = [];
+			sugHits = [];
 			void refresh();
+			if (query.trim()) void search(query);
 		});
 	});
 	const duplicates = $derived(dups === null ? (overview?.duplicates ?? 0) : dupShown.length);

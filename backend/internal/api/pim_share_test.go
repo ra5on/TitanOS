@@ -260,6 +260,11 @@ func TestShareTasksAndContactsWeb(t *testing.T) {
 	mustLack(t, "bea's own", string(raw), "Carla")
 	raw = e.do(e.bea, "GET", "/api/v1/contacts?book="+book, nil, http.StatusOK, nil)
 	mustHave(t, "shared book", string(raw), "Carla", `"book":"`+book+`"`)
+	// Kontakte searches there with q.
+	raw = e.do(e.bea, "GET", "/api/v1/contacts?book="+book+"&q=carl", nil, http.StatusOK, nil)
+	mustHave(t, "search the shared book", string(raw), "Carla")
+	raw = e.do(e.bea, "GET", "/api/v1/contacts?book="+book+"&q=niemand", nil, http.StatusOK, nil)
+	mustLack(t, "search the shared book", string(raw), "Carla")
 	var c struct {
 		ETag string `json:"etag"`
 		Book string `json:"book"`

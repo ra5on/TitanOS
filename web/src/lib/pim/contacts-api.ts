@@ -56,11 +56,23 @@ export type PhotoSaved = Saved & { hasPhoto: boolean };
 /** The row of a write's answer, checked (null when titand sent none). */
 export const rowOf = (saved: Saved): Item | null => sanitizeItem(saved.item);
 
-/** A search in one request (1.13): the contacts and, with Mail's release, its suggestions. */
+/**
+ * A search in one request (1.13): the contacts and, with Mail's release, its
+ * suggestions. In a book another account shared (`inBook`) only its contacts:
+ * the suggestions belong to the own book.
+ */
 export async function searchContacts(
 	q: string,
 	signal?: AbortSignal,
+	inBook = BOOK,
 ): Promise<{ contacts: Item[]; suggestions: Suggestion[] }> {
+	if (inBook !== BOOK) {
+		const found = sanitizeItems(
+			await api.get<unknown>(`/contacts?book=${enc(inBook)}&q=${enc(q)}`, signal),
+		);
+		if (!found) throw bad();
+		return { contacts: found, suggestions: [] };
+	}
 	const raw = await api.get<{ contacts?: unknown; suggestions?: unknown }>(
 		`/contacts/search?q=${enc(q)}`,
 		signal,
