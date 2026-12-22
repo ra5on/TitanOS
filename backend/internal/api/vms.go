@@ -32,6 +32,7 @@ var vmErrors = []struct {
 	{vm.ErrSnapshotRecovery, http.StatusConflict, "vm_snapshot_recovery"},
 	{vm.ErrSnapshotRuntime, http.StatusConflict, "vm_snapshot_runtime"},
 	{vm.ErrSnapshotExists, http.StatusConflict, "vm_snapshot_exists"},
+	{vm.ErrRebuildPending, http.StatusConflict, "vm_rebuild_pending"}, // before ErrOldDisks, which it wraps
 	{vm.ErrOldDisks, http.StatusConflict, "vm_old_disks"},
 	{vm.ErrDisabled, http.StatusConflict, "read_only"},
 	{vm.ErrNoKVM, http.StatusConflict, "no_kvm"},

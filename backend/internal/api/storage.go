@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/ra5on/TitanOS/backend/internal/lxc"
 	"github.com/ra5on/TitanOS/backend/internal/shares"
@@ -41,6 +42,14 @@ var storageErrors = []struct {
 	{storage.ErrReplaceNoSpace, http.StatusConflict, "replace_no_space"},
 	{storage.ErrOutdatedCopies, http.StatusConflict, "outdated_copies"},
 	{storage.ErrReturnedChanged, http.StatusConflict, "returned_changed"},
+	{storage.ErrRebuildEncrypted, http.StatusConflict, "rebuild_encrypted"},
+	{storage.ErrRebuildTwoDisks, http.StatusConflict, "rebuild_two_disks"},
+	{storage.ErrRebuildDisk, http.StatusConflict, "rebuild_disk_unclear"},
+	{storage.ErrRebuildNotReady, http.StatusConflict, "rebuild_not_ready"},
+	{storage.ErrRebuildCheck, http.StatusConflict, "rebuild_check_first"},
+	{storage.ErrRebuildNotProven, http.StatusConflict, "rebuild_not_proven"},
+	{storage.ErrRebuildNoSpace, http.StatusConflict, "rebuild_no_space"},
+	{storage.ErrRebuildStarted, http.StatusConflict, "rebuild_started"},
 	{storage.ErrReadOnly, http.StatusConflict, "read_only"},
 	{storage.ErrNoDisk, http.StatusNotFound, "disk_not_found"},
 	{storage.ErrVolumeLocked, http.StatusConflict, "volume_locked"},
@@ -78,13 +87,14 @@ type storageArea struct {
 	smartHistory    *smarthistory.Recorder
 	shares          *shares.Manager
 	webSession      webSessionFunc
+	runningVMs      func(volume string) []string
 	addVolumeChecks func(ctx context.Context, r *http.Request, req storage.CreateRequest, checks volumeChecks) volumeChecksResult
 }
 
 // storageArea is the area of the server.
 func (s *Server) storageArea() storageArea {
 	return storageArea{storage: s.opts.Storage, smartHistory: s.opts.SmartHistory, shares: s.opts.Shares,
-		webSession: s.requireWebSession, addVolumeChecks: s.volumeUseArea().addVolumeChecks}
+		webSession: s.requireWebSession, runningVMs: s.runningVMs, addVolumeChecks: s.volumeUseArea().addVolumeChecks}
 }
 
 // registerOperations registers the workflows of the storage (import,
@@ -131,6 +141,8 @@ func (a storageArea) register(mux *routeMux, g guards) {
 	mux.HandleFunc("DELETE /api/v1/storage/volumes/{name}/cache", g.heavyAdmin(a.handleVolumeCacheRemove))
 	mux.HandleFunc("POST /api/v1/storage/volumes/{name}/check", g.heavyAdmin(a.handleCheckVolume))
 	mux.HandleFunc("POST /api/v1/storage/volumes/{name}/returned", g.admin(a.handleConfirmReturned))
+	mux.HandleFunc("POST /api/v1/storage/volumes/{name}/returned/rebuild", g.heavyAdmin(a.handleRebuildReturned))
+	mux.HandleFunc("DELETE /api/v1/storage/volumes/{name}/returned/rebuild", g.admin(a.handleCancelRebuild))
 	mux.HandleFunc("GET /api/v1/storage/volumes/{name}/snapshots", g.admin(a.handleSnapshots))
 	mux.HandleFunc("POST /api/v1/storage/volumes/{name}/snapshots", g.heavyAdmin(a.handleSnapshotAction))
 	mux.HandleFunc("GET /api/v1/storage/tests", g.admin(a.handleDiskTests))
@@ -436,6 +448,60 @@ func (a storageArea) handleConfirmReturned(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	slog.Info("VMs of a volume with a returned disk confirmed as checked", "volume", name, "by", currentUser(r).Name, "ip", remoteIP(r))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// runningVMs returns the VMs that are on and use a volume.
+func (s *Server) runningVMs(volume string) []string {
+	if s.opts.VMs == nil {
+		return nil
+	}
+	return s.opts.VMs.RunningOn(volume)
+}
+
+// handleRebuildReturned orders that a returned disk is cleared at the next
+// start of the NAS and rebuilt from the others. Only a person in the web UI
+// who saw that very disk can do so.
+func (a storageArea) handleRebuildReturned(w http.ResponseWriter, r *http.Request) {
+	if !a.webSession(w, r) {
+		return
+	}
+	var req struct {
+		Disk storage.ReturnedDisk `json:"disk"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	name := r.PathValue("name")
+	err := a.storage.AskRebuild(r.Context(), name, req.Disk)
+	if err != nil {
+		writeStorageError(w, r, "rebuild returned disk", err)
+		return
+	}
+	// Only now: from here on no VM starts on the volume any more.
+	if on := a.runningVMs(name); len(on) > 0 {
+		if err := a.storage.CancelRebuild(r.Context(), name); err != nil {
+			writeStorageError(w, r, "take back a rebuild", err)
+			return
+		}
+		writeError(w, http.StatusConflict, "rebuild_vms_running", "VMs on the volume are running: "+strings.Join(on, ", "))
+		return
+	}
+	slog.Warn("rebuild of a returned disk ordered", "volume", name, "devid", req.Disk.ID, "by", currentUser(r).Name, "ip", remoteIP(r))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleCancelRebuild takes the order back while nothing was cleared.
+func (a storageArea) handleCancelRebuild(w http.ResponseWriter, r *http.Request) {
+	if !a.webSession(w, r) {
+		return
+	}
+	name := r.PathValue("name")
+	if err := a.storage.CancelRebuild(r.Context(), name); err != nil {
+		writeStorageError(w, r, "take back a rebuild", err)
+		return
+	}
+	slog.Info("rebuild of a returned disk taken back", "volume", name, "by", currentUser(r).Name, "ip", remoteIP(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 

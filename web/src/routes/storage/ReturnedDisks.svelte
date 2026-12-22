@@ -18,7 +18,14 @@
 	let busy = $state(false);
 	let error = $state('');
 
+	/** The disk shown in the dialog that orders its rebuild. */
+	let clearing = $state<ReturnedDisk | null>(null);
+	const rebuild = $derived(volume.rebuild);
+	const canRebuild = $derived(canAdminister && !rebuild && disks.length === 1);
+
 	const time = (at: string) => formatDateTime(new Date(at));
+	const label = (d: { id: string; model: string; serial: string }) =>
+		[d.model, d.serial, t('storage.rebuild.id', { id: d.id })].filter(Boolean).join(' · ');
 	const line = (d: ReturnedDisk) =>
 		t(d.checked ? 'storage.old.diskChecked' : 'storage.old.disk', {
 			disk: [d.model, d.serial].filter(Boolean).join(' · ') || `#${d.id}`,
@@ -26,21 +33,30 @@
 			checked: d.checked ? time(d.checked) : '',
 		});
 
-	async function confirm() {
-		if (busy || !asked) return;
+	const path = $derived(`/storage/volumes/${encodeURIComponent(volume.name)}/returned`);
+
+	async function run(action: () => Promise<unknown>) {
+		if (busy) return;
 		busy = true;
 		error = '';
 		try {
-			await api.post(`/storage/volumes/${encodeURIComponent(volume.name)}/returned`, {
-				disks: asked.map(({ id, found }) => ({ id, found })),
-			});
+			await action();
 			await refreshStorage();
-			asked = null;
+			asked = clearing = null;
 		} catch (err) {
 			error = apiErrorText(err);
 		}
 		busy = false;
 	}
+	const confirm = () =>
+		run(() => api.post(path, { disks: (asked ?? []).map(({ id, found }) => ({ id, found })) }));
+	const order = () =>
+		run(async () => {
+			if (!clearing) return;
+			const { id, found } = clearing;
+			await api.post(`${path}/rebuild`, { disk: { id, found } });
+		});
+	const takeBack = () => run(() => api.delete(`${path}/rebuild`));
 </script>
 
 {#snippet list(shown: ReturnedDisk[])}
@@ -49,12 +65,46 @@
 	</ul>
 {/snippet}
 
+{#snippet rebuildButton()}
+	{#if canRebuild}<button
+			type="button"
+			class="btn"
+			onclick={() => {
+				error = '';
+				clearing = disks[0];
+			}}>{t('storage.rebuild.action')}</button
+		>{/if}
+{/snippet}
+
+{#if rebuild}
+	{@const waiting = rebuild.state === 'asked'}
+	<div class="notice-warn note" role="status">
+		<strong
+			>{t(waiting ? 'storage.rebuild.askedTitle' : 'storage.rebuild.runningTitle', {
+				volume: volume.name,
+			})}</strong
+		>
+		<p>{label(rebuild)}</p>
+		<p>
+			{t(waiting ? 'storage.rebuild.asked' : 'storage.rebuild.running', {
+				time: time(rebuild.asked),
+			})}
+		</p>
+		{#if canAdminister && rebuild.state !== 'erased'}<div>
+				<button type="button" class="btn" disabled={busy} onclick={takeBack}
+					>{t('storage.rebuild.cancel')}</button
+				>
+			</div>{/if}
+		{#if error && !clearing && !asked}<p class="notice-error" role="alert">{error}</p>{/if}
+	</div>
+{/if}
+
 {#if open}
 	<div class="notice-warn note">
 		<strong>{t('storage.old.title', { volume: volume.name })}</strong>
 		<p>{t(disks.length > 1 ? 'storage.old.noteMany' : 'storage.old.note')}</p>
 		{@render list(disks)}
-		{#if canAdminister}<div>
+		{#if canAdminister}<div class="actions">
 				<button
 					type="button"
 					class="btn"
@@ -63,13 +113,37 @@
 						asked = disks;
 					}}>{t('storage.old.confirm')}</button
 				>
+				{@render rebuildButton()}
 			</div>{/if}
 	</div>
 {:else}
 	<div class="earlier">
 		<span>{t('storage.old.earlier')}</span>
 		{@render list(disks)}
+		{@render rebuildButton()}
 	</div>
+{/if}
+
+{#if clearing}
+	<Dialog title={t('storage.rebuild.title')} locked={busy} onclose={() => (clearing = null)}>
+		<div class="body">
+			<p>
+				{t('storage.rebuild.disk')}<br /><strong>{label(clearing)}</strong>
+			</p>
+			<p>{t('storage.rebuild.when')}</p>
+			<p class="notice-warn">{t('storage.rebuild.risk')}</p>
+			<p>{t('storage.rebuild.vms')}</p>
+			{#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+			<div class="dialog-actions">
+				<button type="button" class="btn" disabled={busy} onclick={() => (clearing = null)}
+					>{t('common.cancel')}</button
+				>
+				<button type="button" class="btn btn-danger" disabled={busy} onclick={order}
+					>{t('storage.rebuild.action')}</button
+				>
+			</div>
+		</div>
+	</Dialog>
 {/if}
 
 {#if asked}
@@ -101,6 +175,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-3);
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-2);
 	}
 	ul {
 		margin: 0;

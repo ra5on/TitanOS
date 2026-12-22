@@ -410,6 +410,8 @@ export type Volume = {
 	outdated?: boolean;
 	/** Btrfs: disks that came back with old copies; VM disks on them may be old until one is rebuilt or checked. */
 	returned?: ReturnedDisk[];
+	/** Ordered or running rebuild of a returned disk (storage btrfs_rebuild.go). */
+	rebuild?: DiskRebuild;
 	/** Limits for shares: ext4/XFS only, switched on take effect at the next start. */
 	shareQuotas: 'unsupported' | 'off' | 'pending' | 'active';
 	shareQuotasError?: string;
@@ -428,6 +430,15 @@ export type ReturnedDisk = {
 	found: string;
 	/** When a person confirmed the VMs; the disk is only remembered then. */
 	checked?: string;
+};
+
+/** asked: cleared at the next start; erasing, erased: the rebuild has begun. */
+export type DiskRebuild = {
+	id: string;
+	state: 'asked' | 'erasing' | 'erased';
+	asked: string;
+	model: string;
+	serial: string;
 };
 
 export type SyncSpeed = 'gentle' | 'normal' | 'fast';

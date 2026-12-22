@@ -221,6 +221,8 @@ type Manager struct {
 	PowerOffSoon func() bool
 	// OldDisks says that VM disks on a volume may be out of date (olddisks.go).
 	OldDisks func(volume string) bool
+	// RebuildAsked says that a disk of a volume is cleared at the next start.
+	RebuildAsked func(volume string) bool
 	// Mounted returns the volumes mounted right now. The copies of the
 	// settings in the folders of the VMs are only written to those.
 	Mounted func() []string
