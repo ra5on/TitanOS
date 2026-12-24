@@ -1,13 +1,10 @@
-Debian updates for the image of TitanOS 1.84.0 (latest release 1.85.0).
+Debian updates for the image of TitanOS 2.7.0 (latest release 2.8.0).
 A full release (not an app release) brings them.
-Checked on 2026-12-06.
+Checked on 2026-12-24.
 
-ffmpeg: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libavcodec61: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libavdevice61: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libavfilter10: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libavformat61: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libavutil59: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libpostproc58: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libswresample5: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
-libswscale8: 7:7.1.5-0+deb13u1 -> 7:7.1.6-0+deb13u1
+sudo: 1.9.16p2-3+deb13u8 -> 1.9.16p2-3+deb13u9
+
+Image with the newer kernel (trixie-backports):
+linux-base-amd64: 7.3.4-1~bpo13+1 -> 7.3.8-1~bpo13+1
+linux-image-amd64: 7.3.4-1~bpo13+1 -> 7.3.8-1~bpo13+1
+linux-modules-amd64: 7.3.4-1~bpo13+1 -> 7.3.8-1~bpo13+1
